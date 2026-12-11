@@ -1,0 +1,244 @@
+{
+  "schema": 1,
+  "target": "2bl-v7",
+  "baselineSha256": "0035f80d0ab8b4e9efc89ab8293ecc975a6e5e886b5973a307eaaab47a626b8d",
+  "outputSha256": "f6791dd28c98036130697c78ec60457c8631d6824a0949266bbbae7ee29cadff",
+  "edits": [
+    [
+      255,
+      255,
+      [
+        "  \"getStallDisplayPhoto\","
+      ]
+    ],
+    [
+      338,
+      338,
+      [
+        "  \"getStallDisplayPhoto\","
+      ]
+    ],
+    [
+      6580,
+      6581,
+      [
+        "  const sess = await dbGet(env, \"sessions\", `tenant_id=eq.${T}&select=id,name,status,dates_json,registration_schedule_json,modules_json`).catch(() => []);"
+      ]
+    ],
+    [
+      6590,
+      6591,
+      [
+        "      return { id, name: row.name, status: row.status, dates: safeJson(row.dates_json, []), available: availability.open, stallDisplayPhotoMode: stallDisplayPhotoPolicy(row), registrationState: availability.state, registrationMessage: availability.message };"
+      ]
+    ],
+    [
+      6641,
+      6641,
+      [
+        "}",
+        "",
+        "const STALL_DISPLAY_PHOTO_BUCKET = 'registration-display-photos';",
+        "const STALL_DISPLAY_PHOTO_KEY = 'stallDisplayPhoto';",
+        "const STALL_DISPLAY_PHOTO_KIND = 'stall_display_photo_v1';",
+        "const STALL_DISPLAY_PHOTO_CATEGORIES = new Set(['design','cart','food','other']);",
+        "function stallDisplayPhotoPolicy(session) {",
+        "  const mode=registrationFormJson(session?.modules_json,{})?.stallDisplayPhoto;",
+        "  return ['optional','required','review_categories'].includes(mode)?mode:'off';",
+        "}",
+        "function stallDisplayPhotoLink(value) {",
+        "  if(typeof value!=='string'||value.length>1000) return '';",
+        "  try {const u=new URL(value.trim());return u.protocol==='https:'&&!u.username&&!u.password&&u.href.length<=1000?u.href:'';}",
+        "  catch {return '';}",
+        "}",
+        "function stallDisplayPhotoPath(tenant,regId) {",
+        "  if(!/^[a-zA-Z0-9_-]{1,120}$/.test(String(tenant))||!/^[a-zA-Z0-9_-]{1,120}$/.test(String(regId))) throw Error('無法準備照片儲存位置');",
+        "  return tenant+'/'+regId+'.jpg';",
+        "}",
+        "function collectStallDisplayPhoto(session,b,tenant,regId){",
+        "  const base=registrationFormJson(b.customFields,[]);",
+        "  const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY):[];",
+        "  const mode=stallDisplayPhotoPolicy(session);",
+        "  if(mode==='off') return {answers};",
+        "  if((mode==='required'||mode==='review_categories')&&(!b.stallDisplayPhoto||typeof b.stallDisplayPhoto!=='object')) return {error:'本場使用新版陳列照片欄位。請重新整理報名頁再填寫；若已送出，請先到我的紀錄確認。'};",
+        "  const input=b.stallDisplayPhoto||{};",
+        "  const category=STALL_DISPLAY_PHOTO_CATEGORIES.has(input.category)?input.category:'';",
+        "  if(mode==='review_categories'&&!category) return {error:'請選擇攤位類型'};",
+        "  const link=stallDisplayPhotoLink(input.link);",
+        "  if(input.link&&!link) return {error:'請貼上有效的 HTTPS 照片連結'};",
+        "  let bytes=null;",
+        "  if(input.image){",
+        "    const value=input.image;",
+        "    if(typeof value!=='string'||value.length>2796260||!/^data:image\\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) return {error:'陳列照只接受 2 MB 內的 JPG，或改貼照片連結'};",
+        "    try {bytes=Uint8Array.from(atob(value.slice(23)),c=>c.charCodeAt(0));}catch{return {error:'照片格式錯誤，請重新選擇'};}",
+        "    if(bytes.length<5||bytes.length>2097152||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217) return {error:'照片格式錯誤，請重新選擇'};",
+        "  }",
+        "  const required=mode==='required'||(mode==='review_categories'&&category!=='other');",
+        "  if(required&&!bytes&&!link) return {error:'請上傳攤位陳列照，或貼上照片連結'};",
+        "  if(bytes||link){",
+        "    const path=bytes?stallDisplayPhotoPath(tenant,regId):'';",
+        "    answers.push({key:STALL_DISPLAY_PHOTO_KEY,kind:STALL_DISPLAY_PHOTO_KIND,label:'攤位陳列照',value:bytes?(link?'已上傳照片及連結':'已上傳照片'):'已提供照片連結',link,path,category});",
+        "    return {answers,bytes,path};",
+        "  }",
+        "  return {answers};",
+        "}",
+        "function stallDisplayStorage(env){",
+        "  const base=String(env.SUPABASE_URL||'').replace(/\\/$/,'')+'/storage/v1';",
+        "  const key=env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_KEY;",
+        "  return {base,headers:{Authorization:'Bearer '+key,apikey:key}};",
+        "}",
+        "async function saveStallDisplayPhoto(env,attachment){",
+        "  if(!attachment?.bytes) return;",
+        "  const {base,headers}=stallDisplayStorage(env);",
+        "  const response=await fetch(base+'/object/'+STALL_DISPLAY_PHOTO_BUCKET+'/'+attachment.path,{method:'POST',headers:{...headers,'Content-Type':'image/jpeg','x-upsert':'false'},body:attachment.bytes});",
+        "  if(!response.ok) throw Error('陳列照上傳失敗，請再試一次或改貼連結');",
+        "}",
+        "async function cleanupUnlinkedStallPhoto(env,tenant,regId,attachment){",
+        "  if(!attachment?.path) return;",
+        "  try{",
+        "    // A timed-out response may have committed. Delete only after a successful lookup confirms no registration.",
+        "    const rows=await dbGet(env,'registrations','tenant_id=eq.'+tenant+'&id=eq.'+encodeURIComponent(regId)+'&select=id');",
+        "    if(!Array.isArray(rows)||rows.length) return;",
+        "    const {base,headers}=stallDisplayStorage(env);",
+        "    await fetch(base+'/object/'+STALL_DISPLAY_PHOTO_BUCKET,{method:'DELETE',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[attachment.path]})});",
+        "  }catch{/* retain the private file if the database cannot confirm absence */}",
+        "}",
+        "async function hGetStallDisplayPhoto(env,b){",
+        "  const tenant=b._tenantId;",
+        "  if(!await verifyStaff(env,b.email,b.token,tenant,'review')) return jsonErr('無權限',403);",
+        "  const regId=String(b.regId||'');",
+        "  if(!/^[a-zA-Z0-9_-]{1,120}$/.test(regId)) return jsonErr('找不到報名資料',404);",
+        "  const rows=await dbGet(env,'registrations','tenant_id=eq.'+tenant+'&id=eq.'+encodeURIComponent(regId)+'&select=id,session_id,custom_fields_json');",
+        "  if(!rows.length) return jsonErr('找不到報名資料',404);",
+        "  if(!_authAllowsSession(b._authz,rows[0].session_id)) return jsonErr('無權限',403);",
+        "  const answers=safeJson(rows[0].custom_fields_json,[]);",
+        "  const photo=Array.isArray(answers)?answers.find(x=>x?.key===STALL_DISPLAY_PHOTO_KEY&&x.kind===STALL_DISPLAY_PHOTO_KIND):null;",
+        "  if(!photo) return jsonErr('這筆報名未提供陳列照',404);",
+        "  const link=stallDisplayPhotoLink(photo.link);",
+        "  let imageUrl='';",
+        "  if(photo.path&&photo.path===stallDisplayPhotoPath(tenant,regId)) try {",
+        "    const {base,headers}=stallDisplayStorage(env);",
+        "    const response=await fetch(base+'/object/sign/'+STALL_DISPLAY_PHOTO_BUCKET+'/'+photo.path,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:120})});",
+        "    if(response.ok){",
+        "      const {signedURL}=await response.json();",
+        "      if(typeof signedURL==='string'&&signedURL.startsWith('/object/sign/'+STALL_DISPLAY_PHOTO_BUCKET+'/')) imageUrl=base+signedURL;",
+        "    }",
+        "  }catch{/* never expose private file details; a submitted HTTPS link can still work */}",
+        "  if(!link&&!imageUrl) return jsonErr('照片暫時無法開啟，請稍後再試',503);",
+        "  return jsonOk({imageUrl,link});",
+        "}",
+        "",
+        "function newSessionStallPhotoModules(value,tenant){",
+        "  const raw=registrationFormJson(value,{});",
+        "  const modules=raw&&typeof raw==='object'&&!Array.isArray(raw)?{...raw}:{};",
+        "  if(tenant==='tuibile') modules.stallDisplayPhoto='review_categories';",
+        "  return modules;",
+        "}",
+        "async function saveRegistrationStallPhotos(env,tenant,preps){",
+        "  const touched=[];",
+        "  try {",
+        "    for(const prep of preps) {",
+        "      if(!prep.stallDisplayPhoto?.bytes) continue;",
+        "      touched.push(prep);",
+        "      await saveStallDisplayPhoto(env,prep.stallDisplayPhoto);",
+        "    }",
+        "    return '';",
+        "  }catch {",
+        "    // No commit has been attempted yet. Delete only if a read confirms absence.",
+        "    await Promise.all(touched.map(prep=>cleanupUnlinkedStallPhoto(env,tenant,prep.id,prep.stallDisplayPhoto)));",
+        "    return '陳列照上傳失敗，報名尚未送出。請再試一次或改貼連結';",
+        "  }",
+        "}",
+        "async function cleanupRejectedRegistrationPhotos(env,tenant,preps,result){",
+        "  // A failed transport check could race an in-flight RPC. Never delete in that case.",
+        "  if(result?.ok===false&&result.commitUncertain!==true)",
+        "    await Promise.all(preps.map(prep=>cleanupUnlinkedStallPhoto(env,tenant,prep.id,prep.stallDisplayPhoto)));"
+      ]
+    ],
+    [
+      6752,
+      6752,
+      [
+        "  const stallDisplayPhoto=collectStallDisplayPhoto(ses,b,TENANT,id);",
+        "  if(stallDisplayPhoto.error) return {error:stallDisplayPhoto.error};"
+      ]
+    ],
+    [
+      6772,
+      6773,
+      [
+        "    custom_fields_json: stallDisplayPhoto.answers,"
+      ]
+    ],
+    [
+      6803,
+      6804,
+      [
+        "  return { ses, id, row, stallDisplayPhoto, meta: {"
+      ]
+    ],
+    [
+      6930,
+      6930,
+      [
+        "  const photoPreps=preps.map(x=>x.prep);",
+        "  const photoError=await saveRegistrationStallPhotos(env,T,photoPreps);",
+        "  if(photoError) return jsonErr(photoError);"
+      ]
+    ],
+    [
+      6932,
+      6932,
+      [
+        "    await cleanupRejectedRegistrationPhotos(env,T,photoPreps,res);"
+      ]
+    ],
+    [
+      6980,
+      6981,
+      [
+        "      if(attempt===1)return {ok:false,commitUncertain:true,error:'暫時無法確認報名結果，請先查看「我的紀錄」，勿重複送出；若查無紀錄請聯絡客服。查詢編號：'+(groupId||entries[0]?.row.id||'')};"
+      ]
+    ],
+    [
+      6991,
+      6991,
+      [
+        "  const photoError=await saveRegistrationStallPhotos(env,TENANT,[prep]);",
+        "  if(photoError) return jsonErr(photoError);"
+      ]
+    ],
+    [
+      6992,
+      6993,
+      [
+        "  if (!result.ok) {",
+        "    await cleanupRejectedRegistrationPhotos(env,TENANT,[prep],result);",
+        "    return jsonErr(result.error || '報名未完成，請稍後再試');",
+        "  }"
+      ]
+    ],
+    [
+      8674,
+      8675,
+      [
+        "    modules_json: JSON.stringify(newSessionStallPhotoModules(b.modules,TENANT)),"
+      ]
+    ],
+    [
+      8837,
+      8837,
+      [
+        "  if(TENANT==='tuibile') src.modules_json=JSON.stringify(newSessionStallPhotoModules(src.modules_json,TENANT));"
+      ]
+    ],
+    [
+      12706,
+      12706,
+      [
+        "    case \"getStallDisplayPhoto\":",
+        "      return hGetStallDisplayPhoto(env,b);"
+      ]
+    ]
+  ]
+}

@@ -4760,6 +4760,9 @@ function registrationFormSettingsHtml(session) {
   const checkbox=(id,label,checked)=>'<label class="tight-check"><input type="checkbox" id="'+id+'" '+(checked?'checked ':'')+(active?'':'disabled ')+'> '+safe(label)+'</label>';
   return '<div class="report-card"><div class="report-title">報名表設定</div>'
     +'<label class="tight-check"><input type="checkbox" id="set_form_enabled" '+(active?'checked':'')+' onchange="toggleRegistrationFormSettings()"> 依本場欄位開關填寫</label>'
+    +'<label for="set_stall_photo">攤位陳列照</label><select id="set_stall_photo">'
+    +[['off','不收照片'],['optional','選填'],['required','所有攤商必填'],['review_categories','文創品牌、攤車及餐飲必填']].map(([key,label])=>'<option value="'+key+'" '+((sessionModules(session).stallDisplayPhoto||'off')===key?'selected':'')+'>'+safe(label)+'</option>').join('')
+    +'</select><div class="sub">只影響本場。可上傳一張照片或貼照片／相簿連結。</div>'
     +'<div class="sub">啟用後，開啟的欄位才會出現在前台並要求填寫。Email 與手機維持身分核對；關閉欄位不會刪除已保存的會員資料。未啟用時沿用原報名表。</div>'
     +'<div id="set_form_fields" class="form-grid" style="margin-top:12px">'
     +REGISTRATION_FORM_FIELDS.map(f=>checkbox('set_form_'+f.key,f.label,form?form.fields[f.key]:['name','brand'].includes(f.key))).join('')
@@ -4778,7 +4781,29 @@ function collectRegistrationFormSettings() {
 }
 function registrationAnswersHtml(reg) {
   const answers=registrationAnswers(reg);
-  return answers.length?'<div class="reg-custom-fields" style="line-height:1.7;margin:8px 0">'+answers.map(f=>'<div><b>'+safe(f.label)+'：</b>'+safe(f.value)+'</div>').join('')+'</div>':'';
+  return answers.length?'<div class="reg-custom-fields" style="line-height:1.7;margin:8px 0">'+answers.map(f=>{
+    if(f.key!=='stallDisplayPhoto'||f.kind!=='stall_display_photo_v1') return '<div><b>'+safe(f.label)+'：</b>'+safe(f.value)+'</div>';
+    const id=String(reg.id||reg.regId||'');
+    return '<div><b>攤位陳列照：</b>'+safe(f.value)+' '+(id?'<button type="button" class="btn secondary small" data-photo-reg="'+attr(id)+'" onclick="openStallDisplayPhoto(this)">查看照片</button>':'')+'</div>';
+  }).join('')+'</div>':'';
+}
+async function openStallDisplayPhoto(button){
+  button.disabled=true;
+  const box=document.createElement('div');box.style.marginTop='8px';
+  button.parentElement.querySelector('.stall-photo-review')?.remove();
+  box.className='stall-photo-review';box.setAttribute('role','status');box.textContent='載入照片…';
+  button.parentElement.appendChild(box);
+  try {
+    const data=await apiPost({action:'getStallDisplayPhoto',regId:button.dataset.photoReg});
+    box.replaceChildren();
+    if(data.imageUrl){
+      const img=document.createElement('img');img.alt='攤位陳列照';img.style.cssText='display:block;max-width:100%;max-height:70vh;object-fit:contain';
+      img.onerror=()=>{img.replaceWith(document.createTextNode('照片無法載入，請重新點選查看'));};img.src=data.imageUrl;box.appendChild(img);
+    }
+    if(data.link){const url=new URL(data.link);if(url.protocol==='https:'&&!url.username&&!url.password){const a=document.createElement('a');a.href=url.href;a.textContent='開啟攤商提供的照片／相簿';a.target='_blank';a.rel='noopener noreferrer';box.appendChild(a);}}
+    const close=document.createElement('button');close.type='button';close.className='btn secondary small';close.textContent='關閉';close.onclick=()=>box.remove();box.appendChild(close);
+  } catch(e){box.textContent=e.message||'照片載入失敗，請再試一次';}
+  finally{button.disabled=false;}
 }
 
 function sessionSettingsForm(s, agreementTemplates=[]){
@@ -4860,6 +4885,7 @@ async function saveSessionSettings(sid,btn){
     btn.textContent='儲存中…';
     const modules={...sessionModules(AdminState.registrationFormSession||sessionById(sid)),equipment:!!$('mod_equipment')?.checked,addons:!!$('mod_addons')?.checked,agreement:!!$('mod_agreement')?.checked,seats:!!$('mod_seats')?.checked,invoice:!!$('mod_invoice')?.checked};
     modules.registrationForm=collectRegistrationFormSettings();
+    if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
     const entry=($('set_entry')?.value||'市集報名').trim();
     const mappedType=entryTypeMap(entry);
     const agreementVersion = $('set_agreementVersion')?.value.trim() || '';

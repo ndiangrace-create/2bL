@@ -55,7 +55,19 @@ for (const file of frontendFiles) {
   }
 }
 const uniqueStorageUses = [...new Map(storageUses.map(item => [`${item.file}:${item.method}:${item.key}`, item])).values()];
-const disallowedStorage = uniqueStorageUses.filter(item => item.method !== "removeItem" && !allowedStorage.has(item.key));
+const groupBuyViewKey = "2bl_groupbuy_admin_view_v1";
+const groupBuyViewSource = sources["admin.html"];
+const groupBuyViewWrites = [...groupBuyViewSource.matchAll(/localStorage\.setItem\(\s*(GROUPBUY_ADMIN_VIEW_KEY|['"]2bl_groupbuy_admin_view_v1['"])\s*,[^\r\n]*/g)];
+const reviewedGroupBuyViewWrite =
+  "localStorage.setItem(GROUPBUY_ADMIN_VIEW_KEY,JSON.stringify({type:String(type||''),sid:String(sid||''),pid:String(pid||''),at:Date.now()}))}catch(e){}";
+const safeGroupBuyView =
+  literalConstants(groupBuyViewSource).get("GROUPBUY_ADMIN_VIEW_KEY") === groupBuyViewKey &&
+  groupBuyViewWrites.length === 1 && groupBuyViewWrites[0][0] === reviewedGroupBuyViewWrite;
+const disallowedStorage = uniqueStorageUses.filter(item =>
+  item.method !== "removeItem" &&
+  !allowedStorage.has(item.key) &&
+  !(item.file === "admin.html" && item.key === groupBuyViewKey && safeGroupBuyView)
+);
 
 const worker = sources["worker.js"];
 const tableCalls = [...worker.matchAll(/\bdb(?:Get|Insert|Update|Delete)\s*\(\s*env\s*,\s*['"]([a-z0-9_]+)['"]/g)].map(m => m[1]);
@@ -97,6 +109,7 @@ const report = {
   unknown_routines: unknownRoutines,
   local_storage: {
     allowed_keys: [...allowedStorage].sort(),
+    approved_specific_admin_navigation_cache: safeGroupBuyView ? groupBuyViewKey : null,
     observed: uniqueStorageUses,
     disallowed: disallowedStorage
   },

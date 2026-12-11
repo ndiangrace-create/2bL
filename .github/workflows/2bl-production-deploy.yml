@@ -12,14 +12,12 @@ on:
         required: true
         type: string
       expected_cloudflare_version:
-        description: 部署前報告中的 Cloudflare version ID
+        description: 已讀回驗證的 Cloudflare 正式 100% 版本 UUID
         required: true
         type: string
   push:
-    branches:
-      - main
-    paths:
-      - .automation/production-deploy-request.json
+    branches: [main]
+    paths: [.automation/production-deploy-request.json]
 
 permissions:
   contents: read
@@ -36,9 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: 2bl-production
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      ALLOW_WORKER_DIFF: "true"
+      CONFIRMATION_INPUT: ${{ inputs.confirmation }}
+      COMMIT_INPUT: ${{ inputs.expected_commit }}
+      VERSION_INPUT: ${{ inputs.expected_cloudflare_version }}
+      ALLOW_WORKER_DIFF: "false"
 
     steps:
       - name: 讀取 main 的指定版本
@@ -46,70 +45,89 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_commit || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: 驗證人工確認或一次性核准部署單
         shell: bash
         run: |
           set -euo pipefail
-          test "${GITHUB_REPOSITORY}" = "ndiangrace-create/2bL"
-          test "${GITHUB_REF}" = "refs/heads/main"
+          test "$GITHUB_REPOSITORY" = "ndiangrace-create/2bL"
+          test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
-          test "2bl-v7" != "tobeloved-api"
-
-          if test "${GITHUB_EVENT_NAME}" = "workflow_dispatch"; then
-            test "${{ inputs.confirmation }}" = "確認部署 2bl-v7"
-            test "$(git rev-parse HEAD)" = "${{ inputs.expected_commit }}"
-            printf 'EXPECTED_CLOUDFLARE_VERSION_ID=%s\n' \
-              "${{ inputs.expected_cloudflare_version }}" >> "${GITHUB_ENV}"
-          else
-            node <<'NODE'
-          const fs = require('node:fs');
-          const request = JSON.parse(fs.readFileSync('.automation/production-deploy-request.json', 'utf8'));
-          const parent = process.env.GITHUB_SHA && require('node:child_process')
-            .execFileSync('git', ['rev-parse', 'HEAD^'], {encoding: 'utf8'}).trim();
-          if (request.confirmation !== '確認部署 2bl-v7') throw new Error('部署確認文字不正確');
-          if (request.approved_source_commit !== parent) throw new Error('核准來源不是本次部署的前一版');
-          if (!/^[0-9a-f-]{36}$/.test(request.expected_cloudflare_version || '')) {
-            throw new Error('Cloudflare 版本格式不正確');
-          }
-          fs.appendFileSync(process.env.GITHUB_ENV,
-            `EXPECTED_CLOUDFLARE_VERSION_ID=${request.expected_cloudflare_version}\n`);
-          NODE
-            git diff --quiet HEAD^ HEAD -- admin.html index.html onsite.html worker.js supabase scripts
+          if test "$GITHUB_EVENT_NAME" = "push"; then
+            test "$(git diff --name-only HEAD^ HEAD)" = ".automation/production-deploy-request.json"
           fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          const git = x => require('node:child_process').execFileSync('git',['rev-parse',x],{encoding:'utf8'}).trim();
+          const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+          const req = manual ? {
+            confirmation: process.env.CONFIRMATION_INPUT,
+            approved_source_commit: process.env.COMMIT_INPUT,
+            expected_cloudflare_version: process.env.VERSION_INPUT
+          } : JSON.parse(fs.readFileSync('.automation/production-deploy-request.json','utf8'));
+          if (req.confirmation !== '確認部署 2bl-v7') throw Error('確認文字不正確');
+          const head = git('HEAD');
+          if (req.approved_source_commit !== git(manual ? 'HEAD' : 'HEAD^')) throw Error('不是已核准的提交');
+          if (!/^605e29d6-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(req.expected_cloudflare_version)) throw Error('缺少本次指定的完整正式版本 UUID');
+          fs.appendFileSync(process.env.GITHUB_ENV,[
+            'PROTECTED_DEPLOYMENT_APPROVAL=確認部署 2bl-v7',
+            'EXPECTED_COMMIT='+head,
+            'EXPECTED_CLOUDFLARE_VERSION_ID='+req.expected_cloudflare_version,
+            'OVERLAY_PRIVATE_DIR='+process.env.RUNNER_TEMP+'/2bl-overlay-'+process.env.GITHUB_RUN_ID+'-'+process.env.GITHUB_RUN_ATTEMPT,
+            ''
+          ].join('\n'));
+          NODE
 
-      - name: 語法與資料契約嚴格檢查
+      - name: 私下驗證現行正式程式並建立候選
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          node --check worker.js
-          node --check scripts/cloudflare-readonly-audit.mjs
-          node --check scripts/cloudflare-deployment-guard.mjs
-          node --check scripts/verify-data-contract.mjs
-          node scripts/verify-data-contract.mjs --strict
-
-      - name: 部署前唯讀核對 Cloudflare
-        run: |
-          node scripts/cloudflare-readonly-audit.mjs
+          node --check scripts/cloudflare-overlay-rollout.mjs
+          node scripts/cloudflare-overlay-rollout.mjs prepare
+          EXPECTED_WORKER_SOURCE_PATH="$OVERLAY_PRIVATE_DIR/current.mjs" node scripts/cloudflare-readonly-audit.mjs
           node scripts/cloudflare-deployment-guard.mjs pre
 
-      - name: 固定 Wrangler 版本並只做 dry-run
+      - name: 嚴格驗證候選資料契約
+        shell: bash
         run: |
-          npx --yes wrangler@4.102.0 --version
-          npx --yes wrangler@4.102.0 deploy --config wrangler.jsonc --dry-run --strict --outdir .automation/wrangler-dry-run
+          set -euo pipefail
+          mkdir -p -- "$OVERLAY_PRIVATE_DIR/contract/.automation"
+          cp -- index.html admin.html onsite.html social.html "$OVERLAY_PRIVATE_DIR/contract/"
+          cp -r -- supabase "$OVERLAY_PRIVATE_DIR/contract/"
+          cp -- .automation/supabase-schema-audit.json "$OVERLAY_PRIVATE_DIR/contract/.automation/"
+          cp -- "$OVERLAY_PRIVATE_DIR/patched.mjs" "$OVERLAY_PRIVATE_DIR/contract/worker.js"
+          rc=0
+          DATA_CONTRACT_ROOT="$OVERLAY_PRIVATE_DIR/contract" node scripts/verify-data-contract.mjs --strict || rc=$?
+          if test -f "$OVERLAY_PRIVATE_DIR/contract/.automation/data-contract-report.json"; then
+            cp -- "$OVERLAY_PRIVATE_DIR/contract/.automation/data-contract-report.json" .automation/
+          fi
+          test "$rc" -eq 0
 
-      - name: 部署既有 Worker（保留 Vars／Secrets 與核准路由）
-        run: |
-          npx --yes wrangler@4.102.0 deploy --config wrangler.jsonc --keep-vars \
-            --message "GitHub ${GITHUB_SHA}; approved manual production deployment"
-
-      - name: 部署後核對來源與受保護設定
+      - name: 上傳並比對候選版本，再切換同一個 Worker 的流量
         env:
-          ALLOW_WORKER_DIFF: "false"
-          EXPECTED_WORKER_SOURCE_PATH: ".automation/wrangler-dry-run/worker.js"
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/cloudflare-overlay-rollout.mjs activate
+
+      - name: 部署後核對程式和路由等受保護設定
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          node scripts/cloudflare-readonly-audit.mjs
+          EXPECTED_WORKER_SOURCE_PATH="$OVERLAY_PRIVATE_DIR/patched.mjs" node scripts/cloudflare-readonly-audit.mjs
           node scripts/cloudflare-deployment-guard.mjs post
 
-      - name: 保存部署證據
+      - name: 清除只供 runner 讀取的完整程式
+        if: always()
+        shell: bash
+        run: |
+          case "${OVERLAY_PRIVATE_DIR:-}" in
+            "$RUNNER_TEMP"/2bl-overlay-*) rm -rf -- "$OVERLAY_PRIVATE_DIR" ;;
+          esac
+
+      - name: 保存僅含公開設定摘要及驗證結果
         if: always()
         uses: actions/upload-artifact@v4
         with:

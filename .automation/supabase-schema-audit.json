@@ -40,6 +40,10 @@
       "finance_item_audit",
       "finance_items",
       "finance_share_links",
+      "groupbuy_managers",
+      "groupbuy_promoter_permissions",
+      "groupbuy_session_owners",
+      "groupbuy_settings",
       "invoices",
       "member_credit_ledger",
       "member_invoice_profiles",
@@ -67,6 +71,17 @@
       "seat_maps",
       "seat_operation_logs",
       "session_bundles",
+      "session_manager_applications",
+      "session_order_items",
+      "session_order_payment_events",
+      "session_orders",
+      "session_product_images",
+      "session_products",
+      "session_promoter_ledger",
+      "session_promoter_payout_profiles",
+      "session_promoter_payout_requests",
+      "session_promoters",
+      "session_referral_visits",
       "session_visual_assets",
       "sessions",
       "short_links",
@@ -84,6 +99,7 @@
       "adjust_member_credit_atomic",
       "apply_member_credit_atomic",
       "claim_session_slot",
+      "commit_market_registration",
       "complete_deposit_refund_atomic",
       "complete_partial_day_refund_atomic",
       "complete_registration_refund_atomic",
@@ -248,5 +264,47 @@
   "security_findings": [
     "57 個 public 資料表啟用 RLS 且沒有 policy；目前瀏覽器不直連 Supabase，正式存取只由 Worker 的 service_role 執行，因此維持封閉狀態並持續監控。",
     "五個 SECURITY DEFINER RPC 已撤銷 public、anon、authenticated 的 EXECUTE，只保留 service_role；search_path 已固定為 public。"
+  ],
+  "verified_inventory_addenda": [
+    {
+      "verified_on": "2026-12-11",
+      "mode": "authorized_production_dashboard_read_only",
+      "project_id": "douhmxipedgpfbvfynbq",
+      "scope": "Worker dependencies and proposed private-photo bucket only; counts above are historical census, not a new total.",
+      "tables_present": [
+        "groupbuy_managers",
+        "groupbuy_promoter_permissions",
+        "groupbuy_session_owners",
+        "groupbuy_settings",
+        "session_manager_applications",
+        "session_order_items",
+        "session_order_payment_events",
+        "session_orders",
+        "session_product_images",
+        "session_products",
+        "session_promoter_ledger",
+        "session_promoter_payout_profiles",
+        "session_promoter_payout_requests",
+        "session_promoters",
+        "session_referral_visits"
+      ],
+      "confirmed_table_count": 15,
+      "all_listed_tables_rls_enabled": true,
+      "routines": [
+        {
+          "signature": "commit_market_registration(text,jsonb,jsonb,text,text)",
+          "execute": {
+            "anon": false,
+            "authenticated": false,
+            "service_role": true
+          }
+        }
+      ],
+      "storage": {
+        "photo_bucket_existed_at_audit": false,
+        "storage_objects_policy_count": 0
+      },
+      "production_writes": false
+    }
   ]
 }
