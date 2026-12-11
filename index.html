@@ -4841,6 +4841,7 @@ function renderDynFormFull(s, isNew=false){
       })
       .catch(()=>{}); // 查詢失敗不影響報名表
   }
+  if(s.earlyBirdSupported)html+='<div id="earlyBirdHint" class="form-card-new" role="status" style="display:none"></div>';
   // ── 多日選擇（如有）──
   if(dates.length>1){
     html+=`<div class="form-card-new"><div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-blue)">+</span>${hasRangeDates?'選擇參加日期／整檔區段':'選擇參加日期'}</div>`;
@@ -5841,6 +5842,27 @@ function adjEquip(k,delta){
   updateFee();
 }
 
+
+const earlyBirdClocks=new WeakMap();
+let earlyBirdFeeTimer=0;
+function frontEarlyBirdTime(s) {
+  const base=Number(s.registrationPricingNow);
+  if(!Number.isFinite(base)||base<=0)return Date.now();
+  if(!earlyBirdClocks.has(s))earlyBirdClocks.set(s,performance.now());
+  return base+Math.max(0,performance.now()-earlyBirdClocks.get(s));
+}
+function frontEarlyBirdBreakdown(s,dates,stalls,regular){
+  const p=s.registrationEarlyBird;
+  if(!p||ST.bundleAddon)return {fee:regular,discount:false,stage:''};
+  const now=new Date(frontEarlyBirdTime(s)+28800000).toISOString().slice(0,10);
+  const stage=now<p.startDate?'upcoming':now>p.endDate?'ended':'active';
+  const picked=dates.length<=1?dates:dates.filter((_,i)=>document.getElementById('dp_'+i)?.checked);
+  const single=picked.filter(d=>!frontSessionDateIsRange(d)).length;
+  const ranges=picked.filter(frontSessionDateIsRange).reduce((n,d)=>n+(Number(d.fee)||0),0);
+  const fee=stage==='active'&&single?Math.min(regular,(ranges+p.dailyFee*single)*stalls):regular;
+  return {fee,discount:fee<regular,stage};
+}
+
 function updateFee(){
   const s=ST.currentSession; if(!s)return;
   ensureIncludedEquipQty();
@@ -5900,6 +5922,22 @@ function updateFee(){
     fee=(Number(dates[0].fee)>0 ? Number(dates[0].fee) : Number(s.fee)||0)*stalls;
   } else {
     fee=(Number(s.fee)||0)*stalls;
+  }
+  const early=frontEarlyBirdBreakdown(s,dates,stalls,fee);
+  fee=early.fee;
+  if(early.discount&&$('fullPkgHint'))$('fullPkgHint').style.display='none';
+  ST.earlyBirdShownFee=s.earlyBirdSupported&&s.registrationEarlyBird&&!ST.bundleAddon?{id:s.id,fee}:null;
+  const earlyHint=$('earlyBirdHint'),p=s.registrationEarlyBird;
+  if(earlyHint){
+    earlyHint.style.display=p&&early.stage&&early.stage!=='ended'?'':'none';
+    earlyHint.textContent=!p?'':early.discount?'已套用早鳥優惠｜NT$'+Number(p.dailyFee).toLocaleString()+'／攤／日｜至 '+p.endDate:
+      '早鳥優惠｜'+p.startDate+' 至 '+p.endDate+'｜NT$'+Number(p.dailyFee).toLocaleString()+'／攤／日（保留較低價格）';
+  }
+  clearTimeout(earlyBirdFeeTimer);
+  if(p&&early.stage&&early.stage!=='ended'&&earlyHint) {
+    const boundary=Date.parse((early.stage==='upcoming'?p.startDate:p.endDate)+(early.stage==='upcoming'?'T00:00:00+08:00':'T23:59:59.999+08:00'))+(early.stage==='active'?1:0);
+    const delay=Math.max(50,boundary-frontEarlyBirdTime(s)+25);
+    earlyBirdFeeTimer=setTimeout(()=>{if(ST.currentSession===s&&$('earlyBirdHint')?.getClientRects().length)updateFee()},Math.min(delay,2147483647));
   }
   let equipTotal=0;
   Object.entries(s.equip||{}).forEach(([k,v])=>{
@@ -6196,6 +6234,7 @@ async function submitReg(ev){
       delete body.photo; delete body.sellCat; delete body.sellLink;
     }
     if(ST.bundleAddon){ body.action='registerBundle'; body.bundleId=ST.bundleAddon; }
+    else if(ST.earlyBirdShownFee?.id===s.id)body.earlyBirdShownFee=ST.earlyBirdShownFee.fee;
     // 送出前最後防線：同一場次已有有效報名就擋下，避免卡住兩個名額
     try{
       const _ph2=String(phone||(ST.member&&ST.member.phone)||memberSafePhone()||'').trim();
@@ -6220,6 +6259,14 @@ async function submitReg(ev){
     }
     let res=await apiPost(body);
     if(!res){ toast('❌ 後端沒有回傳資料',8000); showFormError('後端沒有回傳資料，請稍後到我的紀錄確認是否已建立報名。'); restoreBtn(); return false; }
+    if(res.code==='STALL_PRICE_CHANGED'&&ST.currentSession?.id===s.id){
+      s.registrationEarlyBird=res.promo||null;
+      s.registrationPricingNow=res.pricingNow;
+      earlyBirdClocks.delete(s);
+      updateFee();
+      showFormError('攤位費已更新為 NT$'+Number(res.fee).toLocaleString()+'，請確認後再送出。');
+      restoreBtn();return false;
+    }
     if(res.error && isAmbiguousRegisterTransportError(res.error)){
       const committed=await recoverCommittedRegistration(s.id,email,phone);
       if(committed){
