@@ -1,128 +1,221 @@
 {
   "schema": 1,
   "target": "2bl-v7",
-  "baselineSha256": "f6791dd28c98036130697c78ec60457c8631d6824a0949266bbbae7ee29cadff",
-  "outputSha256": "1ea4e72600defe71c217fb1c32e26ba0f3bfbf1d936cfbf898002d856e3a92a8",
+  "baselineSha256": "1ea4e72600defe71c217fb1c32e26ba0f3bfbf1d936cfbf898002d856e3a92a8",
+  "outputSha256": "373070842f477c7b65385aca178c93c1dd620484c249d9a0e6aba2eece56337c",
   "edits": [
     [
-      1660,
-      1660,
+      1462,
+      1462,
       [
-        "    ...(s.tenant_id===\"tuibile\"?{earlyBirdSupported:true,registrationEarlyBird:registrationEarlyBird(s),registrationPricingNow:Date.now()}:{}),"
+        "  const marker=safeJson(row.perms_json,{})?.single_session_coordinator;",
+        "  if(marker){",
+        "    const sid=typeof marker==='string'?marker.trim():'';",
+        "    if(role!=='onsite_staff'||row.scope_type!=='session'||String(row.limit_sessions||'')!==sid||!sid)return null;",
+        "    const sessions=await getSessionRow(env,sid,tid).catch(()=>null);",
+        "    if(!sessions||String(sessions.id)!==sid)return null;",
+        "    return {email:who,tenantId:tid,role:'session_coordinator',scopeType:'session',scopeEventId:'',allowedSessionIds:[sid],capabilities:{},staffId:row.id||'',displayName:row.name||who};",
+        "  }"
       ]
     ],
     [
-      1901,
-      1901,
+      1526,
+      1526,
       [
-        "",
-        "function earlyBirdDateKey(value) {",
-        "  if(typeof value!=='string'||!/^20\\d\\d-\\d\\d-\\d\\d$/.test(value))return false;",
-        "  const ms=Date.parse(value+'T00:00:00Z');",
-        "  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value;",
+        "const SC_CHECKIN=Symbol(\"session-coordinator-checkin\");"
+      ]
+    ],
+    [
+      1529,
+      1529,
+      [
+        "  if(auth.role==='session_coordinator')return false;"
+      ]
+    ],
+    [
+      1623,
+      1623,
+      [
+        "  if(auth.role==='session_coordinator'&&action!=='adminLogout')return {error:'只能使用指定場次協作功能'};"
+      ]
+    ],
+    [
+      6205,
+      6206,
+      [
+        "    if (!(b[SC_CHECKIN]===String(reg.session_id)&&['checkin','undoCheckin'].includes(mode))&&!await verifyStaff(env, b.email, b.token, TENANT, \"checkin\", reg.session_id)) return jsonErr(\"\\u7121\\u6B0A\\u9650\");"
+      ]
+    ],
+    [
+      9033,
+      9034,
+      [
+        "async function applyReviewStatusChange(env, TENANT, reg, nextStatus, adminNote, singleSessionId) {"
+      ]
+    ],
+    [
+      9040,
+      9041,
+      [
+        "      const snap = await ensurePaymentSnapshotForReg(env, TENANT, reg, sessionRow, singleSessionId ? { noWrite: true } : { forceWrite: true });"
+      ]
+    ],
+    [
+      9044,
+      9045,
+      [
+        "  const updateFilter=`id=eq.${encodeURIComponent(reg.id)}&tenant_id=eq.${encodeURIComponent(TENANT)}`;",
+        "  if(singleSessionId){",
+        "    const strict=updateFilter+'&session_id=eq.'+encodeURIComponent(singleSessionId)+['review_status','payment_status','payment_group_id','bundle_group_id','transfer_status','checkin_status'].map(key=>'&'+key+(reg[key]==null?'=is.null':'=eq.'+encodeURIComponent(String(reg[key])))).join('');",
+        "    if((await dbUpdateReturning(env,\"registrations\",strict,upd)).length!==1)throw new Error('報名狀態剛有變動，請重新載入名單後再操作');",
+        "  }else await dbUpdate(env,\"registrations\",updateFilter,upd);"
+      ]
+    ],
+    [
+      9484,
+      9484,
+      [
+        "async function isMarkedCoordinator(env,tid,target){",
+        " const email=String(target||'').trim().toLowerCase();if(!email)return false;",
+        " const rows=await dbGet(env,'staff','tenant_id=eq.'+tid+'&email=eq.'+encodeURIComponent(email)+'&select=perms_json');",
+        " return rows.some(r=>!!safeJson(r.perms_json,{})?.single_session_coordinator);",
         "}",
-        "function checkedEarlyBird(value) {",
-        "  if(value===null)return null;",
-        "  if(!value||typeof value!=='object'||!earlyBirdDateKey(value.startDate)||!earlyBirdDateKey(value.endDate)||value.endDate<value.startDate||",
-        "      !Number.isSafeInteger(value.dailyFee)||value.dailyFee<0||value.dailyFee>999999)return false;",
-        "  return {startDate:value.startDate,endDate:value.endDate,dailyFee:value.dailyFee};",
+        "async function hManageSessionCoordinator(env,action,b){",
+        " const tid=b._tenantId;",
+        " if(!await verifyPlatformSuperAdmin(env,b.email,b.token,tid))return jsonErr('僅平台總管可管理指定場次協作者',403);",
+        " const email=String(b.targetEmail||'').trim().toLowerCase(),sid=String(b.sessionId||'').trim(),name=String(b.targetName||'').trim().slice(0,100);",
+        " if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||email.length>254)return jsonErr('請輸入協作者的 Google 信箱');",
+        " if(action==='sessionCoordinatorSetActive'){",
+        "  if(!await isMarkedCoordinator(env,tid,email)||typeof b.active!=='boolean')return jsonErr('找不到指定場次協作者');",
+        "  await dbUpdate(env,'staff','tenant_id=eq.'+tid+'&email=eq.'+encodeURIComponent(email),{active:b.active,is_active:b.active,updated_at:nowIso()});",
+        "  return jsonOk({success:true});",
+        " }",
+        " if(!sid)return jsonErr('請指定一個場次');",
+        " const session=await getSessionRow(env,sid,tid);",
+        " if(!session||String(session.id)!==sid)return jsonErr('指定場次不存在');",
+        " const existing=await dbGet(env,'staff','tenant_id=eq.'+tid+'&email=eq.'+encodeURIComponent(email)+'&select=id');",
+        " if(existing.length)return jsonErr('此帳號已有管理身分，未變更既有權限');",
+        " await dbInsert(env,'staff',{id:crypto.randomUUID(),tenant_id:tid,email,name,role:'onsite_staff',normalized_role:'onsite_staff',role_id:'onsite_staff',scope_type:'session',limit_sessions:sid,scope_event_id:'',perms_json:JSON.stringify({single_session_coordinator:sid}),active:true,is_active:true});",
+        " return jsonOk({success:true,sessionId:sid});",
         "}",
-        "function registrationEarlyBird(session) {",
-        "  if(session?.tenant_id!=='tuibile')return null;",
-        "  return checkedEarlyBird(safeJson(session.modules_json,{})?.registrationEarlyBird)||null;",
-        "}",
-        "function earlyBirdWindow(promo,ms) {",
-        "  const taipeiDate=new Date(ms+28800000).toISOString().slice(0,10);",
-        "  return taipeiDate>=promo.startDate&&taipeiDate<=promo.endDate;",
-        "}",
-        "function registrationEarlyBirdPrice(ses,selectedDates,stallCount,ms) {",
-        "  const regular=calcFee(ses,selectedDates,stallCount);",
-        "  const promo=registrationEarlyBird(ses);",
-        "  if(!promo||!earlyBirdWindow(promo,ms))return {fee:regular,applicable:false};",
-        "  const dates=safeJson(ses.dates_json,[]),stalls=Math.max(parseInt(stallCount)||1,1);",
-        "  const picked=dates.length<=1?dates:[...new Set(selectedDates)].map(sd=>sessionDateEntryBySelection(dates,sd)).filter(Boolean);",
-        "  const singleCount=picked.filter(entry=>!sessionDateIsRangeEntry(entry)).length;",
-        "  if(!singleCount)return {fee:regular,applicable:false};",
-        "  const ranges=picked.filter(sessionDateIsRangeEntry).reduce((sum,d)=>sum+safeNum(d.fee),0);",
-        "  return {fee:Math.min(regular,(ranges+promo.dailyFee*singleCount)*stalls),applicable:true};",
-        "}",
-        "function earlyBirdUpdateModules(current, incoming, tenant) {",
-        "  const out={...safeJson(current,{}),...(incoming||{})};",
-        "  if(tenant==='tuibile'&&Object.hasOwn(incoming||{},'registrationEarlyBird')){",
-        "    const promo=checkedEarlyBird(incoming.registrationEarlyBird);",
-        "    if(promo===false)throw Error('請確認早鳥起訖日期與每攤每日金額（0～999999 元）。');",
-        "    if(promo===null)delete out.registrationEarlyBird;",
-        "    else out.registrationEarlyBird=promo;",
-        "  }",
-        "  return out;",
-        "}",
-        ""
+        "async function hSessionCoordinator(env,action,b){",
+        " const tid=b._tenantId,auth=await loadFreshAdminAuthorization(env,b.email,b.token,tid);",
+        " const sid=auth?.role==='session_coordinator'&&auth.allowedSessionIds?.length===1?auth.allowedSessionIds[0]:'';",
+        " if(!sid||(b.sessionId&&String(b.sessionId)!==sid))return jsonErr('只能管理指定場次',403);",
+        " const sf='tenant_id=eq.'+tid+'&session_id=eq.'+encodeURIComponent(sid);",
+        " if(action==='sessionCoordinatorRoster'){",
+        "  const [session,regs,days]=await Promise.all([getSessionRow(env,sid,tid),dbGet(env,'registrations',sf+'&select=id,name,brand_name,sell_category,sell_items,review_status,selected_dates_json,payment_group_id,bundle_group_id'),dbGet(env,'registration_day_ops',sf+'&select=registration_id,activity_date,checkin_status')]);",
+        "  if(!session)return jsonErr('找不到指定場次',404);",
+        "  const ops=new Map(days.map(r=>[r.registration_id+'|'+r.activity_date,r.checkin_status]));",
+        "  return jsonOk({session:{id:sid,name:session.name||session.title||'',location:session.location||'',checkinEnabled:registrationCheckinEnabled(session)},rows:regs.map(r=>({id:r.id,name:r.name||'',brand:r.brand_name||'',category:r.sell_category||'',products:r.sell_items||'',status:r.review_status||'',grouped:!!(r.payment_group_id||r.bundle_group_id),days:_registrationDates(r).map(date=>({date,status:ops.get(r.id+'|'+date)||''}))}))});",
+        " }",
+        " const regId=String(b.regId||'').trim();if(!regId)return jsonErr('請指定報名');",
+        " const [reg]=await dbGet(env,'registrations',sf+'&id=eq.'+encodeURIComponent(regId)+'&select=*');",
+        " if(!reg||String(reg.session_id)!==sid)return jsonErr('找不到指定場次內的報名',403);",
+        " if(action==='sessionCoordinatorCheckin'){",
+        "  const mode=String(b.mode||'');if(!['checkin','undoCheckin'].includes(mode))return jsonErr('僅可報到或取消報到',403);",
+        "  if(String(reg.review_status||'')!=='已錄取')return jsonErr('只有錄取的攤商可以報到',403);",
+        "  return hOnsiteMark(env,{_tenantId:tid,email:auth.email,token:b.token,regId,mode,activityDate:b.activityDate,[SC_CHECKIN]:sid});",
+        " }",
+        " const status=String(b.status||'');",
+        " if(!['已錄取','不錄取'].includes(status))return jsonErr('不支援的審核操作',403);",
+        " if(reg.payment_group_id||reg.bundle_group_id)return jsonErr('合併報名請由平台總管審核',403);",
+        " if(!['待審核','待審','待審核中','審核中','報名成功'].includes(String(reg.review_status||''))||isPaidStatus(reg.payment_status)||/已報到|已退款|退費|退款/.test(String(reg.checkin_status||'')+String(reg.transfer_status||'')))return jsonErr('只可審核未付款的待審核報名',403);",
+        " await applyReviewStatusChange(env,tid,reg,status,undefined,sid);",
+        " await sendStatusEmail(env,status,reg);",
+        " return jsonOk({success:true,status});",
+        "}"
       ]
     ],
     [
-      6762,
-      6763,
+      9487,
+      9487,
       [
-        "async function prepareRegistration(env, b, pricingReceivedAt=Date.now()) {"
+        "  if(b.perms&&Object.prototype.hasOwnProperty.call(b.perms,'single_session_coordinator'))return jsonErr('請使用單場管理入口',403);"
       ]
     ],
     [
-      6850,
-      6851,
+      9531,
+      9531,
       [
-        "  const pricing = b.bundleGroupId ? {fee:Number(b.bundleFee)||0,applicable:false} : registrationEarlyBirdPrice(ses,selectedDates,stallCount,pricingReceivedAt);",
-        "  if(!b.bundleGroupId && (pricing.applicable||b.earlyBirdShownFee!==undefined) &&",
-        "     (!Number.isSafeInteger(b.earlyBirdShownFee)||b.earlyBirdShownFee!==pricing.fee)){",
-        "    return {error:'攤位費已更新，請確認最新金額後再送出。',code:'STALL_PRICE_CHANGED',fee:pricing.fee,session:ses};",
-        "  }",
-        "  const fee=pricing.fee;"
+        "  if(await isMarkedCoordinator(env,TENANT,b.targetEmail||b.target_email))return jsonErr('指定場次協作者請使用單場管理入口',403);"
       ]
     ],
     [
-      7112,
-      7113,
+      9542,
+      9548,
       [
-        "  const pricingReceivedAt=Date.now();",
-        "  b={...b,bundleGroupId:'',bundleId:'',bundleFee:undefined};",
-        "  const prep = await prepareRegistration(env, b, pricingReceivedAt);",
-        "  if(prep.code==='STALL_PRICE_CHANGED')return jsonOk({error:prep.error,code:prep.code,fee:prep.fee,pricingNow:Date.now(),promo:registrationEarlyBird(prep.session)});"
+        "  const tenant = b?._tenantId;",
+        "  if (!await verifyPlatformSuperAdmin(env, b.email, b.token, tenant)) return jsonErr(\"只有平台總管可以移除管理員\");",
+        "  const target=String(b.targetEmail||\"\").trim().toLowerCase();",
+        "  if(!target || target===String(b.email||\"\").trim().toLowerCase()) return jsonErr(\"不能移除目前登入的帳號\");",
+        "  const match=`tenant_id=eq.${encodeURIComponent(tenant)}&email=eq.${encodeURIComponent(target)}`;",
+        "  const rows=await dbGet(env,\"staff\",match+\"&select=id,email,role,normalized_role\");",
+        "  if(rows.length!==1) return jsonErr(\"找不到唯一的管理權限，未移除\");",
+        "  const staff=rows[0];",
+        "  const editable=[\"organizer_admin\",\"session_admin\",\"finance_admin\",\"onsite_staff\"];",
+        "  if(!editable.includes(staff.normalized_role||staff.role)||!editable.includes(staff.role)) return jsonErr(\"此管理帳號受到保護\");",
+        "  const platform=await dbGet(env,\"platform_staff\",`email=eq.${encodeURIComponent(target)}&select=id`);",
+        "  if(platform.length) return jsonErr(\"不能移除平台管理帳號\");",
+        "  const exact=match+`&id=eq.${encodeURIComponent(staff.id)}&role=eq.${encodeURIComponent(staff.role)}`+(staff.normalized_role?`&normalized_role=eq.${encodeURIComponent(staff.normalized_role)}`:\"&normalized_role=is.null\");",
+        "  const disabled=await dbUpdateReturning(env,\"staff\",exact,{active:false,is_active:false,updated_at:nowIso()});",
+        "  if(disabled.length!==1) return jsonErr(\"權限已變更，請重新載入後再試\");",
+        "  await dbDelete(env,\"staff_session_permissions\",`tenant_id=eq.${encodeURIComponent(tenant)}&staff_email=eq.${encodeURIComponent(target)}`);",
+        "  await dbDelete(env,\"staff\",exact+\"&is_active=eq.false\");",
+        "  const remaining=await dbGet(env,\"staff\",match+\"&select=id\");",
+        "  if(remaining.length) return jsonErr(\"仍有管理紀錄，請重新載入確認\");",
+        "  return jsonOk({success:true});"
       ]
     ],
     [
-      8783,
-      8783,
+      9553,
+      9553,
       [
-        "  let createdModules;",
-        "  try{createdModules=earlyBirdUpdateModules(newSessionStallPhotoModules(b.modules,TENANT),Object.hasOwn(b.modules||{},\"registrationEarlyBird\")?{registrationEarlyBird:b.modules.registrationEarlyBird}:undefined,TENANT)}catch(e){return jsonErr(e.message)}"
+        "  if(b.perms&&Object.prototype.hasOwnProperty.call(b.perms,'single_session_coordinator'))return jsonErr('請使用單場管理入口',403);",
+        "  if(await isMarkedCoordinator(env,TENANT,b.targetEmail||b.target_email))return jsonErr('指定場次協作者請使用單場管理入口',403);"
       ]
     ],
     [
-      8804,
-      8805,
+      9560,
+      9560,
       [
-        "    modules_json: JSON.stringify(createdModules),"
+        "  if(await isMarkedCoordinator(env,TENANT,b.targetEmail||b.target_email))return jsonErr('指定場次協作者請使用單場管理入口',403);"
       ]
     ],
     [
-      8877,
-      8877,
+      9946,
+      9947,
       [
-        "  let updatedModules;",
-        "  try {updatedModules=earlyBirdUpdateModules(currentSession.modules_json,b.modules,TENANT)} catch(e){return jsonErr(e.message)}"
+        "  const canWrite = !opts.noWrite && (opts.forceWrite || !_isPaymentStarted(reg));"
       ]
     ],
     [
-      8895,
-      8896,
+      10309,
+      10309,
       [
-        "    modules_json: JSON.stringify(updatedModules),"
+        "  if(await isMarkedCoordinator(env,TENANT,b.targetEmail||b.target_email))return jsonErr('指定場次協作者請使用單場管理入口',403);"
       ]
     ],
     [
-      8967,
-      8968,
+      12672,
+      12672,
       [
-        "  if(TENANT==='tuibile'){const mods=newSessionStallPhotoModules(src.modules_json,TENANT);delete mods.registrationEarlyBird;src.modules_json=JSON.stringify(mods)}"
+        "  if(action==='sessionCoordinatorRoster')return hSessionCoordinator(env,action,p);"
+      ]
+    ],
+    [
+      12859,
+      12859,
+      [
+        "  if(action==='sessionCoordinatorCreate'||action==='sessionCoordinatorSetActive')return hManageSessionCoordinator(env,action,b);",
+        "  if(action==='sessionCoordinatorReview'||action==='sessionCoordinatorCheckin')return hSessionCoordinator(env,action,b);"
+      ]
+    ],
+    [
+      13335,
+      13336,
+      [
+        " else {const j=await baseJson(env,ctx,'adminMe',{email:p.email||'',token:p.token||p.admin_token||'',tenant:TENANT});if(j.error)throw new Error(j.error);if(String(j.normalized_role||j.role)==='session_coordinator')throw new Error('指定場次協作者不能使用團購管理');if(String(j.normalized_role||j.role)==='platform_super_admin'){const a={...j,role:'platform_super_admin',normalized_role:'platform_super_admin',isPlatform:true,isGroupManager:true,allowedSessionIds:null,capabilities:Object.fromEntries(GROUP_CAPABILITIES.map(k=>[k,true]))};GROUP_REQUEST_ACTORS.set(p,a);return a;}const ms=await dbGet(env,'members',`tenant_id=eq.${TENANT}&email=ilike.${encodeURIComponent(String(j.email||'').trim())}&select=member_id,email,name`);if(ms.length!==1)throw new Error('找不到唯一的正式會員');m=ms[0];staff=j;}"
       ]
     ]
   ]
