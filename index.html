@@ -4340,6 +4340,97 @@ function registrationFormSettings(session) {
   for(const field of REGISTRATION_FORM_FIELDS) fields[field.key]=raw.fields?.[field.key]===true;
   return {enabled:raw.enabled===true,fields,onsiteCheckin:raw.onsiteCheckin!==false};
 }
+const STALL_PHOTO_TYPES = [['design','文創品牌'],['cart','攤車'],['food','餐飲'],['other','一般家庭二手／其他']];
+let stallPhotoDraft = {};
+function stallPhotoMode(session) {
+  const mode=registrationFormJson(session?.modules ?? session?.modules_json,{})?.stallDisplayPhoto;
+  return ['optional','required','review_categories'].includes(mode)?mode:'off';
+}
+function stallPhotoModesForSubmission(session) {
+  const bundle=(ST.bundles||[]).find(item=>String(item.id)===String(ST.bundleAddon||''));
+  return [stallPhotoMode(session),...(bundle?.sessions||[]).filter(item=>String(item.id)!==String(session?.id)).map(item=>item.stallDisplayPhotoMode||'off')];
+}
+function stallPhotoDisplayMode(session) {
+  const modes=stallPhotoModesForSubmission(session);
+  if(modes.includes('required')&&modes.includes('review_categories')) return 'required_review';
+  if(modes.includes('required')) return 'required';
+  if(modes.includes('review_categories')) return 'review_categories';
+  if(modes.includes('optional')) return 'optional';
+  return 'off';
+}
+function stallPhotoNeedsType(mode){return mode==='review_categories'||mode==='required_review';}
+function stallPhotoPolicyText(mode) {
+  if(mode==='required_review') return '套組須提供陳列照及攤位類型。';
+  if(mode==='review_categories') return '文創品牌、攤車及餐飲必須提供。';
+  if(mode==='required') return '本次報名必須提供。';
+  return '本次報名選填。';
+}
+function updateStallPhotoPolicy(session){
+  if(!$('stallPhotoSection'))return;
+  const mode=stallPhotoDisplayMode(session);
+  $('stallPhotoSection').hidden=mode==='off';
+  $('stallPhotoTypeWrap').hidden=!stallPhotoNeedsType(mode);
+  $('stallPhotoPolicy').textContent=stallPhotoPolicyText(mode);
+}
+function stallPhotoDraftFor(session) {
+  const key=JSON.stringify([String(session?.id||''),String(ST.memberEmail||'').trim().toLowerCase()]);
+  if(stallPhotoDraft.key!==key) stallPhotoDraft={key,type:'',link:'',file:null};
+  return stallPhotoDraft;
+}
+function stallPhotoFormHtml(session) {
+  const mode=stallPhotoDisplayMode(session);
+  const hasBundleOption=(ST.bundles||[]).some(b=>(b.sessions||[]).some(x=>String(x.id)===String(session?.id))&&(b.sessions||[]).some(x=>['optional','required','review_categories'].includes(x.stallDisplayPhotoMode)));
+  if(mode==='off'&&!hasBundleOption) return '';
+  const draft=stallPhotoDraftFor(session);
+  return `<section id="stallPhotoSection" class="form-card-new" aria-labelledby="stallPhotoHeading" ${mode==='off'?'hidden':''}>
+  <div id="stallPhotoHeading" class="form-card-title-new">攤位陳列照</div>
+  <div id="stallPhotoTypeWrap" ${stallPhotoNeedsType(mode)?'':'hidden'}><label for="stallPhotoType">攤位類型（必選）</label>
+  <select id="stallPhotoType"><option value="">請選擇</option>${STALL_PHOTO_TYPES.map(([key,label])=>`<option value="${key}" ${draft.type===key?'selected':''}>${label}</option>`).join('')}</select></div>
+  <p><span id="stallPhotoPolicy">${stallPhotoPolicyText(mode)}</span> 上傳一張照片，或貼可開啟的 HTTPS 照片／相簿連結。</p>
+  <label for="stallPhotoUpload">從手機上傳照片</label>
+  <input style="display:block;max-width:100%" id="stallPhotoUpload" type="file" accept="image/jpeg,image/png,image/webp,.heic,.heif">
+  <p id="stallPhotoFileStatus" role="status">${draft.file?escHtml(draft.file.name):''}</p>
+  <button type="button" class="btn" id="stallPhotoRemove" ${draft.file?'':'hidden'}>移除照片</button>
+  <label for="stallPhotoLink">或貼照片連結</label>
+  <input id="stallPhotoLink" style="display:block;width:100%;font-size:16px" type="url" placeholder="https://" maxlength="1000" value="${escHtml(draft.link)}">
+  </section>`;
+}
+function bindStallPhotoFields(session) {
+  const file=$('stallPhotoUpload'); if(!file) return;
+  const draft=stallPhotoDraftFor(session);
+  const status=$('stallPhotoFileStatus'), remove=$('stallPhotoRemove');
+  if($('stallPhotoType')) $('stallPhotoType').onchange=e=>{draft.type=e.target.value;};
+  $('stallPhotoLink').oninput=e=>{draft.link=e.target.value;};
+  file.onchange=()=>{draft.file=file.files[0]||null; status.textContent=draft.file?.name||''; remove.hidden=!draft.file;};
+  remove.onclick=()=>{draft.file=null; file.value=''; status.textContent=''; remove.hidden=true;};
+}
+function stallPhotoFormError(session) {
+  const mode=stallPhotoDisplayMode(session); if(mode==='off') return '';
+  const d=stallPhotoDraftFor(session);
+  if(stallPhotoNeedsType(mode)&&!STALL_PHOTO_TYPES.some(([key])=>key===d.type)) return '請選擇攤位類型';
+  if(d.link.trim()){
+    try { const u=new URL(d.link.trim()); if(u.protocol!=='https:'||u.username||u.password||u.href.length>1000) throw Error(); }
+    catch {return '請貼上有效的 HTTPS 照片連結';}
+  }
+  const required=mode==='required'||mode==='required_review'||(mode==='review_categories'&&d.type!=='other');
+  if(required&&!d.file&&!d.link.trim()) return '請上傳攤位陳列照，或貼上照片連結';
+  return '';
+}
+async function stallPhotoEncode(file) {
+  if(file.size>20*1024*1024) throw Error('原始照片超過 20 MB，請選擇較小的照片，或改貼連結');
+  let url=URL.createObjectURL(file);
+  try {
+    const image=new Image();
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(Error('無法讀取這張照片，請改用 JPG、PNG，或貼照片連結'));image.src=url;});
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight));
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    const ctx=canvas.getContext('2d'); ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const result=canvas.toDataURL('image/jpeg',0.82);
+    if(!result.startsWith('data:image/jpeg;base64,')||result.length>2796260) throw Error('照片太大，請換一張或改貼連結');
+    return result;
+  } finally { URL.revokeObjectURL(url); }
+}
 function registrationCustomFields(session) {
   const modules=registrationFormJson(session && (session.modules ?? session.modules_json), {});
   const fields=registrationFormJson(session && (session.customFields ?? session.custom_fields_json ?? modules.customFields), []);
@@ -4689,7 +4780,7 @@ window.addEventListener('pagehide',()=>{ saveVisibleMemberProfileOnBackground();
 
 window.checkMemberStep=checkMemberStep;
 window.saveMemberProfileToDb=saveMemberProfileToDb;
-function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; if(typeof updateFee==='function') updateFee(); }
+function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; updateStallPhotoPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
 function renderDynFormFull(s, isNew=false){
   ST.seatChoiceIntent='auto';
   const V=ST.member||{};
@@ -4955,6 +5046,8 @@ function renderDynFormFull(s, isNew=false){
 
   }
 
+  html+=stallPhotoFormHtml(s);
+
   // ── 自訂欄位（如有）──
   const customFields=registrationCustomFields(s);
   if(customFields.length){
@@ -5009,6 +5102,7 @@ function renderDynFormFull(s, isNew=false){
     if(dynElParent) dynElParent.insertBefore(bannerEl, dynEl);
   }
   if(dynEl) dynEl.innerHTML=html;
+  bindStallPhotoFields(s);
   syncMemberIntoCurrentRegForm(ST.member||{});
 
   // 表單欄位變動時自動儲存（刷新還原用）
@@ -6031,6 +6125,8 @@ async function submitReg(ev){
       toast('⏱ '+(s.registrationMessage||'本場目前未開放報名'),6000);
       restoreBtn(); return false;
     }
+    const photoError=stallPhotoFormError(s);
+    if(photoError){showFormError(photoError);restoreBtn();return false;}
     const fieldSwitches=!!registrationFormSettings(s)?.enabled;
     const email=($('f_email')?.value||ST.memberEmail||'').trim();
     const name=($('f_name')?.value||'').trim();
@@ -6117,6 +6213,11 @@ async function submitReg(ev){
         }
       }
     }catch(_dupErr){ console.warn('[dup precheck skipped]', _dupErr); }
+    if(stallPhotoDisplayMode(s)!=='off'){
+      const d=stallPhotoDraftFor(s);
+      try {body.stallDisplayPhoto={category:d.type,link:d.link.trim(),image:d.file?await stallPhotoEncode(d.file):''};}
+      catch(e){showFormError(e.message||'無法讀取照片，請重新選擇');restoreBtn();return false;}
+    }
     let res=await apiPost(body);
     if(!res){ toast('❌ 後端沒有回傳資料',8000); showFormError('後端沒有回傳資料，請稍後到我的紀錄確認是否已建立報名。'); restoreBtn(); return false; }
     if(res.error && isAmbiguousRegisterTransportError(res.error)){
@@ -6131,6 +6232,7 @@ async function submitReg(ev){
       toast('尚未確認報名成功',8000); restoreBtn(); return false;
     }
     hideFormError();
+    stallPhotoDraft={};
     adoptRegistrationIdentity(email,phone);
     ST.memberEmail=email;
     ST.currentBundle=null;
