@@ -3447,6 +3447,27 @@ function registrationCheckinEnabled(session) {
 }
 
 function sessionModules(s){ return safeJson(sessionField(s,'modules','modulesJson','modules_json'), {}); }
+
+function earlyBirdSettingsHtml(s){
+  if(s?.earlyBirdSupported!==true)return '';
+  const p=sessionModules(s).registrationEarlyBird||{};
+  return `<div class="report-card"><div class="report-title">早鳥優惠</div>
+  <label class="tight-check"><input id="set_early_bird_enabled" type="checkbox" ${p.startDate?'checked':''}> 啟用早鳥優惠</label>
+  <div class="form-grid" style="margin:10px 0">
+  <div class="form-field"><label for="set_early_bird_start">優惠開始日</label><input id="set_early_bird_start" type="date" value="${attr(p.startDate||'')}"></div>
+  <div class="form-field"><label for="set_early_bird_end">優惠截止日</label><input id="set_early_bird_end" type="date" value="${attr(p.endDate||'')}"></div>
+  <div class="form-field"><label for="set_early_bird_fee">早鳥價（每攤每日，NT$）</label><input id="set_early_bird_fee" type="number" step="1" min="0" max="999999" inputmode="numeric" value="${attr(p.dailyFee??'')}"></div>
+  </div><div class="sub">按台灣日期計算，截止日全天有效，隔天自動恢復原本費用。早鳥不與其他優惠疊加，保留較低價格；不影響整檔、跨場套組、押金與設備。</div></div>`;
+}
+function collectEarlyBirdSettings(){
+  if(!$('set_early_bird_enabled')?.checked)return null;
+  const startDate=$('set_early_bird_start')?.value||'',endDate=$('set_early_bird_end')?.value||'';
+  const raw=$('set_early_bird_fee')?.value??'',dailyFee=Number(raw);
+  if(!startDate||!endDate||endDate<startDate)throw Error('請選擇早鳥優惠開始日和截止日，截止日不得早於開始日。');
+  if(raw.trim()===''||!Number.isSafeInteger(dailyFee)||dailyFee<0||dailyFee>999999)throw Error('請輸入每攤每日的早鳥價（0～999999 元）。');
+  return {startDate,endDate,dailyFee};
+}
+
 function sessionEquip(s){ return safeJson(sessionField(s,'equip','equipJson','equip_json'), {}); }
 function sessionAddons(s){ return safeJson(sessionField(s,'addons','addonsJson','addons_json'), []); }
 function sessionInvoiceTax(s){ return safeJson(sessionField(s,'invoiceTax','invoiceTaxJson','invoice_tax_json'), {enabled:true,rate:5,stall:true,equip:false,addon:false,extra:false}); }
@@ -4866,6 +4887,7 @@ function sessionSettingsForm(s, agreementTemplates=[]){
   +'<div class="form-field"><label>最大攤數</label><input id="set_maxStalls" type="number" value="'+attr(s.maxStalls||s.max_stalls||0)+'"></div>'
   +'</div></div>'
   +'<div class="report-card"><div class="report-title">多日報名優惠</div><div class="sub" style="margin-bottom:9px">符合級距後，所選全部日期都以該級「每攤每日優惠價」計算；設備與押金不折扣。至多天數填 0 代表無上限。</div><div id="set_multiDayTiers">'+multiDayTiers.map(multiDayTierRowHtml).join('')+'</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addMultiDayTier()">＋ 新增優惠級距</button></div>'
+  +earlyBirdSettingsHtml(s)
   +registrationFormSettingsHtml(s)
   +featureSectionHtml('equipment','設備選擇',mods,equipmentBody)
   +featureSectionHtml('addons','加購項目',mods,addonsBody)
@@ -4886,6 +4908,7 @@ async function saveSessionSettings(sid,btn){
     const modules={...sessionModules(AdminState.registrationFormSession||sessionById(sid)),equipment:!!$('mod_equipment')?.checked,addons:!!$('mod_addons')?.checked,agreement:!!$('mod_agreement')?.checked,seats:!!$('mod_seats')?.checked,invoice:!!$('mod_invoice')?.checked};
     modules.registrationForm=collectRegistrationFormSettings();
     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
+    if($('set_early_bird_enabled')) modules.registrationEarlyBird=collectEarlyBirdSettings();
     const entry=($('set_entry')?.value||'市集報名').trim();
     const mappedType=entryTypeMap(entry);
     const agreementVersion = $('set_agreementVersion')?.value.trim() || '';
