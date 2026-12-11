@@ -1,58 +1,117 @@
 {
   "schema": 1,
   "target": "2bl-v7",
-  "baselineSha256": "99dac0c0bbba7422280eb3775797fcb9816bf402426d5350242bb062c11528e9",
-  "outputSha256": "dfa71144b3476281307960985961e9f0d3d11b77864f74167fac08274c2110c8",
+  "baselineSha256": "dfa71144b3476281307960985961e9f0d3d11b77864f74167fac08274c2110c8",
+  "outputSha256": "93eafe24341862e3947cf16b80ae36462d62b11c5e181ea78f15f2a640007dc4",
   "edits": [
     [
-      95,
-      96,
-      []
+      1451,
+      1453,
+      [
+        "    if(role!=='onsite_staff'||row.scope_type!=='session'||(!mark.ids.length&&!mark.events.length)||String(row.limit_sessions||'')!==mark.ids.join(','))return null;",
+        "    const live=await coordinatorLiveSeriesSessions(env,tid,mark.events).catch(()=>[]);",
+        "    const allowed=[...new Set([...mark.ids,...live])];",
+        "    return {email:who,tenantId:tid,role:'session_coordinator',scopeType:'session',scopeEventId:'',allowedSessionIds:allowed,capabilities:{},coordinatorCanReview:mark.review,staffId:row.id||'',displayName:row.name||who};"
+      ]
     ],
     [
-      110,
-      111,
-      []
+      9148,
+      9148,
+      [
+        "// A series grants currently eligible sessions dynamically, not a snapshot.",
+        "// Explicit grants are independent: a saved historical grant is retained until the owner removes it.",
+        "function coordinatorEventIds(v){",
+        " if(!Array.isArray(v)||v.length>50||v.some(x=>typeof x!=='string'||!(/^[A-Za-z0-9_-]{1,100}$/).test(x)))return [];",
+        " return [...new Set(v)];",
+        "}",
+        "function coordinatorTaipeiDay(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}",
+        "function coordinatorClosed(row,today=coordinatorTaipeiDay()){",
+        " if(/關閉|停用|已截止|結束|取消|封存/.test(String(row?.status||'').trim()))return true;",
+        " const dates=safeJson(row?.dates_json,[]);",
+        " const end=(Array.isArray(dates)?dates:[]).map(sessionDateEntryEndKey).filter(x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x)).sort().at(-1);",
+        " return !!end&&end<today;",
+        "}",
+        "async function coordinatorLiveSeriesSessions(env,tid,eventIds){",
+        " if(!eventIds.length)return [];",
+        " const exact=new Set(eventIds), list=eventIds.map(encodeURIComponent).join(',');",
+        " const events=await dbGet(env,'events','tenant_id=eq.'+encodeURIComponent(tid)+'&id=in.('+list+')&select=id,status');",
+        " const active=events.filter(r=>exact.has(String(r.id))&&!coordinatorClosed(r)).map(r=>String(r.id));",
+        " if(!active.length)return [];",
+        " const series=new Set(active), today=coordinatorTaipeiDay(), ids=[];",
+        " for(let offset=0;;offset+=500){",
+        "  const rows=await dbGet(env,'sessions','tenant_id=eq.'+encodeURIComponent(tid)+'&event_id=in.('+active.map(encodeURIComponent).join(',')+')&select=id,event_id,status,dates_json&order=id.asc&limit=500&offset='+offset);",
+        "  ids.push(...rows.filter(r=>series.has(String(r.event_id))&&!coordinatorClosed(r,today)).map(r=>String(r.id)));",
+        "  if(rows.length<500)break;",
+        " }",
+        " return ids;",
+        "}"
+      ]
     ],
     [
-      114,
-      116,
-      []
+      9152,
+      9153,
+      [
+        " return typeof value==='string'?{ids:coordinatorIds([value]),events:[],review:true}:{ids:coordinatorIds(value?.sessions),events:coordinatorEventIds(value?.events??[]),review:value?.review===true};"
+      ]
     ],
     [
-      446,
-      451,
-      []
+      9168,
+      9169,
+      [
+        " const existing=await dbGet(env,'staff',match+'&select=id,email,role,normalized_role,perms_json,limit_sessions,is_active,scope_type,scope_event_id,updated_at');"
+      ]
     ],
     [
-      478,
-      506,
-      []
+      9180,
+      9185,
+      [
+        " if(existingPolicy?.events?.length&&!Object.prototype.hasOwnProperty.call(b,'eventIds'))return jsonErr('頁面版本較舊，請重新整理再儲存');",
+        " const rawIds=b.sessionIds??[],rawEvents=b.eventIds??[],ids=coordinatorIds(rawIds),ev=coordinatorEventIds(rawEvents);",
+        " if(!Array.isArray(rawIds)||!Array.isArray(rawEvents))return jsonErr('請重新選擇系列或場次');",
+        " if((!ids.length&&rawIds.length!==0)||(!ev.length&&rawEvents.length!==0)||(!ids.length&&!ev.length)||typeof b.canReview!=='boolean')return jsonErr('請勾選有效系列或場次，並選擇可操作的功能');",
+        " const [sessions,events]=await Promise.all([",
+        "   ids.length?dbGet(env,'sessions',coordinatorSessionsFilter(tid,ids)+'&select=id,event_id,dates_json,status'):[],",
+        "   ev.length?dbGet(env,'events',coordinatorSessionsFilter(tid,ev)+'&select=id,status'):[]",
+        " ]);",
+        " if(!ids.every(id=>sessions.some(s=>s.id===id))||!ev.every(id=>events.some(r=>r.id===id)))return jsonErr('有系列或場次已不存在，請重新選擇');",
+        " const previousIds=new Set(existingPolicy?.ids||(convert&&existing[0].scope_type==='session'?String(existing[0].limit_sessions||'').split(','):[]));",
+        " if(sessions.some(s=>coordinatorClosed(s)&&!previousIds.has(String(s.id))))return jsonErr('已關閉或結束的場次不能新增授權，請重新選擇');",
+        " const previousEvents=new Set(existingPolicy?.events||(convert&&existing[0].scope_event_id?[String(existing[0].scope_event_id)]:[]));",
+        " if(events.some(r=>coordinatorClosed(r)&&!previousEvents.has(String(r.id))))return jsonErr('已關閉的系列不能新增授權，請重新選擇');",
+        " const priorPerms=safeJson(existing[0]?.perms_json,{});",
+        " const grant={limit_sessions:ids.join(','),perms_json:JSON.stringify({...priorPerms,single_session_coordinator:{sessions:ids,events:ev,review:b.canReview}})};"
+      ]
     ],
     [
-      1721,
-      1723,
-      []
+      9191,
+      9192,
+      [
+        "  const revision=existing[0].updated_at;",
+        "  const f=match+'&id=eq.'+encodeURIComponent(existing[0].id)+oldScope+roleFilter+(revision?'&updated_at=eq.'+encodeURIComponent(revision):'&updated_at=is.null');"
+      ]
     ],
     [
-      2899,
-      3094,
-      []
+      9199,
+      9200,
+      [
+        " return jsonOk({success:true,sessionIds:ids,eventIds:ev});"
+      ]
     ],
     [
-      8677,
-      8874,
-      []
+      9203,
+      9204,
+      [
+        " if(auth?.role!=='session_coordinator'||!Array.isArray(auth.allowedSessionIds))return jsonErr('只有受指派的人可使用場次協作',403);"
+      ]
     ],
     [
-      12984,
-      12988,
-      []
-    ],
-    [
-      13181,
-      13187,
-      []
+      9206,
+      9207,
+      [
+        "  if(!ids.length)return jsonOk({sessions:[],canReview:auth.coordinatorCanReview});",
+        "  const rows=[];",
+        "  for(let i=0;i<ids.length;i+=75)rows.push(...await dbGet(env,'sessions',coordinatorSessionsFilter(tid,ids.slice(i,i+75))+'&select=id,name,venue,dates_json,status'));"
+      ]
     ]
   ]
 }

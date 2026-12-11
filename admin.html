@@ -1788,6 +1788,12 @@
 .staff-pick-list .staff-pick-row[hidden]{display:none}
 .staff-pick-list .staff-pick-row input[type=checkbox]{width:17px;height:17px;margin:3px 0 0;padding:0;flex:none;align-self:start;appearance:auto}
 .staff-pick-list .staff-pick-row span{overflow-wrap:anywhere;white-space:normal;line-height:1.45}
+#scScopePicker{display:grid;gap:12px}
+#scScopePicker .sc-series{max-height:min(26vh,210px)}
+#scScopePicker .sc-sessions{max-height:min(47vh,380px)}
+#scScopePicker .sc-inherited:not([hidden]){display:block;color:#246e60}
+#scScopePicker [hidden]{display:none!important}
+#scScopePicker .sc-history summary{cursor:pointer;padding:6px 0}
 .staff-pick-list summary{cursor:pointer;padding:9px 2px}
 .staff-pick-selected{margin-top:4px;background:#f3f9fb;padding:5px 3px;border-radius:5px}
 </style></head>
@@ -6376,7 +6382,7 @@ async function previewGroupBuyEmailTemplate(btn){
 async function saveEmailTemplate(key,btn){ const old=btn.textContent; btn.disabled=true; btn.textContent='儲存中…'; try{ await apiPost({action:'saveEmailTemplate',templateKey:key,subject:$('sub_'+key).value,body:$('body_'+key).value,isActive:!!$('active_'+key).checked}); toast('信件模板與開關已儲存'); openEmailTemplates(); }catch(e){toast('儲存失敗：'+e.message,6000)}finally{btn.disabled=false;btn.textContent=old;} }
 async function openAgreementSettings(){ openPanel('合約管理','三個模板可存；文字不得自行改寫','<div class="loading">合約載入中…</div>'); try{ const rows=await api({action:'getAgreementTemplate'}); let out=''; for(const a of (Array.isArray(rows)?rows:[])){ const slot=a.slot_no||1; out+='<div class="card" style="padding:14px"><b>範本 '+slot+'</b><div class="form-grid"><div class="form-field"><label>標籤</label><input id="agt_label_'+slot+'" value="'+attr(a.label||'')+'"></div><div class="form-field"><label>版本</label><input id="agt_version_'+slot+'" value="'+attr(a.version||'')+'"></div><div class="form-field full"><label>標題</label><input id="agt_title_'+slot+'" value="'+attr(a.title||'')+'"></div><div class="form-field full"><label>內容</label><textarea id="agt_content_'+slot+'">'+safe(a.content||'')+'</textarea></div></div><div class="card-actions"><button class="btn small" onclick="saveAgreementTemplate('+slot+',this)">儲存範本 '+slot+'</button></div></div>'; } $('panelBody').innerHTML=out||'<div class="empty">目前沒有合約模板</div>'; }catch(e){$('panelBody').innerHTML='<div class="empty">合約載入失敗：'+safe(e.message)+'</div>';} }
 async function saveAgreementTemplate(slot,btn){ const old=btn.textContent; btn.disabled=true; btn.textContent='儲存中…'; try{ await apiPost({action:'saveAgreementTemplate',slot_no:slot,label:$('agt_label_'+slot).value,title:$('agt_title_'+slot).value,version:$('agt_version_'+slot).value,content:$('agt_content_'+slot).value}); toast('合約已儲存'); }catch(e){toast('儲存失敗：'+e.message,6000)}finally{btn.disabled=false;btn.textContent=old;} }
-async function openStaffSettings(replace=false){ openPanel('權限管理','管理帳號與授權範圍','<div class="loading">人員載入中…</div>',{replace}); try{ const [staff,events,sessions]=await Promise.all([api({action:'getStaff'}),api({action:'getEventsAdmin'}).catch(()=>[]),api({action:'getSessionDashboard'}).catch(()=>AdminState.sessions)]); AdminState.events=Array.isArray(events)?events:[]; AdminState.sessions=Array.isArray(sessions)?sessions:AdminState.sessions; let out='<div class="card-actions"><button class="btn" onclick="openAddStaffForm()">＋ 新增管理員</button>'+(isPlatformSuperAdmin()?'<button class="btn secondary" onclick="openSessionCoordinatorForm()">＋ 新增指定場次協作</button>':'')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;align-items:start">'; AdminState.staffScopeList=Array.isArray(staff)?staff:[]; for(const st of AdminState.staffScopeList) out+=renderStaffCard(st); out+='</div>'; $('panelBody').innerHTML=out; }catch(e){$('panelBody').innerHTML='<div class="empty">人員載入失敗：'+safe(e.message)+'</div>';} }
+async function openStaffSettings(replace=false){ openPanel('權限管理','管理帳號與授權範圍','<div class="loading">人員載入中…</div>',{replace}); try{ const [staff,events,sessions]=await Promise.all([api({action:'getStaff'}),api({action:'getEventsAdmin'}).catch(()=>[]),api({action:'getSessionDashboard'}).catch(()=>AdminState.sessions)]); AdminState.events=Array.isArray(events)?events:[]; AdminState.sessions=Array.isArray(sessions)?sessions:AdminState.sessions; let out='<div class="card-actions"><button class="btn secondary" onclick="openAddStaffForm()">＋ 新增原職務管理員</button>'+(isPlatformSuperAdmin()?'<button class="btn" onclick="openSessionCoordinatorForm()">＋ 設定協作人員（跨系列與單場）</button>':'')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;align-items:start">'; AdminState.staffScopeList=Array.isArray(staff)?staff:[]; for(const st of AdminState.staffScopeList) out+=renderStaffCard(st); out+='</div>'; $('panelBody').innerHTML=out; }catch(e){$('panelBody').innerHTML='<div class="empty">人員載入失敗：'+safe(e.message)+'</div>';} }
 function staffRemoveButton(st){
  const role=st.rawRole||st.role;
  if(!isPlatformSuperAdmin()||!['organizer_admin','session_admin','finance_admin','onsite_staff'].includes(role)||String(st.email).toLowerCase()===String(AdminState.email).toLowerCase())return '';
@@ -6391,25 +6397,25 @@ async function removeStaffFromSettings(btn){
 }
 function staffSessionLabel(s){
  const ev=(AdminState.events||[]).find(e=>String(e.id)===String(s.eventId||s.event_id||''));
- return [ev?.title,sessionName(s),s.venue||s.location||s.address,adminSessionDays(s).join('、')].filter(Boolean).join('｜');
+ return [...new Set([ev?.title,sessionName(s),s.region||s.city||s.county,s.venue||s.location||s.address,sessionDates(s).map(d=>sessionDateIsRange(d)?sessionDateDisplayText(d):sessionDateStartKey(d)).filter(Boolean).join('、')].filter(Boolean))].join('｜');
 }
 function filterStaffSessions(input){
  const needle=input.value.trim().toLowerCase();
  for(const row of input.nextElementSibling.querySelectorAll('[data-session-label]'))row.hidden=!!needle&&!row.dataset.sessionLabel.toLowerCase().includes(needle);
 }
 function staffIsArchived(s){
- const ds=adminSessionDays(s).sort(), today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format();
- return isClosed(s)||s.archived===true||s.isArchived===true||/結束|取消|封存/.test(String(s.status||''))||(ds.length>0&&ds[ds.length-1]<today);
+ const dayEnd=staffScopeDatesEnd(s), today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format();
+ return isClosed(s)||s.archived===true||s.isArchived===true||/結束|取消|封存/.test(String(s.status||''))||(!!dayEnd&&dayEnd<today);
 }
 function staffCheckboxList(selected,css){
- const active=[],closed=[],previous=[];
+ const active=[],previous=[];
  for(const s of sortOperationalSessions([...(AdminState.sessions||[])])){
   const id=String(sessionId(s));if(!id)continue;
   const checked=selected.includes(id), archived=staffIsArchived(s), label=staffSessionLabel(s);
   const row='<label class="staff-pick-row" data-session-label="'+attr(label)+'"><input type="checkbox" class="'+attr(css)+'" value="'+attr(id)+'" '+(checked?'checked ':'')+'onchange="updateStaffPicked(this)"><span>'+safe(label)+'</span></label>';
-  (checked?previous:archived?closed:active).push(row);
+  if(checked)previous.push(row);else if(!archived)active.push(row);
  }
- return '<input class="staff-pick-search" type="search" aria-label="搜尋場次" placeholder="搜尋主題、地點或日期" oninput="filterStaffSessions(this)"><div class="staff-pick-list"><div class="sub staff-pick-count">已選 '+selected.length+' 場</div>'+(previous.length?'<div class="staff-pick-selected"><b>已選場次</b>'+previous.join('')+'</div>':'')+(active.length?active.join(''):'<div class="sub">沒有其他進行中或未開始的場次</div>')+(closed.length?'<details><summary>顯示已關閉或結束（'+closed.length+'）</summary>'+closed.join('')+'</details>':'')+'</div>';
+ return '<input class="staff-pick-search" type="search" aria-label="搜尋場次" placeholder="搜尋主題、地點或日期" oninput="filterStaffSessions(this)"><div class="staff-pick-list"><div class="sub staff-pick-count">已選 '+selected.length+' 場</div>'+(previous.length?'<div class="staff-pick-selected"><b>已選場次</b>'+previous.join('')+'</div>':'')+(active.length?active.join(''):'<div class="sub">沒有其他進行中或未開始的場次</div>')+''+'</div>';
 }
 function updateStaffPicked(el){const list=el.closest('.staff-pick-list');if(list)list.querySelector('.staff-pick-count').textContent='已選 '+list.querySelectorAll('input:checked').length+' 場';}
 function staffCoordinatorPolicy(st){
@@ -6419,20 +6425,77 @@ function staffCoordinatorPolicy(st){
 function renderStaffCard(st){ const key=st.email;
  const protectedRole=['platform_super_admin','superadmin','organizer_owner'].includes(st.role)||['platform_super_admin','superadmin','organizer_owner'].includes(st.rawRole);
  const grant=staffCoordinatorPolicy(st);
- if(protectedRole||grant){const control=grant&&isPlatformSuperAdmin()?'<button class="btn small" data-email="'+attr(st.email)+'" onclick="openSessionCoordinatorForm(this)">調整授權場次</button><button class="btn small secondary" data-email="'+attr(st.email)+'" data-active="'+(st.isActive===false)+'" onclick="setSessionCoordinatorActive(this)">'+(st.isActive===false?'啟用':'停用')+'</button>':'';return '<div class="card" style="padding:14px"><b>'+safe(st.name||st.email)+'</b><div class="sub">'+safe(st.email)+'</div><p>'+safe(grant?('指定場次協作｜已選 '+grant.sessions.length+' 場｜'+(grant.review?'可審核及報到':'只可報到')+(st.isActive===false?'｜停用':'')):(st.role==='organizer_owner'?'主辦負責人':'平台總管'))+'</p><div class="card-actions">'+control+staffRemoveButton(st)+'</div></div>';}
- const sel=(a,b)=>String(a)===String(b)?' selected':''; const scopeT=(st.scopeType==='sessions'?'session':(st.scopeType==='series'?'event':(st.scopeType||'all'))); const evId=st.scopeEventId||''; const role=st.role||''; const lim=Array.isArray(st.limitSessions)?st.limitSessions.map(String):[]; let events='<option value="">選擇系列</option>'; for(const e of AdminState.events) events+='<option value="'+attr(e.id)+'"'+sel(e.id,evId)+'>'+safe(e.title||e.name||e.id)+'</option>'; const sessions=staffCheckboxList(lim,'scope_ses_'+key); return '<div class="card" style="padding:14px"><b>'+safe(st.name||st.email)+'</b><div class="sub">'+safe(st.email)+'｜'+safe((st.roleLevel?st.roleLevel+'｜':'')+(st.roleLabel||st.role||''))+'</div><div class="form-grid"><div class="form-field"><label>角色</label><select id="role_'+attr(key)+'"><option value="organizer_owner"'+sel('organizer_owner',role)+'>主辦負責人（L1）</option><option value="organizer_admin"'+sel('organizer_admin',role)+'>主辦管理員（L2）</option><option value="session_admin"'+sel('session_admin',role)+'>場次管理員（L3）</option><option value="finance_admin"'+sel('finance_admin',role)+'>財務管理員（L3）</option><option value="onsite_staff"'+sel('onsite_staff',role)+'>現場工作人員（L4）</option></select></div><div class="form-field"><label>授權範圍</label><select id="scope_'+attr(key)+'"><option value="all"'+sel('all',scopeT)+'>全部</option><option value="event"'+sel('event',scopeT)+'>整個系列</option><option value="session"'+sel('session',scopeT)+'>指定場次</option></select></div><div class="form-field full"><label>選擇系列</label><select id="event_'+attr(key)+'">'+events+'</select></div><div class="form-field full"><label>指定場次</label>'+sessions+'</div></div><div class="card-actions"><button class="btn small" onclick="saveStaffScope(\''+attr(key)+'\',this)">儲存權限</button>'+(isPlatformSuperAdmin()&&['organizer_admin','session_admin','onsite_staff'].includes(role)?'<button class="btn small secondary" data-email="'+attr(st.email)+'" onclick="openSessionCoordinatorForm(this)">改用勾選場次</button>':'')+staffRemoveButton(st)+'</div></div>'; }
+ if(protectedRole||grant){const control=grant&&isPlatformSuperAdmin()?'<button class="btn small" data-email="'+attr(st.email)+'" onclick="openSessionCoordinatorForm(this)">設定存取權限</button><button class="btn small secondary" data-email="'+attr(st.email)+'" data-active="'+(st.isActive===false)+'" onclick="setSessionCoordinatorActive(this)">'+(st.isActive===false?'啟用':'停用')+'</button>':'';return '<div class="card" style="padding:14px"><b>'+safe(st.name||st.email)+'</b><div class="sub">'+safe(st.email)+'</div><p>'+safe(grant?('跨系列協作｜'+(grant.events?.length||0)+' 個系列、'+grant.sessions.length+' 個單場｜'+(grant.review?'可審核及報到':'只可報到')+(st.isActive===false?'｜停用':'')):(st.role==='organizer_owner'?'主辦負責人':'平台總管'))+'</p><div class="card-actions">'+control+staffRemoveButton(st)+'</div></div>';}
+ const sel=(a,b)=>String(a)===String(b)?' selected':''; const scopeT=(st.scopeType==='sessions'?'session':(st.scopeType==='series'?'event':(st.scopeType||'all'))); const evId=st.scopeEventId||''; const role=st.role||''; const lim=Array.isArray(st.limitSessions)?st.limitSessions.map(String):[]; let events='<option value="">選擇系列</option>'; for(const e of AdminState.events) events+='<option value="'+attr(e.id)+'"'+sel(e.id,evId)+'>'+safe(e.title||e.name||e.id)+'</option>'; const sessions=staffCheckboxList(lim,'scope_ses_'+key); const cross=isPlatformSuperAdmin()&&['organizer_admin','session_admin','onsite_staff'].includes(role)?'<button class="btn small" data-email="'+attr(key)+'" onclick="openSessionCoordinatorForm(this)">設定存取權限</button>':''; return '<div class="card" style="padding:14px"><b>'+safe(st.name||st.email)+'</b><div class="sub">'+safe(st.email)+'｜'+safe((st.roleLevel?st.roleLevel+'｜':'')+(st.roleLabel||st.role||''))+'</div><div class="card-actions">'+cross+'</div><details><summary>原職務設定</summary><div class="form-grid"><div class="form-field"><label>角色</label><select id="role_'+attr(key)+'"><option value="organizer_owner"'+sel('organizer_owner',role)+'>主辦負責人（L1）</option><option value="organizer_admin"'+sel('organizer_admin',role)+'>主辦管理員（L2）</option><option value="session_admin"'+sel('session_admin',role)+'>場次管理員（L3）</option><option value="finance_admin"'+sel('finance_admin',role)+'>財務管理員（L3）</option><option value="onsite_staff"'+sel('onsite_staff',role)+'>現場工作人員（L4）</option></select></div><div class="form-field"><label>授權範圍</label><select id="scope_'+attr(key)+'"><option value="all"'+sel('all',scopeT)+'>全部</option><option value="event"'+sel('event',scopeT)+'>整個系列</option><option value="session"'+sel('session',scopeT)+'>指定場次</option></select></div><div class="form-field full"><label>選擇系列</label><select id="event_'+attr(key)+'">'+events+'</select></div><div class="form-field full"><label>指定場次</label>'+sessions+'</div></div><div class="card-actions"><button class="btn small" onclick="saveStaffScope(\''+attr(key)+'\',this)">儲存權限</button>'+staffRemoveButton(st)+'</div></details></div>'; }
 async function setSessionCoordinatorActive(btn){btn.disabled=true;try{await apiPost({action:'sessionCoordinatorSetActive',targetEmail:btn.dataset.email,active:btn.dataset.active==='true'});openStaffSettings(true)}catch(e){toast(e.message);btn.disabled=false;}}
+function staffScopeSearchKey(value){return String(value||'').toLowerCase().replace(/臺/g,'台').replace(/\s\s+/g,' ').trim();}
+function staffScopeEventId(s){return String(s?.eventId||s?.event_id||'');}
+function staffScopeDatesEnd(s){return sessionDates(s).map(sessionDateEndKey).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort().at(-1)||'';}
+function staffScopePickRow(s,id,label,selected,ev='',history=false){
+ return '<label class="staff-pick-row" '+(history?'':'data-staff-search="'+attr(staffScopeSearchKey(label))+'"')+'>'
+  +'<input type="checkbox" class="'+(s==='event'?'scEventPick':'scSessionPick')+'" value="'+attr(id)+'" '+(selected?'checked ':'')+(ev?'data-in-series="'+attr(ev)+'" ':'')+'onchange="drawStaffScopeSelection()">'
+  +'<span>'+safe(label)+(s==='session'&&!history?'<small class="sub sc-inherited" hidden>已包含在系列，不用再勾</small>':'')+'</span></label>';
+}
+function staffCrossScopePicker(st,grant){
+ const se=new Set(grant?.sessions||(st&&['session','sessions'].includes(st.scopeType)?st.limitSessions||[]:[]));
+ const ev=new Set(grant?.events||(st?.scopeType==='event'&&st.scopeEventId?[st.scopeEventId]:[]));
+ const byEvent=[], bySession=[], oldSessions=[];
+ for(const e of AdminState.events||[]){
+  const eid=String(e.id||'');if(!eid||(!ev.has(eid)&&staffIsArchived(e)))continue;
+  byEvent.push(staffScopePickRow('event',eid,e.title||e.name||eid,ev.delete(eid)));
+ }
+ for(const id of ev) byEvent.push(staffScopePickRow('event',id,'原有系列（目前找不到）',true,'',true));
+ for(const s of sortOperationalSessions([...(AdminState.sessions||[])])){
+  const id=sessionId(s);if(!id)continue;
+  const checked=se.delete(id),archived=staffIsArchived(s);
+  if(!archived)bySession.push(staffScopePickRow('session',id,staffSessionLabel(s),checked,staffScopeEventId(s)));
+  else if(checked)oldSessions.push(staffScopePickRow('session',id,staffSessionLabel(s),true,'',true));
+ }
+ for(const id of se)oldSessions.push(staffScopePickRow('session',id,'原有場次（目前找不到）',true,'',true));
+ return '<div id="scScopePicker"><div id="scOverview" class="notice" aria-live="polite"></div>'
+  +'<div class="form-field"><label>整個系列（可複選）</label><div class="sub">包含這個系列目前及未來符合條件的場次。</div><div class="staff-pick-list sc-series">'+(byEvent.join('')||'<div class="sub">沒有可選系列</div>')+'</div></div>'
+  +'<div class="form-field"><label for="scSessionSearch">單場加選（可跨系列）</label>'
+  +'<input id="scSessionSearch" type="search" class="staff-pick-search" placeholder="例如：台中、美麗島、日期" oninput="drawStaffScopeSelection()">'
+  +'<div class="staff-pick-list sc-sessions" id="scSessions">'+bySession.join('')+'<div id="scNoMatches" class="sub" hidden>找不到符合的場次</div></div></div>'
+  +(oldSessions.length?'<details class="sc-history"><summary>既有歷史權限（'+oldSessions.length+'）</summary><div class="sub">只列這個人已獲授權的舊場次。可保留或取消。</div><div class="staff-pick-list">'+oldSessions.join('')+'</div></details>':'')
+  +'</div>';
+}
+function drawStaffScopeSelection(){
+ const root=$('scScopePicker');if(!root)return;
+ const lists=()=>Array.from(root.querySelectorAll('.scEventPick:checked'));
+ const series=lists(),eventIds=new Set(series.map(cb=>cb.value)),needle=staffScopeSearchKey($('scSessionSearch')?.value);
+ let visible=0;
+ for(const row of root.querySelectorAll('#scSessions [data-staff-search]')){
+  row.hidden=!!needle&&!row.dataset.staffSearch.includes(needle);
+  if(!row.hidden)visible++;
+  const cb=row.querySelector('input'),badge=row.querySelector('.sc-inherited');
+  const inherited=eventIds.has(cb?.dataset.inSeries||'');
+  if(badge){badge.hidden=!inherited;badge.textContent=cb.checked?'已包含在系列；單場權限也有保留':'已包含在系列，不用再勾';}
+  if(cb)cb.disabled=inherited&&!cb.checked;
+ }
+ if($('scNoMatches'))$('scNoMatches').hidden=visible>0;
+ const perSession=Array.from(root.querySelectorAll('.scSessionPick:checked'));
+ const labels=series.map(x=>x.nextElementSibling?.textContent?.trim()).filter(Boolean);
+ $('scOverview').textContent='已選 '+series.length+' 個系列'+(labels.length?'（'+labels.join('、')+'）':'')+'、'+perSession.length+' 個單場';
+}
 function openSessionCoordinatorForm(btn){
  const st=btn?.dataset.email?AdminState.staffScopeList?.find(r=>r.email===btn.dataset.email):null;
  const grant=st?staffCoordinatorPolicy(st):null, convert=!!st&&!grant;
- openPanel(convert?'改用勾選場次':st?'調整授權場次':'新增指定場次協作','想開放哪幾場就勾哪幾場，可跨主題與地點。不開放財務。','<div class="form-field"><label for="scName">協作者姓名</label><input id="scName" value="'+attr(st?.name||'')+'" '+(st?'disabled':'')+'></div><div class="form-field"><label for="scEmail">Google 信箱</label><input type="email" id="scEmail" value="'+attr(st?.email||'')+'" '+(st?'disabled':'')+'></div><div class="form-field"><label for="scLevel">可操作的功能</label><select id="scLevel"><option value="review" '+(grant?.review!==false?'selected':'')+'>合作主辦：查看名單、審核、報到</option><option value="onsite" '+(grant?.review===false?'selected':'')+'>工作人員：查看名單、報到</option></select></div><div class="form-field"><label>開放場次（可複選）</label><div id="scSessions">'+staffCheckboxList(grant?.sessions||(convert&&st.scopeType==='session'?st.limitSessions||[]:[]),'scSessionPick')+'</div></div><button class="btn" data-existing="'+(!!st)+'" data-convert="'+convert+'" onclick="saveSessionCoordinator(this)">儲存場次權限</button>');
+ const review=grant?grant.review===true:st?st.role!=='onsite_staff':true;
+ const who='<div class="form-grid"><div class="form-field"><label for="scName">姓名</label><input id="scName" value="'+attr(st?.name||'')+'" '+(st?'disabled':'')+'></div><div class="form-field"><label for="scEmail">Google 信箱</label><input type="email" id="scEmail" value="'+attr(st?.email||'')+'" '+(st?'disabled':'')+'></div></div>';
+ const role='<div class="form-field"><label for="scLevel">可操作的功能</label><select id="scLevel"><option value="review" '+(review?'selected':'')+'>合作主辦：名單、審核、報到</option><option value="onsite" '+(!review?'selected':'')+'>工作人員：名單、報到</option></select></div>';
+ const warning=convert?'<div class="notice">此處設的是協作權限。儲存才會取代原管理方式；不包含財務、收款設定或場次編輯。</div>':'';
+ openPanel(st?'設定存取權限':'新增協作人員','可以勾多個整系列，也可以直接加選個別場次。',who+role+warning+staffCrossScopePicker(st,grant)+'<div class="card-actions"><button class="btn" data-existing="'+(!!st)+'" data-convert="'+convert+'" onclick="saveSessionCoordinator(this)">儲存權限</button></div>');
+ drawStaffScopeSelection();
 }
 async function saveSessionCoordinator(btn){
- const email=$('scEmail').value.trim(),ids=Array.from($('scSessions').querySelectorAll('.scSessionPick:checked'),x=>x.value);
- if(!email||!ids.length){toast('請填寫 Google 信箱並勾選場次。若要全部撤回，請停用或移除該人。');return;}
+ const root=$('scScopePicker'),email=$('scEmail').value.trim();
+ const ids=Array.from(root.querySelectorAll('.scSessionPick:checked'),x=>x.value),eventIds=Array.from(root.querySelectorAll('.scEventPick:checked'),x=>x.value);
+ if(!email||(!ids.length&&!eventIds.length)){toast('請填 Google 信箱，並勾選系列或單場。若要全部撤回，可停用或移除這個人。');return;}
  const convert=btn.dataset.convert==='true';
- if(convert&&!confirm('將以勾選的 '+ids.length+' 場取代這個帳號在本後台的既有管理權限，確定儲存？'))return;
- btn.disabled=true;try{await apiPost({action:btn.dataset.existing==='true'?'sessionCoordinatorSetScope':'sessionCoordinatorCreate',targetEmail:email,targetName:$('scName').value,sessionIds:ids,replaceExisting:convert,canReview:$('scLevel').value==='review'});toast('已儲存 '+ids.length+' 場的協作權限');panelBack();await openStaffSettings(true);}catch(e){toast(e.message,6000);}finally{btn.disabled=false;}
+ if(convert&&!confirm('儲存會以這裡勾選的協作權限取代原管理方式。協作身分不包含財務、收款設定或場次編輯。確定儲存？'))return;
+ btn.disabled=true;
+ try{await apiPost({action:btn.dataset.existing==='true'?'sessionCoordinatorSetScope':'sessionCoordinatorCreate',targetEmail:email,targetName:$('scName').value,sessionIds:ids,eventIds,replaceExisting:convert,canReview:$('scLevel').value==='review'});toast('權限已儲存');panelBack();await openStaffSettings(true);}catch(e){toast(e.message,6000);}finally{btn.disabled=false;}
 }
 async function renderSessionCoordinator(keepId=''){
  const root=$('adminPage');root.innerHTML='<div class="card" style="margin:16px;padding:16px"><div class="card-actions"><b>指定場次協作</b><button id="scLogout" class="btn small">登出</button></div><div id="scSwitcher"></div><div id="scRoster">載入場次中…</div></div>';
