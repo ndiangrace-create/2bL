@@ -1,256 +1,58 @@
 {
   "schema": 1,
   "target": "2bl-v7",
-  "baselineSha256": "dbc114da641964c47762bc09e072f6ad7bca41bc232fdbe59183d70f1048e924",
-  "outputSha256": "99dac0c0bbba7422280eb3775797fcb9816bf402426d5350242bb062c11528e9",
+  "baselineSha256": "99dac0c0bbba7422280eb3775797fcb9816bf402426d5350242bb062c11528e9",
+  "outputSha256": "dfa71144b3476281307960985961e9f0d3d11b77864f74167fac08274c2110c8",
   "edits": [
     [
-      815,
-      816,
-      [
-        "function canonicalAbsoluteRegistrationSchedule(raw, activityDate) {",
-        "  if (!Array.isArray(raw.windows) || raw.windows.length>3) return {error:\"報名排程最多可設定三段。\"};",
-        "  const enabled = raw.enabled === true || raw.enabled === \"true\";",
-        "  const schedule = {version:3, enabled:false, preset:\"absolute_dates\", timezone:REGISTRATION_SCHEDULE_TIME_ZONE, activityDate, stages:[], windows:[]};",
-        "  let lastStage=0,lastClose=-Infinity;",
-        "  for(const row of raw.windows){",
-        "    const stage=row?.stage;",
-        "    if(!Number.isInteger(stage)||stage<=lastStage||stage>3) return {error:\"報名排程請依第 1 至第 3 段排列。\"};",
-        "    const read=(x)=>typeof x===\"string\"&&/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x?Date.parse(x):NaN;",
-        "    const open=read(row.openAt),close=read(row.closeAt);",
-        "    if(!Number.isFinite(open)||!Number.isFinite(close)||close<open) return {error:\"第 \"+stage+\" 段請選擇有效的開始和截止日期。\"};",
-        "    if(open<=lastClose) return {error:\"第 \"+stage+\" 段與前一段重疊。\"};",
-        "    schedule.windows.push({stage,openAt:row.openAt,closeAt:row.closeAt});",
-        "    lastStage=stage;lastClose=close;",
-        "  }",
-        "  if(enabled && !schedule.windows.length) return {error:\"請至少設定一段完整的報名日期，或取消啟用排程。\"};",
-        "  if (enabled && schedule.windows.length && !activityDate) return {error:\"啟用報名排程前，請先設定活動日期。\"};",
-        "  schedule.enabled = enabled && schedule.windows.length>0;",
-        "  return {schedule};",
-        "}",
-        "function canonicalRegistrationSchedule(input, dates, dateModeAllowed=false) {"
-      ]
+      95,
+      96,
+      []
     ],
     [
-      820,
-      820,
-      [
-        "  if(raw.version===3 || raw.preset===\"absolute_dates\"){",
-        "    if(!dateModeAllowed)return {error:\"此報名頁尚未支援日期區間。\"};",
-        "    return canonicalAbsoluteRegistrationSchedule(raw,activityDate);",
-        "  }"
-      ]
+      110,
+      111,
+      []
     ],
     [
-      1668,
-      1669,
-      [
-        "    ...(s.tenant_id===\"tuibile\"?{earlyBirdSupported:true,registrationScheduleDatesSupported:true,registrationEarlyBird:registrationEarlyBird(s),registrationPricingNow:Date.now()}:{}),"
-      ]
+      114,
+      116,
+      []
     ],
     [
-      3298,
-      3299,
-      [
-        "  const matches = await dbGet(env, \"members\", `tenant_id=eq.${tenantId}&email=ilike.${encodeURIComponent(e)}&select=*`).catch(() => []);",
-        "  const members=matches.filter(row=>normEmail(row.email)===e);",
-        "  if(members.length>1)return null;"
-      ]
+      446,
+      451,
+      []
     ],
     [
-      3304,
-      3305,
-      [
-        "  const found = regs.find((r) => normEmail(r.email)===e&&phoneMatches(r.phone, ph));"
-      ]
+      478,
+      506,
+      []
     ],
     [
-      3403,
-      3404,
-      [
-        "    rows = await dbGet(env, \"members\", `tenant_id=eq.${TENANT}&email=ilike.${encodeURIComponent(email)}&select=email,phone`);",
-        "    rows=rows.filter(row=>normEmail(row.email)===email);"
-      ]
+      1721,
+      1723,
+      []
     ],
     [
-      6643,
-      6644,
-      [
-        "      return { id, name: row.name, status: row.status, dates: safeJson(row.dates_json, []), available: availability.open, stallDisplayPhotoMode: stallDisplayPhotoPolicy(row), registrationProductsRequired: registrationProductRequired(row,T), registrationState: availability.state, registrationMessage: availability.message };"
-      ]
+      2899,
+      3094,
+      []
     ],
     [
-      6649,
-      6650,
-      [
-        "const REGISTRATION_PRODUCT_PHOTO_KEY='registrationProductPhoto';",
-        "const REGISTRATION_REUSABLE_MEMBER_FIELDS={name:'name',brand:'brand_name',brandIntro:'brand_intro',fb:'fb_url',ig:'ig_url',website:'collab_url',lineId:'line_id',city:'city'};",
-        "function registrationProductRequired(session,tenant=session?.tenant_id){",
-        "  return tenant==='tuibile'&&registrationFormJson(session?.modules ?? session?.modules_json,{})?.registrationProducts==='text_or_photo';",
-        "}",
-        "function validateRegistrationProductsSetting(modules,tenant){",
-        "  if(!modules||!Object.hasOwn(modules,'registrationProducts'))return '';",
-        "  if(tenant!=='tuibile')return '本功能僅供兔彼樂報名系統使用';",
-        "  return ['text_or_photo','off'].includes(modules.registrationProducts)?'':'商品欄位設定格式不正確';",
-        "}",
-        "function registrationFieldValue(value,type){",
-        "  const clean=typeof value==='string'?value.trim():'';",
-        "  if(type!=='url'||!clean)return clean;",
-        "  try{const url=new URL(clean);return ['https:','http:'].includes(url.protocol)&&!url.username&&!url.password?clean:'';}catch{return '';}",
-        "}",
-        "function collectRegistrationProducts(session,body){",
-        "  if(!registrationProductRequired(session,body._tenantId))return null;",
-        "  const text=typeof body.productText==='string'?body.productText.trim():'';",
-        "  const rawLink=typeof body.productPhotoLink==='string'?body.productPhotoLink.trim():'';",
-        "  if(text.length>500)return {error:'預計販賣商品請勿超過 500 字'};",
-        "  const link=rawLink?stallDisplayPhotoLink(rawLink):'';",
-        "  if(rawLink&&!link)return {error:'請貼上有效的 HTTPS 商品照片連結，或清除連結並填寫商品文字'};",
-        "  return text||link?{text,link}:{error:'請填寫預計販賣商品，或貼上商品照片連結（二擇一）'};",
-        "}",
-        "function applyRegistrationFormRequest(body, session, member=null, reusedMemberAliases=null) {"
-      ]
+      8677,
+      8874,
+      []
     ],
     [
-      6653,
-      6653,
-      [
-        "    if(field.key==='sellItem'&&registrationProductRequired(session,body._tenantId)) {",
-        "      for(const alias of field.aliases) delete body[alias];",
-        "      delete body.sellCat; delete body.sellCategory;",
-        "      continue; // 本場預售商品獨立驗證及儲存，不是會員固定販售分類。",
-        "    }"
-      ]
+      12984,
+      12988,
+      []
     ],
     [
-      6665,
-      6671,
-      [
-        "    const savedKey=REGISTRATION_REUSABLE_MEMBER_FIELDS[field.key];",
-        "    const saved=savedKey?registrationFieldValue(member?.[savedKey],field.type):'';",
-        "    const supplied=String(field.aliases.map(k=>body[k]).find(v=>v!=null && String(v).trim()) ?? '').trim();",
-        "    const value=saved||registrationFieldValue(supplied,field.type);",
-        "    if(saved&&reusedMemberAliases)reusedMemberAliases.push(...field.aliases);",
-        "    if(!value) return supplied&&field.type==='url'?'請填寫正確的'+field.label:'請填寫'+field.label;"
-      ]
-    ],
-    [
-      6873,
-      6874,
-      [
-        "  const customForm=registrationFormSettings(ses);",
-        "  const memberKeys=TENANT==='tuibile'&&customForm?.enabled?Object.entries(REGISTRATION_REUSABLE_MEMBER_FIELDS).filter(([field])=>customForm.fields[field]).map(([,column])=>column):[];",
-        "  const memberColumns=['member_id','email','phone',...memberKeys].join(',');",
-        "  const memberMatches = await dbGet(env, \"members\", `tenant_id=eq.${TENANT}&email=ilike.${encodeURIComponent(b.email)}&select=${memberColumns}`);",
-        "  const existingMemberRows=memberMatches.filter(row=>normEmail(row.email)===b.email);",
-        "  if(existingMemberRows.length>1)return {error:'會員資料暫時無法確認，請重新登入或聯絡客服'};"
-      ]
-    ],
-    [
-      6887,
-      6890,
-      [
-        "  let reusableMember=existingMemberRows[0]||null;",
-        "  if(customForm?.enabled && !reusableMember) {",
-        "    const legacyKeys=memberKeys.filter(column=>['name','brand_name','brand_intro','fb_url','ig_url'].includes(column));",
-        "    const legacy=await dbGet(env,'registrations',`tenant_id=eq.${TENANT}&email=ilike.${encodeURIComponent(b.email)}&select=email,phone${legacyKeys.length?','+legacyKeys.join(','):''}&order=created_at.desc`);",
-        "    const exactHistory=legacy.filter(row=>normEmail(row.email)===b.email);",
-        "    reusableMember=exactHistory.find(row=>phoneMatches(row.phone,b.phone))||null;",
-        "    if(exactHistory.length && !reusableMember) return {error:'此 Email 已有歷史報名，請使用原手機號碼'};"
-      ]
-    ],
-    [
-      6891,
-      6892,
-      [
-        "  const reusedMemberAliases=[];",
-        "  const formError=applyRegistrationFormRequest(b,ses,TENANT==='tuibile'?reusableMember:null,existingMemberRows.length?reusedMemberAliases:null);"
-      ]
-    ],
-    [
-      6893,
-      6893,
-      [
-        "  const products=collectRegistrationProducts(ses,b);",
-        "  if(products?.error)return {error:products.error};",
-        "  if(products) {delete b.sellItem;delete b.sellCat;delete b.sellCategory;}"
-      ]
-    ],
-    [
-      6929,
-      6929,
-      [
-        "  stallDisplayPhoto.answers=stallDisplayPhoto.answers.filter(a=>a?.key!==REGISTRATION_PRODUCT_PHOTO_KEY);",
-        "  if(products?.link) stallDisplayPhoto.answers.push({key:REGISTRATION_PRODUCT_PHOTO_KEY,kind:'registration_product_photo_v1',label:'商品照片連結',value:products.link});"
-      ]
-    ],
-    [
-      6943,
-      6944,
-      [
-        "    sell_items: products?products.text:(b.sellItem||\"\"),"
-      ]
-    ],
-    [
-      6980,
-      6981,
-      [
-        "  return { ses, id, row, stallDisplayPhoto, reusedMemberAliases, meta: {"
-      ]
-    ],
-    [
-      7132,
-      7133,
-      [
-        "  const memberBody=prep.reusedMemberAliases?.length?{...b}:b;",
-        "  for(const key of prep.reusedMemberAliases||[])delete memberBody[key];",
-        "  const member = await upsertMember(env, memberBody, true);"
-      ]
-    ],
-    [
-      7223,
-      7224,
-      [
-        "  const matches = await dbGet(env, \"members\", `tenant_id=eq.${TENANT}&email=ilike.${encodeURIComponent(b.email)}&select=*`);",
-        "  const rows=prepareOnly?matches.filter(row=>normEmail(row.email)===b.email):matches;"
-      ]
-    ],
-    [
-      8842,
-      8842,
-      [
-        "  const commoditySettingError=validateRegistrationProductsSetting(b.modules,TENANT);",
-        "  if(commoditySettingError)return jsonErr(commoditySettingError);"
-      ]
-    ],
-    [
-      8846,
-      8847,
-      [
-        "  const scheduleResult = canonicalRegistrationSchedule(b.registrationSchedule, dateResult.dates, TENANT === \"tuibile\");"
-      ]
-    ],
-    [
-      8938,
-      8938,
-      [
-        "  const commoditySettingError=validateRegistrationProductsSetting(b.modules,TENANT);",
-        "  if(commoditySettingError)return jsonErr(commoditySettingError);"
-      ]
-    ],
-    [
-      8983,
-      8984,
-      [
-        "    if (currentSession.tenant_id===\"tuibile\" && parseRegistrationSchedule(currentSession.registration_schedule_json).version===3 && b.registrationSchedule?.version!==3) return jsonErr(\"此場使用日期區間排程，請重新整理後台後再儲存。\");",
-        "    const scheduleResult = canonicalRegistrationSchedule(b.registrationSchedule, dateResult.dates, TENANT === \"tuibile\");"
-      ]
-    ],
-    [
-      9030,
-      9031,
-      [
-        "  if(TENANT==='tuibile'){const mods=newSessionStallPhotoModules(src.modules_json,TENANT);delete mods.registrationEarlyBird;delete mods.registrationProducts;src.modules_json=JSON.stringify(mods)}"
-      ]
+      13181,
+      13187,
+      []
     ]
   ]
 }
