@@ -3366,7 +3366,7 @@ function adminRegistrationDayValue(value,label,validate){
   if(!Number.isInteger(n)||n<1||n>3650){if(validate)throw new Error(label+'請填 1～3650 的整數');return null;}
   return n;
 }
-function collectRegistrationSchedule(dates=collectSessionDates(),validate=true){
+function collectLegacyRegistrationSchedule(dates,validate){
   const requestedEnabled=!!$('set_registrationScheduleEnabled')?.checked;
   const activityDate=(Array.isArray(dates)?dates:[]).map(d=>String((d&&d.date)||'').slice(0,10)).filter(Boolean).sort()[0]||'';
   const out={version:2,enabled:false,preset:'custom_stages',timezone:'Asia/Taipei',activityDate,stages:[],windows:[]};
@@ -3404,6 +3404,57 @@ function collectRegistrationSchedule(dates=collectSessionDates(),validate=true){
     const previous=out.windows[index-1];
     if(previous&&Date.parse(current.openAt)<=Date.parse(previous.closeAt)){if(validate)throw new Error('第 '+current.stage+' 段開始時間必須晚於第 '+previous.stage+' 段截止時間，階段不可重疊');out.windows=[];break;}
   }
+  return out;
+}
+function adminScheduleDateKey(value){
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const ms=Date.parse(value+'T00:00:00Z');
+  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value?value:'';
+}
+function adminScheduleDateRows(s, schedule){
+  const saved=Array.isArray(schedule.windows)?schedule.windows:[];
+  const originalActivity=schedule.activityDate||sessionDates(s).map(d=>String(d?.date||d?.startDate||'').slice(0,10)).filter(Boolean).sort()[0]||'';
+  const stages=Array.isArray(schedule.stages)?schedule.stages:[];
+  return [1,2,3].map(n=>{
+    const row=saved.find(w=>Number(w?.stage)===n);
+    const legacy=stages.find(w=>Number(w?.stage)===n);
+    const openAt=row?.openAt||(legacy?(n===1?legacy.firstOpenAt:legacy.openDaysBefore&&adminTaipeiIso(adminShiftDateKey(originalActivity,-legacy.openDaysBefore),'00:00:00')):'')||'';
+    const closeAt=row?.closeAt||(legacy?.closeDaysBefore&&adminTaipeiIso(adminShiftDateKey(originalActivity,-legacy.closeDaysBefore),'23:59:59.999'))||'';
+    const start=taipeiIsoToLocalInput(openAt).slice(0,10),end=taipeiIsoToLocalInput(closeAt).slice(0,10);
+    const time=taipeiIsoToLocalInput(openAt).slice(11);
+    return '<div class="registration-stage-card"><div class="registration-stage-title">第 '+n+' 段</div>'
+      +'<div class="registration-stage-fields">'
+      +'<div class="form-field"><label for="set_registrationStart'+n+'">開始日期</label><input type="date" id="set_registrationStart'+n+'" data-saved-at="'+attr(openAt)+'" value="'+attr(start)+'" onchange="renderRegistrationSchedulePreview()"></div>'
+      +'<div class="form-field"><label for="set_registrationEnd'+n+'">截止日期</label><input type="date" id="set_registrationEnd'+n+'" data-saved-at="'+attr(closeAt)+'" value="'+attr(end)+'" onchange="renderRegistrationSchedulePreview()"></div>'
+      +'</div>'+(time&&time!=='00:00'?'<div class="sub">如不變更開始日期，保留原開放時間 '+safe(time)+'。</div>':'')+'</div>';
+  }).join('');
+}
+function collectRegistrationSchedule(dates=collectSessionDates(),validate=true){
+  if (!$('set_registrationStart1')) return collectLegacyRegistrationSchedule(dates,validate);
+  const requestedEnabled=!!$('set_registrationScheduleEnabled')?.checked;
+  const activityDate=(Array.isArray(dates)?dates:[]).map(d=>String(d?.date||d?.startDate||'').slice(0,10)).filter(Boolean).sort()[0]||'';
+  const out={version:3,enabled:false,preset:'absolute_dates',timezone:'Asia/Taipei',activityDate,windows:[]};
+  const asTimestamp=(input,date,time)=>{
+    const old=input?.dataset?.savedAt;
+    return old&&taipeiIsoToLocalInput(old).slice(0,10)===date&&Number.isFinite(Date.parse(old))?new Date(old).toISOString():adminTaipeiIso(date,time);
+  };
+  for(let n=1;n<=3;n++){
+    const start=$('set_registrationStart'+n),end=$('set_registrationEnd'+n);
+    const open=String(start?.value||''),close=String(end?.value||'');
+    if(!open&&!close)continue;
+    if(!adminScheduleDateKey(open)||!adminScheduleDateKey(close)){
+      if(validate)throw new Error('第 '+n+' 段請同時選擇開始及截止日期；不用的整段留白');
+      continue;
+    }
+    const openAt=asTimestamp(start,open,'00:00:00'),closeAt=asTimestamp(end,close,'23:59:59.999');
+    if(Date.parse(openAt)>Date.parse(closeAt))throw new Error('第 '+n+' 段截止日期不能早於開始日期');
+    const previous=out.windows.at(-1);
+    if(previous&&Date.parse(openAt)<=Date.parse(previous.closeAt))throw new Error('第 '+n+' 段須在第 '+previous.stage+' 段截止後開始，兩段不能重疊');
+    out.windows.push({stage:n,openAt,closeAt});
+  }
+  if(requestedEnabled&&!out.windows.length&&validate) throw new Error('請至少設定一段完整的報名日期，或取消啟用排程。');
+  if(requestedEnabled&&out.windows.length&&!activityDate&&validate) throw new Error('啟用報名排程前，請先設定活動日期');
+  out.enabled=requestedEnabled&&out.windows.length>0;
   return out;
 }
 function renderRegistrationSchedulePreview(){
@@ -4793,6 +4844,8 @@ function registrationFormSettingsHtml(session) {
     +'<label for="set_stall_photo">攤位陳列照</label><select id="set_stall_photo">'
     +[['off','不收照片'],['optional','選填'],['required','所有攤商必填'],['review_categories','文創品牌、攤車及餐飲必填']].map(([key,label])=>'<option value="'+key+'" '+((sessionModules(session).stallDisplayPhoto||'off')===key?'selected':'')+'>'+safe(label)+'</option>').join('')
     +'</select><div class="sub">只影響本場。可上傳一張照片或貼照片／相簿連結。</div>'
+    +(activeTenant()==='tuibile'?'<label class="tight-check"><input type="checkbox" id="set_registration_products" '+(sessionModules(session).registrationProducts==='text_or_photo'?'checked':'')+'> 預計販賣商品：文字或照片連結擇一必填</label>'
+    +'<div class="sub">僅用於本場報名，與攤位陳列照分開；啟用後不重複詢問舊的販售商品欄。</div>':'')
     +'<div class="sub">啟用後，開啟的欄位才會出現在前台並要求填寫。Email 與手機維持身分核對；關閉欄位不會刪除已保存的會員資料。未啟用時沿用原報名表。</div>'
     +'<div id="set_form_fields" class="form-grid" style="margin-top:12px">'
     +REGISTRATION_FORM_FIELDS.map(f=>checkbox('set_form_'+f.key,f.label,form?form.fields[f.key]:['name','brand'].includes(f.key))).join('')
@@ -4812,6 +4865,10 @@ function collectRegistrationFormSettings() {
 function registrationAnswersHtml(reg) {
   const answers=registrationAnswers(reg);
   return answers.length?'<div class="reg-custom-fields" style="line-height:1.7;margin:8px 0">'+answers.map(f=>{
+    if(f.key==='registrationProductPhoto'&&f.kind==='registration_product_photo_v1'){
+      let link='';try{const u=new URL(String(f.value||''));if(u.protocol==='https:'&&!u.username&&!u.password)link=u.href;}catch(e){}
+      return '<div><b>商品照片：</b>'+(link?'<a href="'+attr(link)+'" target="_blank" rel="noopener noreferrer">查看商品照片／相簿</a>':'連結無效')+'</div>';
+    }
     if(f.key!=='stallDisplayPhoto'||f.kind!=='stall_display_photo_v1') return '<div><b>'+safe(f.label)+'：</b>'+safe(f.value)+'</div>';
     const id=String(reg.id||reg.regId||'');
     return '<div><b>攤位陳列照：</b>'+safe(f.value)+' '+(id?'<button type="button" class="btn secondary small" data-photo-reg="'+attr(id)+'" onclick="openStallDisplayPhoto(this)">查看照片</button>':'')+'</div>';
@@ -4848,6 +4905,7 @@ function sessionSettingsForm(s, agreementTemplates=[]){
   const multiDayTiers=sessionMultiDayTiers(s);
   const registrationSchedule=sessionRegistrationSchedule(s);
   const registrationScheduleEnabled=sessionBool(registrationSchedule.enabled,false);
+  const dateScheduleSupported=s?.registrationScheduleDatesSupported===true;
   const registrationStages=Array.isArray(registrationSchedule.stages)?registrationSchedule.stages:[];
   const registrationStage=n=>registrationStages.find(stage=>Number(stage&&stage.stage)===n)||{};
   const legacyRegistrationSchedule=registrationScheduleEnabled&&!registrationStages.length;
@@ -4882,11 +4940,11 @@ function sessionSettingsForm(s, agreementTemplates=[]){
   +'<div class="report-card"><div class="report-title">活動日期 & 時段</div><div class="compact-actions"><button type="button" class="btn small" onclick="addSessionDateRow()">＋ 新增單日</button><button type="button" class="btn small" onclick="addSessionDateRangeRow()">＋ 新增整檔區段</button><button type="button" class="btn secondary small" onclick="copySessionDateRow()">複製上一個</button></div><div class="date-head-row"><span>單日日期</span><span>顯示名</span><span>開始</span><span>結束</span><span>單日費用</span><span>名額</span><span></span></div><div id="set_datesRows"></div><div class="sub">單日與整檔區段可並存；整檔只建立一個報名選項、收一次整檔費用，既有單日資料格式不變。</div></div>'
   +'<div class="report-card"><div class="report-title">報名開放排程</div>'
   +'<label class="tight-check"><input type="checkbox" id="set_registrationScheduleEnabled" '+(registrationScheduleEnabled?'checked':'')+' onchange="toggleRegistrationScheduleBox()"> 啟用已填完整的報名階段</label>'
-  +'<div class="sub" style="margin-top:6px">每段可獨立設定；整段留白就不啟動。第一次活動日期作為「活動前 X 天」的計算基準。</div>'
+  +(dateScheduleSupported?'<div class="sub" style="margin-top:6px">每段直接選開始與截止日期（台灣時間）。從開始日 00:00 到截止日 23:59，整段留白就不啟用。早鳥價格另在「早鳥優惠」設定。</div>':'<div class="sub" style="margin-top:6px">每段可獨立設定；整段留白就不啟動。第一次活動日期作為「活動前 X 天」的計算基準。</div>')
   +'<div id="registrationScheduleFields" class="feature-body '+(registrationScheduleEnabled?'':'off')+'" style="margin-top:10px"><div class="registration-schedule-grid">'
-  +'<div class="registration-stage-card"><div class="registration-stage-title">第 1 段</div><div class="registration-stage-fields"><div class="form-field"><label>自訂開始時間（台灣時間）</label><input id="set_registrationFirstOpen" type="datetime-local" value="'+attr(registrationFirstOpen)+'" onchange="renderRegistrationSchedulePreview()"></div><div class="form-field"><label>活動前 X 天 23:59 截止</label><input id="set_registrationStage1CloseDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 21" value="'+attr(registrationStage1Close)+'" oninput="renderRegistrationSchedulePreview()"></div></div></div>'
+  +(dateScheduleSupported?adminScheduleDateRows(s,registrationSchedule):'<div class="registration-stage-card"><div class="registration-stage-title">第 1 段</div><div class="registration-stage-fields"><div class="form-field"><label>自訂開始時間（台灣時間）</label><input id="set_registrationFirstOpen" type="datetime-local" value="'+attr(registrationFirstOpen)+'" onchange="renderRegistrationSchedulePreview()"></div><div class="form-field"><label>活動前 X 天 23:59 截止</label><input id="set_registrationStage1CloseDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 21" value="'+attr(registrationStage1Close)+'" oninput="renderRegistrationSchedulePreview()"></div></div></div>'
   +'<div class="registration-stage-card"><div class="registration-stage-title">第 2 段</div><div class="registration-stage-fields"><div class="form-field"><label>活動前 X 天 00:00 重開</label><input id="set_registrationStage2OpenDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 19" value="'+attr(registrationStage2Open)+'" oninput="renderRegistrationSchedulePreview()"></div><div class="form-field"><label>活動前 X 天 23:59 截止</label><input id="set_registrationStage2CloseDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 7" value="'+attr(registrationStage2Close)+'" oninput="renderRegistrationSchedulePreview()"></div></div></div>'
-  +'<div class="registration-stage-card"><div class="registration-stage-title">第 3 段</div><div class="registration-stage-fields"><div class="form-field"><label>活動前 X 天 00:00 重開</label><input id="set_registrationStage3OpenDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 6" value="'+attr(registrationStage3Open)+'" oninput="renderRegistrationSchedulePreview()"></div><div class="form-field"><label>活動前 X 天 23:59 截止</label><input id="set_registrationStage3CloseDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 1" value="'+attr(registrationStage3Close)+'" oninput="renderRegistrationSchedulePreview()"></div></div></div>'
+  +'<div class="registration-stage-card"><div class="registration-stage-title">第 3 段</div><div class="registration-stage-fields"><div class="form-field"><label>活動前 X 天 00:00 重開</label><input id="set_registrationStage3OpenDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 6" value="'+attr(registrationStage3Open)+'" oninput="renderRegistrationSchedulePreview()"></div><div class="form-field"><label>活動前 X 天 23:59 截止</label><input id="set_registrationStage3CloseDays" type="number" min="1" max="3650" step="1" inputmode="numeric" placeholder="例如 1" value="'+attr(registrationStage3Close)+'" oninput="renderRegistrationSchedulePreview()"></div></div></div>')
   +'</div></div>'
   +'<div id="registrationSchedulePreview" style="margin-top:10px"></div></div>'
   +'<div class="report-card"><div class="report-title">費用與名額</div><div class="form-grid">'
@@ -4917,6 +4975,7 @@ async function saveSessionSettings(sid,btn){
     const modules={...sessionModules(AdminState.registrationFormSession||sessionById(sid)),equipment:!!$('mod_equipment')?.checked,addons:!!$('mod_addons')?.checked,agreement:!!$('mod_agreement')?.checked,seats:!!$('mod_seats')?.checked,invoice:!!$('mod_invoice')?.checked};
     modules.registrationForm=collectRegistrationFormSettings();
     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
+    if(activeTenant()==='tuibile'&&$('set_registration_products')) modules.registrationProducts=$('set_registration_products').checked?'text_or_photo':'off';
     if($('set_early_bird_enabled')) modules.registrationEarlyBird=collectEarlyBirdSettings();
     const entry=($('set_entry')?.value||'市集報名').trim();
     const mappedType=entryTypeMap(entry);

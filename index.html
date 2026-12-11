@@ -4457,18 +4457,75 @@ function registrationAnswersHtml(reg) {
   const answers=registrationAnswers(reg);
   return answers.length?'<div class="reg-custom-fields" style="line-height:1.7;margin:10px 0">'+answers.map(f=>'<div><b>'+escHtml(f.label)+'：</b>'+escHtml(f.value)+'</div>').join('')+'</div>':'';
 }
+const REGISTRATION_REUSABLE_MEMBER_KEYS=new Set(['name','brand','brandIntro','fb','ig','website','lineId','city']);
+let registrationProductsDraft={};
+function registrationOwnProductsRequired(session){
+  return TENANT_ID==='tuibile'&&registrationFormJson(session?.modules ?? session?.modules_json,{})?.registrationProducts==='text_or_photo';
+}
+function registrationProductsRequiredNow(session){
+  if(TENANT_ID!=='tuibile')return false;
+  if(registrationOwnProductsRequired(session))return true;
+  return (ST.bundles||[]).some(b=>String(b.id)===String(ST.bundleAddon||'')&&(b.sessions||[]).some(item=>String(item.id)!==String(session?.id)&&item.registrationProductsRequired===true));
+}
+function registrationProductsDraftFor(session){
+  const key=JSON.stringify([String(session?.id||''),String(ST.memberEmail||'').trim().toLowerCase()]);
+  if(registrationProductsDraft.key!==key)registrationProductsDraft={key,text:'',photoLink:''};
+  return registrationProductsDraft;
+}
+function registrationProductsFieldsHtml(session){
+  if(TENANT_ID!=='tuibile')return '';
+  const own=registrationOwnProductsRequired(session);
+  const bundleChoice=(ST.bundles||[]).some(b=>(b.sessions||[]).some(item=>String(item.id)===String(session?.id))&&(b.sessions||[]).some(item=>item.registrationProductsRequired===true));
+  if(!own&&!bundleChoice)return '';
+  const draft=registrationProductsDraftFor(session);
+  return '<section id="registrationProductsSection" class="form-card-new" aria-labelledby="registrationProductsHeading" '+(registrationProductsRequiredNow(session)?'':'hidden')+'>'
+    +'<div class="form-card-title-new" id="registrationProductsHeading">預計販賣商品</div>'
+    +'<p class="sub">填商品文字，或貼上商品照片／相簿的 HTTPS 連結，擇一即可。這與攤位陳列照是不同的欄位。</p>'
+    +'<label for="f_productText">本場預計販賣商品</label><textarea id="f_productText" class="f-input" maxlength="500" style="min-height:80px" placeholder="例如：手作耳環、編織小物">'+escHtml(draft.text)+'</textarea>'
+    +'<label for="f_productPhotoLink">商品照片連結</label><input id="f_productPhotoLink" class="f-input" type="url" maxlength="1000" placeholder="https://" value="'+escHtml(draft.photoLink)+'"></section>';
+}
+function bindRegistrationProductsFields(session){
+  if(!$('f_productText')||!$('f_productPhotoLink'))return;
+  const draft=registrationProductsDraftFor(session);
+  $('f_productText').oninput=e=>{draft.text=e.target.value;};
+  $('f_productPhotoLink').oninput=e=>{draft.photoLink=e.target.value;};
+}
+function updateRegistrationProductsPolicy(session){
+  const section=$('registrationProductsSection');
+  if(section)section.hidden=!registrationProductsRequiredNow(session);
+}
+function registrationProductsInputError(session){
+  if(!registrationProductsRequiredNow(session))return '';
+  const text=String($('f_productText')?.value||'').trim(),link=String($('f_productPhotoLink')?.value||'').trim();
+  if(text.length>500){$('f_productText')?.focus();return '預計販賣商品請勿超過 500 字';}
+  if(link)try{const u=new URL(link);if(u.protocol!=='https:'||u.username||u.password||u.href.length>1000)throw Error();}
+    catch(e){$('f_productPhotoLink')?.focus();return '請貼上有效的 HTTPS 商品照片連結，或清除連結並填寫商品文字';}
+  if(!text&&!link){$('f_productText')?.focus();return '請填寫預計販賣商品，或貼上商品照片連結（二擇一）';}
+  return '';
+}
+function registrationValidReusableValue(field,value){
+  const text=String(value||'').trim();
+  if(!text||!REGISTRATION_REUSABLE_MEMBER_KEYS.has(field.key))return '';
+  if(field.type!=='url')return text;
+  try{const u=new URL(text);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?text:'';}catch{return '';}
+}
 function registrationMemberFieldsHtml(session,member,email) {
   const form=registrationFormSettings(session);
   const values={name:member.name,brand:member.brand||member.brand_name,brandIntro:member.brandIntro||member.brand_intro,
     sellItem:member.sellItem||member.sell_items||member.sellCat||member.sell_category,fb:member.fb||member.fb_url,
     ig:member.ig||member.ig_url,website:member.collabUrl||member.collab_url||member.website||member.web,lineId:member.lineId||member.line_id,city:member.city};
+  const applicable=REGISTRATION_FORM_FIELDS.filter(f=>form.fields[f.key]&&!['invoice','note'].includes(f.key)&&!(f.key==='sellItem'&&registrationOwnProductsRequired(session)));
+  const reused=TENANT_ID==='tuibile'?applicable.filter(f=>registrationValidReusableValue(f,values[f.key])):[];
   return '<div class="form-card-new card-green"><div class="form-card-title-new">本場報名資料</div>'
-    +'<div class="sub" style="line-height:1.7;margin:8px 0">Email 與手機用來核對會員身分；以下是本場需要填寫的資料。</div>'
+    +'<div class="sub" style="line-height:1.7;margin:8px 0">Email 與手機用來核對會員身分。已存會員資料自動沿用，只需要補本場缺的資料。</div>'
+    +(reused.length?'<div class="sub" style="margin-bottom:10px">已沿用會員資料：'+escHtml(reused.map(f=>f.label).join('、'))+'</div>':'')
     +'<div class="f-row"><label class="f-label" for="f_email" style="display:block">Email *</label><input class="f-input" type="email" id="f_email" readonly value="'+escHtml(email)+'"></div>'
     +'<div class="f-row"><label class="f-label" for="f_phone" style="display:block">手機 *</label><input class="f-input" type="tel" id="f_phone" readonly value="'+escHtml(member.phone||ST._verifiedMemberPhone||'')+'"></div>'
-    +REGISTRATION_FORM_FIELDS.filter(f=>form.fields[f.key]&&!['invoice','note'].includes(f.key)).map(f=>{
+    +applicable.map(f=>{
       const id=f.key==='website'?'f_web':'f_'+f.key;
-      const value=escHtml(values[f.key]||'');
+      const saved=TENANT_ID==='tuibile'?registrationValidReusableValue(f,values[f.key]):'';
+      if(saved)return '<input type="hidden" id="'+id+'" value="'+escHtml(saved)+'">';
+      const value=escHtml(TENANT_ID==='tuibile'&&REGISTRATION_REUSABLE_MEMBER_KEYS.has(f.key)?'':(values[f.key]||''));
       return '<div class="f-row"><label class="f-label" for="'+id+'" style="display:block">'+escHtml(f.label)+' *</label>'+(f.type==='textarea'
         ? '<textarea class="f-input" id="'+id+'" required style="min-height:80px">'+value+'</textarea>'
         : '<input class="f-input" id="'+id+'" type="'+f.type+'" required value="'+value+'">')+'</div>';
@@ -4485,7 +4542,7 @@ function registrationInvoiceFieldsHtml(member,email) {
 function registrationFormInputError(session) {
   const form=registrationFormSettings(session);
   if(form?.enabled) for(const field of REGISTRATION_FORM_FIELDS) {
-    if(!form.fields[field.key]) continue;
+    if(!form.fields[field.key]||(field.key==='sellItem'&&registrationOwnProductsRequired(session))) continue;
     if(field.key==='invoice') {
       const email=$('f_invoiceEmail')?.value||'';
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return '請填寫正確的發票 Email';
@@ -4494,9 +4551,9 @@ function registrationFormInputError(session) {
     const id=field.key==='website'?'f_web':field.key==='note'?'f_note':'f_'+field.key;
     const el=$(id),value=String(el?.value||'').trim();
     if(!value) { el?.focus(); return '請填寫'+field.label; }
-    if(field.type==='url') {
-      try { const url=new URL(value); if(!['http:','https:'].includes(url.protocol)) return '請填寫正確的'+field.label; }
-      catch(_e) { return '請填寫正確的'+field.label; }
+    if(field.type==='url'){
+      try{const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||(TENANT_ID==='tuibile'&&(u.username||u.password)))throw Error();}
+      catch(e){return '請填寫正確的'+field.label;}
     }
   }
   const fields=registrationCustomFields(session);
@@ -4780,7 +4837,7 @@ window.addEventListener('pagehide',()=>{ saveVisibleMemberProfileOnBackground();
 
 window.checkMemberStep=checkMemberStep;
 window.saveMemberProfileToDb=saveMemberProfileToDb;
-function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; updateStallPhotoPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
+function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; updateStallPhotoPolicy(ST.currentSession); updateRegistrationProductsPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
 function renderDynFormFull(s, isNew=false){
   ST.seatChoiceIntent='auto';
   const V=ST.member||{};
@@ -4993,7 +5050,7 @@ function renderDynFormFull(s, isNew=false){
       <label>FB</label><input type="url" id="f_fb" value="${esc(vFb)}" placeholder="https://facebook.com/...">
       <label>IG</label><input type="url" id="f_ig" value="${esc(vIg)}" placeholder="https://instagram.com/...">
       <label>品牌介紹</label><textarea id="f_brandIntro" style="min-height:72px" placeholder="簡短介紹您的品牌…">${esc(V.brandIntro||V.brand_intro||'')}</textarea>
-      <label>販售商品／內容</label><input type="text" id="f_sellItem" value="${esc(V.sellItem||V.sell_items||V.sellCat||V.sell_category||'')}" placeholder="例如：手作飾品、甜點、選品…">
+      ${registrationOwnProductsRequired(s)?'':`<label>販售商品／內容</label><input type="text" id="f_sellItem" value="${esc(V.sellItem||V.sell_items||V.sellCat||V.sell_category||'')}" placeholder="例如：手作飾品、甜點、選品…">`}
     </div>`;
   } else {
     html+=`<div class="form-card-new card-green">
@@ -5047,6 +5104,7 @@ function renderDynFormFull(s, isNew=false){
 
   }
 
+  html+=registrationProductsFieldsHtml(s);
   html+=stallPhotoFormHtml(s);
 
   // ── 自訂欄位（如有）──
@@ -5104,6 +5162,7 @@ function renderDynFormFull(s, isNew=false){
   }
   if(dynEl) dynEl.innerHTML=html;
   bindStallPhotoFields(s);
+  bindRegistrationProductsFields(s);
   syncMemberIntoCurrentRegForm(ST.member||{});
 
   // 表單欄位變動時自動儲存（刷新還原用）
@@ -6163,6 +6222,8 @@ async function submitReg(ev){
       toast('⏱ '+(s.registrationMessage||'本場目前未開放報名'),6000);
       restoreBtn(); return false;
     }
+    const productsError=registrationProductsInputError(s);
+    if(productsError){showFormError(productsError);restoreBtn();return false;}
     const photoError=stallPhotoFormError(s);
     if(photoError){showFormError(photoError);restoreBtn();return false;}
     const fieldSwitches=!!registrationFormSettings(s)?.enabled;
@@ -6233,6 +6294,10 @@ async function submitReg(ev){
       if(!settings.fields.invoice) body.needInvoice=false;
       delete body.photo; delete body.sellCat; delete body.sellLink;
     }
+    if(registrationProductsRequiredNow(s)){
+      body.productText=String($('f_productText')?.value||'').trim();
+      body.productPhotoLink=String($('f_productPhotoLink')?.value||'').trim();
+    }
     if(ST.bundleAddon){ body.action='registerBundle'; body.bundleId=ST.bundleAddon; }
     else if(ST.earlyBirdShownFee?.id===s.id)body.earlyBirdShownFee=ST.earlyBirdShownFee.fee;
     // 送出前最後防線：同一場次已有有效報名就擋下，避免卡住兩個名額
@@ -6280,6 +6345,7 @@ async function submitReg(ev){
     }
     hideFormError();
     stallPhotoDraft={};
+    registrationProductsDraft={};
     adoptRegistrationIdentity(email,phone);
     ST.memberEmail=email;
     ST.currentBundle=null;
