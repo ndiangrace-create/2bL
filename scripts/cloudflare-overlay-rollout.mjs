@@ -46,7 +46,7 @@ function inspectVersion(v){
 
 function versionInput(current,patched,commit){
  const original=inspectVersion(current);
- const data={deploy:false,annotations:{'workers/message':'2BL approved public details and stall categories '+commit.slice(0,12)}};
+ const data={deploy:false,annotations:{'workers/message':'2BL approved conditional fields and fee breakdown '+commit.slice(0,12)}};
  for(const k of immutableConfigKeys)if(current[k]!==undefined)data[k]=current[k];
  if(!Array.isArray(current.bindings)||current.bindings.length===0)throw Error('No baseline binding inventory.');
  data.bindings=current.bindings.map(binding=>{
@@ -80,7 +80,7 @@ async function main(){
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if(mode!=='probe'&&(!uuid.test(expected)||expected!=='7327ca35-6318-46cd-9ac9-27094e7d824c'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if(mode!=='probe'&&(!uuid.test(expected)||expected!=='4391d9fa-d6fa-48a7-b326-d44dd509197f'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
  if(mode!=='probe'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
  if(mode==='prepare')fs.mkdirSync(privateDir,{mode:0o700});
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
@@ -129,7 +129,7 @@ async function main(){
  if(confirmId(current)!==expected)throw Error('Wrong baseline response version UUID.');
  const main=inspectVersion(current);
  const base=moduleBytes(main);
- if(digest(base)!==prior.deployed_content_sha256)throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
+ if(digest(base)!=='404cec9087b67bbc71d5bacc47e49303357e055cd4cafd0e5dedc0a6955032d1')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
  const delta=JSON.parse(fs.readFileSync(file('worker-delta.json'),'utf8'));
  if(digest(cleanSource(base))!==delta.baselineSha256)throw Error('Cloudflare baseline is not the source reviewed for this overlay.');
  const config=await snapshot();
@@ -173,7 +173,7 @@ async function main(){
  const still=await deployed();
  if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Worker state drifted before activation; staged version left inactive.');
  console.log(JSON.stringify({stage:'verified before traffic change',rollbackVersion:expected,stagedVersion:candidateId}));
- const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved public details and stall categories '+commit.slice(0,12)}});
+ const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved conditional fields and fee breakdown '+commit.slice(0,12)}});
  let verified=false;
  for(let i=0;i<5;i++){
   const after=await deployed();
