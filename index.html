@@ -3213,7 +3213,7 @@ function renderActCard(s, mode){
     : `<div class="act-card-img-ph">🎪</div>`;
 
   // 報名按鈕
-  const regBtnTxt = isClosed ? statusTxt : '立即報名';
+  const regBtnTxt = isClosed ? statusTxt : '查看詳情';
   const regBtnCls = isClosed ? 'act-card-reg disabled' : 'act-card-reg';
   const regAction = isClosed ? '' : `onclick="openSessionById('${id}')"`;
 
@@ -4280,7 +4280,7 @@ function renderSessionCard(s){
   const scheduleNote=scheduleUnavailable&&s.registrationMessage?`<div style="margin-top:6px;color:#8b5a00;font-size:14px;font-weight:800;line-height:1.5">⏱ ${esc(s.registrationMessage)}</div>`:'';
   const actionHtml=closed
     ? `<span style="display:flex;align-items:center;justify-content:center;width:100%;min-height:34px;padding:5px 8px;border-radius:11px;background:#eee;color:#777;font-size:15px;font-weight:900;text-align:center">${unavailableLabel}</span>`
-    : `<button onclick="event.stopPropagation();registerFromHome(null,'${esc(s.id)}')" class="ses-list-reg">立即報名</button>`;
+    : `<button onclick="event.stopPropagation();registerFromHome(null,'${esc(s.id)}')" class="ses-list-reg">查看詳情</button>`;
   return `<div class="ses-list-card ${themeClass}" data-session-id="${esc(s.id)}" onclick="${closed?'':'openActivityFromHome(null,\''+esc(s.id)+'\')'}" style="${closed?'opacity:.62;':''}">
     <div class="ses-list-img">${coverEl}</div>
     <div class="ses-list-body">
@@ -4295,6 +4295,7 @@ function renderSessionCard(s){
       <button onclick="event.stopPropagation();shareSession('${esc(s.id)}','${esc(s.name||'')}')" class="ses-list-share" aria-label="複製場次連結" title="複製場次連結">🔗</button>
       ${frontLineButton('session',s.id,s.name)}
       ${actionHtml}
+      ${closed?`<button type="button" class="ses-list-reg" data-session-id="${esc(s.id)}" onclick="event.stopPropagation();openSession(this.dataset.sessionId)">查看詳情</button>`:''}
     </div>
   </div>`;
 }
@@ -4339,6 +4340,37 @@ function registrationFormSettings(session) {
   const fields={};
   for(const field of REGISTRATION_FORM_FIELDS) fields[field.key]=raw.fields?.[field.key]===true;
   return {enabled:raw.enabled===true,fields,onsiteCheckin:raw.onsiteCheckin!==false};
+}
+let stallCategoryDraft={};
+function stallCategorySelections(session) {
+  if(TENANT_ID!=='tuibile'||!session?.id)return [];
+  const own=registrationFormJson(session.modules??session.modules_json,{})?.registrationStallCategory;
+  const fields=[{id:session.id,name:session.name,options:own?.enabled===true?own.options:[]}];
+  const bundle=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon||''));
+  for(const item of bundle?.sessions||[])if(String(item.id)!==String(session.id))fields.push({id:item.id,name:item.name,options:item.registrationStallCategoryOptions});
+  return fields.filter(x=>Array.isArray(x.options)&&x.options.length>=2);
+}
+function stallCategoryDraftFor(session) {
+  const scope=JSON.stringify([String(session?.id||''),String(ST.memberEmail||'').trim().toLowerCase()]);
+  if(stallCategoryDraft.scope!==scope)stallCategoryDraft={scope,choices:Object.create(null)};
+  return stallCategoryDraft.choices;
+}
+function renderStallCategoryFields(session) {
+  const host=$('stallCategoryFields');if(!host)return;
+  const fields=stallCategorySelections(session),draft=stallCategoryDraftFor(session);
+  host.hidden=fields.length===0;
+  host.innerHTML=fields.map((f,i)=>'<div class="form-card-new"><label class="form-card-title-new" for="stallCategory_'+i+'">攤位類別（必選）'+(String(f.id)===String(session.id)?'':'｜'+escHtml(f.name))+'</label><select id="stallCategory_'+i+'" required style="display:block;width:100%;max-width:100%;font-size:16px"><option value="">請選擇</option>'+f.options.map(v=>'<option value="'+escHtml(v)+'" '+(draft[f.id]===v?'selected':'')+'>'+escHtml(v)+'</option>').join('')+'</select></div>').join('');
+  fields.forEach((f,i)=>{$('stallCategory_'+i).onchange=e=>{draft[f.id]=e.target.value;};});
+  const photoLabel=$('stallPhotoTypeWrap')?.querySelector('label');
+  if(photoLabel)photoLabel.textContent=fields.length?'陳列照適用類型（必選）':'攤位類型（必選）';
+}
+function collectStallCategoryChoices(session) {
+  const choices=Object.create(null),draft=stallCategoryDraftFor(session);
+  for(const f of stallCategorySelections(session)){
+    if(!f.options.includes(draft[f.id]))return {error:'請選擇「'+f.name+'」的攤位類別'};
+    choices[f.id]=draft[f.id];
+  }
+  return {choices};
 }
 const STALL_PHOTO_TYPES = [['design','文創品牌'],['cart','攤車'],['food','餐飲'],['other','一般家庭二手／其他']];
 let stallPhotoDraft = {};
@@ -4682,6 +4714,7 @@ function showNewMemberProfileStep(s){
   try{ dynEl.scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){}
 }
 async function saveMemberProfileToDb({silent=false}={}){
+  const flow=ST._sessionDetailsFlow;
   const g=id=>String(($(id)||{}).value||'').trim();
   const err=$('np_err');
   const status=$('np_save_status');
@@ -4714,6 +4747,7 @@ async function saveMemberProfileToDb({silent=false}={}){
       if(!silent && err) err.textContent=(res&&res.error)||'儲存失敗，請稍後再試';
       return {success:false,error:(res&&res.error)||'儲存失敗'};
     }
+    if(flow && !activeSessionDetailsFlow(flow)) return {success:true,profileComplete:!!res.profileComplete,missingFields:res.missingFields||[]};
     const member=res.member||{};
     ST.member={...(ST.member||{}),...member};
     ST.memberEmail=String(member.email||email).trim();
@@ -4759,6 +4793,7 @@ function goRegStep(fn){
   }
 }
 async function checkMemberStep(){
+  const flow=ST._sessionDetailsFlow;
   const emailEl=$('step1Email');
   const phoneEl=$('step1Phone');
   const errEl=$('step1Err');
@@ -4778,6 +4813,7 @@ async function checkMemberStep(){
       api({action:'getMember',email,phone,_t:Date.now(),__timeout:12000}),
       apiPost({action:'checkMemberEmailPhone',email,phone},12000).catch(()=>null)
     ]);
+    if(flow && !activeSessionDetailsFlow(flow)) return;
     if((member && member.error) || (chk && chk.error)){
       throw new Error((member&&member.error)||(chk&&chk.error)||'會員查詢失敗');
     }
@@ -4785,7 +4821,7 @@ async function checkMemberStep(){
     ST.memberEmail=email;
     memberSaveEmail(email); memberSavePhone(phone);
     ST._verifiedMemberPhone=phone;
-    if(registrationFormSettings(ST.currentSession)?.enabled) {
+    if(registrationFormSettings(ST.currentSession)?.enabled && !requiresMarketMemberProfile(ST.currentSession)) {
       ST.member=member?{...member}:{email,phone};
       if(statusEl) { statusEl.style.display='block'; statusEl.textContent='請填寫本場需要的報名資料。'; }
       goRegStep(()=>renderDynFormFull(ST.currentSession,!member));
@@ -4837,7 +4873,7 @@ window.addEventListener('pagehide',()=>{ saveVisibleMemberProfileOnBackground();
 
 window.checkMemberStep=checkMemberStep;
 window.saveMemberProfileToDb=saveMemberProfileToDb;
-function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; updateStallPhotoPolicy(ST.currentSession); updateRegistrationProductsPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
+function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; updateStallPhotoPolicy(ST.currentSession); renderStallCategoryFields(ST.currentSession); updateRegistrationProductsPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
 function renderDynFormFull(s, isNew=false){
   ST.seatChoiceIntent='auto';
   const V=ST.member||{};
@@ -5105,6 +5141,7 @@ function renderDynFormFull(s, isNew=false){
   }
 
   html+=registrationProductsFieldsHtml(s);
+  html+='<div id="stallCategoryFields" hidden></div>';
   html+=stallPhotoFormHtml(s);
 
   // ── 自訂欄位（如有）──
@@ -5162,6 +5199,7 @@ function renderDynFormFull(s, isNew=false){
   }
   if(dynEl) dynEl.innerHTML=html;
   bindStallPhotoFields(s);
+  renderStallCategoryFields(s);
   bindRegistrationProductsFields(s);
   syncMemberIntoCurrentRegForm(ST.member||{});
 
@@ -5331,48 +5369,21 @@ function resetRegFormState(options={}){
   ST.__submitting=false;
 }
 
-function openRegFormModal(){
+function openRegFormModal(sessionId, restore=false){
   resetRegFormState({keepContent:false});
-  if(ST.currentSession){
-    if(ST.member && ST.memberEmail){
-      const member=ST.member,complete=member.profileComplete===true || !!(member.name&&(member.brand||member.brand_name));
-      if(registrationFormSettings(ST.currentSession)?.enabled || complete) renderDynFormFull(ST.currentSession,false);
-      else showNewMemberProfileStep(ST.currentSession);
-    } else {
-      showEmailStep(ST.currentSession);
-    }
-  }
-  // 記住開啟報名表前所在的列表頁，送出成功後回到場次列表，不再停留報名表。
   const activePageBeforeReg = document.querySelector('.page.active');
   ST._regFormReturnState = {
     pageId: activePageBeforeReg ? activePageBeforeReg.id : '',
+    scrollY: window.scrollY || 0,
     portalTitle: ($('portalTitle')?.textContent || '').trim(),
     catFilter: ST.currentCatFilter || '',
     eventId: ST.currentEvent ? (ST.currentEvent.id || '') : (ST.currentSession ? (ST.currentSession.eventId || '') : '')
   };
-  // 切換到報名表頁面
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-  const page=$('regFormModal');
-  if(page) page.classList.add('active');
+  $('regFormModal')?.classList.add('active');
   window.scrollTo(0,0);
-  history.pushState({regFormOpen:true}, '', location.href);
-  // 儲存報名表狀態（刷新還原用）
-  try{
-    const state = {
-      tab: 'regForm',
-      sessionId: ST.currentSession ? ST.currentSession.id : null,
-      stallCount: ST.stallCount || 1,
-      equipQty: ST.equipQty || {},
-      addonQty: ST.addonQty || {},
-    };
-    localStorage.setItem('2bl_current_tab', 'regForm');
-    localStorage.setItem('2bl_page_state', JSON.stringify(state));
-  }catch(e){}
-  // 底部無 active
-  ['botHome','botMember','botSupport'].forEach(id=>{
-    const el=document.getElementById(id);
-    if(el) el.classList.remove('active');
-  });
+  history[restore?'replaceState':'pushState']({sessionDetailsId:String(sessionId)}, '', location.href);
+  ['botHome','botMember','botSupport'].forEach(id=>$(id)?.classList.remove('active'));
 }
 
 
@@ -5522,25 +5533,18 @@ function closeRegFormModal(opts){
   if(!force && !ST.__submitting && regFormHasContent()){
     return false;   // 交由呼叫端(attemptCloseRegForm / popstate)用自製確認框詢問
   }
-  const page=$('regFormModal');
-  if(page) page.classList.remove('active');
+  const previous = ST._regFormReturnState || {};
+  ST._sessionDetailsFlow=null;
+  $('regFormModal')?.classList.remove('active','show');
   ST.currentSession=null;
+  ST._regFormReturnState=null;
   resetRegFormState({keepContent:false});
-  // 回到上一頁（首頁或場次列表）
-  const lastTab=localStorage.getItem('2bl_current_tab')||'home';
-  if(lastTab==='support'){
-    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-    const pg=$('pageSupport'); if(pg) pg.classList.add('active');
-    const btn=$('botSupport'); if(btn) btn.classList.add('active');
-  } else if(lastTab==='member'){
-    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-    const pg=$('pageMember'); if(pg) pg.classList.add('active');
-    const btn=$('botMember'); if(btn) btn.classList.add('active');
-  } else {
-    navTo('home');
-    const btn=$('botHome'); if(btn){ ['botHome','botMember','botSupport'].forEach(id=>{const e=$(''+id);if(e)e.classList.remove('active');}); btn.classList.add('active'); }
-  }
-  window.scrollTo(0,0);
+  const pageTabs={pageHome:'home',pagePortal:'portal',pageSupport:'support',pageMember:'member'};
+  const tab=pageTabs[previous.pageId] || 'home';
+  navTo(tab,{noPush:true});
+  ['botHome','botMember','botSupport'].forEach(id=>$(id)?.classList.toggle('active',id===({home:'botHome',member:'botMember',support:'botSupport'}[tab])));
+  if(history.state?.sessionDetailsId) history.replaceState({page:tab}, '', location.href);
+  window.scrollTo(0,previous.scrollY || 0);
   return true;
 }
 
@@ -5645,11 +5649,12 @@ window.addEventListener('popstate', function(e){
   if(modal && (modal.classList.contains('show')||modal.classList.contains('active'))){
     const closed=closeRegFormModal();
     if(closed===false){
-      try{ history.pushState({page:'regForm'},'',location.href); }catch(e){}
+      try{ history.pushState({sessionDetailsId:String(ST.currentSession?.id||'')},'',location.href); }catch(e){}
       uiConfirm('報名尚未送出，確定要離開嗎？\n離開後已填寫的資料會清除。').then(function(ok){ if(ok) closeRegFormModal({force:true}); });
     }
     return;
   }
+  if(e.state?.sessionDetailsId){ openSession(e.state.sessionDetailsId,{restore:true}); return; }
   // Layer 1：在非首頁 → 回首頁（不讓 browser 離開 app）
   const isHome=$('pageHome')?.classList.contains('active');
   if(!isHome){
@@ -5672,86 +5677,166 @@ function shareCurrentSession(){
   openSharePanel('session', s.id, s.name||'報名表');
 }
 
-async function openSession(sessionId){
-  ST.currentBundle=null; ST.bundleAddon='';
-  if(!Array.isArray(ST.bundles)||!ST.bundles.length){ try{ const _bl=await api({action:'getBundlesPublic'}); ST.bundles=Array.isArray(_bl)?_bl:[]; }catch(_e){} }
-  // 點場次必須立即有反應：先用列表快取打開報名表，再背景抓最新資料。
-  const cached = (ST.allSessionsData||[]).find(x=>String(x.id)===String(sessionId))
-    || (ST.sessions||[]).find(x=>String(x.id)===String(sessionId));
-  const openWithSession = async (s, fromFresh=false)=>{
-    if(!s || s.error){ toast('場次資料讀取失敗，請重試'); return; }
-    ST.currentSession=s;
-    ST.equipQty={};
-    ST.addonQty={};
-    ST.stallCount=1;
-    const evt=(ST.events||[]).find(e=>String(e.id)===String(s.eventId));
-    const cover=frontSessionCover(s);
-    buildFormHero(s,cover);
-    const titleEl=$('formBackTitle');
-    if(titleEl) titleEl.textContent=s.name||'報名表';
-    const modal=$('regFormModal');
-    if(!modal || !modal.classList.contains('show')) openRegFormModal();
-    if(s.registrationOpen===false){ showRegistrationUnavailable(s); return; }
-    if(ST.member && ST.memberEmail){
-      try{
-        const _ph=String((ST.member&&ST.member.phone)||memberSafePhone()||'').trim();
-        const myRegs=await api({action:'getMyRegs',email:ST.memberEmail,phone:_ph,_t:Date.now()});
-        const list=Array.isArray(myRegs)?myRegs:[];
-        ST.regs=list;
-        const alive=rg=>String(rg.status||'')!=='不錄取'&&String(rg.status||'')!=='已取消'&&String(rg.transferStatus||'')!=='已退費';
-        const dup=list.find(rg=>String(rg.sessionId)===String(s.id)&&alive(rg));
-        if(dup){ showAlreadyRegistered(s,dup); }
-        else {
-          const sameName=list.find(rg=>alive(rg)&&String(rg.sessionName||rg.sesName||'').trim()===String(s.name||'').trim());
-          renderDynFormFull(s, false);
-          if(sameName) showSameNameRegWarning(sameName);
-        }
-      }catch(e){
-        renderDynFormFull(s, false);
-      }
-    } else {
-      showEmailStep(s);
-    }
-    updateFee();
-  };
+function activeSessionDetailsFlow(flow){
+  return !!flow && ST._sessionDetailsFlow===flow && $('regFormModal')?.classList.contains('active');
+}
 
-  if(cached){
-    await openWithSession(cached, false);
-    // 背景更新最新場次資料，不讓使用者覺得點了沒反應。
-    api({action:'getSession',id:sessionId,_t:Date.now()}).then(fresh=>{
-      if(!fresh || fresh.error) return;
-      ST.allSessionsData=[...new Map([...(ST.allSessionsData||[]), fresh].map(x=>[x.id,x])).values()];
-      if(ST.currentSession && String(ST.currentSession.id)===String(sessionId)){
-        ST.currentSession=fresh;
-        // 只在表單還沒進入填寫成功畫面時刷新內容。
-        const success=document.querySelector('#regFormModal .success-screen');
-        if(!success){
-          buildFormHero(fresh, fresh.cover||((ST.events||[]).find(e=>String(e.id)===String(fresh.eventId))||{}).cover||'');
-          if(fresh.registrationOpen===false) showRegistrationUnavailable(fresh);
-          else {
-            if(ST.member && ST.memberEmail) renderDynFormFull(fresh, false);
-            else showEmailStep(fresh);
-            updateFee();
-          }
-        }
-      }
-    }).catch(()=>{});
-    return;
+function requiresMarketMemberProfile(s){
+  const portals=Array.isArray(s?.portals)?s.portals:String(s?.portals||'').split(',').map(v=>v.trim());
+  return TENANT_ID==='tuibile' && (s?.type==='市集場次' || portals.includes('市集報名'));
+}
+
+function publicSessionAtCapacity(s){
+  // Same availability guard as the existing public card; submission remains server-authoritative.
+  return Number(s.limit)>0 && Number(s.count)>=Number(s.limit);
+}
+
+function renderPublicSessionDetails(s){
+  buildFormHero(s,frontSessionCover(s));
+  $('formBackTitle').textContent=s.name||'活動詳情';
+  const card=$('formActivityInfo')?.firstElementChild;
+  if(!card) return;
+  const dates=Array.isArray(s.dates)?s.dates:[];
+  const price=value=>typeof value!=='boolean' && value!==null && value!==undefined && String(value).trim()!=='' && Number.isFinite(Number(value)) && Number(value)>=0 ? 'NT$'+Number(value).toLocaleString('zh-TW') : '';
+  const feeRows=dates.map(d=>{
+    const when=frontSessionDateText(d,true,true);
+    const configuredFee=dates.length===1 && !frontSessionDateIsRange(d) && !(Number(d?.fee)>0) ? s.fee : d?.fee;
+    const fee=price(configuredFee);
+    return when ? when+(fee?'｜'+(frontSessionDateIsRange(d)?'整檔費用':'單日費用')+' '+fee:'') : '';
+  }).filter(Boolean);
+  const dateSummary=card.querySelector('.act-meta-row .act-meta-icon');
+  if(feeRows.length && dateSummary?.textContent==='📅') dateSummary.parentElement.remove();
+  const rows=feeRows.length ? feeRows : (price(s.fee)?['報名費用 '+price(s.fee)]:[]);
+  const early=s.registrationEarlyBird;
+  const publishedAt=Number(s.registrationPricingNow);
+  const taipeiDay=Number.isFinite(publishedAt)&&publishedAt>0?new Date(publishedAt+28800000).toISOString().slice(0,10):'';
+  if(early && price(early.dailyFee) && early.startDate && early.endDate && (!taipeiDay || taipeiDay<=early.endDate) && (!dates.length||dates.some(d=>!frontSessionDateIsRange(d)))) {
+    rows.push('早鳥單日費用 '+price(early.dailyFee)+'｜'+early.startDate+' 至 '+early.endDate);
   }
+  if(Number(s.deposit)>0 && price(s.deposit)) rows.push('押金 '+price(s.deposit)+'／每筆報名');
+  if(!rows.length) return;
+  const publicItems=document.createElement('ul');
+  publicItems.id='publicActivityDatesAndFees';
+  publicItems.style.cssText='margin:8px 0;padding-left:20px;line-height:1.65';
+  rows.forEach(text=>{const li=document.createElement('li');li.textContent=text;publicItems.append(li);});
+  card.insertBefore(publicItems,card.querySelector('.act-desc'));
+}
 
-  // 沒快取時，顯示明確載入畫面，不要無感等待。
-  const activityInfo=$('formActivityInfo');
-  if(activityInfo) activityInfo.innerHTML='';
-  const formHero=$('formHero');
-  if(formHero) formHero.innerHTML='<div class="form-hero-placeholder">🎪</div><div class="form-hero-overlay"><div class="form-hero-title">場次資料載入中…</div></div>';
-  const titleEl=$('formBackTitle');
-  if(titleEl) titleEl.textContent='報名表';
+async function openSession(sessionId, options={}){
+  const id=String(sessionId||'');
+  if(!id) return;
+  const previousFlow=ST._sessionDetailsFlow;
+  const samePage=activeSessionDetailsFlow(previousFlow);
+  if(samePage && previousFlow.id===id && !options.retry) return;
+  ST.currentBundle=null; ST.bundleAddon='';
   ST.currentSession=null;
-  openRegFormModal();
-  const dyn=$('dynForm');
-  if(dyn) dyn.innerHTML='<div style="padding:24px;text-align:center;color:#777;font-size:16px">正在讀取場次資料…</div>';
-  const s = await api({action:'getSession',id:sessionId,_t:Date.now()});
-  await openWithSession(s, true);
+  ST.equipQty={}; ST.addonQty={}; ST.stallCount=1;
+  const flow={id, phase:'details'};
+  ST._sessionDetailsFlow=flow;
+  if(!samePage) openRegFormModal(id,options.restore===true);
+  else {
+    resetRegFormState({keepContent:false});
+    history.replaceState({sessionDetailsId:id},'',location.href);
+  }
+  const cached=(ST.allSessionsData||[]).find(x=>String(x.id)===id)
+    || (ST.sessions||[]).find(x=>String(x.id)===id);
+  if(cached){
+    ST.currentSession=cached;
+    renderPublicSessionDetails(cached);
+  }else{
+    $('formActivityInfo').innerHTML='';
+    $('formLineShare').innerHTML='';
+    $('formHero').innerHTML='<div class="form-hero-placeholder">🎪</div>';
+    $('formBackTitle').textContent='活動詳情';
+  }
+  $('dynForm').innerHTML='<p role="status">正在讀取活動詳情…</p>';
+  try{
+    const fresh=await api({action:'getSession',id,_t:Date.now()});
+    if(!activeSessionDetailsFlow(flow)) return;
+    if(!fresh || fresh.error || String(fresh.id)!==id) throw new Error('session');
+    ST.currentSession=fresh;
+    ST.allSessionsData=[...new Map([...(ST.allSessionsData||[]),fresh].map(x=>[String(x.id),x])).values()];
+    renderPublicSessionDetails(fresh);
+    if(fresh.registrationOpen!==true || publicSessionAtCapacity(fresh)){ showRegistrationUnavailable(fresh); return; }
+    $('dynForm').innerHTML='<button class="btn-submit" id="startSessionRegistrationBtn" type="button">我要報名</button>';
+    $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));
+  }catch(e){
+    if(!activeSessionDetailsFlow(flow)) return;
+    ST.currentSession=null;
+    $('dynForm').innerHTML='<p role="status">無法確認活動詳情，請重試。</p><button class="btn-submit" id="retrySessionDetailsBtn" type="button">重新讀取</button>';
+    $('retrySessionDetailsBtn').addEventListener('click',()=>openSession(id,{retry:true}));
+  }
+}
+
+async function startSessionRegistration(flow){
+  if(!activeSessionDetailsFlow(flow) || flow.phase!=='details') return;
+  flow.phase='starting';
+  const btn=$('startSessionRegistrationBtn');
+  if(btn) btn.disabled=true;
+  try{
+    const fresh=await api({action:'getSession',id:flow.id,_t:Date.now()});
+    if(!activeSessionDetailsFlow(flow)) return;
+    if(!fresh || fresh.error || String(fresh.id)!==flow.id) throw new Error('session');
+    ST.currentSession=fresh;
+    renderPublicSessionDetails(fresh);
+    if(fresh.registrationOpen!==true || publicSessionAtCapacity(fresh)){
+      flow.phase='details';
+      showRegistrationUnavailable(fresh);
+      return;
+    }
+    if(!Array.isArray(ST.bundles)||!ST.bundles.length){
+      try{
+        const bundles=await api({action:'getBundlesPublic'});
+        if(!activeSessionDetailsFlow(flow)) return;
+        ST.bundles=Array.isArray(bundles)?bundles:[];
+      }catch(e){}
+    }
+    if(!activeSessionDetailsFlow(flow)) return;
+    flow.phase='registration';
+    if(!ST.member && memberSafeToken()){
+      const token=memberSafeToken();
+      const restored=await apiPost({action:'memberSession',memberToken:token});
+      if(!activeSessionDetailsFlow(flow)) return;
+      if(token===memberSafeToken() && restored?.member && !restored.error && restored.member.email){
+        ST.member={...restored.member};
+        ST.memberEmail=String(ST.member.email).trim();
+        memberSaveEmail(ST.memberEmail);
+        memberSavePhone(ST.member.phone||'',ST.memberEmail);
+      } else if(token===memberSafeToken() && String(restored?.error||'').includes('登入憑證已失效')){
+        memberClearToken();
+      }
+    }
+    if(!ST.member || !ST.memberEmail){ showEmailStep(fresh); return; }
+    const member=ST.member;
+    let list=[];
+    try{
+      const phone=String(member.phone||memberSafePhone()||'').trim();
+      const records=await api({action:'getMyRegs',email:ST.memberEmail,phone,_t:Date.now()});
+      list=Array.isArray(records)?records:[];
+    }catch(e){}
+    if(!activeSessionDetailsFlow(flow)) return;
+    if(ST.member!==member || !ST.memberEmail){ showEmailStep(fresh); return; }
+    ST.regs=list;
+    const alive=rg=>String(rg.status||'')!=='不錄取'&&String(rg.status||'')!=='已取消'&&String(rg.transferStatus||'')!=='已退費';
+    const dup=list.find(rg=>String(rg.sessionId)===flow.id&&alive(rg));
+    if(dup){ showAlreadyRegistered(fresh,dup); return; }
+    const marketProfile=requiresMarketMemberProfile(fresh);
+    const complete=member.profileComplete===true || (!marketProfile && !!(member.name&&(member.brand||member.brand_name)));
+    if((marketProfile || !registrationFormSettings(fresh)?.enabled) && !complete){ showNewMemberProfileStep(fresh); return; }
+    renderDynFormFull(fresh,false);
+    const sameName=list.find(rg=>alive(rg)&&String(rg.sessionName||rg.sesName||'').trim()===String(fresh.name||'').trim());
+    if(sameName) showSameNameRegWarning(sameName);
+    updateFee();
+  }catch(e){
+    if(!activeSessionDetailsFlow(flow)) return;
+    flow.phase='details';
+    if(btn && btn.isConnected) btn.disabled=false;
+    else {
+      $('dynForm').innerHTML='<button class="btn-submit" id="startSessionRegistrationBtn" type="button">我要報名</button>';
+      $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));
+    }
+    toast('無法開啟報名，請重試。');
+  }
 }
 
 function showRegistrationUnavailable(s){
@@ -5759,8 +5844,9 @@ function showRegistrationUnavailable(s){
   const submitBtn=$('submitBtn');if(submitBtn)submitBtn.style.display='none';
   const feeBox=$('feeBox');if(feeBox)feeBox.style.display='none';
   if(!dynEl)return;
-  const title={upcoming:'報名尚未開放',paused:'目前暫停報名',ended:'本場報名已截止',manual_closed:'本場報名已關閉'}[s.registrationState]||'目前未開放報名';
-  dynEl.innerHTML=`<div class="fcard" style="border:2px solid #d8c488"><div class="fcard-t" style="background:#fff8df;color:#765b13">⏱ ${esc(title)}</div><div class="fcard-body"><div style="font-size:18px;font-weight:900;line-height:1.7;color:#3d3520">${esc(s.registrationMessage||title)}</div><div style="font-size:15px;color:#777;line-height:1.7;margin-top:10px">開放時間由主辦依活動排程設定；時間到會自動開放，不需要重新取得連結。</div><button class="btn-submit" type="button" style="margin-top:16px" onclick="closeRegFormModal({force:true})">我知道了</button></div></div>`;
+  const full=s.registrationOpen===true && publicSessionAtCapacity(s);
+  const title=full?'名額已滿':{upcoming:'報名尚未開放',paused:'目前暫停報名',ended:'本場報名已截止',manual_closed:'本場報名已關閉'}[s.registrationState]||'目前未開放報名';
+  dynEl.innerHTML=`<div class="fcard" style="border:2px solid #d8c488"><div class="fcard-t" style="background:#fff8df;color:#765b13">⏱ ${esc(title)}</div><div class="fcard-body"><div style="font-size:18px;font-weight:900;line-height:1.7;color:#3d3520">${esc(full?title:(s.registrationMessage||title))}</div><div style="font-size:15px;color:#777;line-height:1.7;margin-top:10px">${full?'目前沒有可報名名額。':'開放時間由主辦依活動排程設定；時間到會自動開放，不需要重新取得連結。'}</div><button class="btn-submit" type="button" style="margin-top:16px" onclick="closeRegFormModal({force:true})">我知道了</button></div></div>`;
 }
 
 function showAlreadyRegistered(s,reg){
@@ -6224,6 +6310,8 @@ async function submitReg(ev){
     }
     const productsError=registrationProductsInputError(s);
     if(productsError){showFormError(productsError);restoreBtn();return false;}
+    const stallChoices=collectStallCategoryChoices(s);
+    if(stallChoices.error){showFormError(escHtml(stallChoices.error));restoreBtn();return false;}
     const photoError=stallPhotoFormError(s);
     if(photoError){showFormError(photoError);restoreBtn();return false;}
     const fieldSwitches=!!registrationFormSettings(s)?.enabled;
@@ -6317,6 +6405,7 @@ async function submitReg(ev){
         }
       }
     }catch(_dupErr){ console.warn('[dup precheck skipped]', _dupErr); }
+    if(Object.keys(stallChoices.choices).length)body.registrationStallCategories=stallChoices.choices;
     if(stallPhotoDisplayMode(s)!=='off'){
       const d=stallPhotoDraftFor(s);
       try {body.stallDisplayPhoto={category:d.type,link:d.link.trim(),image:d.file?await stallPhotoEncode(d.file):''};}
@@ -6345,6 +6434,7 @@ async function submitReg(ev){
     }
     hideFormError();
     stallPhotoDraft={};
+    stallCategoryDraft={};
     registrationProductsDraft={};
     adoptRegistrationIdentity(email,phone);
     ST.memberEmail=email;
@@ -7625,7 +7715,7 @@ function enableDragScroll(){
 function initFrontApp(){
   if(window.__tbFrontInited) return;
   window.__tbFrontInited = true;
-  try{ history.replaceState({page:'home'}, '', location.href); }catch(e){}
+  try{ if(!history.state?.sessionDetailsId) history.replaceState({page:'home'}, '', location.href); }catch(e){}
   clearFrontPageStateForDeepLink();
   try{
     const saved=null; // V5: 只從 DB 回抓，不從 localStorage 讀取 member 資料
@@ -7818,12 +7908,15 @@ if(document.readyState==='loading'){
   try{ await openPhotoFrameByLink(); }catch(e){}
   await loadHome();
 
-  if(deepLink.sessionId){ await openSession(deepLink.sessionId); hideDeepLinkLoading(); return; }
+  const restoredSessionId=String(history.state?.sessionDetailsId||'');
+  if(deepLink.sessionId){ await openSession(deepLink.sessionId,{restore:restoredSessionId===String(deepLink.sessionId)}); hideDeepLinkLoading(); return; }
   if(deepLink.eventId){ await openEvent(deepLink.eventId); hideDeepLinkLoading(); return; }
   if(deepLink.isMember){ await navToTab('member'); hideDeepLinkLoading(); return; }
   hideDeepLinkLoading();
 
-  // 還原頁面：非分享連結一律回到單一首頁；避免上次停留的報名表或舊場次列表蓋回首頁。
+  // 瀏覽器本頁重新整理只還原該場活動詳情，不復原會員查詢／報名輸入。
+  if(restoredSessionId && !deepLink.hasDeepLink){ await openSession(restoredSessionId,{restore:true}); return; }
+  // 不讀取跨瀏覽紀錄的舊場次狀態。
   if(lastTab === 'member' && (savedEmail||savedMemberToken)){
     setTimeout(()=>{ navToTab('member'); }, 200);
   } else if(lastTab === 'support'){
