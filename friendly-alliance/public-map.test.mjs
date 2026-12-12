@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {publicStore,filterStores,httpsUrl,navigationUrl} from './public-map.mjs';
+const row={id:'1',name:'測試店家',city:'台中市',address:'測試地址',latitude:24.1,longitude:120.6,status:'active',public_consent:true,product_categories:['手作'],contacts:{phone:'private'},offers:[{kind:'consignment',application_url:'https://example.com/form',private_terms:'private',benefit:'折抵100',benefit_end:'2027-01-01'}],photos:[{public_consent:false,public_url:'https://example.com/private.jpg'}]};
+test('only approved and consented stores',()=>{assert.equal(publicStore({...row,status:'paused'}),null);assert.equal(publicStore({...row,public_consent:false}),null);assert.equal(publicStore({...row,latitude:null}),null)});
+test('public allowlist excludes private fields and expired benefits',()=>{const s=publicStore(row,'2027-02-01');assert.equal(s.contacts,undefined);assert.equal(s.offers[0].private_terms,undefined);assert.equal(s.offers[0].benefit,null);assert.deepEqual(s.photos,[])});
+test('safe external application links',()=>{assert.equal(httpsUrl('javascript:alert(1)'),null);assert.equal(httpsUrl('https://user:pass@example.com'),null);assert.equal(publicStore({...row,offers:[{kind:'consignment',application_url:'http://example.com'}]}).offers.length,0)});
+test('filters and navigation',()=>{const s=publicStore(row);assert.equal(filterStores([s],{city:'台中市',kind:'consignment',category:'手作',query:'測試'}).length,1);assert.equal(filterStores([s],{city:'高雄市'}).length,0);assert.match(navigationUrl(s),/^https:\/\/www\.google\.com\/maps\/dir\//)});
