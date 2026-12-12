@@ -18,3 +18,8 @@ npm run test:map
 
 ## Worker 路由追加驗證
 以已稽核的 #93 Worker 本機副本為底（另行取得，不提交整份 Worker）。執行 `MAP_REVIEWED_WORKER=/absolute/path/to/audited-worker.mjs node --test public-map-worker.test.mjs`。增量產生器核對完整摘要才寫另存本，限定正式 Worker 主機根路徑的公開唯讀動作；一般網址與舊短網址不變。使用真 Worker 的請求分派、原 `dbRpc` 及合成 PostgreSQL，驗證租戶限制、405、下架立即消失、不快取。沒有正式連線、沒有部署；下一段串招募／後台寫入及實際圖片來源。
+
+## 招募收件候選（同一資料來源）
+`store-intake.candidate.sql` 在隔離環境依序接現有 schema、公開地圖 RPC；尚未接公開送件端點。僅 Worker 服務角色可執行 `friendly_submit_store_application`；正式路由須先驗證防濫用、限速及送件來源。輸入為服務端解析的租戶、每次送件 UUID、申請 JSON；合作類型用既有代碼，店家自有寄賣表單可暫不填，若填一律未核對。對外只回傳接受，不透露是否已存在該店。前端網路重試沿用同一 UUID；相同內容只收一次。新的同名同地址申請亦不覆寫既有店家，後續異動交給總管流程。聯絡與洽談條件留內部；上架還須定位、同意與獨立審核。
+
+`node --test store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：23 項通過。合成資料驗證重送、拒絕未授權呼叫、異動失敗整筆回滾、核准前不上地圖、公開仍不露私人欄位／未核對連結。本次測試中的狀態變更是合成資料直接操作，不是總管畫面驗收。下一步：串 Owner 管理後台與手動新增／匯入，再接招募 UI；正式 SQL、部署及回歸仍待另行確認。
