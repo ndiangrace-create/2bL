@@ -4,7 +4,7 @@ import {allianceSource,makeApproval} from './social-review-gate.mjs';
 import {publishBoundary} from './social-publish-boundary.mjs';
 const now=new Date('2026-12-13T01:00:00+08:00');
 const canonicalUrl='https://2b-love.com/alliance/a', cover='https://storage.example/a.jpg';
-const row={id:'a',tenant_id:'tuibile',name:'測試店家',city:'台中市',address:'測試地址',latitude:24,longitude:120,status:'active',public_consent:true,offers:[{kind:'consignment',application_url:'https://example.com/form'}],photos:[{object_path:'a.jpg',public_consent:true,sort_order:0}]};
+const row={id:'a',tenant_id:'tuibile',review_revision:1,name:'測試店家',city:'台中市',address:'測試地址',latitude:24,longitude:120,status:'active',public_consent:true,offers:[{kind:'consignment',application_url:'https://example.com/form'}],photos:[{object_path:'a.jpg',public_consent:true,sort_order:0}]};
 const resolvePhoto=(path,id,tenant)=>path==='a.jpg'&&id==='a'&&tenant==='tuibile'?cover:null;
 const post={id:'p1',campaign_id:'c1',tenant_id:'tuibile',platforms:['facebook','instagram','threads'],destinations:{facebookPageId:'fb',instagramId:'ig',threadsId:'th'},facebook_text:'核准文案',instagram_text:'核准文案',threads_text:'核准文案',hashtags:[],facebook_partner_ids:[],instagram_partner_ids:[],scheduled_at:'2026-12-13T10:00:00+08:00',image_url:cover,image_storage_path:'a.jpg'};
 const connection={selected_page_id:'fb',selected_instagram_id:'ig',selected_threads_id:'th'};
