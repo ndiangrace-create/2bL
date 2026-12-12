@@ -1,0 +1,12 @@
+{
+  "name": "2bl-friendly-alliance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:map-assets": "node build-map-assets.mjs",
+    "test:map": "npm run build:map-assets && node --test public-map.test.mjs public-map-api.test.mjs public-map-pg.test.mjs public-map-mobile.test.mjs"
+  },
+  "dependencies": { "leaflet": "1.9.4" },
+  "devDependencies": { "@electric-sql/pglite": "0.3.14", "playwright": "1.66.0" }
+}

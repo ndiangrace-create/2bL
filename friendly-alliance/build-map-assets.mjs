@@ -1,0 +1,10 @@
+import {createRequire} from 'node:module';
+import {copyFile,mkdir,cp} from 'node:fs/promises';
+import path from 'node:path';
+const require=createRequire(import.meta.url);
+const base=path.dirname(require.resolve('leaflet/package.json'));
+const dir=new URL('site/vendor/',import.meta.url);
+await mkdir(dir,{recursive:true});
+for(const filename of ['leaflet.js','leaflet.css'])await copyFile(path.join(base,'dist',filename),new URL(filename,dir));
+await copyFile(path.join(base,'LICENSE'),new URL('LICENSE-Leaflet.txt',dir));
+await cp(path.join(base,'dist','images'),new URL('images/',dir),{recursive:true});
