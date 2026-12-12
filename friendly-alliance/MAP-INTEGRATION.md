@@ -15,3 +15,6 @@ npm run test:map
 - 先把公開 `getFriendlyMap` 掛入既有 Worker，只接已核定的租戶與 GET 請求；保持送件、既有活動與報名路徑不變。
 - 與原 V2 招募／手動新增／匯入對齊：寫相同 schema，公開地圖只讀核准資料。店家自備外部申請網址非總表匯入必填，須由總管實際核對使用者可送出，獨立紀錄核對網址與時間，不能接受送件者自己標已核對。
 - 正式 SQL 及環境存取、照片撤授權、實際圖磚來源、表單防濫用、部署與正式回歸驗收仍待完成。
+
+## Worker 路由追加驗證
+以已稽核的 #93 Worker 本機副本為底（另行取得，不提交整份 Worker）。執行 `MAP_REVIEWED_WORKER=/absolute/path/to/audited-worker.mjs node --test public-map-worker.test.mjs`。增量產生器核對完整摘要才寫另存本，限定正式 Worker 主機根路徑的公開唯讀動作；一般網址與舊短網址不變。使用真 Worker 的請求分派、原 `dbRpc` 及合成 PostgreSQL，驗證租戶限制、405、下架立即消失、不快取。沒有正式連線、沒有部署；下一段串招募／後台寫入及實際圖片來源。
