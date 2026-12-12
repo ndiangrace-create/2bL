@@ -1,4 +1,4 @@
-import {API,CITIES,node,readData,safeURL} from './core.js';
+import {API,CITIES,TENANT,node,readData,safeURL} from './core.js';
 import {KINDS,mapResult,queryUrl} from './public-map-client.mjs';
 const $=id=>document.getElementById(id), city=$('city'),mode=$('mode'),goods=$('goods'),cards=$('cards'),message=$('message'),more=$('more');
 let shops=[],after=null,loading=false,lf=null,markerLayer=null,markers=new Map(),motion=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -66,4 +66,4 @@ $('filterGo').addEventListener('click',()=>load());
 $('toggleMap').addEventListener('click',event=>{const el=event.currentTarget;const hide=!$('map').hidden;$('map').hidden=hide;el.textContent=hide?'顯示地圖':'只看店家列表';el.setAttribute('aria-pressed',String(hide));if(!hide)lf?.invalidateSize();});
 more.addEventListener('click',()=>{if(more.dataset.retry){delete more.dataset.retry;load(Boolean(after));}else load(true);});mapInit();load();
 
-readData(API+'/apply-config').then(o=>{if(o.ready===true)$('applyLink').hidden=false;}).catch(()=>{});
+readData(API+'/apply-config?'+new URLSearchParams({tenant:TENANT})).then(o=>{if(o.ready===true)$('applyLink').hidden=false;}).catch(()=>{});

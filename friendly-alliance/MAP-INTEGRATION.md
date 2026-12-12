@@ -61,3 +61,6 @@ npm run test:map
 `build-application-worker.mjs` 沿用已審查 Worker、原地圖與總管路由，新增 `GET /friendly-shops/apply-config?tenant=tuibile`、`POST /friendly-shops/apply?tenant=tuibile`。瀏覽器由 `https://2b-love.com` 存取並送 `request_id`、`turnstile_token`、`application`。只有開關、站點金鑰、伺服器密鑰及限速繫結都齊備才回報就緒；同時核對伺服器驗證回傳的網域和表單動作。限速採 Cloudflare Worker 區域近似計數，不宣稱全域硬限額；實際繫結建議 60 秒窗口，由正式環境管理者配置。正式發佈前還要接公開 UI、驗證站點及正式資料庫遷移；先不要開啟開關，也不要把概念表單發出去。店家重送以相同 UUID 與資料去重，確認回覆只表示已收件，不代表上架。
 
 `MAP_REVIEWED_WORKER=/path/to/reviewed-worker.mjs node --test store-application-worker.test.mjs store-owner-worker.test.mjs public-map-worker.test.mjs`：用隔離資料庫涵蓋收件→總管看到待審→核准後公開；防濫用供應商為測試替身，不代表正式金鑰或授權已確認。官方參考：[Turnstile 伺服器核驗](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)；[Worker 限速繫結](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)。
+
+### 手機公開招募表單候選
+將 `site/apply.html`、`apply.css`、`apply.js` 與地圖放同一路徑 /alliance/；兩處都讀含租戶的 apply-config，非就緒不在地圖顯示入口。表單不要求會員登入，店家自有寄賣表單可選填。意外失去送達回應時保留同頁資料；未改內容用同一 UUID 重送，不寫進瀏覽器儲存。正式上線須一併檢查防濫用設定、申請告知內容及真正的行動裝置驗證；不能只上傳前端或只把開關打開。客戶端參考 [Turnstile 元件載入](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/)。
