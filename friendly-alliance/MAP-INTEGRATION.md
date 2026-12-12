@@ -23,3 +23,8 @@ npm run test:map
 `store-intake.candidate.sql` 在隔離環境依序接現有 schema、公開地圖 RPC；尚未接公開送件端點。僅 Worker 服務角色可執行 `friendly_submit_store_application`；正式路由須先驗證防濫用、限速及送件來源。輸入為服務端解析的租戶、每次送件 UUID、申請 JSON；合作類型用既有代碼，店家自有寄賣表單可暫不填，若填一律未核對。對外只回傳接受，不透露是否已存在該店。前端網路重試沿用同一 UUID；相同內容只收一次。新的同名同地址申請亦不覆寫既有店家，後續異動交給總管流程。聯絡與洽談條件留內部；上架還須定位、同意與獨立審核。
 
 `node --test store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：23 項通過。合成資料驗證重送、拒絕未授權呼叫、異動失敗整筆回滾、核准前不上地圖、公開仍不露私人欄位／未核對連結。本次測試中的狀態變更是合成資料直接操作，不是總管畫面驗收。下一步：串 Owner 管理後台與手動新增／匯入，再接招募 UI；正式 SQL、部署及回歸仍待另行確認。
+
+## 管理審核 → 地圖（隔離候選）
+在收件 SQL 後加裝 `store-review.candidate.sql`。`store-review-api.mjs` 接既有 Worker 的即時授權結果，只允許該租戶全域 `organizer_owner`；預設拒絕其他角色，正式接線前須確認既有 staff ID 型別，勿轉用 email 或前端自填身分。店家審核與活動場次權限分離。版本不符會要求重新讀取；店家公開須有同意與定位。外部網址核對是獨立操作，只能核對當下同一個連結。狀態、版本與內部審核紀錄在同一交易保存，不自動寄信或貼社團。
+
+執行 `node --test store-review-pg.test.mjs store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：27 項通過。以合成總管身分和本機資料庫測過：待審 → 洽談 → 核准地圖顯示 → 暫停隱藏 → 恢復顯示、舊版儲存衝突、跨租戶及其他角色拒絕、未核對表單不出現在地圖。這不是正式登入或 UI 驗收。下一步接後台待審列表、手動新增和名單匯入；正式環境不變。

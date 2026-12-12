@@ -1,0 +1,39 @@
+// Worker adapter only. Do not mount on a public GET route. Pass only the
+// existing Worker authorization function and verified origin at integration.
+const tenant = 'tuibile';
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const actions = new Set(['status','verify_consignment_url']);
+const statuses = new Set(['pending','discussing','active','paused']);
+
+export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,dbRpc}) {
+  if(body?._tenantId!==tenant || typeof body.email!=='string' || !body.email ||
+    typeof body.token!=='string' || !body.token) return {ok:false,status:403,error:'沒有店家管理權限'};
+  let auth;
+  try {auth=await loadFreshAdminAuthorization(env,body.email,body.token,tenant);}
+  catch {return {ok:false,status:503,error:'暫時無法核對管理權限'};}
+  if(auth?.tenantId!==tenant || auth.role!=='organizer_owner' || auth.scopeType!=='all' ||
+    auth.allowedSessionIds!==null || typeof auth.staffId!=='string' || !uuid.test(auth.staffId))
+    return {ok:false,status:403,error:'沒有店家管理權限'};
+  if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||!Number.isSafeInteger(body.revision)||
+    body.revision<0||body.revision>=2147483647||!actions.has(body.reviewAction)||
+    !body.change||typeof body.change!=='object'||Array.isArray(body.change))
+    return {ok:false,status:400,error:'請重新確認審核資料'};
+  try {
+    const r=await dbRpc(env,'friendly_review_store',{
+      p_tenant:tenant,p_actor:auth.staffId,p_store:body.storeId,
+      p_expected_revision:body.revision,p_action:body.reviewAction,p_change:body.change
+    });
+    if(r?.outcome==='saved'&&statuses.has(r.status)&&r.revision===body.revision+1)
+      return {ok:true,status:200,storeStatus:r.status,revision:r.revision};
+    switch(r?.outcome){
+      case 'not_found': return {ok:false,status:404,error:'查無此店家'};
+      case 'stale': case 'link_changed': return {ok:false,status:409,error:'資料已更新，請重新讀取後再處理'};
+      case 'invalid_transition': return {ok:false,status:409,error:'目前狀態不能這樣調整'};
+      case 'missing_public_requirements': return {ok:false,status:422,error:'請先確認公開同意與店家定位'};
+      default: return {ok:false,status:503,error:'暫時無法儲存店家審核'};
+    }
+  } catch(e) {
+    if(e?.code==='22023') return {ok:false,status:400,error:'請重新確認審核資料'};
+    return {ok:false,status:503,error:'暫時無法儲存店家審核'};
+  }
+}
