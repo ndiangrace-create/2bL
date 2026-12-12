@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSocialBindingLoader} from './social-binding.mjs';
+const row={id:'s',tenant_id:'tuibile',status:'active',public_consent:true,slug:'a'};
+const approval={tenant_id:'tuibile',store_id:'s',campaign_id:'c',post_id:'p'};
+const make=(result,canonicalForSlug=s=>'https://2b-love.com/alliance?shop='+s)=>createSocialBindingLoader({dbRpc:async(_,name,args)=>{assert.equal(name,'friendly_social_binding');assert.deepEqual(args,{p_tenant:'tuibile',p_campaign:'c',p_post:'p'});return result;},canonicalForSlug});
+test('only explicit legacy classification passes',async()=>{assert.deepEqual(await make({kind:'legacy'})('tuibile','c','p'),{kind:'legacy'});assert.equal(await make(null)('tuibile','c','p'),null);});
+test('unreviewed or foreign binding cannot become legacy',async()=>{for(const x of [null,{...approval,post_id:'wrong'},{...approval,store_id:'wrong'}])assert.deepEqual(await make({kind:'alliance',row,approval:x})('tuibile','c','p'),{kind:'alliance',row:null,approval:null});});
+test('validated current alliance binding',async()=>{assert.deepEqual(await make({kind:'alliance',row,approval})('tuibile','c','p'),{kind:'alliance',row,approval,canonicalUrl:'https://2b-love.com/alliance?shop=a'});});
+test('cross tenant, invalid identifiers, external URL and RPC error fail closed',async()=>{let n=0;const load=createSocialBindingLoader({dbRpc:async()=>{n++;throw Error('secret');}});assert.equal(await load('other','c','p'),null);assert.equal(await load('tuibile','c&x','p'),null);assert.equal(n,0);assert.equal(await load('tuibile','c','p'),null);assert.equal(n,1);assert.equal(await make({kind:'alliance',row,approval},()=> 'https://example.invalid/a')('tuibile','c','p'),null);});
