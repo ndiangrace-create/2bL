@@ -1,88 +1,236 @@
 {
   "schema": 1,
   "target": "2bl-v7",
-  "baselineSha256": "9df339d1cf8ee3ba403531afb09b80d9a4981a72350d758efac5a921a7d74aa9",
-  "outputSha256": "404cec9087b67bbc71d5bacc47e49303357e055cd4cafd0e5dedc0a6955032d1",
+  "baselineSha256": "404cec9087b67bbc71d5bacc47e49303357e055cd4cafd0e5dedc0a6955032d1",
+  "outputSha256": "ae2cfea63ee9efc60764e49e04f560d2aa31d7f9bcc3dcd8db6f949998a64ed2",
   "edits": [
+    [
+      6428,
+      6429,
+      [
+        "  const sess = await dbGet(env, \"sessions\", `tenant_id=eq.${T}&select=id,tenant_id,name,status,dates_json,registration_schedule_json,modules_json`).catch(() => []);"
+      ]
+    ],
     [
       6438,
       6439,
       [
-        "      return { id, name: row.name, status: row.status, dates: safeJson(row.dates_json, []), available: availability.open, stallDisplayPhotoMode: stallDisplayPhotoPolicy(row), ...(stallCategoryOptions(row,T).length?{registrationStallCategoryOptions:stallCategoryOptions(row,T)}:{}), registrationProductsRequired: registrationProductRequired(row,T), registrationState: availability.state, registrationMessage: availability.message };"
+        "      return { id, name: row.name, status: row.status, dates: safeJson(row.dates_json, []), available: availability.open, stallDisplayPhotoMode: stallDisplayPhotoPolicy(row), ...(stallCategoryOptions(row,T).length?{registrationStallCategoryOptions:stallCategoryOptions(row,T),registrationStallCategoryRules:stallCategoryRules(row,T)}:{}), registrationProductsRequired: registrationProductRequired(row,T), registrationState: availability.state, registrationMessage: availability.message };"
       ]
     ],
     [
-      6446,
-      6446,
+      6448,
+      6448,
       [
-        "const STALL_CATEGORY_KEY='registrationStallCategory';",
-        "const STALL_CATEGORY_KIND='registration_stall_category_v1';",
-        "function parseStallCategoryOptions(input) {",
-        "  if(!Array.isArray(input)||input.length<2||input.length>12)return null;",
-        "  if(input.some(v=>typeof v!=='string'||/[\\x00-\\x1f\\x7f]/.test(v)))return null;",
-        "  const options=input.map(v=>v.trim());",
-        "  if(options.some(v=>!v||[...v].length>32)||new Set(options.map(v=>v.normalize('NFKC').toLowerCase())).size!==options.length)return null;",
-        "  return options;",
+        "const STALL_CATEGORY_AGE_KEY='registrationStallChildAge';",
+        "const STALL_CATEGORY_PRODUCTS_KEY='registrationStallPlannedProducts';",
+        "const STALL_CATEGORY_DETAIL_KIND='registration_stall_rule_v1';",
+        "const STALL_CATEGORY_RULE_KEYS=['childAge','products','displayPhoto'];",
+        "function parseStallCategoryRules(input,options) {",
+        "  if(input===undefined)return [];",
+        "  if(!Array.isArray(input)||input.length>12)return null;",
+        "  const result=[],seen=new Set();",
+        "  for(const r of input){",
+        "    if(!r||typeof r!=='object'||Array.isArray(r)||!options.includes(r.option)||seen.has(r.option))return null;",
+        "    if(Object.keys(r).some(k=>k!=='option'&&(!STALL_CATEGORY_RULE_KEYS.includes(k)||typeof r[k]!=='boolean')))return null;",
+        "    seen.add(r.option);",
+        "    const row={option:r.option};",
+        "    for(const key of STALL_CATEGORY_RULE_KEYS)if(r[key]===true)row[key]=true;",
+        "    if(Object.keys(row).length>1)result.push(row);",
+        "  }",
+        "  return result;",
         "}",
-        "function stallCategoryOptions(session,tenant) {",
-        "  if(tenant!=='tuibile')return [];",
-        "  const setting=safeJson(session?.modules ?? session?.modules_json,{}).registrationStallCategory;",
-        "  return setting?.enabled===true?(parseStallCategoryOptions(setting.options)||[]):[];",
-        "}",
-        "function normalizeStallCategorySetting(modules,tenant) {",
-        "  if(!modules||!Object.hasOwn(modules,STALL_CATEGORY_KEY))return modules;",
-        "  if(tenant!=='tuibile')throw Error('此場次不支援自訂攤位類別');",
-        "  const setting=modules[STALL_CATEGORY_KEY];",
-        "  if(!setting||typeof setting.enabled!=='boolean')throw Error('攤位類別設定不正確');",
-        "  const options=parseStallCategoryOptions(setting.options);",
-        "  if(!options&&setting.enabled)throw Error('請填寫 2 至 12 個不重複的攤位類別，每個最多 32 字');",
-        "  return {...modules,[STALL_CATEGORY_KEY]:{enabled:setting.enabled,options:options||[]}};",
-        "}",
-        "function registrationStallCategoryAnswer(session,b,tenant) {",
+        "function stallCategoryRules(session,tenant) {",
         "  const options=stallCategoryOptions(session,tenant);",
-        "  if(!options.length)return null;",
-        "  const choices=b.registrationStallCategories;",
-        "  const value=choices&&Object.hasOwn(choices,session.id)?choices[session.id]:'';",
-        "  if(typeof value!=='string'||!options.includes(value))return {error:'請選擇本場攤位類別；若選項已更新，請重新整理報名頁。'};",
-        "  return {key:STALL_CATEGORY_KEY,kind:STALL_CATEGORY_KIND,label:'攤位類別',value};",
+        "  if(!options.length)return [];",
+        "  const setting=safeJson(session?.modules ?? session?.modules_json,{}).registrationStallCategory;",
+        "  return parseStallCategoryRules(setting.rules,options)||[];",
+        "}",
+        "function collectStallCategoryDetails(session,b,rule) {",
+        "  const details=b.registrationStallDetails;",
+        "  const entry=details&&Object.hasOwn(details,session.id)?details[session.id]:null;",
+        "  const answers=[];",
+        "  let products='';",
+        "  if(rule?.childAge===true){",
+        "    const age=typeof entry?.childAge==='string'?entry.childAge.trim():'';",
+        "    if(!/^\\d{1,3}$/.test(age)||Number(age)>120)return {error:'請填寫孩子的整數年齡（歲）'};",
+        "    answers.push({key:STALL_CATEGORY_AGE_KEY,kind:STALL_CATEGORY_DETAIL_KIND,label:'孩子年齡（歲）',value:String(Number(age))});",
+        "  }",
+        "  if(rule?.products===true){",
+        "    products=typeof entry?.products==='string'?entry.products.trim():'';",
+        "    if(!products||products.length>500)return {error:'請填寫本場預計販售的商品（最多 500 字）'};",
+        "    answers.push({key:STALL_CATEGORY_PRODUCTS_KEY,kind:STALL_CATEGORY_DETAIL_KIND,label:'本場預計販售商品',value:products});",
+        "  }",
+        "  return {answers,products};",
         "}"
       ]
     ],
     [
-      6727,
-      6727,
+      6467,
+      6468,
       [
-        "  const stallCategory=registrationStallCategoryAnswer(ses,b,TENANT);",
-        "  if(stallCategory?.error)return {error:stallCategory.error};"
+        "  const rules=parseStallCategoryRules(setting.rules,options||[]);",
+        "  if(!rules)throw Error('攤位類別的必填規則不正確');",
+        "  return {...modules,[STALL_CATEGORY_KEY]:{enabled:setting.enabled,options:options||[],...(rules.length?{rules}:{})}};",
+        "}",
+        "function validateStallCategoryPhotoMode(modules,tenant) {",
+        "  if(modules?.stallDisplayPhoto!=='category_rules')return;",
+        "  if(!stallCategoryOptions({modules},tenant).length)throw Error('請先啟用攤位類別，再依攤位類別設定陳列照');"
       ]
     ],
     [
-      6766,
-      6767,
+      6490,
+      6491,
       [
-        "  stallDisplayPhoto.answers=stallDisplayPhoto.answers.filter(a=>a?.key!==REGISTRATION_PRODUCT_PHOTO_KEY&&a?.key!==STALL_CATEGORY_KEY);",
-        "  if(stallCategory)stallDisplayPhoto.answers.push(stallCategory);"
+        "function collectRegistrationProducts(session,body,categoryProducts=''){"
       ]
     ],
     [
-      8490,
-      8491,
+      6492,
+      6492,
       [
-        "  try{createdModules=earlyBirdUpdateModules(newSessionStallPhotoModules(normalizeStallCategorySetting(b.modules,TENANT),TENANT),Object.hasOwn(b.modules||{},\"registrationEarlyBird\")?{registrationEarlyBird:b.modules.registrationEarlyBird}:undefined,TENANT)}catch(e){return jsonErr(e.message)}"
+        "  if(categoryProducts)return {text:categoryProducts,link:''};"
       ]
     ],
     [
-      8588,
-      8589,
+      6499,
+      6500,
       [
-        "  try {updatedModules=earlyBirdUpdateModules(currentSession.modules_json,normalizeStallCategorySetting(b.modules,TENANT),TENANT)} catch(e){return jsonErr(e.message)}"
+        "function applyRegistrationFormRequest(body, session, member=null, reusedMemberAliases=null, categoryProducts='') {"
       ]
     ],
     [
-      8680,
-      8681,
+      6503,
+      6504,
       [
-        "  if(TENANT==='tuibile'){const mods=newSessionStallPhotoModules(src.modules_json,TENANT);delete mods.registrationEarlyBird;delete mods.registrationProducts;delete mods.registrationStallCategory;src.modules_json=JSON.stringify(mods)}"
+        "    if(field.key==='sellItem'&&(categoryProducts||registrationProductRequired(session,body._tenantId))) {"
+      ]
+    ],
+    [
+      6557,
+      6558,
+      [
+        "  return ['optional','required','review_categories'].includes(mode)||(mode==='category_rules'&&session?.tenant_id==='tuibile')?mode:'off';"
+      ]
+    ],
+    [
+      6568,
+      6569,
+      [
+        "function collectStallDisplayPhoto(session,b,tenant,regId,categoryRule){"
+      ]
+    ],
+    [
+      6572,
+      6573,
+      [
+        "  if(mode==='off'||(mode==='category_rules'&&categoryRule?.displayPhoto!==true)) return {answers};",
+        "  if(mode==='category_rules'&&(!b.stallDisplayPhoto||typeof b.stallDisplayPhoto!=='object')) return {error:'請上傳過往攤位陳列照，或貼上照片連結'};"
+      ]
+    ],
+    [
+      6586,
+      6588,
+      [
+        "  const required=mode==='required'||mode==='category_rules'||(mode==='review_categories'&&category!=='other');",
+        "  if(required&&!bytes&&!link) return {error:mode==='category_rules'?'請上傳過往攤位陳列照，或貼上照片連結':'請上傳攤位陳列照，或貼上照片連結'};"
+      ]
+    ],
+    [
+      6590,
+      6591,
+      [
+        "    answers.push({key:STALL_DISPLAY_PHOTO_KEY,kind:STALL_DISPLAY_PHOTO_KIND,label:mode==='category_rules'?'過往攤位陳列照':'攤位陳列照',value:bytes?(link?'已上傳照片及連結':'已上傳照片'):'已提供照片連結',link,path,category});"
+      ]
+    ],
+    [
+      6644,
+      6645,
+      [
+        "  if(tenant==='tuibile'&&modules.stallDisplayPhoto!=='category_rules') modules.stallDisplayPhoto='review_categories';"
+      ]
+    ],
+    [
+      6755,
+      6758,
+      []
+    ],
+    [
+      6760,
+      6761,
+      [
+        "  const categoryRule=stallCategory&&stallCategoryRules(ses,TENANT).find(r=>r.option===stallCategory.value);",
+        "  if(stallDisplayPhotoPolicy(ses)==='category_rules'&&!stallCategory)return {error:'本場攤位類別設定不完整，請聯絡主辦'};",
+        "  const categoryDetails=collectStallCategoryDetails(ses,b,categoryRule);",
+        "  if(categoryDetails.error)return {error:categoryDetails.error};",
+        "  const reusedMemberAliases=[];",
+        "  const formError=applyRegistrationFormRequest(b,ses,TENANT==='tuibile'?reusableMember:null,existingMemberRows.length?reusedMemberAliases:null,categoryDetails.products);",
+        "  if(formError) return {error:formError};",
+        "  const products=collectRegistrationProducts(ses,b,categoryDetails.products);"
+      ]
+    ],
+    [
+      6762,
+      6763,
+      [
+        "  if(products||categoryDetails.products) {delete b.sellItem;delete b.sellCat;delete b.sellCategory;}"
+      ]
+    ],
+    [
+      6797,
+      6798,
+      [
+        "  const stallDisplayPhoto=collectStallDisplayPhoto(ses,b,TENANT,id,categoryRule);"
+      ]
+    ],
+    [
+      6799,
+      6801,
+      [
+        "  stallDisplayPhoto.answers=stallDisplayPhoto.answers.filter(a=>a?.key!==REGISTRATION_PRODUCT_PHOTO_KEY&&a?.key!==STALL_CATEGORY_KEY&&a?.key!==STALL_CATEGORY_AGE_KEY&&a?.key!==STALL_CATEGORY_PRODUCTS_KEY);",
+        "  if(stallCategory)stallDisplayPhoto.answers.push(stallCategory,...categoryDetails.answers);"
+      ]
+    ],
+    [
+      6816,
+      6817,
+      [
+        "    sell_items: categoryDetails.products?'':(products?products.text:(b.sellItem||\"\")),"
+      ]
+    ],
+    [
+      7005,
+      7006,
+      [
+        "  const memberBody=prep.reusedMemberAliases?.length||Object.hasOwn(b,'registrationStallDetails')?{...b}:b;"
+      ]
+    ],
+    [
+      7007,
+      7007,
+      [
+        "  delete memberBody.registrationStallDetails;"
+      ]
+    ],
+    [
+      8524,
+      8525,
+      [
+        "  try{validateStallCategoryPhotoMode(b.modules,TENANT);createdModules=earlyBirdUpdateModules(newSessionStallPhotoModules(normalizeStallCategorySetting(b.modules,TENANT),TENANT),Object.hasOwn(b.modules||{},\"registrationEarlyBird\")?{registrationEarlyBird:b.modules.registrationEarlyBird}:undefined,TENANT)}catch(e){return jsonErr(e.message)}"
+      ]
+    ],
+    [
+      8622,
+      8623,
+      [
+        "  try {updatedModules=earlyBirdUpdateModules(currentSession.modules_json,normalizeStallCategorySetting(b.modules,TENANT),TENANT);validateStallCategoryPhotoMode(updatedModules,TENANT)} catch(e){return jsonErr(e.message)}"
+      ]
+    ],
+    [
+      8714,
+      8715,
+      [
+        "  if(TENANT==='tuibile'){const mods=newSessionStallPhotoModules(src.modules_json,TENANT);delete mods.registrationEarlyBird;delete mods.registrationProducts;delete mods.registrationStallCategory;if(mods.stallDisplayPhoto==='category_rules')mods.stallDisplayPhoto='review_categories';src.modules_json=JSON.stringify(mods)}"
       ]
     ]
   ]
