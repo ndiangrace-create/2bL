@@ -4,8 +4,8 @@
 <main data-store-admin>
 <header><p>兔彼樂共創活動 × 全台市集藝文資訊中心</p><h1>友善店家管理</h1><p>新增與匯入的店家先進待審名單，不會直接上地圖。</p></header>
 <section aria-labelledby="import-heading"><h2 id="import-heading">匯入店家名單</h2>
-<label for="store-file">選擇 UTF-8 CSV</label><input type="file" id="store-file" accept=".csv,text/csv">
-<p>每批最多 100 筆。先核對預覽，按確認後才會儲存。</p>
+<label for="store-file">選擇 CSV 或 Excel (.xlsx)</label><input type="file" id="store-file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+<p>Excel 讀第一張工作表；每批最多 100 筆。先核對預覽，按確認後才會儲存。</p>
 <p id="import-status" role="status" aria-live="polite"></p>
 <ul id="import-preview" aria-label="匯入預覽"></ul>
 <button id="import-confirm" type="button" disabled>確認匯入</button></section>

@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';
+import {fixture as xlsxFixture} from './test-fixtures/roster-xlsx.mjs';
 import {strict as a} from 'node:assert';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
@@ -12,7 +13,7 @@ const {chromium}=createRequire(import.meta.url)(process.env.MAP_PLAYWRIGHT_MODUL
 const binary=process.env.MAP_BROWSER_MODULE?(await import(process.env.MAP_BROWSER_MODULE)).default:null;
 const types={html:'text/html',mjs:'text/javascript',js:'text/javascript',css:'text/css'};
 const owner={tenantId:'tuibile',role:'organizer_owner',scopeType:'all',allowedSessionIds:null,staffId:randomUUID()};
-test('390px real browser: preview CSV → import → documented consent → review → public map → pause',async t=>{
+test('390px real browser: CSV and XLSX preview, manual intake, review and map visibility',async t=>{
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('create role anon; create role authenticated; create role service_role;');
  for(const f of ['schema','public-map-rpc','store-intake','store-review','store-admin-intake','store-admin-read'])
@@ -21,7 +22,7 @@ test('390px real browser: preview CSV → import → documented consent → revi
  t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  page.setDefaultTimeout(5000);
- const calls=[], errors=[];
+ const calls=[], errors=[], escaped=[];
  page.on('pageerror',e=>errors.push(String(e)));
  const names={friendly_add_store_rows:4,friendly_store_admin_read:6,friendly_review_store:6,friendly_map_page:7};
  const rpc=async(_,fn,data)=>{
@@ -40,7 +41,7 @@ test('390px real browser: preview CSV → import → documented consent → revi
      const data=await readFriendlyMap({env:{},p:{...p,_tenantId:p.tenant},dbRpc:rpc});
      return route.fulfill({json:data,status:data.status||200,headers});
    }
-   if(u.hostname!=='fixture.invalid')return route.abort();
+   if(u.hostname!=='fixture.invalid'){escaped.push(u.hostname);return route.abort();}
    if(u.pathname==='/owner-api'){
      const {action,payload}=route.request().postDataJSON();calls.push(action);
      const handler={addFriendlyStoreRows,reviewFriendlyStore,readFriendlyStoreAdmin}[action];
@@ -108,5 +109,18 @@ test('390px real browser: preview CSV → import → documented consent → revi
  await page.getByText('合作中｜已記錄公開同意').waitFor();
  await page.goto('https://fixture.invalid/site/index.html');
  a.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),'https://example.invalid/form');
+ await page.goto('https://fixture.invalid/admin/index.html');
+ const beforeExcel=calls.filter(x=>x==='addFriendlyStoreRows').length;
+ await page.locator('#store-file').setInputFiles({name:'名單.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:xlsxFixture});
+ await page.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。').waitFor();
+ await page.getByText(/Excel 問題店.*電話請設為文字/).waitFor();
+ a.equal(calls.filter(x=>x==='addFriendlyStoreRows').length,beforeExcel);
+ await page.getByRole('button',{name:'確認匯入'}).click();
+ await page.getByRole('button',{name:'Excel 紙品店｜臺中市'}).click();
+ await page.getByText('0910123456',{exact:true}).waitFor();
+ await page.locator('#store-file').setInputFiles({name:'錯誤.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from('not a workbook')});
+ await page.getByText('無法讀取這份 Excel，請另存為 .xlsx 後再試。').waitFor();
+ a.equal(await page.getByRole('button',{name:'確認匯入'}).isDisabled(),true);
+ a.deepEqual(escaped,[]);
  a.deepEqual(errors,[]);
 });

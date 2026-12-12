@@ -1,4 +1,5 @@
 import {parseStoreCsv,previewStoreRows,storeCities,validStoreUrl} from './store-import-preview.mjs';
+import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
@@ -21,9 +22,10 @@ export function mountStoreAdmin(root,{call}){
     const selectedFile=file.files?.[0];
     if(!selectedFile){importStatus.textContent='';return;}
     try{
-      if(!/\.csv$/i.test(selectedFile.name))throw new Error('請選 UTF-8 CSV 格式的名單。');
-      if(selectedFile.size>250000)throw new Error('檔案超過 250 KB，請拆成多個名單。');
-      const rows=previewStoreRows(parseStoreCsv(await selectedFile.text()));
+      const excel=/\.xlsx$/i.test(selectedFile.name);
+      if(!excel&&!/\.csv$/i.test(selectedFile.name))throw new Error('請選 Excel (.xlsx) 或 UTF-8 CSV。');
+      if(!excel&&selectedFile.size>250000)throw new Error('CSV 檔案超過 250 KB，請拆成多個名單。');
+      const rows=previewStoreRows(excel?await readRosterXlsx(selectedFile):parseStoreCsv(await selectedFile.text()));
       if(seq!==fileId)return;
       previewRows=rows;
       for(const r of rows)preview.append(field('li','第 '+r.line+' 行｜'+(r.name||'未填店名')+'｜'+(r.issues.join('、')||r.city)));

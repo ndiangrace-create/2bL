@@ -5,8 +5,17 @@
   "type": "module",
   "scripts": {
     "build:map-assets": "node build-map-assets.mjs",
-    "test:map": "npm run build:map-assets && node --test public-map.test.mjs public-map-api.test.mjs public-map-pg.test.mjs public-map-mobile.test.mjs"
+    "test:map": "npm run build:map-assets && node --test public-map.test.mjs public-map-api.test.mjs public-map-pg.test.mjs public-map-mobile.test.mjs",
+    "build:admin-assets": "node build-admin-assets.mjs",
+    "test:admin": "npm run build:map-assets && npm run build:admin-assets && node --test admin/store-import-preview.test.mjs store-admin-mobile.test.mjs"
   },
-  "dependencies": { "leaflet": "1.9.4" },
-  "devDependencies": { "@electric-sql/pglite": "0.3.14", "playwright": "1.66.0" }
+  "dependencies": {
+    "leaflet": "1.9.4",
+    "read-excel-file": "9.3.26"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.0"
+  }
 }
