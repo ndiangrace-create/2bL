@@ -13,7 +13,7 @@ async function hash(value){const digest=await crypto.subtle.digest('SHA-256',new
 // Resolve photos from authorized object paths only; never trust applicant-provided public_url.
 // resolvePhoto must be a trusted server Storage resolver for this tenant/store.
 export function allianceSource(row,canonicalUrl,resolvePhoto,now=new Date()){
-  if(!row||row.tenant_id!==tenant||!row.id||typeof resolvePhoto!=='function')return null;
+  if(!row||row.tenant_id!==tenant||!row.id||!Number.isSafeInteger(row.review_revision)||row.review_revision<1||typeof resolvePhoto!=='function')return null;
   const photos=(Array.isArray(row.photos)?row.photos:[]).filter(p=>p.public_consent===true&&typeof p.object_path==='string'&&p.object_path).map(p=>({public_consent:true,sort_order:Number.isFinite(p.sort_order)?p.sort_order:0,public_url:httpsUrl(resolvePhoto(p.object_path,row.id,tenant))})).filter(p=>p.public_url).sort((a,b)=>a.sort_order-b.sort_order||(a.public_url<b.public_url?-1:a.public_url>b.public_url?1:0));
   const vetted={...row,photos};
   const draft=makeSocialDraft(vetted,canonicalUrl,now);
@@ -21,7 +21,7 @@ export function allianceSource(row,canonicalUrl,resolvePhoto,now=new Date()){
   const s=publicStore(vetted,now.toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}));
   // Explicit stable public facts; unrelated DB columns and order of offers do not affect approval.
   const offers=s.offers.map(o=>[o.kind,o.application_url||'',str(o.public_terms),str(o.benefit)]).sort((a,b)=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0);
-  return {version:1,tenant_id:tenant,store_id:s.id,event_key:draft.event_key,canonical_url:draft.canonical_url,body:draft.body,cover_url:draft.cover_url,name:s.name,city:s.city,address:s.address,offers,photos:s.photos};
+  return {version:2,tenant_id:tenant,store_id:s.id,review_revision:row.review_revision,event_key:draft.event_key,canonical_url:draft.canonical_url,body:draft.body,cover_url:draft.cover_url,name:s.name,city:s.city,address:s.address,offers,photos:s.photos};
 }
 
 // Normalize the exact stored social_posts payload read by cronSocialPublish.
@@ -43,15 +43,15 @@ export function approvedPayload(post){
 // Persist this record atomically with the existing schedule transaction, keyed by post_id.
 export async function makeApproval(source,post,actorId){
   const payload=approvedPayload(post);
-  if(!source||source.tenant_id!==tenant||!payload||!str(actorId).trim())return null;
-  return {version:1,tenant_id:tenant,store_id:source.store_id,event_key:source.event_key,post_id:payload.post_id,campaign_id:payload.campaign_id,reviewer_id:actorId,source_hash:await hash(source),payload_hash:await hash(payload)};
+  if(!source||source.version!==2||!Number.isSafeInteger(source.review_revision)||source.review_revision<1||source.tenant_id!==tenant||!payload||!str(actorId).trim())return null;
+  return {version:2,tenant_id:tenant,store_id:source.store_id,event_key:source.event_key,post_id:payload.post_id,campaign_id:payload.campaign_id,reviewer_id:actorId,source_hash:await hash(source),payload_hash:await hash(payload)};
 }
 
 // Call again for every platform attempt immediately before reserving/publishing.
 // Missing approval, changed store, withdrawn photo, or edited content => no publish.
 // This is a verification gate; the existing DB must separately reserve the global daily quota atomically.
 export async function verifyApproval(approval,source,post,platform){
-  if(!approval||approval.version!==1||approval.tenant_id!==tenant||!str(approval.reviewer_id).trim()||!source||source.tenant_id!==tenant||!platforms.includes(platform))return false;
+  if(!approval||approval.version!==2||approval.tenant_id!==tenant||!str(approval.reviewer_id).trim()||!source||source.version!==2||!Number.isSafeInteger(source.review_revision)||source.review_revision<1||source.tenant_id!==tenant||!platforms.includes(platform))return false;
   const payload=approvedPayload(post);
   if(!payload||!payload.platforms.includes(platform)||approval.store_id!==source.store_id||approval.event_key!==source.event_key||approval.post_id!==payload.post_id||approval.campaign_id!==payload.campaign_id)return false;
   return approval.source_hash===await hash(source)&&approval.payload_hash===await hash(payload);
