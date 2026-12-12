@@ -1,0 +1,105 @@
+import {parseStoreCsv,previewStoreRows} from './store-import-preview.mjs';
+const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
+const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
+const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
+const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
+const button=(name,fn)=>{const el=field('button',name);el.type='button';el.addEventListener('click',fn);return el;};
+
+// Host must inject the authenticated owner transport. No embedded secrets or
+// alternate login. Without the host this isolated page cannot write anything.
+export function mountStoreAdmin(root,{call}){
+  const get=(id)=>root.querySelector('#'+id);
+  const file=get('store-file'),preview=get('import-preview'),confirmation=get('import-confirm'),importStatus=get('import-status');
+  const picker=get('queue-state'),items=get('queue-items'),detail=get('store-detail'),more=get('queue-more'),queueStatus=get('queue-status');
+  let reviewView=0, queueId=0,fileId=0,selected='',cursor=null,current=[],previewRows=[],importing=false;
+  const request=async (action,payload)=>{
+    try{return await call(action,payload);}catch{return {ok:false,error:'連線未完成，請再試一次'};}
+  };
+  file.addEventListener('change',async()=>{
+    const seq=++fileId;
+    previewRows=[];preview.replaceChildren();confirmation.disabled=true;
+    const selectedFile=file.files?.[0];
+    if(!selectedFile){importStatus.textContent='';return;}
+    try{
+      if(!/\.csv$/i.test(selectedFile.name))throw new Error('請選 UTF-8 CSV 格式的名單。');
+      if(selectedFile.size>250000)throw new Error('檔案超過 250 KB，請拆成多個名單。');
+      const rows=previewStoreRows(parseStoreCsv(await selectedFile.text()));
+      if(seq!==fileId)return;
+      previewRows=rows;
+      for(const r of rows)preview.append(field('li','第 '+r.line+' 行｜'+(r.name||'未填店名')+'｜'+(r.issues.join('、')||r.city)));
+      const n=rows.filter(r=>r.request).length;
+      importStatus.textContent='可匯入 '+n+' 筆，需修正 '+(rows.length-n)+' 筆。尚未儲存。';
+      confirmation.disabled=!n;
+    }catch(e){if(seq===fileId)importStatus.textContent=e.message;}
+  });
+  confirmation.addEventListener('click',async()=>{
+    const batch=previewRows.filter(r=>r.request);
+    if(importing||!batch.length)return;
+    importing=true;file.disabled=true;confirmation.disabled=true;
+    const r=await request('addFriendlyStoreRows',{source:'import',rows:batch.map(x=>x.request)});
+    importing=false;file.disabled=false;
+    if(!r?.ok||!Array.isArray(r.rows)){importStatus.textContent=r?.error||'匯入未完成';confirmation.disabled=false;return;}
+    preview.replaceChildren(...r.rows.map(x=>field('li','第 '+batch[x.row-1].line+' 行｜'+batch[x.row-1].name+'｜'+outcomes[x.outcome])));
+    importStatus.textContent='匯入處理完畢。已新增 '+r.rows.filter(x=>x.outcome==='added').length+' 筆待審店家。';
+    previewRows=[];picker.value='pending';await load();
+  });
+  const showDetail=async(id)=>{
+    selected=id;
+    for(const b of items.querySelectorAll('button')){if(b.dataset.storeId===id)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');}
+    const seq=++reviewView;
+    detail.hidden=false;detail.replaceChildren(field('p','讀取店家中…'));
+    const r=await request('readFriendlyStoreAdmin',{storeId:id});
+    if(seq!==reviewView)return;
+    if(!r?.ok){detail.replaceChildren(field('p',r?.error||'無法讀取店家'));return;}
+    const s=r.store;
+    const msg=field('p');msg.setAttribute('role','status');
+    const posLat=field('input'),posLon=field('input'),note=field('input');
+    const label=(txt,input)=>{const wrapper=field('label',txt);wrapper.append(input);return wrapper;};
+    posLat.type=posLon.type='number';posLat.step=posLon.step='any';posLat.value=s.latitude??'';posLon.value=s.longitude??'';
+    const control=field('div');let saving=false;
+    const save=async(action,change)=>{
+      if(saving)return;
+      saving=true;for(const b of control.querySelectorAll('button'))b.disabled=true;
+      const result=await request('reviewFriendlyStore',{storeId:id,revision:s.revision,reviewAction:action,change});
+      if(seq!==reviewView)return;
+      if(result?.ok){await load();await showDetail(id);return;}
+      saving=false;for(const b of control.querySelectorAll('button'))b.disabled=false;
+      msg.textContent=result?.error||'儲存未完成';
+    };
+    const consent=s.consent?'記錄撤回公開同意':'記錄公開同意';
+    control.append(button(consent,()=>{
+      if(!note.value.trim()){msg.textContent='請先寫下同意或撤回的依據。';note.focus();return;}
+      void save('public_consent',{consent:!s.consent,note:note.value});
+    }));
+    for(const to of nextStates[s.status]??[]){
+      control.append(button(to==='active'?'核准上地圖':to==='paused'?'暫停下架':stateNames[to],()=>{
+        if(to==='active'&&(!posLat.value||!posLon.value)){msg.textContent='請先填寫店家定位。';return;}
+        void save('status',{status:to,...(note.value.trim()?{note:note.value}:{}),
+          ...(to==='active'?{latitude:Number(posLat.value),longitude:Number(posLon.value)}:{})});
+      }));
+    }
+    detail.replaceChildren(field('h3',s.name),field('p',stateNames[s.status]+'｜'+(s.consent?'已記錄公開同意':'未記錄公開同意')),
+      field('p',[s.city,s.address].filter(Boolean).join(' ')),
+      field('p',[s.contact?.owner_name,s.contact?.phone,s.contact?.email,s.contact?.line_id].filter(Boolean).join('｜')),
+      label('定位緯度',posLat),label('定位經度',posLon),label('同意來源或審核備註',note),control,msg);
+  };
+  async function load(append=false){
+    const seq=++queueId, storeStatus=picker.value;
+    more.hidden=true;
+    if(!append){cursor=null;current=[];items.replaceChildren();detail.hidden=true;selected='';++reviewView;}
+    queueStatus.textContent='讀取店家中…';
+    const r=await request('readFriendlyStoreAdmin',{storeStatus,after:cursor});
+    if(seq!==queueId)return;
+    if(!r?.ok){queueStatus.textContent=r?.error||'無法讀取列表';more.hidden=!cursor;return;}
+    current=[...current,...r.rows];cursor=r.nextCursor;
+    items.replaceChildren(...current.map(x=>{
+      const li=field('li'),b=button(x.name+'｜'+x.city,()=>void showDetail(x.id));
+      if(selected===x.id)b.setAttribute('aria-current','true');b.dataset.storeId=x.id;li.append(b);return li;
+    }));
+    queueStatus.textContent=current.length?'已顯示 '+current.length+' 筆':'目前沒有店家';
+    more.hidden=!cursor;
+  }
+  picker.addEventListener('change',()=>void load());
+  more.addEventListener('click',()=>void load(true));
+  return load();
+}

@@ -38,3 +38,8 @@ npm run test:map
 `store-admin-read.candidate.sql` 提供四狀態店家清單與點選後的個別詳情，沿用同一套店家／審核資料。列表使用分頁並只回傳基本資訊，不取聯絡及費用；只有具同租戶總管權限、明確選取店家才讀取個別聯絡、合作條款及最近 20 筆審核。UI 接線時使用同一候選授權及 `Cache-Control: no-store`，不要改用公開地圖的端點取內部資料。
 
 隔離回歸 `node --test store-admin-read-pg.test.mjs store-admin-intake-pg.test.mjs store-review-pg.test.mjs store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs social*.test.mjs`：62 項通過，包括同分支社群來源的 PostgreSQL 整合；未寄信或發布社群，不代表正式 UI 或上線驗收。
+
+## 手機總管畫面與 CSV 預覽（隔離候選）
+`admin/` 使用現有總管授權模組與共用資料，不另設登入。CSV 在裝置上解讀，預覽列出可匯入及需修正項目，使用者確認後才送合格資料；匯入不默認同意，不改既有資料。當前支援 UTF-8 CSV（含 Excel 另存），原生 XLSX 尚未接。HTML 候選由宿主注入正式授權 transport；未整合到正式後台。行為驗證使用同一候選 SQL 與實際地圖畫面。
+
+`npm run build:map-assets && node --test store-admin-mobile.test.mjs admin/store-import-preview.test.mjs`：5 項通過。390 px 實測預覽不送出、確認→待審→個別詳情→記錄同意與定位→地圖上架→暫停即消失；聯絡電話不在前台，無橫向溢出。合成登入及本機 PostgreSQL，不是線上的店家或正式授權。

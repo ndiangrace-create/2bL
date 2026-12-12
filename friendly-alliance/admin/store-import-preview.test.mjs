@@ -1,0 +1,28 @@
+import {strict as a} from 'node:assert';
+import {test} from 'node:test';
+import {previewStoreRows,parseStoreCsv} from './store-import-preview.mjs';
+const preview=text=>previewStoreRows(parseStoreCsv(text),()=>'fake-id');
+test('Excel UTF-8 CSV retains leading phone zero and multiline quoted values',()=>{
+  const [x,y]=preview('\uFEFF店名,縣市,地址,電話,介紹,合作方式,寄賣報名連結\r\n"甲,店",台中市,測試路,0912345678,"第一段\r\n含""引號""",寄賣,https://example.invalid/apply\r\n乙,澎湖縣,測試路,,,,\r\n');
+  a.equal(x.name,'甲,店');a.equal(x.city,'臺中市');a.equal(x.request.shop.phone,'0912345678');
+  a.equal(x.request.shop.description,'第一段\r\n含"引號"');a.deepEqual(x.request.shop.kinds,['consignment']);
+  a.equal(y.line,4);a.ok(y.request);a.ok(!Object.hasOwn(y.request.shop,'consignment_url'));
+});
+test('invalid first row does not hide later corrected row; duplicates stay local',()=>{
+  const result=preview('店名,縣市,地址,合作方式\nＡ店,台中市,測試8號,未知\na店,臺中市,測試８號,快閃\nA店,台中市,測試 8 號,快閃\n');
+  a.deepEqual(result.map(x=>x.issues),[['合作方式不在分類內'],[],['同份名單內重複']]);
+  a.equal(result.filter(x=>x.request).length,1);
+});
+test('reject malformed files and never copy consent or status from source',()=>{
+  a.throws(()=>preview('店名,店名,縣市,地址\n甲,乙,臺中市,測試'),/重複/);
+  a.throws(()=>preview('名稱,地址\n甲,乙'),/標題/);
+  a.throws(()=>preview('店名,縣市,地址\n"甲,台中市,測試'),/引號/);
+  a.throws(()=>preview('店名,縣市,地址\n'+Array(101).fill('甲,臺中市,測試').join('\n')),/100/);
+  const [x]=preview('店名,縣市,地址,public_consent,status,網站\n甲,臺中市,測試,true,active,https://example.invalid');
+  a.ok(!Object.hasOwn(x.request.shop,'status'));a.ok(!Object.hasOwn(x.request.shop,'public_consent'));
+});
+test('XLSX parser adapter contract flags numeric phone rather than losing zero silently',()=>{
+  const result=previewStoreRows([{line:1,cells:['店名','縣市','地址','電話']},
+    {line:2,cells:['甲','臺中市','測試',912345678]}]);
+  a.deepEqual(result[0].issues,['電話請設為文字，保留開頭的 0']);a.equal(result[0].request,null);
+});
