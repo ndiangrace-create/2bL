@@ -3,7 +3,7 @@ create schema if not exists friendly_alliance;
 revoke all on schema friendly_alliance from public, anon, authenticated;
 create table friendly_alliance.stores (
  id uuid primary key default gen_random_uuid(),
- tenant_id uuid not null,
+ tenant_id text not null check(length(trim(tenant_id))>0),
  source text not null check(source in ('manual','import','application')),
  name text not null check(length(trim(name))>0),
  city text not null, address text not null,
@@ -11,7 +11,8 @@ create table friendly_alliance.stores (
  longitude double precision check(longitude between -180 and 180),
  hours text, store_type text, description text, website text,
  product_categories text[] not null default '{}',
- slug text not null unique,
+ slug text not null,
+ unique(tenant_id,slug),
  status text not null default 'pending' check(status in ('pending','discussing','active','paused')),
  public_consent boolean not null default false,
  created_at timestamptz not null default now(),
