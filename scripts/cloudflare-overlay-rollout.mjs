@@ -154,7 +154,14 @@ async function main(){
  const candidateId=confirmId(candidate);
  if(candidateId===expected)throw Error('Cloudflare did not stage a distinct version.');
  // At this point the new version exists but no traffic assignment has changed.
- const staged=await readVersion(candidateId);
+ let staged;
+ for(let attempt=0;attempt<6;attempt++){
+  try{staged=await readVersion(candidateId);break;}
+  catch(e){
+   if(attempt===5||String(e?.message)!=='Cloudflare GET rejected the operation (HTTP 404).')throw e;
+   await sleep(1800);
+  }
+ }
  metadataEqual(current,staged);
  const stagedMain=inspectVersion(staged);
  if(!moduleBytes(stagedMain).equals(patched))throw Error('Staged Worker executable differs; old version still serves traffic.');
@@ -166,7 +173,7 @@ async function main(){
  const still=await deployed();
  if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Worker state drifted before activation; staged version left inactive.');
  console.log(JSON.stringify({stage:'verified before traffic change',rollbackVersion:expected,stagedVersion:candidateId}));
- const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved staff multiseries '+commit.slice(0,12)}});
+ const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved public details and stall categories '+commit.slice(0,12)}});
  let verified=false;
  for(let i=0;i<5;i++){
   const after=await deployed();
