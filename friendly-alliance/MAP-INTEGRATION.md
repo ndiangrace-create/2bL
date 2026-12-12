@@ -33,3 +33,8 @@ npm run test:map
 依序套用收件、審核、`store-admin-intake.candidate.sql`。手動新增與批次名單使用同一收件核心、既有待審狀態與總管授權。結構化資料每批最多 100 筆，依順序回報本次新增／已處理／已有店家／需修正；既有店家不被覆蓋，意外錯誤整批回滾。名單與手動新增預設不公開；總管要記錄同意依據，再獨立核准。撤回時立即停止顯示。申請者原有收件回覆維持不透露已存在的店家。
 
 隔離測試 `node --test store-admin-intake-pg.test.mjs store-review-pg.test.mjs store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：32 項通過。這次只驗證結構化名單寫入與權限，尚未接 CSV／Excel 讀檔、後台待審列表及畫面，未部署。
+
+## 待審名單與店家詳情（隔離候選）
+`store-admin-read.candidate.sql` 提供四狀態店家清單與點選後的個別詳情，沿用同一套店家／審核資料。列表使用分頁並只回傳基本資訊，不取聯絡及費用；只有具同租戶總管權限、明確選取店家才讀取個別聯絡、合作條款及最近 20 筆審核。UI 接線時使用同一候選授權及 `Cache-Control: no-store`，不要改用公開地圖的端點取內部資料。
+
+隔離回歸 `node --test store-admin-read-pg.test.mjs store-admin-intake-pg.test.mjs store-review-pg.test.mjs store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs social*.test.mjs`：62 項通過，包括同分支社群來源的 PostgreSQL 整合；未寄信或發布社群，不代表正式 UI 或上線驗收。
