@@ -32,5 +32,7 @@ export function patchVerifiedWorker(s){
   s=once(s,fbOld,'out=await publish(ready.length>0);');
   s=once(s,igOld,'container=await createContainer(ready.length>0);');
   s=once(s,remoteOld,remoteNew);
+  s=once(s,"const row=rows[0];if(row.status==='published'||row.status==='processing'||row.status==='unknown')return null;const claimed=await dbUpdateReturning(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(row.id)}&status=eq.failed`,{status:'processing',attempt_count:Number(row.attempt_count||1)+1,error_message:null,started_at:nowIso(),completed_at:null,updated_at:nowIso()});return claimed[0]||null;","/* Historical attempts are immutable until explicit reconciliation. */return null;");
+  s=once(s,"old&&old.status==='published'?{ok:true,remoteId:old.remote_id,skipped:true}","old&&old.status==='published'&&old.remote_id?{ok:true,remoteId:old.remote_id,skipped:true}");
   return s;
 }
