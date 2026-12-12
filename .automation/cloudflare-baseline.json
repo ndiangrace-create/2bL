@@ -1,14 +1,24 @@
 {
-  "generated_at": "2026-12-11T16:40:50.975Z",
+  "generated_at": "2026-12-12T04:06:41.267Z",
   "repository": "ndiangrace-create/2bL",
   "git_ref": "refs/heads/main",
-  "git_sha": "c483b7c9f0b07671abf41379e0047d469fd2ba6e",
+  "git_sha": "0a47403d034973fd6b1460c06332718b97bbeaa7",
   "cloudflare_account_suffix": "925c44",
   "token_status": "active",
   "worker_name": "2bl-v7",
   "forbidden_worker_untouched": "tobeloved-api",
-  "deployed_content_sha256": "93eafe24341862e3947cf16b80ae36462d62b11c5e181ea78f15f2a640007dc4",
+  "deployed_bundle_sha256": "bac6adae91bc8e2d036276bb257336f88e5437f6053f021e79c89b203e0f66e6",
+  "deployed_bundle_content_type": "multipart/form-data; boundary=3e69d33cca33ff43aea483e041c309c5bd6ce648b549e2327746b6dd4247",
+  "deployed_content_sha256": "9df339d1cf8ee3ba403531afb09b80d9a4981a72350d758efac5a921a7d74aa9",
+  "deployed_content_type": "application/javascript+module",
   "deployed_entrypoint": "worker.js",
+  "deployed_parts": [
+    {
+      "name": "worker.js",
+      "content_type": "application/javascript+module",
+      "size": 942915
+    }
+  ],
   "compatibility_date": "2026-06-25",
   "compatibility_flags": [
     "nodejs_compat"
@@ -143,19 +153,21 @@
     }
   ],
   "custom_domains": [],
-  "current_version_id": "bae85401-a67d-46c1-a38f-b3abd96c8546",
-  "current_version_created_on": "2026-12-11T16:40:43.389344Z",
+  "current_version_id": "7327ca35-6318-46cd-9ac9-27094e7d824c",
+  "current_version_created_on": "2026-12-12T04:06:35.535491Z",
   "current_deployment": {
-    "id": "487ff4d2-a424-41a9-b44f-5f4ecca778c1",
-    "created_on": "2026-12-11T16:40:46.159574Z",
+    "id": "ecb435c7-1c71-42b4-86dc-746146d140d2",
+    "created_on": "2026-12-12T04:06:37.564084Z",
     "source": "api",
     "versions": [
       {
-        "version_id": "bae85401-a67d-46c1-a38f-b3abd96c8546",
+        "version_id": "7327ca35-6318-46cd-9ac9-27094e7d824c",
         "percentage": 100
       }
     ]
   },
-  "verification_run_id": 48827597945,
-  "verified_at": "2026-12-11T16:40:50.975Z"
+  "expected_worker_source_path": "/home/runner/work/_temp/2bl-overlay-48928845645-1/patched.mjs",
+  "expected_worker_source_sha256": "9df339d1cf8ee3ba403531afb09b80d9a4981a72350d758efac5a921a7d74aa9",
+  "github_worker_sha256": "98002c4d76fc246aff01f0a98405adf3b3cfbb0dbcff114c0ac7c9cf95e42025",
+  "worker_source_matches_deployment": true
 }

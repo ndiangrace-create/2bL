@@ -1,50 +1,88 @@
 {
   "schema": 1,
   "target": "2bl-v7",
-  "baselineSha256": "93eafe24341862e3947cf16b80ae36462d62b11c5e181ea78f15f2a640007dc4",
-  "outputSha256": "9df339d1cf8ee3ba403531afb09b80d9a4981a72350d758efac5a921a7d74aa9",
+  "baselineSha256": "9df339d1cf8ee3ba403531afb09b80d9a4981a72350d758efac5a921a7d74aa9",
+  "outputSha256": "404cec9087b67bbc71d5bacc47e49303357e055cd4cafd0e5dedc0a6955032d1",
   "edits": [
     [
-      9158,
-      9159,
+      6438,
+      6439,
       [
-        " if([true,'true'].includes(row?.force_cancel)||/關閉|停用|已截止|下架|隱藏|草稿|結束|取消|封存/.test(String(row?.status||'').trim()))return true;"
+        "      return { id, name: row.name, status: row.status, dates: safeJson(row.dates_json, []), available: availability.open, stallDisplayPhotoMode: stallDisplayPhotoPolicy(row), ...(stallCategoryOptions(row,T).length?{registrationStallCategoryOptions:stallCategoryOptions(row,T)}:{}), registrationProductsRequired: registrationProductRequired(row,T), registrationState: availability.state, registrationMessage: availability.message };"
       ]
     ],
     [
-      9162,
-      9162,
+      6446,
+      6446,
       [
+        "const STALL_CATEGORY_KEY='registrationStallCategory';",
+        "const STALL_CATEGORY_KIND='registration_stall_category_v1';",
+        "function parseStallCategoryOptions(input) {",
+        "  if(!Array.isArray(input)||input.length<2||input.length>12)return null;",
+        "  if(input.some(v=>typeof v!=='string'||/[\\x00-\\x1f\\x7f]/.test(v)))return null;",
+        "  const options=input.map(v=>v.trim());",
+        "  if(options.some(v=>!v||[...v].length>32)||new Set(options.map(v=>v.normalize('NFKC').toLowerCase())).size!==options.length)return null;",
+        "  return options;",
         "}",
-        "// A published session with registration paused is available for deliberate single-session assignment.",
-        "function coordinatorDirectAssignable(row,today=coordinatorTaipeiDay()){",
-        " if([true,'true'].includes(row?.force_cancel)||/下架|隱藏|草稿|停用|結束|取消|封存/.test(String(row?.status||'').trim()))return false;",
-        " if(!coordinatorClosed(row,today))return true;",
-        " if(!['關閉','已關閉'].includes(String(row?.status||'').trim())||!String(row?.portals||'').split(',').some(x=>x.trim()))return false;",
-        " const dates=safeJson(row?.dates_json,[]);",
-        " const end=(Array.isArray(dates)?dates:[]).map(sessionDateEntryEndKey).filter(x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x)).sort().at(-1);",
-        " return !!end&&end>=today;"
+        "function stallCategoryOptions(session,tenant) {",
+        "  if(tenant!=='tuibile')return [];",
+        "  const setting=safeJson(session?.modules ?? session?.modules_json,{}).registrationStallCategory;",
+        "  return setting?.enabled===true?(parseStallCategoryOptions(setting.options)||[]):[];",
+        "}",
+        "function normalizeStallCategorySetting(modules,tenant) {",
+        "  if(!modules||!Object.hasOwn(modules,STALL_CATEGORY_KEY))return modules;",
+        "  if(tenant!=='tuibile')throw Error('此場次不支援自訂攤位類別');",
+        "  const setting=modules[STALL_CATEGORY_KEY];",
+        "  if(!setting||typeof setting.enabled!=='boolean')throw Error('攤位類別設定不正確');",
+        "  const options=parseStallCategoryOptions(setting.options);",
+        "  if(!options&&setting.enabled)throw Error('請填寫 2 至 12 個不重複的攤位類別，每個最多 32 字');",
+        "  return {...modules,[STALL_CATEGORY_KEY]:{enabled:setting.enabled,options:options||[]}};",
+        "}",
+        "function registrationStallCategoryAnswer(session,b,tenant) {",
+        "  const options=stallCategoryOptions(session,tenant);",
+        "  if(!options.length)return null;",
+        "  const choices=b.registrationStallCategories;",
+        "  const value=choices&&Object.hasOwn(choices,session.id)?choices[session.id]:'';",
+        "  if(typeof value!=='string'||!options.includes(value))return {error:'請選擇本場攤位類別；若選項已更新，請重新整理報名頁。'};",
+        "  return {key:STALL_CATEGORY_KEY,kind:STALL_CATEGORY_KIND,label:'攤位類別',value};",
+        "}"
       ]
     ],
     [
-      9171,
-      9172,
+      6727,
+      6727,
       [
-        "  const rows=await dbGet(env,'sessions','tenant_id=eq.'+encodeURIComponent(tid)+'&event_id=in.('+active.map(encodeURIComponent).join(',')+')&select=id,event_id,status,dates_json,force_cancel&order=id.asc&limit=500&offset='+offset);"
+        "  const stallCategory=registrationStallCategoryAnswer(ses,b,TENANT);",
+        "  if(stallCategory?.error)return {error:stallCategory.error};"
       ]
     ],
     [
-      9214,
-      9215,
+      6766,
+      6767,
       [
-        "   ids.length?dbGet(env,'sessions',coordinatorSessionsFilter(tid,ids)+'&select=id,event_id,dates_json,status,portals,force_cancel'):[],"
+        "  stallDisplayPhoto.answers=stallDisplayPhoto.answers.filter(a=>a?.key!==REGISTRATION_PRODUCT_PHOTO_KEY&&a?.key!==STALL_CATEGORY_KEY);",
+        "  if(stallCategory)stallDisplayPhoto.answers.push(stallCategory);"
       ]
     ],
     [
-      9219,
-      9220,
+      8490,
+      8491,
       [
-        " if(sessions.some(s=>!coordinatorDirectAssignable(s)&&!previousIds.has(String(s.id))))return jsonErr('已下架、封存或結束的場次不能新增授權，請重新選擇');"
+        "  try{createdModules=earlyBirdUpdateModules(newSessionStallPhotoModules(normalizeStallCategorySetting(b.modules,TENANT),TENANT),Object.hasOwn(b.modules||{},\"registrationEarlyBird\")?{registrationEarlyBird:b.modules.registrationEarlyBird}:undefined,TENANT)}catch(e){return jsonErr(e.message)}"
+      ]
+    ],
+    [
+      8588,
+      8589,
+      [
+        "  try {updatedModules=earlyBirdUpdateModules(currentSession.modules_json,normalizeStallCategorySetting(b.modules,TENANT),TENANT)} catch(e){return jsonErr(e.message)}"
+      ]
+    ],
+    [
+      8680,
+      8681,
+      [
+        "  if(TENANT==='tuibile'){const mods=newSessionStallPhotoModules(src.modules_json,TENANT);delete mods.registrationEarlyBird;delete mods.registrationProducts;delete mods.registrationStallCategory;src.modules_json=JSON.stringify(mods)}"
       ]
     ]
   ]

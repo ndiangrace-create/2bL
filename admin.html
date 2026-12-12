@@ -4719,6 +4719,20 @@ function registrationFormFieldDefinitions(session) {
   }
   return fields;
 }
+function registrationStallCategorySettingsHtml(session) {
+  if(activeTenant()!=='tuibile')return '';
+  const setting=sessionModules(session).registrationStallCategory;
+  const options=Array.isArray(setting?.options)?setting.options:[];
+  return '<div class="form-field full" style="margin:10px 0"><label class="tight-check"><input type="checkbox" id="set_stall_category_on" '+(setting?.enabled===true?'checked':'')+' onchange="document.getElementById(\'set_stall_category_options\').disabled=!this.checked"> 啟用攤位類別（單選必填）</label>'
+    +'<label for="set_stall_category_options">攤位選項，一行一個</label><textarea id="set_stall_category_options" rows="4" '+(setting?.enabled===true?'':'disabled ')+'placeholder="小老闆&#10;文創攤&#10;餐車">'+safe(options.join('\n'))+'</textarea>'
+    +'<div class="sub">只套用本場；不影響會員身分、費用或陳列照。新場次可個別設定。</div></div>';
+}
+function collectRegistrationStallCategorySettings() {
+  const enabled=$('set_stall_category_on')?.checked===true;
+  const options=String($('set_stall_category_options')?.value||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
+  if(enabled&&(options.length<2||options.length>12||options.some(x=>[...x].length>32||/[\x00-\x1f\x7f]/.test(x))||new Set(options.map(x=>x.normalize('NFKC').toLowerCase())).size!==options.length))throw Error('請填寫 2 至 12 個不重複的攤位類別，每個最多 32 字');
+  return {enabled,options};
+}
 function registrationFormSettingsHtml(session) {
   AdminState.registrationFormSession=session;
   const form=registrationFormSettings(session),active=!!form?.enabled;
@@ -4726,6 +4740,7 @@ function registrationFormSettingsHtml(session) {
   const checkbox=(id,label,checked)=>'<label class="tight-check"><input type="checkbox" id="'+id+'" '+(checked?'checked ':'')+(active?'':'disabled ')+'> '+safe(label)+'</label>';
   return '<div class="report-card"><div class="report-title">報名表設定</div>'
     +'<label class="tight-check"><input type="checkbox" id="set_form_enabled" '+(active?'checked':'')+' onchange="toggleRegistrationFormSettings()"> 依本場欄位開關填寫</label>'
+    +registrationStallCategorySettingsHtml(session)
     +'<label for="set_stall_photo">攤位陳列照</label><select id="set_stall_photo">'
     +[['off','不收照片'],['optional','選填'],['required','所有攤商必填'],['review_categories','文創品牌、攤車及餐飲必填']].map(([key,label])=>'<option value="'+key+'" '+((sessionModules(session).stallDisplayPhoto||'off')===key?'selected':'')+'>'+safe(label)+'</option>').join('')
     +'</select><div class="sub">只影響本場。可上傳一張照片或貼照片／相簿連結。</div>'
@@ -4858,6 +4873,7 @@ async function saveSessionSettings(sid,btn){
     btn.textContent='儲存中…';
     const modules={...sessionModules(AdminState.registrationFormSession||sessionById(sid)),equipment:!!$('mod_equipment')?.checked,addons:!!$('mod_addons')?.checked,agreement:!!$('mod_agreement')?.checked,seats:!!$('mod_seats')?.checked,invoice:!!$('mod_invoice')?.checked};
     modules.registrationForm=collectRegistrationFormSettings();
+    if($('set_stall_category_on')){const cfg=collectRegistrationStallCategorySettings();if(cfg.enabled||Object.hasOwn(modules,'registrationStallCategory'))modules.registrationStallCategory=cfg;}
     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
     if(activeTenant()==='tuibile'&&$('set_registration_products')) modules.registrationProducts=$('set_registration_products').checked?'text_or_photo':'off';
     if($('set_early_bird_enabled')) modules.registrationEarlyBird=collectEarlyBirdSettings();

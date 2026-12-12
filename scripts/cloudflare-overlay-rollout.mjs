@@ -46,7 +46,7 @@ function inspectVersion(v){
 
 function versionInput(current,patched,commit){
  const original=inspectVersion(current);
- const data={deploy:false,annotations:{'workers/message':'2BL approved staff multiseries '+commit.slice(0,12)}};
+ const data={deploy:false,annotations:{'workers/message':'2BL approved public details and stall categories '+commit.slice(0,12)}};
  for(const k of immutableConfigKeys)if(current[k]!==undefined)data[k]=current[k];
  if(!Array.isArray(current.bindings)||current.bindings.length===0)throw Error('No baseline binding inventory.');
  data.bindings=current.bindings.map(binding=>{
