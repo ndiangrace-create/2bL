@@ -124,29 +124,6 @@ for (const zone of Array.isArray(zones) ? zones : []) {
   }
 }
 
-const contentResponse = await cf(
-  `/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/content/v2`,
-  { raw: true }
-);
-const contentBytes = Buffer.from(await contentResponse.arrayBuffer());
-const contentType = contentResponse.headers.get("content-type") || "";
-const deployedBundleSha256 = crypto.createHash("sha256").update(contentBytes).digest("hex");
-const {
-  sourceBytes,
-  sourceContentType,
-  entrypoint,
-  parts: deployedParts
-} = await decodeWorkerContent(contentBytes, contentType);
-const deployedSha256 = crypto.createHash("sha256").update(sourceBytes).digest("hex");
-
-const currentVersion = Array.isArray(versions?.items)
-  ? versions.items[0]
-  : Array.isArray(versions?.versions)
-    ? versions.versions[0]
-    : Array.isArray(versions)
-      ? versions[0]
-      : null;
-
 const currentDeployment = Array.isArray(deployments?.deployments)
   ? deployments.deployments[0]
   : Array.isArray(deployments?.items)
@@ -154,6 +131,48 @@ const currentDeployment = Array.isArray(deployments?.deployments)
     : Array.isArray(deployments)
       ? deployments[0]
       : null;
+
+
+let sourceBytes, sourceContentType, entrypoint, deployedParts, contentType, deployedBundleSha256;
+let auditedActiveVersion;
+if (process.env.OVERLAY_PRIVATE_DIR) {
+  const traffic = currentDeployment?.versions;
+  if (!Array.isArray(traffic) || traffic.length !== 1 || Number(traffic[0].percentage) !== 100) {
+    throw new Error("安全阻斷：無法核對唯一承接流量的 Worker 版本");
+  }
+  const id = String(traffic[0].version_id || "");
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("安全阻斷：缺少承接流量的完整版本");
+  const info = await cf(`/accounts/${ACCOUNT_ID}/workers/workers/${TARGET_WORKER}`);
+  if (info?.name !== TARGET_WORKER || !/^[a-zA-Z0-9_-]{1,90}$/.test(info.id || "")) throw new Error("安全阻斷：Worker 識別不同");
+  const active = await cf(`/accounts/${ACCOUNT_ID}/workers/workers/${encodeURIComponent(info.id)}/versions/${id}?include=modules,sourcemaps`);
+  const main = active?.modules?.find(module => module.name === active?.main_module);
+  if (active?.id !== id || !main?.content_base64 || main.content_type !== "application/javascript+module") {
+    throw new Error("安全阻斷：無法比對目前承接流量的入口程式");
+  }
+  auditedActiveVersion = active;
+  sourceBytes = Buffer.from(main.content_base64, "base64");
+  if (!sourceBytes.length) throw new Error("安全阻斷：入口程式是空的");
+  sourceContentType = main.content_type;
+  entrypoint = active.main_module;
+  deployedParts = active.modules.map(module => ({ name: module.name, content_type: module.content_type }));
+  contentType = "application/json (active version)";
+  deployedBundleSha256 = crypto.createHash("sha256").update(JSON.stringify(active.modules.map(m => [m.name, m.content_type, crypto.createHash("sha256").update(Buffer.from(m.content_base64||"", "base64")).digest("hex")]))).digest("hex");
+} else {
+  const contentResponse = await cf(`/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/content/v2`, { raw: true });
+  const contentBytes = Buffer.from(await contentResponse.arrayBuffer());
+  contentType = contentResponse.headers.get("content-type") || "";
+  deployedBundleSha256 = crypto.createHash("sha256").update(contentBytes).digest("hex");
+  ({ sourceBytes, sourceContentType, entrypoint, parts: deployedParts } = await decodeWorkerContent(contentBytes, contentType));
+}
+const deployedSha256 = crypto.createHash("sha256").update(sourceBytes).digest("hex");
+
+const currentVersion = auditedActiveVersion || (Array.isArray(versions?.items)
+  ? versions.items[0]
+  : Array.isArray(versions?.versions)
+    ? versions.versions[0]
+    : Array.isArray(versions)
+      ? versions[0]
+      : null);
 
 const customDomains = Array.isArray(domains)
   ? domains
