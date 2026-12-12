@@ -4719,19 +4719,47 @@ function registrationFormFieldDefinitions(session) {
   }
   return fields;
 }
+const STALL_CATEGORY_RULE_LABELS=[['childAge','孩子年齡（整歲）'],['products','本場預計販售商品'],['displayPhoto','過往攤位陳列照']];
+function stallCategoryRuleRowsHtml(options,rules,photoMode) {
+  return options.map((option,i)=>{
+    const rule=rules.find(r=>r.option===option)||{};
+    return '<fieldset data-stall-rule-option="'+attr(option)+'" style="margin:8px 0;padding:8px;border:1px solid var(--line);min-width:0"><legend>'+safe(option)+'</legend>'
+      +STALL_CATEGORY_RULE_LABELS.map(([key,label])=>'<label class="tight-check"><input type="checkbox" data-stall-rule="'+key+'" '+(rule[key]===true?'checked ':'')+(key==='displayPhoto'&&photoMode!=='category_rules'?'disabled ':'')+'> '+safe(label)+'</label>').join('')+'</fieldset>';
+  }).join('');
+}
+function getRegistrationStallCategoryOptions() {
+  return String($('set_stall_category_options')?.value||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
+}
+function getRegistrationStallCategoryRules() {
+  return Array.from($('set_stall_category_rules')?.querySelectorAll('[data-stall-rule-option]')||[],el=>{
+    const rule={option:el.dataset.stallRuleOption};
+    for(const [key] of STALL_CATEGORY_RULE_LABELS)if(el.querySelector('[data-stall-rule="'+key+'"]')?.checked)rule[key]=true;
+    return rule;
+  }).filter(x=>Object.keys(x).length>1);
+}
+function refreshStallCategoryRuleRows() {
+  const host=$('set_stall_category_rules');if(!host)return;
+  const enabled=$('set_stall_category_on')?.checked===true;
+  $('set_stall_category_options').disabled=!enabled;
+  host.hidden=!enabled;
+  const options=[...new Set(getRegistrationStallCategoryOptions())].slice(0,12);
+  host.innerHTML=stallCategoryRuleRowsHtml(options,getRegistrationStallCategoryRules(),$('set_stall_photo')?.value);
+}
 function registrationStallCategorySettingsHtml(session) {
   if(activeTenant()!=='tuibile')return '';
   const setting=sessionModules(session).registrationStallCategory;
   const options=Array.isArray(setting?.options)?setting.options:[];
-  return '<div class="form-field full" style="margin:10px 0"><label class="tight-check"><input type="checkbox" id="set_stall_category_on" '+(setting?.enabled===true?'checked':'')+' onchange="document.getElementById(\'set_stall_category_options\').disabled=!this.checked"> 啟用攤位類別（單選必填）</label>'
-    +'<label for="set_stall_category_options">攤位選項，一行一個</label><textarea id="set_stall_category_options" rows="4" '+(setting?.enabled===true?'':'disabled ')+'placeholder="小老闆&#10;文創攤&#10;餐車">'+safe(options.join('\n'))+'</textarea>'
-    +'<div class="sub">只套用本場；不影響會員身分、費用或陳列照。新場次可個別設定。</div></div>';
+  return '<div class="form-field full" style="margin:10px 0"><label class="tight-check"><input type="checkbox" id="set_stall_category_on" '+(setting?.enabled===true?'checked':'')+' onchange="refreshStallCategoryRuleRows()"> 啟用攤位類別（單選必填）</label>'
+    +'<label for="set_stall_category_options">攤位選項，一行一個</label><textarea id="set_stall_category_options" rows="4" onchange="refreshStallCategoryRuleRows()" '+(setting?.enabled===true?'':'disabled ')+'placeholder="小老闆&#10;文創攤&#10;餐車">'+safe(options.join('\n'))+'</textarea>'
+    +'<div class="sub">只套用本場。逐項勾選該類別必填的資料；不影響會員身分或費用。照片只有在下方選「依攤位類別設定」時才套用勾選規則。</div><div id="set_stall_category_rules" '+(setting?.enabled===true?'':'hidden ')+'>'
+    +stallCategoryRuleRowsHtml(options,Array.isArray(setting?.rules)?setting.rules:[],sessionModules(session).stallDisplayPhoto)+'</div></div>';
 }
 function collectRegistrationStallCategorySettings() {
   const enabled=$('set_stall_category_on')?.checked===true;
-  const options=String($('set_stall_category_options')?.value||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
+  const options=getRegistrationStallCategoryOptions();
   if(enabled&&(options.length<2||options.length>12||options.some(x=>[...x].length>32||/[\x00-\x1f\x7f]/.test(x))||new Set(options.map(x=>x.normalize('NFKC').toLowerCase())).size!==options.length))throw Error('請填寫 2 至 12 個不重複的攤位類別，每個最多 32 字');
-  return {enabled,options};
+  const rules=getRegistrationStallCategoryRules().filter(r=>options.includes(r.option));
+  return {enabled,options,...(rules.length?{rules}:{})};
 }
 function registrationFormSettingsHtml(session) {
   AdminState.registrationFormSession=session;
@@ -4741,8 +4769,8 @@ function registrationFormSettingsHtml(session) {
   return '<div class="report-card"><div class="report-title">報名表設定</div>'
     +'<label class="tight-check"><input type="checkbox" id="set_form_enabled" '+(active?'checked':'')+' onchange="toggleRegistrationFormSettings()"> 依本場欄位開關填寫</label>'
     +registrationStallCategorySettingsHtml(session)
-    +'<label for="set_stall_photo">攤位陳列照</label><select id="set_stall_photo">'
-    +[['off','不收照片'],['optional','選填'],['required','所有攤商必填'],['review_categories','文創品牌、攤車及餐飲必填']].map(([key,label])=>'<option value="'+key+'" '+((sessionModules(session).stallDisplayPhoto||'off')===key?'selected':'')+'>'+safe(label)+'</option>').join('')
+    +'<label for="set_stall_photo">攤位陳列照</label><select id="set_stall_photo" onchange="refreshStallCategoryRuleRows()">'
+    +[['off','不收照片'],['optional','選填'],['required','所有攤商必填'],['review_categories','文創品牌、攤車及餐飲必填'],...(activeTenant()==='tuibile'?[['category_rules','依攤位類別設定']]:[])].map(([key,label])=>'<option value="'+key+'" '+((sessionModules(session).stallDisplayPhoto||'off')===key?'selected':'')+'>'+safe(label)+'</option>').join('')
     +'</select><div class="sub">只影響本場。可上傳一張照片或貼照片／相簿連結。</div>'
     +(activeTenant()==='tuibile'?'<label class="tight-check"><input type="checkbox" id="set_registration_products" '+(sessionModules(session).registrationProducts==='text_or_photo'?'checked':'')+'> 預計販賣商品：文字或照片連結擇一必填</label>'
     +'<div class="sub">僅用於本場報名，與攤位陳列照分開；啟用後不重複詢問舊的販售商品欄。</div>':'')
@@ -4771,7 +4799,7 @@ function registrationAnswersHtml(reg) {
     }
     if(f.key!=='stallDisplayPhoto'||f.kind!=='stall_display_photo_v1') return '<div><b>'+safe(f.label)+'：</b>'+safe(f.value)+'</div>';
     const id=String(reg.id||reg.regId||'');
-    return '<div><b>攤位陳列照：</b>'+safe(f.value)+' '+(id?'<button type="button" class="btn secondary small" data-photo-reg="'+attr(id)+'" onclick="openStallDisplayPhoto(this)">查看照片</button>':'')+'</div>';
+    return '<div><b>'+safe(f.label||'攤位陳列照')+'：</b>'+safe(f.value)+' '+(id?'<button type="button" class="btn secondary small" data-photo-reg="'+attr(id)+'" onclick="openStallDisplayPhoto(this)">查看照片</button>':'')+'</div>';
   }).join('')+'</div>':'';
 }
 async function openStallDisplayPhoto(button){
@@ -4875,6 +4903,7 @@ async function saveSessionSettings(sid,btn){
     modules.registrationForm=collectRegistrationFormSettings();
     if($('set_stall_category_on')){const cfg=collectRegistrationStallCategorySettings();if(cfg.enabled||Object.hasOwn(modules,'registrationStallCategory'))modules.registrationStallCategory=cfg;}
     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
+    if(modules.stallDisplayPhoto==='category_rules'&&!modules.registrationStallCategory?.enabled)throw Error('請先啟用攤位類別，再依攤位類別設定陳列照');
     if(activeTenant()==='tuibile'&&$('set_registration_products')) modules.registrationProducts=$('set_registration_products').checked?'text_or_photo':'off';
     if($('set_early_bird_enabled')) modules.registrationEarlyBird=collectEarlyBirdSettings();
     const entry=($('set_entry')?.value||'市集報名').trim();
