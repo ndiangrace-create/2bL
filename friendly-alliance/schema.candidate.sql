@@ -27,12 +27,30 @@ create table friendly_alliance.offers (
  store_id uuid not null references friendly_alliance.stores(id) on delete cascade,
  kind text not null check(kind in ('consignment','rental','residency','popup','workshop','cross_promotion')),
  application_url text check(application_url ~ '^https://[^[:space:]]+$'),
+ application_verified_url text,
+ application_verified_at timestamptz,
  public_terms text, private_terms text, benefit text,
  benefit_start date, benefit_end date, once_per_brand boolean not null default false,
  unique(store_id,kind),
- check(kind <> 'consignment' or application_url is not null),
+ check((application_verified_url is null) = (application_verified_at is null)),
+ check(application_verified_url is null or (application_url is not null and application_verified_url=application_url)),
  check(benefit_end is null or benefit_start is null or benefit_end >= benefit_start)
 );
+-- An edited URL always requires a separate new verification. Switching back
+-- to a previously accepted URL must not revive the old approval.
+create function friendly_alliance.clear_changed_application_verification()
+returns trigger language plpgsql set search_path=pg_catalog as $$
+begin
+  if new.application_url is distinct from old.application_url then
+    new.application_verified_url := null;
+    new.application_verified_at := null;
+  end if;
+  return new;
+end;
+$$;
+create trigger clear_changed_application_verification
+before update of application_url on friendly_alliance.offers
+for each row execute function friendly_alliance.clear_changed_application_verification();
 create table friendly_alliance.photos (
  id uuid primary key default gen_random_uuid(),
  store_id uuid not null references friendly_alliance.stores(id) on delete cascade,
