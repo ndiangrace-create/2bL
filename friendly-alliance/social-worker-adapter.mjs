@@ -17,7 +17,8 @@ export async function runWorkerPublish({env,post,connection,platform,token,dbGet
   try {
     const rows=await dbGet(env,'social_posts',postFilter);
     if(!Array.isArray(rows)||rows.length!==1)return denied('貼文已撤回或狀態已變更');
-    const fresh={...rows[0]};
+    const raw=rows[0];
+    const fresh={...raw};
     if(fresh.id!==post.id||fresh.campaign_id!==post.campaign_id||fresh.tenant_id!==tenant||fresh.status!=='publishing')return denied('貼文已撤回或狀態已變更');
     for(const k of ['platforms','destinations','hashtags','facebook_partner_ids','instagram_partner_ids','mention_status'])fresh[k]=parse(fresh[k]);
     if(!Array.isArray(fresh.platforms)||!fresh.platforms.includes(platform))return denied('貼文發布平台已變更');
@@ -27,8 +28,13 @@ export async function runWorkerPublish({env,post,connection,platform,token,dbGet
       return prior?.length===1&&prior[0].status==='published'&&prior[0].remote_id?{ok:true,remoteId:prior[0].remote_id,skipped:true}:denied('已有發布作業或需人工確認');
     }
     if(!validId(attempt.id)||attempt.tenant_id!==tenant||attempt.post_id!==post.id||attempt.platform!==platform||attempt.status!=='processing'||!Number.isSafeInteger(attempt.attempt_count)||attempt.attempt_count<1)return denied('無法確認發布作業');
-    const result=await boundary({post:fresh,platform,connection,attempt,loadBinding,resolvePhoto,now:clock(),reserve:async r=>await dbRpc(env,'reserve_social_daily_slot',{p_tenant_id:r.tenant_id,p_platform:r.platform,p_attempt_id:r.attempt_id,p_attempt_count:r.attempt_count,p_post_id:r.post_id})===true,publish:async()=>{
+    const result=await boundary({post:fresh,platform,connection,attempt,loadBinding,resolvePhoto,now:clock(),clock,reserve:async r=>await dbRpc(env,'reserve_social_daily_slot',{p_tenant_id:r.tenant_id,p_platform:r.platform,p_attempt_id:r.attempt_id,p_attempt_count:r.attempt_count,p_post_id:r.post_id})===true,publish:async()=>{
       if(started)throw new Error('duplicate invocation');
+      // Re-read the entire claimed post after quota and source validation. Even
+      // a change to unmodeled fields must not reach the old remote payload.
+      const current=await dbGet(env,'social_posts',postFilter);
+      const stable=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+      if(!Array.isArray(current)||current.length!==1||stable(current[0])!==stable(raw))throw new Error('claimed post changed before send');
       started=true;
       const r=await adapters[platform](env,fresh,connection,token);
       if(typeof r?.remoteId!=='string'||!r.remoteId)throw new Error('missing remote id');
