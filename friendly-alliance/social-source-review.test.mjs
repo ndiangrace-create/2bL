@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {allianceSource,makeApproval,verifyApproval} from './social-review-gate.mjs';
+const row={id:'a',tenant_id:'tuibile',status:'active',public_consent:true,review_revision:2,latitude:24,longitude:120,name:'測試店家',city:'台中市',offers:[{kind:'consignment',application_url:'https://example.com/form'}],photos:[]};
+const source=r=>allianceSource(r,'https://2b-love.com/alliance?shop=a',()=>null,new Date('2026-12-13T00:00:00+08:00'));
+const post={id:'p',campaign_id:'c',tenant_id:'tuibile',platforms:['threads'],destinations:{threadsId:'t'},threads_text:'審核文案',hashtags:[],facebook_partner_ids:[],instagram_partner_ids:[],scheduled_at:'2026-12-13T10:00:00+08:00'};
+test('status or URL re-review increments revision even when final public facts look identical',async()=>{const s=source(row),a=await makeApproval(s,post,'owner');assert.ok(await verifyApproval(a,s,post,'threads'));assert.equal(await verifyApproval(a,source({...row,review_revision:4}),post,'threads'),false);assert.equal(await verifyApproval(a,{...s,review_revision:3},post,'threads'),false);});
+test('unreviewed and old snapshot versions fail closed',async()=>{for(const r of [{...row,review_revision:0},{...row,review_revision:undefined},{...row,review_revision:'2'},{...row,status:'paused'}])assert.equal(source(r),null);const s=source(row),a=await makeApproval(s,post,'owner');assert.equal(await makeApproval({...s,version:1},post,'owner'),null);assert.equal(await verifyApproval({...a,version:1},s,post,'threads'),false);});
+test('withdrawn verified link from shared map blocks sole consignment draft',async()=>{const s=source(row),a=await makeApproval(s,post,'owner');assert.equal(source({...row,offers:[{kind:'consignment',application_url:null}]}),null);assert.equal(await verifyApproval(a,null,post,'threads'),false);});
