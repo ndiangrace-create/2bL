@@ -8,6 +8,7 @@
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>活動報名系統</title>
+<link rel="preconnect" href="https://2bl-v7.ndiangrace.workers.dev" crossorigin>
 <style>
 :root{
   --c1:#DDEAD1;--c2:#FAEEC7;--c3:#D9E5EE;--c4:#FAE1DD;--c5:#DCD7ED;
@@ -1617,7 +1618,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
     oncontextmenu="return false"
     style="width:100%;padding:0;margin:0">
     <img class="hero-bg-img" data-skin-hero
-      src="前台封面.jpg"
+      src="前台封面.jpg" width="1600" height="550" fetchpriority="high"
       alt="兔彼樂共創村"
       style="width:100%;height:auto;display:block;border-radius:0 0 22px 22px;object-fit:contain;object-position:center;max-height:none"
       onerror="this.style.display='none'">
@@ -1746,7 +1747,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
   <!-- 登入區 -->
   <div id="memberLoginArea" style="padding:0 16px 100px;display:none">
     <div class="m-hero m-hero-record" style="grid-template-columns:86px 1fr">
-      <div class="m-hero-ip"><img src="IP會員.png" alt="會員" onerror="this.style.display='none'"></div>
+      <div class="m-hero-ip"><img src="IP會員.png" loading="lazy" decoding="async" alt="會員" onerror="this.style.display='none'"></div>
       <div class="m-hero-info">
         <h2>查詢我的紀錄</h2>
         <p class="m-hero-mail">請輸入報名時使用的 Email 與手機</p>
@@ -1768,7 +1769,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
   <!-- 已登入區 -->
   <div id="memberArea" style="display:none;padding:0 0 100px">
     <div class="m-hero m-hero-record" id="memberHeroCard">
-      <div class="m-hero-ip"><img id="memberHeroIp" src="IP會員.png" alt="會員" onerror="this.style.display='none'"></div>
+      <div class="m-hero-ip"><img id="memberHeroIp" src="IP會員.png" loading="lazy" decoding="async" alt="會員" onerror="this.style.display='none'"></div>
       <div class="m-hero-info">
         <h2 id="memberName">會員</h2>
         <p class="m-hero-mail" id="memberEmail2"></p>
@@ -1797,7 +1798,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
     <div id="myRegsMode">
       <div id="myRegsList" class="m-record-list"></div>
       <div id="memberRecordHelper" class="m-helper-record">
-        <img class="m-helper-record-ip" src="IP客服.png" alt="客服" onerror="this.style.display='none'">
+        <img class="m-helper-record-ip" src="IP客服.png" loading="lazy" decoding="async" alt="客服" onerror="this.style.display='none'">
         <div>
           <h3 class="m-helper-record-title">找不到報名紀錄嗎？</h3>
           <p class="m-helper-record-text">我們可以幫你查找遺漏的報名紀錄，或協助解決任何報名問題！</p>
@@ -2044,7 +2045,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
     ontouchend="stopStaffHold()" ontouchcancel="stopStaffHold()"
     oncontextmenu="return false">
     <img class="support-hero-mascot" data-skin-mascot-support
-      src="IP客服.png" alt=""
+      src="IP客服.png" loading="lazy" decoding="async" alt=""
       onerror="this.style.display='none'">
     <div class="support-hero-text">
       <h2>需要幫助嗎？</h2>
@@ -2566,6 +2567,10 @@ function readFrontDeepLink(){
   return { sessionId, eventId, page, isMember, hasDeepLink: !!(sessionId || eventId || isMember) };
 }
 function buildFrontShareUrl(kind, id){
+  // Public 2BL session share links must reach the Worker so Facebook can read OG metadata.
+  if(kind==='session' && TENANT_ID==='tuibile' && location.origin==='https://2b-love.com' && /^SES_[a-z0-9_-]{1,90}$/i.test(String(id||''))){
+    return location.origin+'/s/session/'+encodeURIComponent(id);
+  }
   const qs = new URLSearchParams();
   qs.set('tenant', TENANT_ID || 'tuibile');
   if(kind === 'event'){
@@ -4070,6 +4075,44 @@ function renderActivityCalendar(scope,sessions){
   const detail=selected?`<div class="activity-day-detail"><div class="activity-day-detail-title">${selected.replace(/-/g,'/')} · ${selectedEntries.length}場活動</div><div class="activity-day-detail-list">${selectedEntries.length?selectedEntries.map(x=>activityCalendarEventHtml(x,true)).join(''):'<div style="color:#888;font-size:15px">當天沒有開放報名的活動</div>'}</div></div>`:'';
   return `<div class="activity-calendar" aria-label="${year}年${month}月活動日曆">${weekdays}${days}</div>${detail}`;
 }
+const PUBLIC_ACTIVITY_PAGE_SIZE=12;
+function renderPublicActivityList(host,data){
+  if(!data.length){
+    host.innerHTML='<div style="padding:30px;text-align:center;color:#aaa;font-size:16px">目前尚無開放報名</div>';
+    return;
+  }
+  const split=TENANT_ID==='tuibile'?PUBLIC_ACTIVITY_PAGE_SIZE:data.length;
+  let shown=Math.min(data.length,split);
+  host.innerHTML=data.slice(0,shown).map(s=>renderSessionCard(s)).join('');
+  if(shown===data.length) return;
+  const controls=document.createElement('div');
+  controls.style.cssText='text-align:center;padding:8px 0 14px';
+  const more=document.createElement('button');
+  more.type='button';
+  more.className='activity-view-btn';
+  more.style.cssText='min-height:44px;min-width:160px';
+  const status=document.createElement('div');
+  status.style.cssText='margin:6px 0;color:var(--muted);font-size:15px';
+  status.setAttribute('role','status');
+  function describe(){
+    status.textContent='顯示 '+shown+'／'+data.length+' 場';
+    more.textContent='載入更多場次';
+  }
+  describe();
+  controls.append(more,status);
+  host.append(controls);
+  more.addEventListener('click',()=>{
+    const next=Math.min(data.length,shown+split);
+    const keyboard=document.activeElement===more&&more.matches(':focus-visible');
+    const start=controls.previousElementSibling;
+    controls.insertAdjacentHTML('beforebegin',data.slice(shown,next).map(s=>renderSessionCard(s)).join(''));
+    const firstNew=start?.nextElementSibling;
+    shown=next;
+    describe();
+    if(shown===data.length) more.hidden=true;
+    if(keyboard) firstNew?.querySelector('button')?.focus();
+  });
+}
 function renderActivitySessions(scope,forcedMode){
   const data=activityViewState()[scope]||[];
   const mode=forcedMode||preferredActivityView();
@@ -4084,7 +4127,7 @@ function renderActivitySessions(scope,forcedMode){
   if(mode==='calendar'){
     els.host.innerHTML=calendarHtml;
   }else{
-    els.host.innerHTML=data.length?data.map(s=>renderSessionCard(s)).join(''):'<div style="padding:30px;text-align:center;color:#aaa;font-size:16px">目前尚無開放報名</div>';
+    renderPublicActivityList(els.host,data);
   }
 }
 window.switchActivityView=switchActivityView;
@@ -4274,8 +4317,8 @@ function renderSessionCard(s){
   const bundleBadge=frontBundleBadgeHtml(s);
   const myBadge=myRegBadge(s);
   const coverEl=cover
-    ? `<img src="${esc(cover)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:12px" onerror="this.parentElement.innerHTML='<img src=IP指引.png style=width:52px;height:52px;object-fit:contain>';">`
-    : `<img src="IP指引.png" style="width:52px;height:52px;object-fit:contain" onerror="this.outerHTML='<span style=font-size:28px>🎪</span>'">`;
+    ? `<img src="${esc(cover)}" alt="" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;border-radius:12px" onerror="if(this.parentElement)this.parentElement.innerHTML='<img src=IP指引.png loading=lazy decoding=async style=width:52px;height:52px;object-fit:contain>';">`
+    : `<img src="IP指引.png" loading="lazy" decoding="async" style="width:52px;height:52px;object-fit:contain" onerror="this.outerHTML='<span style=font-size:28px>🎪</span>'">`;
   const unavailableLabel=full?'名額已滿':(scheduleUnavailable?({upcoming:'尚未開放',paused:'暫停報名',ended:'報名已截止'}[s.registrationState]||'目前未開放'):'已關閉');
   const scheduleNote=scheduleUnavailable&&s.registrationMessage?`<div style="margin-top:6px;color:#8b5a00;font-size:14px;font-weight:800;line-height:1.5">⏱ ${esc(s.registrationMessage)}</div>`:'';
   const actionHtml=closed
@@ -5352,7 +5395,7 @@ function buildFormHero(s, cover){
   const image=frontSessionCover(s)||cover||'';
   const line=$('formLineShare'); if(line) line.innerHTML=frontLineButton('session',s.id,s.name);
   $('formHero').innerHTML=(image
-    ? `<img class="form-hero-img" src="${escHtml(image)}" alt="${escHtml(s.name||'活動示意圖')}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="form-hero-placeholder" hidden>圖片暫時無法載入</div>`
+    ? `<img class="form-hero-img" src="${escHtml(image)}" alt="${escHtml(s.name||'活動示意圖')}" onerror="this.hidden=true;if(this.nextElementSibling)this.nextElementSibling.hidden=false"><div class="form-hero-placeholder" hidden>圖片暫時無法載入</div>`
     : '<div class="form-hero-placeholder">尚未提供活動圖片</div>')
     +`<div class="form-hero-overlay"><div class="form-hero-title">${escHtml(s.name||'')}</div></div>`;
   // 活動資訊沿用同一區域，會員查找與報名填寫都顯示資料庫回傳的說明。
@@ -5742,7 +5785,40 @@ function publicSessionPrice(value){
   return ['number','string'].includes(typeof value) && String(value).trim()!=='' && Number.isFinite(Number(value)) && Number(value)>=0
     ? 'NT$'+Number(value).toLocaleString('zh-TW') : '';
 }
-function publicSessionDetailsSections(card,s,dates){
+// Move explicitly labeled organizer notes into one public card, without copying the same text twice.
+function splitPublicOrganizerNotices(value){
+  const source=String(value??'').replace(/\r\n?/g,'\n');
+  const classify=title=>{
+    const t=title.trim().replace(/^[▍■◆【\[\s]+|[】\]\s：:]+$/g,'').trim();
+    return /^(?:(?:本場|特殊|攤商|報名|活動|擺攤)\s*)*注意事項$/.test(t)
+      ||t==='小老闆特殊參加辦法'||t==='攤商規範' ? t : '';
+  };
+  const parts=source.split(/\n\s*[━─═━]{4,}\s*\n/g);
+  const notes=[],remaining=[];
+  for(const part of parts){
+    const lines=part.trim().split('\n');
+    const title=classify(lines[0]||'');
+    const body=lines.slice(1).join('\n').trim();
+    if(title&&body&&parts.length>1){notes.push({title,body});continue;}
+    // On undivided text, only move explicitly marked sections, stopping at the next named section.
+    const rest=[];
+    let active=null;
+    const flush=()=>{if(active){const body=active.lines.join('\n').trim();if(body)notes.push({title:active.title,body});else rest.push(active.original);active=null;}};
+    for(const line of lines){
+      const header=/^\s*(?:▍|■|◆)\s*\S/.test(line);
+      if(header)flush();
+      const named=header&&classify(line);
+      if(named){active={title:named,lines:[],original:line};continue;}
+      if(active)active.lines.push(line);else rest.push(line);
+    }
+    flush();
+    const remainingPart=rest.join('\n').trim();
+    if(remainingPart)remaining.push(remainingPart);
+  }
+  return notes.length ? {description:remaining.join('\n\n━━━━━━━━━━━━━━\n\n'),notes} : {description:source,notes:[]};
+}
+
+function publicSessionDetailsSections(card,s,dates,notices){
   // Only deliberately selected event information; never render the session object or its internal fields.
   const mod=registrationFormJson(s.modules??s.modules_json,{});
   const enabled=v=>v!==false&&v!=='false';
@@ -5796,27 +5872,15 @@ function publicSessionDetailsSections(card,s,dates){
     if(close)windows.push('本段截止：'+close);
   }
   append('報名期間',windows,'publicSessionSchedule');
-  const constraints=[];
   const category=mod.registrationStallCategory;
   const names=category?.enabled===true&&Array.isArray(category.options)?category.options.filter(x=>typeof x==='string'&&x.trim()):[];
-  if(names.length>=2){
-    constraints.push('可報名類別：'+joinStrings(names));
-    for(const name of names){
-      const rule=Array.isArray(category.rules)?category.rules.find(r=>r?.option===name):null;
-      const notes=[rule?.childAge===true?'孩子年齡':null,rule?.products===true?'預計販售商品':null,mod.stallDisplayPhoto==='category_rules'&&rule?.displayPhoto===true?'過往攤位陳列照片或連結':null].filter(Boolean);
-      if(notes.length)constraints.push(name+'：須提供'+notes.join('、'));
-    }
+  if(names.length>=2&&!/^(?:[▍■◆]\s*)?(?:重點招募品項|可報名類別|招募類別)\s*$/m.test(String(s.desc??s.description??''))){
+    append('可報名類別',[joinStrings(names)],'publicSessionCategories');
   }
-  if(registrationOwnProductsRequired(s))constraints.push('預計販售商品說明或商品照片連結，擇一必填（已填類別商品欄者不用重填）');
-  const photo=stallPhotoMode(s);
-  if(photo==='required')constraints.push('須提供過往攤位陳列照片或連結');
-  if(photo==='review_categories')constraints.push('文創品牌、餐車及餐飲須提供過往攤位陳列照片或連結');
-  const custom=joinStrings(registrationCustomFields(s).filter(f=>f.required===true).map(f=>f.label));
-  if(custom)constraints.push('報名另須填寫：'+custom);
-  if(publicSessionOpenFlag(s.needReview))constraints.push('本場採審核制，送出不等於錄取');
-  if(agreementRequiredOn(s.agreementRequired))constraints.push('報名時須閱讀並同意活動合約');
-  if(mod.seats===true&&publicSessionOpenFlag(s.seatPricingEnabled??s.seat_pricing_enabled))constraints.push('本場開放加價選位，錄取後可至「我的紀錄」查看');
-  append('報名須知',constraints,'publicSessionRequirements');
+  if(notices.length){
+    const rows=notices.map(({title,body})=>title==='注意事項'||title==='本場注意事項'||title==='本場特殊注意事項'?body:title+'\n'+body);
+    append('攤商注意事項',[...new Set(rows)],'publicSessionNotices');
+  }
   if(panel.childElementCount)card.append(panel);
 }
 
@@ -5852,7 +5916,12 @@ function renderPublicSessionDetails(s){
       rows.push((max>0?(min===max?min+' 天':min+'–'+max+' 天'):min+' 天以上')+'優惠｜'+price(t.dailyFee)+'／攤／日');
     }
   }
-  if(TENANT_ID==='tuibile') publicSessionDetailsSections(card,s,dates);
+  if(TENANT_ID==='tuibile'){
+    const notes=splitPublicOrganizerNotices(s.desc??s.description??'');
+    const existing=card.querySelector('.act-desc');
+    if(notes.notes.length&&existing){if(notes.description)existing.textContent=notes.description;else existing.remove();}
+    publicSessionDetailsSections(card,s,dates,notes.notes);
+  }
   if(!rows.length) return;
   const publicItems=document.createElement('ul');
   publicItems.id='publicActivityDatesAndFees';
@@ -5890,7 +5959,7 @@ async function openSession(sessionId, options={}){
   }
   $('dynForm').innerHTML='<p role="status">正在讀取活動詳情…</p>';
   try{
-    const fresh=await api({action:'getSession',id,_t:Date.now()});
+    const fresh=await (options.prefetchedDetails || api({action:'getSession',id,_t:Date.now()}));
     if(!activeSessionDetailsFlow(flow)) return;
     if(!fresh || fresh.error || String(fresh.id)!==id) throw new Error('session');
     ST.currentSession=fresh;
@@ -7952,10 +8021,14 @@ if(document.readyState==='loading'){
   }
   window.loadHome = async function(){
     const evEl=$('eventsList'); if(evEl) evEl.innerHTML='<div style="padding:20px;color:#aaa;font-size:16px">載入中…</div>';
-    try{ const boot = await api({action:'frontBootstrap', tenant:TENANT_ID, _t:Date.now()});
+    const bootRequest=api({action:'frontBootstrap', tenant:TENANT_ID, _t:Date.now()});
+    // The public bundle lookup does not depend on the home bootstrap response.
+    const requestPublicBundles=()=>api({action:'getBundlesPublic', tenant:TENANT_ID, _t:Date.now()});
+    const bundleRequest=TENANT_ID==='tuibile'?requestPublicBundles():null;
+    try{ const boot = await bootRequest;
       ST.events=asArr(boot.events); ST.sessions=uniqueSessions(boot.sessions).filter(openSess); ST.allSessionsData=ST.sessions;
       try{
-        const publicBundles=await api({action:'getBundlesPublic', tenant:TENANT_ID, _t:Date.now()});
+        const publicBundles=await (bundleRequest||requestPublicBundles());
         ST.bundles=Array.isArray(publicBundles)?publicBundles:[];
       }catch(_bundleErr){
         ST.bundles=[];
@@ -8002,10 +8075,10 @@ if(document.readyState==='loading'){
       if(events.length){
         fl.innerHTML=events.map(e=>{
           const coverHtml=e.cover
-            ?`<img src="${esc(e.cover)}" alt="" style="width:100%;height:104px;object-fit:cover;background:#DDEAD1;display:block;flex-shrink:0" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
+            ?`<img src="${esc(e.cover)}" alt="" loading="lazy" decoding="async" style="width:100%;height:104px;object-fit:cover;background:#DDEAD1;display:block;flex-shrink:0" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex'">`
             :``;
           const placeholderHtml=`<div style="display:${e.cover?'none':'flex'};width:100%;height:104px;background:#DDEAD1;align-items:center;justify-content:center;flex-shrink:0">
-            <img src="IP歡迎.png" style="width:56px;height:56px;object-fit:contain" onerror="this.outerHTML='<span style=font-size:32px>🎪</span>'">
+            <img src="IP歡迎.png" loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:contain" onerror="this.outerHTML='<span style=font-size:32px>🎪</span>'">
           </div>`;
           return `<div style="position:relative;min-width:165px;max-width:165px;background:#fff;border-radius:18px;border:1px solid rgba(0,0,0,.08);overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.06);cursor:pointer;flex-shrink:0;display:flex;flex-direction:column" onclick="openActivityFromHome('${esc(e.id)}')">
             ${coverHtml}${placeholderHtml}
@@ -8057,18 +8130,27 @@ if(document.readyState==='loading'){
   // 分享連結：先蓋一層載入畫面，避免使用者看到首頁閃一下才跳到場次
   if(deepLink.hasDeepLink) showDeepLinkLoading();
 
-  try{ await loadPhotoFrames(); }catch(e){}
-  try{ await openPhotoFrameByLink(); }catch(e){}
-  await loadHome();
-
   const restoredSessionId=String(history.state?.sessionDetailsId||'');
-  if(deepLink.sessionId){ await openSession(deepLink.sessionId,{restore:restoredSessionId===String(deepLink.sessionId)}); hideDeepLinkLoading(); return; }
+  // Only overlap public reads; the actual registration still rechecks live eligibility.
+  const optimize=TENANT_ID==='tuibile';
+  const detailId=deepLink.sessionId||(!deepLink.hasDeepLink?restoredSessionId:'');
+  const prefetchedDetails=optimize&&detailId?api({action:'getSession',id:detailId,_t:Date.now()}):null;
+  const photoFrames=loadPhotoFrames().catch(()=>{});
+  const home=optimize?loadHome():null;
+  const hasPhotoLink=new URLSearchParams(location.search).has('pf');
+  if(!optimize||hasPhotoLink){
+    await photoFrames;
+    try{ await openPhotoFrameByLink(); }catch(e){}
+  }
+  await (home||loadHome());
+
+  if(deepLink.sessionId){ await openSession(deepLink.sessionId,{restore:restoredSessionId===String(deepLink.sessionId),prefetchedDetails}); hideDeepLinkLoading(); return; }
   if(deepLink.eventId){ await openEvent(deepLink.eventId); hideDeepLinkLoading(); return; }
   if(deepLink.isMember){ await navToTab('member'); hideDeepLinkLoading(); return; }
   hideDeepLinkLoading();
 
   // 瀏覽器本頁重新整理只還原該場活動詳情，不復原會員查詢／報名輸入。
-  if(restoredSessionId && !deepLink.hasDeepLink){ await openSession(restoredSessionId,{restore:true}); return; }
+  if(restoredSessionId && !deepLink.hasDeepLink){ await openSession(restoredSessionId,{restore:true,prefetchedDetails}); return; }
   // 不讀取跨瀏覽紀錄的舊場次狀態。
   if(lastTab === 'member' && (savedEmail||savedMemberToken)){
     setTimeout(()=>{ navToTab('member'); }, 200);
