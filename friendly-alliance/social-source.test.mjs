@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {loadSocialSource} from './social-source.mjs';
+const storeId='12345678-1234-1234-1234-123456789abc';
+const row={id:storeId,tenant_id:'tuibile',status:'active',public_consent:true,slug:'store-a',review_revision:2,offers:[{kind:'consignment',application_url:null}],photos:[]};
+const args={env:{},tenantId:'tuibile',storeId,dbRpc:async()=>row,canonicalForSlug:s=>'https://2b-love.com/alliance?shop='+encodeURIComponent(s)};
+test('loads exact public store via single RPC, preserving masked link and revision',async()=>{let calls=0;const r=await loadSocialSource({...args,dbRpc:async(e,n,p)=>{calls++;assert.equal(e,args.env);assert.equal(n,'friendly_social_source');assert.deepEqual(p,{p_store:storeId});return row;}});assert.equal(calls,1);assert.equal(r.row.offers[0].application_url,null);assert.equal(r.row.review_revision,2);assert.equal(r.canonicalUrl,'https://2b-love.com/alliance?shop=store-a');});
+test('rejects wrong tenant or malformed id without querying',async()=>{for(const changes of [{tenantId:'other'},{storeId:'bad'}])assert.equal(await loadSocialSource({...args,...changes,dbRpc:async()=>assert.fail('unexpected read')}),null);});
+test('rejects wrong store, unreviewed, paused, missing or malformed rows',async()=>{for(const value of [null,{...row,id:'other'},{...row,tenant_id:'other'},{...row,status:'paused'},{...row,public_consent:false},{...row,review_revision:0},{...row,review_revision:'2'},{...row,offers:null},{...row,slug:''}])assert.equal(await loadSocialSource({...args,dbRpc:async()=>value}),null);});
+test('fails closed if route is untrusted or database fails',async()=>{for(const url of ['https://2b-love.com/','https://other.example/a','https://a@2b-love.com/x','https://2b-love.com/x#part'])assert.equal(await loadSocialSource({...args,canonicalForSlug:()=>url}),null);assert.equal(await loadSocialSource({...args,dbRpc:async()=>{throw Error('private data');}}),null);});
