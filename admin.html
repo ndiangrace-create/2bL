@@ -6407,11 +6407,22 @@ function staffIsArchived(s){
  const dayEnd=staffScopeDatesEnd(s), today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format();
  return isClosed(s)||s.archived===true||s.isArchived===true||/結束|取消|封存/.test(String(s.status||''))||(!!dayEnd&&dayEnd<today);
 }
+function staffCanPreassignPaused(s,today=staffScopeToday()){
+ const state=String(s?.status||'').trim(),end=staffScopeDatesEnd(s);
+ const portals=Array.isArray(s?.portals)?s.portals:String(s?.portals||'').split(',');
+ return ['關閉','已關閉'].includes(state)&&!!end&&end>=today&&portals.some(x=>String(x).trim())&&s.archived!==true&&s.isArchived!==true&&!staffIsCancelled(s);
+}
+function staffIsCancelled(s){return [s?.forceCancel,s?.forceCancelled,s?.force_cancel].some(x=>x===true||x==='true');}
+function staffScopeToday(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format();}
+function staffDirectAssignable(s){
+ const state=String(s?.status||'').trim();
+ return !staffIsCancelled(s)&&!(/下架|隱藏|草稿|停用|結束|取消|封存/.test(state))&&(!staffIsArchived(s)||staffCanPreassignPaused(s));
+}
 function staffCheckboxList(selected,css){
  const active=[],previous=[];
  for(const s of sortOperationalSessions([...(AdminState.sessions||[])])){
   const id=String(sessionId(s));if(!id)continue;
-  const checked=selected.includes(id), archived=staffIsArchived(s), label=staffSessionLabel(s);
+  const checked=selected.includes(id), archived=!staffDirectAssignable(s), label=staffSessionLabel(s)+(staffCanPreassignPaused(s)?'｜尚未開放報名':'');
   const row='<label class="staff-pick-row" data-session-label="'+attr(label)+'"><input type="checkbox" class="'+attr(css)+'" value="'+attr(id)+'" '+(checked?'checked ':'')+'onchange="updateStaffPicked(this)"><span>'+safe(label)+'</span></label>';
   if(checked)previous.push(row);else if(!archived)active.push(row);
  }
@@ -6431,10 +6442,10 @@ async function setSessionCoordinatorActive(btn){btn.disabled=true;try{await apiP
 function staffScopeSearchKey(value){return String(value||'').toLowerCase().replace(/臺/g,'台').replace(/\s\s+/g,' ').trim();}
 function staffScopeEventId(s){return String(s?.eventId||s?.event_id||'');}
 function staffScopeDatesEnd(s){return sessionDates(s).map(sessionDateEndKey).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort().at(-1)||'';}
-function staffScopePickRow(s,id,label,selected,ev='',history=false){
+function staffScopePickRow(s,id,label,selected,ev='',history=false,preopen=false){
  return '<label class="staff-pick-row" '+(history?'':'data-staff-search="'+attr(staffScopeSearchKey(label))+'"')+'>'
   +'<input type="checkbox" class="'+(s==='event'?'scEventPick':'scSessionPick')+'" value="'+attr(id)+'" '+(selected?'checked ':'')+(ev?'data-in-series="'+attr(ev)+'" ':'')+'onchange="drawStaffScopeSelection()">'
-  +'<span>'+safe(label)+(s==='session'&&!history?'<small class="sub sc-inherited" hidden>已包含在系列，不用再勾</small>':'')+'</span></label>';
+  +'<span>'+safe(label)+(preopen?'<small class="sub">尚未開放報名・可先指派</small>':'')+(s==='session'&&!history?'<small class="sub sc-inherited" hidden>已包含在系列，不用再勾</small>':'')+'</span></label>';
 }
 function staffCrossScopePicker(st,grant){
  const se=new Set(grant?.sessions||(st&&['session','sessions'].includes(st.scopeType)?st.limitSessions||[]:[]));
@@ -6447,13 +6458,13 @@ function staffCrossScopePicker(st,grant){
  for(const id of ev) byEvent.push(staffScopePickRow('event',id,'原有系列（目前找不到）',true,'',true));
  for(const s of sortOperationalSessions([...(AdminState.sessions||[])])){
   const id=sessionId(s);if(!id)continue;
-  const checked=se.delete(id),archived=staffIsArchived(s);
-  if(!archived)bySession.push(staffScopePickRow('session',id,staffSessionLabel(s),checked,staffScopeEventId(s)));
+  const checked=se.delete(id),preopen=staffCanPreassignPaused(s);
+  if(staffDirectAssignable(s))bySession.push(staffScopePickRow('session',id,staffSessionLabel(s),checked,preopen?'':staffScopeEventId(s),false,preopen));
   else if(checked)oldSessions.push(staffScopePickRow('session',id,staffSessionLabel(s),true,'',true));
  }
  for(const id of se)oldSessions.push(staffScopePickRow('session',id,'原有場次（目前找不到）',true,'',true));
  return '<div id="scScopePicker"><div id="scOverview" class="notice" aria-live="polite"></div>'
-  +'<div class="form-field"><label>整個系列（可複選）</label><div class="sub">包含這個系列目前及未來符合條件的場次。</div><div class="staff-pick-list sc-series">'+(byEvent.join('')||'<div class="sub">沒有可選系列</div>')+'</div></div>'
+  +'<div class="form-field"><label>整個系列（可複選）</label><div class="sub">包含這個系列目前及未來符合條件的場次。尚未開放報名的場次可在下方先單獨勾選。</div><div class="staff-pick-list sc-series">'+(byEvent.join('')||'<div class="sub">沒有可選系列</div>')+'</div></div>'
   +'<div class="form-field"><label for="scSessionSearch">單場加選（可跨系列）</label>'
   +'<input id="scSessionSearch" type="search" class="staff-pick-search" placeholder="例如：台中、美麗島、日期" oninput="drawStaffScopeSelection()">'
   +'<div class="staff-pick-list sc-sessions" id="scSessions">'+bySession.join('')+'<div id="scNoMatches" class="sub" hidden>找不到符合的場次</div></div></div>'
