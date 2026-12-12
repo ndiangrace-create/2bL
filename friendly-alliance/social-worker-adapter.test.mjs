@@ -16,3 +16,16 @@ test('provider timeout unknown, redacts provider details',async()=>{const {f,upd
 test('confirmation CAS failure never retries remote',async()=>{const {f,calls,updates}=fixture();f.dbUpdateReturning=async(...args)=>{updates.push(args[3]);return [];};assert.equal((await runWorkerPublish(f)).ok,false);assert.equal(calls.filter(x=>x[0]==='remote').length,1);assert.equal(updates[1].status,'unknown');assert.equal(updates[1].remote_id,'remote1');});
 test('malformed DB payload blocks remote',async()=>{const {f,calls}=fixture();f.dbGet=async()=>[{...post,destinations:'{'}];assert.equal((await runWorkerPublish(f)).ok,false);assert.equal(calls.length,0);});
 test('quota RPC error blocks remote',async()=>{const {f,calls,updates}=fixture();f.dbRpc=async()=>{throw Error('database unavailable');};assert.equal((await runWorkerPublish(f)).ok,false);assert.equal(calls.length,0);assert.equal(updates[0].data.status,'failed');});
+
+test('post changed or withdrawn during quota wait blocks remote, records preflight failure',async()=>{
+ for(const mode of ['withdrawn','edited','db_error']){
+  const {f,calls,updates}=fixture();let reads=0;
+  f.dbGet=async()=>{if(++reads===1)return [post];if(mode==='db_error')throw Error('DB');return mode==='withdrawn'?[]:[{...post,facebook_text:'changed'}]};
+  assert.equal((await runWorkerPublish(f)).ok,false);
+  assert.deepEqual(calls.map(x=>x[0]),['reserve_social_daily_slot']);assert.equal(updates[0].data.status,'failed');
+ }
+});
+test('reordered JSON object keys from DB do not falsely invalidate claimed post',async()=>{
+ const {f,calls}=fixture();let reads=0;f.dbGet=async()=>[++reads===1?post:Object.fromEntries(Object.entries(post).reverse())];
+ assert.equal((await runWorkerPublish(f)).ok,true);assert.deepEqual(calls.map(x=>x[0]),['reserve_social_daily_slot','remote']);
+});
