@@ -5737,6 +5737,89 @@ function publicSessionAtCapacity(s){
   return Number(s.limit)>0 && Number(s.count)>=Number(s.limit);
 }
 
+function publicSessionOpenFlag(value){return value===true||value==='true';}
+function publicSessionPrice(value){
+  return ['number','string'].includes(typeof value) && String(value).trim()!=='' && Number.isFinite(Number(value)) && Number(value)>=0
+    ? 'NT$'+Number(value).toLocaleString('zh-TW') : '';
+}
+function publicSessionDetailsSections(card,s,dates){
+  // Only deliberately selected event information; never render the session object or its internal fields.
+  const mod=registrationFormJson(s.modules??s.modules_json,{});
+  const enabled=v=>v!==false&&v!=='false';
+  const price=publicSessionPrice;
+  const panel=document.createElement('div');
+  panel.id='publicSessionSetup';
+  panel.style.cssText='display:grid;gap:12px;min-width:0;margin:12px 0;overflow-wrap:anywhere';
+  const append=(title,rows,id)=>{
+    if(!rows.length)return;
+    const group=document.createElement('section'); group.id=id;
+    group.style.cssText='padding:12px 14px;border:1px solid #dedbd4;border-radius:12px;background:#fff;min-width:0';
+    const titleEl=document.createElement('h3');titleEl.textContent=title;titleEl.style.cssText='font-size:17px;margin:0 0 4px;color:#252622';
+    group.append(titleEl);
+    rows.forEach(text=>{const el=document.createElement('div');el.textContent=text;el.style.cssText='line-height:1.6;white-space:pre-line';group.append(el);});
+    panel.append(group);
+  };
+  const joinStrings=(xs)=>[...new Set(xs.map(x=>typeof x==='string'?x.trim():'').filter(Boolean))].join('、');
+  const isCollab=(s.type||'市集場次')==='合作申請';
+  if(!isCollab){
+    const eq=Object.entries(s.equip||{}).filter(([,v])=>v&&typeof v==='object');
+    const unit={桌:'張',椅子:'張',椅:'張',帳篷:'頂',野餐墊:'張',桌布:'張',燈:'盞',電:'份'};
+    const basic=typeof (s.basicEquip??s.basic_equip)==='string'?(s.basicEquip??s.basic_equip).trim():'';
+    const includes=eq.filter(([,v])=>Number(v.incl)>0);
+    // The organizer's wording can restrict an inclusion to a booth type (e.g. tent for table stalls only).
+    // Keep it verbatim and avoid the unqualified duplicate from numeric defaults.
+    const listedIncluded=includes.filter(([k])=>!basic.includes(k==='椅子'?'椅':k)).map(([k,v])=>k+' × '+Number(v.incl)+(unit[k]||'件'));
+    if(enabled(mod.equipment))append('基本配備',[...(basic?[basic]:[]),...(listedIncluded.length?['內含：'+listedIncluded.join('、')]:[])],'publicSessionIncluded');
+    const equipment=enabled(mod.equipment)?eq.filter(([,v])=>publicSessionOpenFlag(v.open)).map(([k,v])=>{
+      const u=unit[k]||'件', vPrice=price(v.price);
+      const max=Number(v.maxPerStall), inc=Math.max(0,Number(v.incl)||0);
+      const extra=max>0?Math.max(0,max-inc):null;
+      // The existing form caps total selected count, including the included quantity.
+      if(extra===0)return '';
+      return [k,vPrice?vPrice+'／'+u:'單價以報名費用明細為準',extra!==null?'每攤最多加購 '+extra+' '+u:''].filter(Boolean).join('｜');
+    }).filter(Boolean):[];
+    const optional=enabled(mod.addons)&&Array.isArray(s.addons)?s.addons.filter(v=>v&&publicSessionOpenFlag(v.open)&&typeof v.name==='string'&&v.name.trim()).map(v=>[v.name.trim(),price(v.price)?price(v.price)+'／件':'單價以報名費用明細為準'].join('｜')):[];
+    append('可加購設備',equipment,'publicSessionEquipment');
+    append('其他加購',optional,'publicSessionAddons');
+  }
+  const schedule=registrationFormJson(s.registrationSchedule,{});
+  const tz='Asia/Taipei';
+  const local=new Intl.DateTimeFormat('zh-TW',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const stamp=v=>typeof v==='string'&&/T.*(?:Z|[+-]\d\d:\d\d)$/.test(v)&&Number.isFinite(Date.parse(v))?local.format(new Date(v)):'';
+  let windows=[];
+  if(publicSessionOpenFlag(schedule?.enabled)&&Array.isArray(schedule.windows)){
+    windows=schedule.windows.map(w=>[stamp(w?.openAt),stamp(w?.closeAt)]).filter(([a,b])=>a&&b).map(([a,b])=>a+' 至 '+b);
+  }
+  if(!windows.length&&publicSessionOpenFlag(schedule?.enabled)){
+    const nextOpen=stamp(s.registrationNextOpenAt),close=stamp(s.registrationNextCloseAt);
+    if(nextOpen)windows.push('下次開放：'+nextOpen);
+    if(close)windows.push('本段截止：'+close);
+  }
+  append('報名期間',windows,'publicSessionSchedule');
+  const constraints=[];
+  const category=mod.registrationStallCategory;
+  const names=category?.enabled===true&&Array.isArray(category.options)?category.options.filter(x=>typeof x==='string'&&x.trim()):[];
+  if(names.length>=2){
+    constraints.push('可報名類別：'+joinStrings(names));
+    for(const name of names){
+      const rule=Array.isArray(category.rules)?category.rules.find(r=>r?.option===name):null;
+      const notes=[rule?.childAge===true?'孩子年齡':null,rule?.products===true?'預計販售商品':null,mod.stallDisplayPhoto==='category_rules'&&rule?.displayPhoto===true?'過往攤位陳列照片或連結':null].filter(Boolean);
+      if(notes.length)constraints.push(name+'：須提供'+notes.join('、'));
+    }
+  }
+  if(registrationOwnProductsRequired(s))constraints.push('預計販售商品說明或商品照片連結，擇一必填（已填類別商品欄者不用重填）');
+  const photo=stallPhotoMode(s);
+  if(photo==='required')constraints.push('須提供過往攤位陳列照片或連結');
+  if(photo==='review_categories')constraints.push('文創品牌、餐車及餐飲須提供過往攤位陳列照片或連結');
+  const custom=joinStrings(registrationCustomFields(s).filter(f=>f.required===true).map(f=>f.label));
+  if(custom)constraints.push('報名另須填寫：'+custom);
+  if(publicSessionOpenFlag(s.needReview))constraints.push('本場採審核制，送出不等於錄取');
+  if(agreementRequiredOn(s.agreementRequired))constraints.push('報名時須閱讀並同意活動合約');
+  if(mod.seats===true&&publicSessionOpenFlag(s.seatPricingEnabled??s.seat_pricing_enabled))constraints.push('本場開放加價選位，錄取後可至「我的紀錄」查看');
+  append('報名須知',constraints,'publicSessionRequirements');
+  if(panel.childElementCount)card.append(panel);
+}
+
 function renderPublicSessionDetails(s){
   buildFormHero(s,frontSessionCover(s));
   $('formBackTitle').textContent=s.name||'活動詳情';
@@ -5760,12 +5843,22 @@ function renderPublicSessionDetails(s){
     rows.push('早鳥單日費用 '+price(early.dailyFee)+'｜'+early.startDate+' 至 '+early.endDate);
   }
   if(Number(s.deposit)>0 && price(s.deposit)) rows.push('押金 '+price(s.deposit)+'／每筆報名');
+  if(TENANT_ID==='tuibile' && dates.length>1 && !dates.some(frontSessionDateIsRange)){
+    const tiers=(Array.isArray(s.multiDayTiers)?s.multiDayTiers:Array.isArray(dates[0]?.multiDayTiers)?dates[0].multiDayTiers:[]).filter(t=>t&&t.enabled!==false&&Number(t.minDays)>0&&Number(t.minDays)<=dates.length&&price(t.dailyFee));
+    const appliesToAll=tiers.some(t=>Number(t.minDays)<=dates.length&&(!(Number(t.maxDays)>0)||Number(t.maxDays)>=dates.length));
+    if(!appliesToAll && Number(s.fee)>0)rows.push('全程參加攤位費用 '+price(s.fee)+'／攤（押金另計）');
+    for(const t of tiers.sort((a,b)=>Number(a.minDays)-Number(b.minDays))){
+      const min=Number(t.minDays),max=Number(t.maxDays);
+      rows.push((max>0?(min===max?min+' 天':min+'–'+max+' 天'):min+' 天以上')+'優惠｜'+price(t.dailyFee)+'／攤／日');
+    }
+  }
+  if(TENANT_ID==='tuibile') publicSessionDetailsSections(card,s,dates);
   if(!rows.length) return;
   const publicItems=document.createElement('ul');
   publicItems.id='publicActivityDatesAndFees';
   publicItems.style.cssText='margin:8px 0;padding-left:20px;line-height:1.65';
   rows.forEach(text=>{const li=document.createElement('li');li.textContent=text;publicItems.append(li);});
-  card.insertBefore(publicItems,card.querySelector('.act-desc'));
+  card.insertBefore(publicItems,card.querySelector('.act-desc')||card.querySelector('#publicSessionSetup'));
 }
 
 async function openSession(sessionId, options={}){
