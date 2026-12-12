@@ -51,3 +51,8 @@ npm run test:map
 後台可上傳 .xlsx，裝置只讀第一張工作表的文字資料，用隔離瀏覽器 Worker 處理；檔案不外傳，預覽並不自動寫入。確認才把合格列送到原批次收件。每批最多 100 筆、60 欄，.xlsx 最多 1 MB；Excel 電話請設成文字以免遺失開頭 0。錯誤格式不允許匯入，可另存 UTF-8 CSV。使用開發端鎖定依賴重建資產，勿把產出的 vendor 或 node_modules 提交。正式部署時允許同來源 Worker，毋須放開 blob 或外部 Worker。
 
 `npm ci && npm run test:admin`：5 項通過，包括 390 px 瀏覽器實讀合成 .xlsx、數值電話提示、壞檔關閉提交、裝置預覽時零匯入請求、確認後同一後台可讀正確電話；原 CSV、手動新增、審核與公開地圖回歸通過。未接正式 Worker、未部署。
+
+## 總管 Worker 入口（隔離候選）
+`build-owner-worker.mjs` 使用已稽核 Worker 摘要與同一地圖產生器，在最外層只接 `/friendly-alliance/admin?tenant=tuibile`，限定 `https://2b-love.com` 來源與 JSON POST、不快取，不動其他入口。聯盟沿用既有 2BL 簽名登入與即時資料庫角色，不用前端角色或另建帳號；只放行本租戶全域店家總管。舊的公開場次分享不變。
+
+`MAP_REVIEWED_WORKER=/path/to/reviewed-worker.mjs node --test store-owner-worker.test.mjs public-map-worker.test.mjs` 兩項通過：真 Worker 路由與原有簽名／即時檢查，合成 owner 完成新增、讀回、同意、上架、地圖讀回；撤權及非全域權限被拒。測試未使用正式帳號；部署前必須核對 2BL 正式 staff ID 是否符合既有 UUID 資料契約。後台 UI 仍未掛正式入口；未部署。
