@@ -2,10 +2,10 @@
 // existing Worker authorization function and verified origin at integration.
 const tenant = 'tuibile';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const actions = new Set(['status','verify_consignment_url']);
+const actions = new Set(['status','verify_consignment_url','public_consent']);
 const statuses = new Set(['pending','discussing','active','paused']);
 
-export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,dbRpc}) {
+export async function authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization}) {
   if(body?._tenantId!==tenant || typeof body.email!=='string' || !body.email ||
     typeof body.token!=='string' || !body.token) return {ok:false,status:403,error:'沒有店家管理權限'};
   let auth;
@@ -14,6 +14,12 @@ export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,
   if(auth?.tenantId!==tenant || auth.role!=='organizer_owner' || auth.scopeType!=='all' ||
     auth.allowedSessionIds!==null || typeof auth.staffId!=='string' || !uuid.test(auth.staffId))
     return {ok:false,status:403,error:'沒有店家管理權限'};
+  return {ok:true,staffId:auth.staffId};
+}
+
+export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,dbRpc}) {
+  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+  if(!auth.ok) return auth;
   if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||!Number.isSafeInteger(body.revision)||
     body.revision<0||body.revision>=2147483647||!actions.has(body.reviewAction)||
     !body.change||typeof body.change!=='object'||Array.isArray(body.change))

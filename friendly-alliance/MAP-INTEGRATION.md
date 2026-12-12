@@ -28,3 +28,8 @@ npm run test:map
 在收件 SQL 後加裝 `store-review.candidate.sql`。`store-review-api.mjs` 接既有 Worker 的即時授權結果，只允許該租戶全域 `organizer_owner`；預設拒絕其他角色，正式接線前須確認既有 staff ID 型別，勿轉用 email 或前端自填身分。店家審核與活動場次權限分離。版本不符會要求重新讀取；店家公開須有同意與定位。外部網址核對是獨立操作，只能核對當下同一個連結。狀態、版本與內部審核紀錄在同一交易保存，不自動寄信或貼社團。
 
 執行 `node --test store-review-pg.test.mjs store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：27 項通過。以合成總管身分和本機資料庫測過：待審 → 洽談 → 核准地圖顯示 → 暫停隱藏 → 恢復顯示、舊版儲存衝突、跨租戶及其他角色拒絕、未核對表單不出現在地圖。這不是正式登入或 UI 驗收。下一步接後台待審列表、手動新增和名單匯入；正式環境不變。
+
+## 手動新增及名單寫入（隔離候選）
+依序套用收件、審核、`store-admin-intake.candidate.sql`。手動新增與批次名單使用同一收件核心、既有待審狀態與總管授權。結構化資料每批最多 100 筆，依順序回報本次新增／已處理／已有店家／需修正；既有店家不被覆蓋，意外錯誤整批回滾。名單與手動新增預設不公開；總管要記錄同意依據，再獨立核准。撤回時立即停止顯示。申請者原有收件回覆維持不透露已存在的店家。
+
+隔離測試 `node --test store-admin-intake-pg.test.mjs store-review-pg.test.mjs store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：32 項通過。這次只驗證結構化名單寫入與權限，尚未接 CSV／Excel 讀檔、後台待審列表及畫面，未部署。

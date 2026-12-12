@@ -3,7 +3,7 @@
 begin;
 alter table friendly_alliance.stores add column review_revision integer not null default 0 check (review_revision >= 0);
 alter table friendly_alliance.review_log add column action text not null default 'status'
-  check (action in ('status','verify_consignment_url'));
+  check (action in ('status','verify_consignment_url','intake_manual','intake_import','public_consent'));
 
 create function friendly_alliance.review_store(p_tenant text,p_actor uuid,p_store uuid,
   p_expected_revision integer,p_action text,p_change jsonb)
@@ -20,7 +20,7 @@ begin
   if p_tenant is distinct from 'tuibile' or p_actor is null or p_store is null
     or p_expected_revision is null or p_expected_revision < 0
     or jsonb_typeof(p_change) is distinct from 'object' or octet_length(p_change::text)>5000
-    or p_action is null or p_action not in ('status','verify_consignment_url') then
+    or p_action is null or p_action not in ('status','verify_consignment_url','public_consent') then
     raise exception using errcode='22023', message='invalid review';
   end if;
   if p_change ? 'note' and (jsonb_typeof(p_change->'note') is distinct from 'string' or length(p_change->>'note')>800) then
@@ -64,6 +64,16 @@ begin
     end if;
     update friendly_alliance.stores s set status=next_status, latitude=lat, longitude=lon,
       review_revision=s.review_revision+1 where s.id=p_store returning s.review_revision into revision;
+  elsif p_action='public_consent' then
+    if (p_change - array['consent','note']) <> '{}'::jsonb or note is null
+      or jsonb_typeof(p_change->'consent') is distinct from 'boolean' then
+      raise exception using errcode='22023', message='documented consent required';
+    end if;
+    next_status:=case when item.status='active' and not (p_change->>'consent')::boolean
+                      then 'paused' else item.status end;
+    update friendly_alliance.stores s
+     set public_consent=(p_change->>'consent')::boolean, status=next_status,review_revision=s.review_revision+1
+     where s.id=p_store returning s.review_revision into revision;
   else
     if (p_change - array['url','note']) <> '{}'::jsonb or jsonb_typeof(p_change->'url') is distinct from 'string'
        or length(p_change->>'url') not between 1 and 1500 then
