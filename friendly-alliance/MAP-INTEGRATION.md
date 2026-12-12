@@ -56,3 +56,8 @@ npm run test:map
 `build-owner-worker.mjs` 使用已稽核 Worker 摘要與同一地圖產生器，在最外層只接 `/friendly-alliance/admin?tenant=tuibile`，限定 `https://2b-love.com` 來源與 JSON POST、不快取，不動其他入口。聯盟沿用既有 2BL 簽名登入與即時資料庫角色，不用前端角色或另建帳號；只放行本租戶全域店家總管。舊的公開場次分享不變。
 
 `MAP_REVIEWED_WORKER=/path/to/reviewed-worker.mjs node --test store-owner-worker.test.mjs public-map-worker.test.mjs` 兩項通過：真 Worker 路由與原有簽名／即時檢查，合成 owner 完成新增、讀回、同意、上架、地圖讀回；撤權及非全域權限被拒。測試未使用正式帳號；部署前必須核對 2BL 正式 staff ID 是否符合既有 UUID 資料契約。後台 UI 仍未掛正式入口；未部署。
+
+### 公開招募 Worker 候選
+`build-application-worker.mjs` 沿用已審查 Worker、原地圖與總管路由，新增 `GET /friendly-shops/apply-config?tenant=tuibile`、`POST /friendly-shops/apply?tenant=tuibile`。瀏覽器由 `https://2b-love.com` 存取並送 `request_id`、`turnstile_token`、`application`。只有開關、站點金鑰、伺服器密鑰及限速繫結都齊備才回報就緒；同時核對伺服器驗證回傳的網域和表單動作。限速採 Cloudflare Worker 區域近似計數，不宣稱全域硬限額；實際繫結建議 60 秒窗口，由正式環境管理者配置。正式發佈前還要接公開 UI、驗證站點及正式資料庫遷移；先不要開啟開關，也不要把概念表單發出去。店家重送以相同 UUID 與資料去重，確認回覆只表示已收件，不代表上架。
+
+`MAP_REVIEWED_WORKER=/path/to/reviewed-worker.mjs node --test store-application-worker.test.mjs store-owner-worker.test.mjs public-map-worker.test.mjs`：用隔離資料庫涵蓋收件→總管看到待審→核准後公開；防濫用供應商為測試替身，不代表正式金鑰或授權已確認。官方參考：[Turnstile 伺服器核驗](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)；[Worker 限速繫結](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)。
