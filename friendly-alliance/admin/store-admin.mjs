@@ -1,4 +1,4 @@
-import {parseStoreCsv,previewStoreRows} from './store-import-preview.mjs';
+import {parseStoreCsv,previewStoreRows,storeCities,validStoreUrl} from './store-import-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
@@ -78,6 +78,17 @@ export function mountStoreAdmin(root,{call}){
           ...(to==='active'?{latitude:Number(posLat.value),longitude:Number(posLon.value)}:{})});
       }));
     }
+    const consignment=s.offers?.find(o=>o.kind==='consignment');
+    if(consignment&&validStoreUrl(consignment.application_url)){
+      const link=field('a','開啟店家自有表單核對');
+      link.href=consignment.application_url;link.target='_blank';link.rel='noopener noreferrer';
+      const attestation=field('input');attestation.type='checkbox';
+      control.append(field('p',consignment.verified?'寄賣表單已核對':'寄賣表單尚未核對'),link,
+        label('我已核對這個網址，可供品牌使用',attestation),button('記錄表單已核對',()=>{
+          if(!attestation.checked){msg.textContent='請先開啟店家自有表單，核對內容與可使用狀態。';return;}
+          void save('verify_consignment_url',{url:consignment.application_url});
+        }));
+    }
     detail.replaceChildren(field('h3',s.name),field('p',stateNames[s.status]+'｜'+(s.consent?'已記錄公開同意':'未記錄公開同意')),
       field('p',[s.city,s.address].filter(Boolean).join(' ')),
       field('p',[s.contact?.owner_name,s.contact?.phone,s.contact?.email,s.contact?.line_id].filter(Boolean).join('｜')),
@@ -99,6 +110,40 @@ export function mountStoreAdmin(root,{call}){
     queueStatus.textContent=current.length?'已顯示 '+current.length+' 筆':'目前沒有店家';
     more.hidden=!cursor;
   }
+
+  const manualForm=get('manual-form'),manualStatus=get('manual-status');
+  if(manualForm){
+    const city=manualForm.elements.namedItem('city');
+    for(const name of storeCities){const opt=field('option',name);opt.value=name;city.append(opt);}
+    let pending=null;
+    manualForm.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const submit=manualForm.querySelector('button[type=submit]');
+      if(submit.disabled)return;
+      const vals=new FormData(manualForm),shop={};
+      for(const k of ['name','city','address','phone','consignment_url']){
+        const value=String(vals.get(k)??'').trim();
+        if(value)shop[k]=value;
+      }
+      if(!shop.name||!shop.city||!shop.address){manualStatus.textContent='請填寫店名、縣市與地址。';return;}
+      if(shop.consignment_url){
+        if(!validStoreUrl(shop.consignment_url)){manualStatus.textContent='寄賣網址請用 HTTPS，且不可含登入資訊。';return;}
+        shop.kinds=['consignment'];
+      }
+      const key=JSON.stringify(shop);
+      if(pending?.key!==key)pending={key,id:crypto.randomUUID()};
+      submit.disabled=true;
+      const r=await request('addFriendlyStoreRows',{source:'manual',rows:[{request_id:pending.id,shop}]});
+      submit.disabled=false;
+      if(!r?.ok){manualStatus.textContent=r?.error||'儲存沒有完成，請再試一次。';return;}
+      const outcome=r.rows?.[0]?.outcome;
+      if(outcome==='invalid'){manualStatus.textContent='請重新檢查店名、縣市、地址與連結。';return;}
+      if(!['added','duplicate','replayed'].includes(outcome)){manualStatus.textContent='無法確認是否儲存，請再試一次。';return;}
+      manualStatus.textContent=outcome==='added'?'已新增為待審店家，尚未上地圖。':outcomes[outcome]+'。';
+      pending=null;manualForm.reset();picker.value='pending';await load();
+    });
+  }
+
   picker.addEventListener('change',()=>void load());
   more.addEventListener('click',()=>void load(true));
   return load();

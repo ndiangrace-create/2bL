@@ -8,6 +8,11 @@ const kinds={寄賣:'consignment',格位出租:'rental',品牌進駐:'residency'
   手作課程:'workshop',異業:'cross_promotion',異業合作:'cross_promotion'};
 const allowedKinds=new Set(Object.values(kinds));
 const cities=new Set('臺北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 臺中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 臺南市 高雄市 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣'.split(' '));
+export const storeCities=[...cities];
+export function validStoreUrl(value){
+  try { const u=new URL(value); return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&u.hostname.includes(".")&&!/[\\\s]/u.test(value); }
+  catch { return false; }
+}
 const required=['name','city','address'];
 const byteLimit=250000, rowLimit=100;
 export const headerTemplate=Object.keys(fields).map(h=>h==='LINE_ID'?'LINE ID':h).join(',')+'\r\n';
@@ -79,13 +84,8 @@ export function previewStoreRows(rows,randomId=()=>crypto.randomUUID()) {
       if(typeof value!=='string')continue;
       if(value.length>(['website','consignment_url'].includes(field)?1500:['description','private_terms'].includes(field)?1800:240))
         issues.push('有欄位過長');
-      if(['website','consignment_url'].includes(field)){
-        try{
-          const url=new URL(value);
-          if(url.protocol!=='https:'||url.username||url.password||url.port||!url.hostname.includes('.')||/[\\\s]/u.test(value))
-            throw new Error();
-        }catch{issues.push('網址須使用 HTTPS，且不含登入資訊');}
-      }
+      if(['website','consignment_url'].includes(field)&&!validStoreUrl(value))
+        issues.push('網址須使用 HTTPS，且不含登入資訊');
     }
     const identity=[shop.city,shop.name,shop.address].map(x=>key(x??'')).join('|');
     // A malformed first row must not suppress a later valid row.

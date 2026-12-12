@@ -9,6 +9,15 @@
 <p id="import-status" role="status" aria-live="polite"></p>
 <ul id="import-preview" aria-label="匯入預覽"></ul>
 <button id="import-confirm" type="button" disabled>確認匯入</button></section>
+<section aria-labelledby="manual-heading"><h2 id="manual-heading">手動新增店家</h2>
+<form id="manual-form">
+<label>店名 <input name="name" maxlength="240" required></label>
+<label for="manual-city">縣市</label><select id="manual-city" name="city" required><option value="">請選縣市</option></select>
+<label>地址 <input name="address" maxlength="240" required></label>
+<label>聯絡電話（選填） <input name="phone" type="tel" maxlength="40"></label>
+<label>店家自有寄賣申請網址（選填） <input name="consignment_url" type="url" placeholder="https://" maxlength="1500"></label>
+<button type="submit">新增為待審店家</button><p id="manual-status" role="status"></p>
+</form></section>
 <section aria-labelledby="queue-heading"><h2 id="queue-heading">店家清單</h2>
 <label for="queue-state">顯示狀態</label>
 <select id="queue-state"><option value="pending">待審核</option><option value="discussing">洽談中</option><option value="active">合作中</option><option value="paused">暫停</option></select>
