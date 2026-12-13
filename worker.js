@@ -9549,11 +9549,14 @@ async function hSocialCancelPost(env,b) {
 async function hSocialRetryPost(env,b) {
   const row=await socialOwnedPost(env,b,b.postId);if(!row)return jsonErr('找不到貼文或沒有權限');
   if(row.status!=='failed')return jsonErr('只有發布失敗的貼文可以重新發布');
-  const uncertain=await dbGet(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(row.id)}&status=in.(unknown,processing)&select=id&limit=1`);
-  if(uncertain.length)return jsonErr('社群平台可能已發布，請先人工確認，禁止重試');
-  await dbDelete(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(row.id)}&status=eq.failed`).catch(()=>{});
+  // Historical failed attempts may have sent a remote request. Never erase or reclaim them.
+  let attempts;
+  try{attempts=await dbGet(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(row.id)}&select=platform,status,remote_id`);}catch{return jsonErr('無法核對發布紀錄，暫不可重試');}
+  if(!Array.isArray(attempts)||attempts.some(a=>a.status!=='published'||!a.remote_id))return jsonErr('已有發布嘗試需人工核對，不可直接重試');
+  const wanted=socialStringArray(row.platforms,['facebook','instagram','threads']);
+  if(!wanted.length||wanted.every(p=>attempts.some(a=>a.platform===p&&a.status==='published')))return jsonErr('無待發布平台，請核對貼文狀態');
   const updated=await dbUpdateReturning(env,'social_posts',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(row.id)}&status=eq.failed`,{status:'scheduled',scheduled_at:nowIso(),last_error:null,updated_at:nowIso()});
-  if(!updated.length)return jsonErr('貼文狀態已改變，未重複加入發布');
+  if(!Array.isArray(updated)||updated.length!==1)return jsonErr('貼文狀態已改變，未重複加入發布');
   return jsonOk({ok:true});
 }
 function socialBase64Url(bytes){return btoa(String.fromCharCode(...bytes)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');}
@@ -9682,7 +9685,7 @@ async function hSocialThreadsDisconnect(env,b){
   if(rows.length)await dbUpdate(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(rows[0].id)}`,{threads_status:'disconnected',encrypted_threads_token:null,threads_token_expires_at:null,selected_threads_id:null,selected_threads_username:null,updated_at:nowIso()});
   return jsonOk({ok:true});
 }
-async function socialBeginPublishAttempt(env,post,platform){const key=`${SOCIAL_TENANT_ID}:${post.id}:${platform}`;const rows=await dbGet(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(post.id)}&platform=eq.${platform}&select=*`);if(!rows.length){try{return await dbInsert(env,'social_publish_attempts',{id:genId('PUB'),tenant_id:SOCIAL_TENANT_ID,post_id:post.id,platform,idempotency_key:key,status:'processing',attempt_count:1,started_at:nowIso(),updated_at:nowIso()});}catch{return null;}}const row=rows[0];if(row.status==='published'||row.status==='processing'||row.status==='unknown')return null;const claimed=await dbUpdateReturning(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(row.id)}&status=eq.failed`,{status:'processing',attempt_count:Number(row.attempt_count||1)+1,error_message:null,started_at:nowIso(),completed_at:null,updated_at:nowIso()});return claimed[0]||null;}
+async function socialBeginPublishAttempt(env,post,platform){const key=`${SOCIAL_TENANT_ID}:${post.id}:${platform}`;const rows=await dbGet(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(post.id)}&platform=eq.${platform}&select=*`);if(!rows.length){try{return await dbInsert(env,'social_publish_attempts',{id:genId('PUB'),tenant_id:SOCIAL_TENANT_ID,post_id:post.id,platform,idempotency_key:key,status:'processing',attempt_count:1,started_at:nowIso(),updated_at:nowIso()});}catch{return null;}}/* Existing attempts remain immutable until explicit reconciliation. */return null;}
 function socialReadyMentions(post,platform){const status=safeJson(post.mention_status,{}),items=status&&status[platform]&&Array.isArray(status[platform].items)?status[platform].items:[];return items.filter(x=>x&&x.state==='ready');}
 async function socialPublishFacebook(env,post,conn,pageToken){
   const cfg=socialMetaConfig(env),ready=socialReadyMentions(post,'facebook'),baseCaption=[post.facebook_text,...socialHashtags(post.hashtags)].join('\n\n');
