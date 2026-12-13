@@ -67,3 +67,8 @@ npm run test:map
 
 ### 原後台入口候選
 `build-admin-host.mjs` 只接受已比對公開線上與 GitHub 的原版 admin.html（b73251db…），輸出隔離候選，不覆蓋主站。沿用現有登入與系統設定中「友善店家聯盟」入口，以同頁對話窗顯示既有 admin 模組，無新登入、無新角色或放寬授權。只有租戶 `tuibile` 全場域的 `organizer_owner` 可見；伺服器每次查最新授權並在拒絕後清除畫面。正式須將 admin 模組及 Excel Worker 一起放在 /alliance/admin/，且在部署前核對正式帳號角色、staff ID 型態與正式資料權限，再重跑一次。不要把開發版頁面當成已開放。
+
+### 公開照片讀取候選（先不上傳）
+`public-photo.candidate.sql` 僅開放服務角色讀取單張已獲授權照片的受限索引；資料表及檔案桶保持私密。`build-photo-worker.mjs` 只在 `FRIENDLY_PHOTOS_ENABLED=true` 時投影照片，公開網址只含照片 UUID，不是 Storage 位置、來源檔名、金鑰或簽名下載連結。核對整個店家公開、啟用、有定位和單張同意，且固定鍵為 `tuibile/<store_uuid>/<photo_uuid>.webp`；下載有大小限制、拒絕非 WebP，取回後重查授權。撤回或暫停後，舊網址的新請求不會拿到照片；已下載的副本不可能遠端收回。不混用舊匯入或外部圖址。
+ 
+接續須先完成私密專用桶設定、不可覆寫的重新編碼上傳、管理員同意紀錄及欄位、實地驗收後再開功能。已驗證真實隔離 DB 與 Worker；Storage 讀取是合成供應商，尚未確認正式權限。[Supabase 私密儲存讀取說明](https://supabase.com/docs/guides/storage/serving/downloads)
