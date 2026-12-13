@@ -51,7 +51,16 @@ export async function reviewMarketEvent({env,body,loadFreshAdminAuthorization,db
   if(['stale','invalid_transition'].includes(r?.outcome))return fail(409,'資料已更新或狀態不符，請重新讀取');
   if(r?.outcome==='missing_public_requirements')return fail(422,'請確認來源、公開同意、日期、定位及報名網址');
   return fail(503,'暫時無法確認審核結果');
- }catch(e){return e?.code==='22023'?fail(400,'請重新確認活動審核資料'):fail(503,'暫時無法確認審核結果');}
+ }catch(e){
+  // The existing Worker dbRpc wraps PostgREST errors in Error.message and drops .code.
+  // Recover only the expected SQLSTATE from this exact RPC; never expose DB error details.
+  let code=e?.code;
+  const prefix='DB RPC friendly_market_review: ';
+  if(!code&&typeof e?.message==='string'&&e.message.startsWith(prefix)){
+   try{code=JSON.parse(e.message.slice(prefix.length))?.code;}catch{/* unknown transport failure */}
+  }
+  return code==='22023'?fail(400,'請重新確認活動審核資料'):fail(503,'暫時無法確認審核結果');
+ }
 }
 export async function listPublicMarketEvents({env,query={},dbRpc,now=new Date()}){
  const p=page(query);let range;
