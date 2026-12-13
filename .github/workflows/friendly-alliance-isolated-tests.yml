@@ -21,7 +21,7 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --check site/apply.js && node --check admin/store-admin.mjs && node --check patch-venue-photo-worker.mjs
-      - run: node --test venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs market-intel/stage-pg.test.mjs
+      - run: node --test venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs market-intel/stage-pg.test.mjs market-intel/review-pg.test.mjs
 
       - run: npx --no-install playwright install --with-deps chromium
       - run: node --test venue-photo-mobile.test.mjs
