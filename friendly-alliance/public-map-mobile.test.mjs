@@ -106,16 +106,24 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await page.locator('body').innerText()).includes(e.evidence),false);
  a.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  a.ok(requests.some(x=>x.kind==='custom'&&x.from===day&&x.to===e.end_date));
+ // Keep the exact live card nodes during unrelated refreshes, not only their text.
+ await page.evaluate(()=>{window.__originalShopCards=[...document.querySelectorAll('#cards article')];});
  // A paused event disappears on refresh without affecting existing shops.
  a.equal((await review(1,'pause')).reviewStatus,'paused');
  await page.locator('#eventGo').click();
  await page.getByText('此日期區間目前沒有公開市集。').waitFor();
  a.equal(await eventCard.count(),0);
  a.equal(await page.locator('.leaflet-marker-icon').count(),2);
+ a.equal(await page.evaluate(()=>window.__originalShopCards.every((card,i)=>card===document.querySelectorAll('#cards article')[i])),true,'event refresh must not recreate either shop card');
  a.equal((await review(2,'approve',approve)).reviewStatus,'active');
  await page.locator('#eventRecruiting').check();
  await eventHeading.waitFor();
  a.ok(requests.some(x=>x.kind==='custom'&&x.recruiting==='true'));
+ await page.evaluate(()=>{window.__originalEventCard=document.querySelector('#eventCards article');});
+ await page.locator('#city').selectOption('澎湖縣');
+ await page.waitForFunction(()=>document.querySelectorAll('#cards article').length===1&&document.querySelector('#cards h3').textContent==='小島');
+ a.equal(await page.evaluate(()=>window.__originalEventCard===document.querySelector('#eventCards article')),true,'shop refresh must not recreate the event card');
+ a.equal(await page.locator('.leaflet-marker-icon').count(),2);
  // Switching to event-only must hide shops and preserve the selected date range.
  await page.locator('#mapView').selectOption('events');
  await eventHeading.waitFor();
