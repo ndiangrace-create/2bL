@@ -91,10 +91,17 @@ export function mountStoreAdmin(root,{call}){
           void save('verify_consignment_url',{url:consignment.application_url});
         }));
     }
+    const photo=s.contact?.venue_photo_url;
+    const photoInfo=field('p','場地照片連結（僅供審核）：');
+    if(typeof photo==='string'&&validStoreUrl(photo)){
+      const link=field('a','開啟店家提供的場地照片');
+      link.href=photo;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';
+      photoInfo.append(link);
+    }else photoInfo.append(document.createTextNode(photo?'網址無效，請向店家確認':'未提供'));
     detail.replaceChildren(field('h3',s.name),field('p',stateNames[s.status]+'｜'+(s.consent?'已記錄公開同意':'未記錄公開同意')),
       field('p',[s.city,s.address].filter(Boolean).join(' ')),
       field('p',[s.contact?.owner_name,s.contact?.phone,s.contact?.email,s.contact?.line_id].filter(Boolean).join('｜')),
-      label('定位緯度',posLat),label('定位經度',posLon),label('同意來源或審核備註',note),control,msg);
+      photoInfo,label('定位緯度',posLat),label('定位經度',posLon),label('同意來源或審核備註',note),control,msg);
   };
   async function load(append=false){
     const seq=++queueId, storeStatus=picker.value;

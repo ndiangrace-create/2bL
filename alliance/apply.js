@@ -92,6 +92,12 @@ function validate(){
   if([a.website,a.consignment_url].some(x=>x&&!x.startsWith('https://'))){
     message('請填寫以 https:// 開頭的連結。',true,true);return null;
   }
+  const photo=String(fd.get('venue_photo_url')??'').trim();
+  if(photo){
+    const x=photo;
+    if(!/^https:\/\/[a-z\d-]+(?:\.[a-z\d-]+)+(?:[/?#][^\s\x00-\x1F\x7F\\]*)?$/i.test(x)||Array.from(x).length>1500){message('場地照片連結請填寫有效 HTTPS 網址，不可含登入資訊。',true,true);return null;}
+    a.venue_photo_url=photo;
+  }
   const consent=fd.get('public_consent');
   if(!['yes','no'].includes(consent)){message('請選擇是否同意刊登。',true,true);return null;}
   a.public_consent=consent==='yes';

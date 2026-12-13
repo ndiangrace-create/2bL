@@ -1,4 +1,4 @@
-import {mountStoreAdmin} from './store-admin.mjs';
+import {mountStoreAdmin} from './store-admin.mjs?v=20261213-venue';
 
 const allowedOrigin='https://2b-love.com';
 const tenant='tuibile';
