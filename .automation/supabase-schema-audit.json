@@ -111,6 +111,11 @@
       "consignment_save_product",
       "consignment_submit_products",
       "create_bundle_registrations_atomic",
+      "friendly_add_store_rows",
+      "friendly_map_page",
+      "friendly_review_store",
+      "friendly_store_admin_read",
+      "friendly_submit_store_application",
       "purge_error_logs",
       "release_session_slot",
       "resolve_registration_atomic",
@@ -305,6 +310,19 @@
         "storage_objects_policy_count": 0
       },
       "production_writes": false
+    },
+    {
+      "verified_on": "2026-12-13",
+      "mode": "authorized_production_dashboard_read_only",
+      "project_id": "douhmxipedgpfbvfynbq",
+      "scope": "Scoped friendly store intake only. Five public RPCs verified via pg_proc and role grants; service_role may execute; anon may not execute. Original atomic schema 6076ea786c0619bbaf8b38ddd3b51998111e1128.",
+      "routines_present": [
+        "friendly_add_store_rows",
+        "friendly_map_page",
+        "friendly_review_store",
+        "friendly_store_admin_read",
+        "friendly_submit_store_application"
+      ]
     }
   ]
 }
