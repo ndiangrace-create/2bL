@@ -38,6 +38,10 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
   try{
    const res=await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') result',args);
    return Response.json(res.rows[0].result);
+  }catch(e){
+   // Model PostgREST error transport, not a thrown local PGlite exception.
+   if(e?.code==='22023')return Response.json({code:e.code,message:'private database diagnostic',details:null,hint:null},{status:400});
+   throw e;
   }finally{await db.exec('reset role');}
  };
  const request=(path,{method='GET',origin='https://2b-love.com',body,headers={}}={})=>worker.fetch(new Request('https://worker.example.invalid'+path,{method,headers:{...(origin?{Origin:origin}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{}),...headers},...(body!==undefined?{body:typeof body==='string'?body:JSON.stringify(body)}:{})}),env,{});
@@ -78,4 +82,36 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  staff.is_active=true;
  assert.equal((await post('review',{eventId:id,revision:1,action:'pause',change:{}})).status,200);
  assert.deepEqual((await (await request(query)).json()).rows,[]);
+ const correction={organizer:'隔離修正主辦',application_url:'https://example.invalid/revised',deadline:offset(3),categories:['插畫'],fee:'500'};
+ const correct=(revision,change=correction,credentials={})=>post('review',{eventId:id,revision,action:'correct',change,...credentials});
+ assert.equal((await correct(2,correction,{token:'invalid'})).status,403);
+ assert.equal((await correct(1)).status,409);
+ for(const invalid of [{name:'changed identity'},{evidence:'overwrite'},{application_url:'javascript:alert(1)'},{deadline:'2027-02-30'},{categories:[1]},{}])assert.equal((await correct(2,invalid)).status,400);
+ // A valid ISO date beyond the event end passes JS shape checks, but SQL rejects it.
+ const dbInvalid=await correct(2,{deadline:offset(5)});
+ assert.equal(dbInvalid.status,400);
+ assert.doesNotMatch(await dbInvalid.text(),/private database diagnostic|22023|DB RPC/);
+ const saved=await correct(2);
+ assert.equal(saved.status,200);
+ assert.deepEqual(await saved.json(),{ok:true,status:200,reviewStatus:'pending',revision:3});
+ assert.equal((await correct(2)).status,409);
+ assert.equal((await correct(3)).status,409);
+ const updated=(await (await post('inbox',{reviewStatus:'pending'})).json()).rows[0];
+ assert.equal(updated.revision,3);assert.equal(updated.record.evidence,e.evidence);
+ assert.equal(updated.record.application_url,correction.application_url);
+ assert.equal(updated.public_snapshot,null);
+ assert.deepEqual((await (await request(query)).json()).rows,[]);
+ const duplicate=await post('stage',{...base,source_text:e.evidence,events:[e]});
+ assert.equal(duplicate.status,200);assert.equal((await duplicate.json()).rows[0].id,id);
+ assert.equal((await post('review',{eventId:id,revision:3,action:'approve',change:approve})).status,422);
+ assert.equal((await post('review',{eventId:id,revision:3,action:'approve',change:{...approve,application_verified_url:correction.application_url}})).status,200);
+ const revised=(await (await request(query)).json()).rows[0];
+ assert.equal(revised.application_url,correction.application_url);
+ assert.equal(revised.organizer,correction.organizer);
+ assert.deepEqual(revised.categories,correction.categories);assert.equal(revised.fee,'500');
+ for(const k of ['evidence','record','prior_record','corrected_record','reviewed_by'])assert.equal(Object.hasOwn(revised,k),false);
+ const audit=(await db.query("select prior_record,corrected_record from friendly_alliance.market_review_log where inbox_id=$1 and revision=3",[id])).rows[0];
+ assert.equal(audit.prior_record.application_url,e.application_url);
+ assert.equal(audit.corrected_record.application_url,correction.application_url);
+ assert.equal((await correct(4)).status,409);
 });
