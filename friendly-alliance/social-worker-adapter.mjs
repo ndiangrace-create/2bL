@@ -1,5 +1,6 @@
 // Candidate adapter for the existing Worker cron; no new scheduler or public route.
 // Dependencies must be the trusted server functions, never request-controlled.
+import {approvedPayload} from './social-review-gate.mjs';
 const tenant='tuibile';
 const allowed=new Set(['facebook','instagram','threads']);
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v);
@@ -28,7 +29,7 @@ export async function runWorkerPublish({env,post,connection,platform,token,dbGet
       return prior?.length===1&&prior[0].status==='published'&&prior[0].remote_id?{ok:true,remoteId:prior[0].remote_id,skipped:true}:denied('已有發布作業或需人工確認');
     }
     if(!validId(attempt.id)||attempt.tenant_id!==tenant||attempt.post_id!==post.id||attempt.platform!==platform||attempt.status!=='processing'||!Number.isSafeInteger(attempt.attempt_count)||attempt.attempt_count<1)return denied('無法確認發布作業');
-    const result=await boundary({post:fresh,platform,connection,attempt,loadBinding,resolvePhoto,now:clock(),clock,reserve:async r=>await dbRpc(env,'reserve_social_daily_slot',{p_tenant_id:r.tenant_id,p_platform:r.platform,p_attempt_id:r.attempt_id,p_attempt_count:r.attempt_count,p_post_id:r.post_id})===true,publish:async()=>{
+    const result=await boundary({post:fresh,platform,connection,attempt,loadBinding,resolvePhoto,now:clock(),clock,reserve:async r=>await dbRpc(env,'authorize_social_publish',{p_tenant:r.tenant_id,p_campaign:fresh.campaign_id,p_post:r.post_id,p_platform:r.platform,p_attempt:r.attempt_id,p_count:r.attempt_count,p_payload:approvedPayload(fresh),p_target:String(({facebook:connection?.selected_page_id,instagram:connection?.selected_instagram_id,threads:connection?.selected_threads_id})[platform]||'')})===true,publish:async()=>{
       if(started)throw new Error('duplicate invocation');
       // Re-read the entire claimed post after quota and source validation. Even
       // a change to unmodeled fields must not reach the old remote payload.
