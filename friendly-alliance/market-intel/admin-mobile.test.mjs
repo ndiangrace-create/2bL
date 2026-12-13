@@ -23,7 +23,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  if(route==='inbox')return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};
  if(route==='review'){
   if(stale){stale=false;return {ok:false,status:409,error:'資料已更新，請重新讀取'};}
-  const r=rows[0];r.review_status=p.action==='approve'?'active':'paused';r.revision++;
+  const r=rows[0];r.review_status=p.action==='approve'?'active':p.action==='correct'?'pending':'paused';if(p.action==='correct')r.record={...r.record,...p.change};r.revision++;
   return {ok:true,reviewStatus:r.review_status,revision:r.revision};
  }
  throw Error('unexpected route');
@@ -80,9 +80,20 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  await page.getByLabel('確認立即下架').check();await click('暫停下架');
  await page.getByText('審核已儲存，請查看最新狀態').waitFor();
  assert.equal(await page.getByLabel('審核狀態').inputValue(),'paused');
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ await page.getByText('修正已收件資料',{exact:true}).click();
+ await click('儲存修正並回待審');await page.getByText('欄位未變更',{exact:true}).waitFor();
+ await page.getByLabel('修正外部報名網址').fill('https://example.invalid/new-form');
+ await page.getByLabel('修正費用').fill('500');
+ await click('儲存修正並回待審');
+ await page.getByText('審核已儲存，請查看最新狀態').waitFor();
+ assert.equal(await page.getByLabel('審核狀態').inputValue(),'pending');
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ assert.equal(await page.getByRole('link',{name:'開啟原報名網址核對'}).getAttribute('href'),'https://example.invalid/new-form');
+ assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  const calls=await page.evaluate(()=>window.calls);
  const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,2);assert.deepEqual(stages[0],stages[1]);
- const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,3);assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);
+ const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,4);assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);assert.equal(reviews[3][1].revision,2);assert.equal(reviews[3][1].action,'correct');assert.deepEqual(reviews[3][1].change,{application_url:'https://example.invalid/new-form',fee:'500'});
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
