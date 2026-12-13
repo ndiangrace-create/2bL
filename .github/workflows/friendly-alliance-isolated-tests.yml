@@ -16,13 +16,20 @@ jobs:
         working-directory: friendly-alliance
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 5109bb803e60ad150e82605769718d41162c9e08
+          path: reviewed-main
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --check site/apply.js && node --check admin/store-admin.mjs && node --check patch-venue-photo-worker.mjs && node --check market-intel/admin.mjs && node --check site/public.js && node --check site/market-map-client.mjs
+      - run: node --check site/apply.js && node --check admin/store-admin.mjs && node --check patch-venue-photo-worker.mjs && node --check market-intel/admin-host.mjs && node --check market-intel/patch-admin.mjs && node --check market-intel/admin.mjs && node --check site/public.js && node --check site/market-map-client.mjs
       - run: node --test venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs market-intel/stage-pg.test.mjs market-intel/review-pg.test.mjs market-intel/http-worker.test.mjs market-intel/map-client.test.mjs public-map.test.mjs public-map-api.test.mjs public-map-pg.test.mjs
 
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run build:map-assets
-      - run: node --test venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs
+      - run: node --test venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
+        env:
+          MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-main/admin.html
