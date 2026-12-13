@@ -1,0 +1,66 @@
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {chromium} from 'playwright';
+import {patchMarketAdmin} from './patch-admin.mjs';
+const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
+const email='owner@example.invalid',token='local.synthetic.session';
+test('reviewed Settings host: owner-only entry, real transport, revoked session, no credentials in URL',async t=>{
+ const raw=await readFile(process.env.MARKET_REVIEWED_ADMIN,'utf8');
+ assert.throws(()=>patchMarketAdmin(raw+'x'),/differs/);
+ const app=patchMarketAdmin(raw);
+ assert.throws(()=>patchMarketAdmin(app),/differs/);
+ assert.ok(app.includes('installFriendlyAllianceTile();'));
+ const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:320,height:844},isMobile:true,hasTouch:true});
+ page.setDefaultTimeout(15000);
+ await page.addInitScript(({email,token})=>{
+  if(location.origin==='https://2b-love.com')localStorage.setItem('tb_v3',JSON.stringify({email,token,role:'organizer_owner',tenantId:'tuibile'}));
+ },{email,token});
+ const calls=[];let restricted=false,pageRole='platform_super_admin';
+ await page.route('**/*',async route=>{
+  const req=route.request(),u=new URL(req.url());
+  assert.ok(!u.href.includes(token)&&!u.href.includes(email));
+  if(u.origin===origin){
+   if(u.pathname==='/admin.html')return route.fulfill({body:app,contentType:'text/html'});
+   if(u.pathname==='/s/api/admin/me')return route.fulfill({json:{email,tenant_id:pageRole==='platform_super_admin'?'platform':'tuibile',display_name:'測試帳號',
+    role:pageRole,normalized_role:pageRole,authorization:{role:pageRole,scopeType:pageRole==='platform_super_admin'?'platform':pageRole==='organizer_owner'?'all':'event',
+    allowedSessionIds:pageRole==='organizer_admin'?['TEST']:null,capabilities:{canManageTenantSettings:pageRole!=='organizer_admin',canPlatform:pageRole==='platform_super_admin'}}}});
+   if(u.pathname==='/s/api')return route.fulfill({json:{data:[]}});
+   if(u.pathname.startsWith('/alliance/market-intel/')){
+    const f=u.pathname.split('/').at(-1);
+    if(!['admin-host.mjs','admin.mjs','event-contract.mjs','admin.css'].includes(f))return route.abort();
+    assert.equal(req.postData(),null);
+    return route.fulfill({body:await readFile(new URL(f,import.meta.url)),contentType:f.endsWith('.css')?'text/css':'text/javascript'});
+   }
+  }
+  if(u.origin===api&&u.pathname.startsWith('/market-intel/')){
+   const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   assert.equal(req.method(),'POST');assert.equal(u.search,'');assert.equal(u.pathname,'/market-intel/inbox');
+   const body=JSON.parse(req.postData());calls.push(body);
+   assert.deepEqual(body,{reviewStatus:'pending',after:null,_tenantId:'tuibile',email,token});
+   assert.equal(req.headers().cookie,undefined);
+   return restricted?route.fulfill({status:403,headers,json:{ok:false,error:'無管理權限'}}):route.fulfill({headers,json:{ok:true,rows:[{id:'11111111-1111-4111-8111-111111111111',record:{name:'隔離市集',city:'臺中市',start_date:'2027-01-16'}}],next:null}});
+  }
+  return route.abort();
+ });
+ await page.goto(origin+'/admin.html?tenant=tuibile');
+ await page.locator('#tab-settings').click();
+ const tile=page.getByRole('button',{name:/全台市集情報/});
+ await tile.click();
+ const dialog=page.getByRole('dialog',{name:'全台市集情報管理'});
+ await dialog.getByRole('button',{name:/隔離市集/}).waitFor();
+ assert.equal(page.url(),origin+'/admin.html?tenant=tuibile');
+ assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ await dialog.getByRole('button',{name:'返回系統設定'}).click();
+ assert.equal(await page.locator('dialog[aria-label="全台市集情報管理"]').count(),0);
+ restricted=true;await tile.click();
+ await dialog.getByText('目前無法使用市集情報管理。請返回設定確認管理權限。').waitFor();
+ assert.equal(await dialog.getByText('隔離市集',{exact:false}).count(),0);
+ await dialog.getByRole('button',{name:'返回系統設定'}).click();
+ assert.equal(await page.locator('dialog[aria-label="全台市集情報管理"]').count(),0);
+ const prior=calls.length;
+ pageRole='organizer_admin';await page.reload();await page.locator('#tab-settings').click();
+ assert.equal(await tile.count(),0);assert.equal(calls.length,prior);
+});
