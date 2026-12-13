@@ -20,7 +20,10 @@ test('reviewed Settings host: owner-only entry, real transport, revoked session,
  const calls=[];let restricted=false,pageRole='platform_super_admin';
  await page.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url());
-  assert.ok(!u.href.includes(token)&&!u.href.includes(email));
+  // Legacy /admin/me uses a token query; the new market module must not.
+  if((u.origin===origin&&u.pathname.startsWith('/alliance/market-intel/'))||(u.origin===api&&u.pathname.startsWith('/market-intel/'))){
+   assert.ok(!u.href.includes(token)&&!u.href.includes(encodeURIComponent(token))&&!u.href.includes(email)&&!u.href.includes(encodeURIComponent(email)));
+  }
   if(u.origin===origin){
    if(u.pathname==='/admin.html')return route.fulfill({body:app,contentType:'text/html'});
    if(u.pathname==='/s/api/admin/me')return route.fulfill({json:{email,tenant_id:pageRole==='platform_super_admin'?'platform':'tuibile',display_name:'測試帳號',
