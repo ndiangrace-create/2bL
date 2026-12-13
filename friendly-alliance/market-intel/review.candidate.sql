@@ -57,7 +57,7 @@ begin
    or coalesce(rec->>'application_url','') !~ '^https://[^[:space:]/?#@]+([/?#].*)?$'
    or coalesce(rec->>'start_date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
    or coalesce(rec->>'end_date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-   or coalesce(rec->>'city','') not in ('台北市','新北市','基隆市','桃園市','新竹市','新竹縣','苗栗縣','台中市','彰化縣','南投縣','嘉義市','嘉義縣','台南市','高雄市','屏東縣','宜蘭縣','花蓮縣','台東縣','澎湖縣','金門縣','連江縣')
+   or coalesce(rec->>'city','') not in ('台北市','新北市','基隆市','桃園市','新竹市','新竹縣','苗栗縣','台中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','台南市','高雄市','屏東縣','宜蘭縣','花蓮縣','台東縣','澎湖縣','金門縣','連江縣')
    or coalesce(length(rec->>'name'),0) not between 1 and 160
    or coalesce(length(rec->>'organizer'),0) not between 1 and 120
    or coalesce(length(rec->>'address'),0) not between 1 and 240
