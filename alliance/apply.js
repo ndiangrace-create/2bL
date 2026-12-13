@@ -7,7 +7,7 @@ const key=()=>new URLSearchParams({tenant:TENANT});
 const contact=['phone','email','line_id'];
 const texts=['name','city','address','store_type','hours','description','website','owner_name','phone','email','line_id','private_terms'];
 const tsScript='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=twoBlFriendlyProofReady';
-let widget, proof='', busy=false, delivered=false, attempt, starting=false;
+let widget, proof='', busy=false, delivered=false, attempt, starting=false, submitError=false;
 for(const city of CITIES)element('city').add(new Option(city,city));
 function message(text,error=false,focus=false){
   status.textContent=text;status.classList.toggle('error',error);
@@ -55,7 +55,7 @@ async function start(){
     await loadWidget();
     widget=window.turnstile.render(verification,{
             sitekey:cfg.site_key,action:cfg.action,size:'compact','response-field':false,
-            callback:token=>{proof=token;resetProof.hidden=true;sync();if(!busy&&!delivered)message('驗證完成，可以送出。');},
+            callback:token=>{proof=token;resetProof.hidden=true;sync();if(!busy&&!delivered&&!submitError)message('驗證完成，可以送出。');},
             'expired-callback':()=>onProofError('驗證逾時，請重新驗證。'),
             'error-callback':()=>{onProofError('暫時無法驗證，請稍後再試。');return true;},
             'timeout-callback':()=>onProofError('驗證逾時，請重新驗證。'),
@@ -104,7 +104,7 @@ form.addEventListener('submit',async e=>{
   const identity=JSON.stringify(application);
   if(!attempt||attempt.identity!==identity)attempt={identity,id:crypto.randomUUID()};
   const turnstile_token=proof;
-  busy=true;fields.disabled=true;sync();message('送出中…');
+  submitError=false;busy=true;fields.disabled=true;sync();message('送出中…');
   try{
     const data=await readData(API+'/apply?'+key(),{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({request_id:attempt.id,turnstile_token,application}),signal:AbortSignal.timeout(18000)});
@@ -112,7 +112,7 @@ form.addEventListener('submit',async e=>{
     delivered=true;attempt=null;form.reset();form.hidden=true;
     id('received').hidden=false;id('received').focus();
   }catch(error){
-    proof='';
+    submitError=true;proof='';
     const fallback='尚未收到送出確認，資料仍保留在這頁。請驗證後再試。';
     resetProof.hidden=false;
     try{window.turnstile.reset(widget);}catch{}
