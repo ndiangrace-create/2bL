@@ -32,6 +32,7 @@ create table friendly_alliance.social_approvals (
  store_id uuid not null references friendly_alliance.stores(id) on delete restrict,
  store_revision integer not null check(store_revision>0),
  approval jsonb not null,
+ reviewed_payload jsonb not null,
  reviewed_at timestamptz not null default clock_timestamp(),
  primary key(post_id,post_revision)
 );
@@ -81,8 +82,8 @@ begin
  'hashtags',p.hashtags,'facebook_partner_ids',p.facebook_partner_ids,'instagram_partner_ids',p.instagram_partner_ids,
  'image_url',coalesce(p.image_url,''),'image_storage_path',coalesce(p.image_storage_path,''));
  if actual is distinct from p_reviewed then raise exception 'reviewed_payload_mismatch'; end if;
- insert into friendly_alliance.social_approvals(post_id,post_revision,store_id,store_revision,approval)
- values(p.id,p.revision,s.id,s.review_revision,p_approval);
+ insert into friendly_alliance.social_approvals(post_id,post_revision,store_id,store_revision,approval,reviewed_payload)
+ values(p.id,p.revision,s.id,s.review_revision,p_approval,p_reviewed);
  return jsonb_build_object('ok',true,'revision',p.revision);
 end; $$;
 revoke all on function public.friendly_schedule_reviewed_post(text,jsonb,integer,integer,jsonb,jsonb,text) from public,anon,authenticated;
@@ -101,4 +102,42 @@ returns jsonb language sql stable security definer set search_path=pg_catalog as
 $$;
 revoke all on function public.friendly_social_binding(text,text,text) from public,anon,authenticated;
 grant execute on function public.friendly_social_binding(text,text,text) to service_role;
+-- Deferred check permits the atomic reviewed RPC to persist approval after the
+-- existing scheduler writes the post, but blocks legacy scheduling of bound posts.
+-- Compare the final row at commit, not an intermediate transition in the transaction.
+create function friendly_alliance.guard_reviewed_schedule()
+returns trigger language plpgsql security definer set search_path=pg_catalog as $$
+declare p public.social_posts%rowtype; store uuid; approved jsonb; actual jsonb;
+begin
+ select * into p from public.social_posts where id=new.id;
+ if not found or p.status<>'scheduled' then return null; end if;
+ select c.friendly_store_id into store from public.social_campaigns c
+ where c.id=p.campaign_id and c.tenant_id=p.tenant_id and c.archived_at is null;
+ if store is null then
+  -- An archived or mismatched bound campaign must not become legacy.
+  if exists(select 1 from public.social_campaigns c where c.id=p.campaign_id and c.friendly_store_id is not null)
+  then raise exception 'alliance_review_required'; end if;
+  return null;
+ end if;
+ select a.reviewed_payload into approved
+ from friendly_alliance.social_approvals a join friendly_alliance.stores s on s.id=a.store_id
+ where a.post_id=p.id and a.post_revision=p.revision and a.store_id=store
+ and s.tenant_id=p.tenant_id and s.status='active' and s.public_consent
+ and s.review_revision=a.store_revision;
+ if approved is null then raise exception 'alliance_review_required'; end if;
+ actual:=jsonb_build_object(
+ 'version',1,'tenant_id',p.tenant_id,'post_id',p.id,'campaign_id',p.campaign_id,
+ 'scheduled_at',to_char(p.scheduled_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+ 'platforms',(select jsonb_agg(v order by v collate "C") from jsonb_array_elements_text(p.platforms) a(v)),
+ 'targets',jsonb_build_object('facebook',coalesce(p.destinations->>'facebookPageId',''),'instagram',coalesce(p.destinations->>'instagramId',''),'threads',coalesce(p.destinations->>'threadsId','')),
+ 'texts',jsonb_build_object('facebook',p.facebook_text,'instagram',p.instagram_text,'threads',p.threads_text),
+ 'hashtags',p.hashtags,'facebook_partner_ids',p.facebook_partner_ids,'instagram_partner_ids',p.instagram_partner_ids,
+ 'image_url',coalesce(p.image_url,''),'image_storage_path',coalesce(p.image_storage_path,''));
+ if actual is distinct from approved then raise exception 'alliance_review_required'; end if;
+ return null;
+end; $$;
+revoke all on function friendly_alliance.guard_reviewed_schedule() from public,anon,authenticated,service_role;
+create constraint trigger guard_reviewed_schedule
+ after insert or update on public.social_posts deferrable initially deferred
+ for each row execute function friendly_alliance.guard_reviewed_schedule();
 commit;
