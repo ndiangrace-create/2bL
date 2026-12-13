@@ -22,7 +22,7 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  const day=taipeiDay(new Date()), offset=n=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
  const e={name:'隔離雲林市集',organizer:'隔離主辦',city:'雲林縣',address:'隔離地址',start_date:offset(3),end_date:offset(4),deadline:offset(2),application_url:'https://example.invalid/apply',comment_url:'https://www.facebook.com/groups/example/posts/123/',fee:'',evidence:'synthetic public event evidence',categories:['手作']};
  let aiCalls=0,dbCalls=0;
- const env={AUTH_SECRET:'isolated-test-only-'+randomUUID(),SUPABASE_URL:'https://db.example.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',AI:{run:async(model,input)=>{aiCalls++;assert.equal(input.response_format.type,'json_schema');assert.match(input.messages[0].content,/未受信任/);return {response:{events:[e]}};}}};
+ const env={AUTH_SECRET:'isolated-legacy-'+randomUUID(),JWT_SECRET:'isolated-jwt-'+randomUUID(),SUPABASE_URL:'https://db.example.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',AI:{run:async(model,input)=>{aiCalls++;assert.equal(input.response_format.type,'json_schema');assert.match(input.messages[0].content,/未受信任/);return {response:{events:[e]}};}}};
  const token=await issueAdminToken(staff,'tuibile',env);
  const originalFetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=originalFetch;});
@@ -62,7 +62,7 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  assert.equal(aiCalls,0);assert.equal(dbCalls,0);
  const preview=await post('preview',{...base,chunks:[e.evidence]});
  assert.equal(preview.status,200);
- const p=await preview.json();assert.equal(p.requiresReview,true);assert.equal(p.completeCoverageVerified,false);assert.deepEqual(p.rows[0].issues,[]);assert.equal(aiCalls,1);
+ const p=await preview.json();assert.equal(p.requiresReview,true);assert.equal(p.completeCoverageVerified,false);assert.deepEqual(p.rows[0].issues,e.start_date.slice(0,7)===e.end_date.slice(0,7)?[]:['month_confirmation']);assert.equal(aiCalls,1);
  const staged=await post('stage',{...base,source_text:e.evidence,events:[e]});
  assert.equal(staged.status,200);const id=(await staged.json()).rows[0].id;
  const pending=await post('inbox',{reviewStatus:'pending'});assert.equal(pending.status,200);assert.equal((await pending.json()).rows[0].record.evidence,e.evidence);
