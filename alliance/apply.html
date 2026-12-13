@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>店家加入申請｜全台市集友善店家聯盟</title><link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="apply.css"><script type="module" src="apply.js"></script></head>
+<body><main class="apply-page">
+<header><a class="back" href="/">‹ 回兔彼樂首頁</a><p class="eyebrow">全台市集藝文資訊中心 × 兔彼樂共創活動有限公司</p><h1>邀請店家加入友善店家聯盟</h1><p>願意與品牌、創作者合作的店家，可以填寫這份表單。寄賣、格位出租、快閃、品牌進駐等合作方式都能提出。</p></header>
+<p class="notice" id="readyNotice" role="status">正在確認是否開放申請…</p><button type="button" id="reload" hidden>重試連線</button>
+<noscript><p>申請表需要啟用 JavaScript；仍可回到上方地圖。</p></noscript>
+<form id="applyForm" hidden>
+<fieldset id="fields">
+<legend>店家資料</legend>
+<div class="grid">
+<label>店家名稱（必填）<input name="name" required maxlength="240" autocomplete="organization"></label>
+<label>所在縣市（必填）<select name="city" required><option value="">請選擇</option></select></label>
+<label class="wide">店面地址（必填）<input name="address" required maxlength="240" autocomplete="street-address"></label>
+<label>店家類型<input name="store_type" maxlength="240" placeholder="例如：咖啡店、展售空間"></label>
+<label>營業時間<input name="hours" maxlength="240"></label>
+<label class="wide">店家官網或社群連結<input name="website" type="url" maxlength="1500" placeholder="https://"></label>
+<label class="wide">店家簡介<textarea name="description" maxlength="1800"></textarea></label>
+</div>
+<fieldset><legend>合作方式（至少勾一項）</legend>
+<div class="choices" id="kinds">
+<label class="inline"><input name="kinds" type="checkbox" value="consignment">商品寄賣</label>
+<label class="inline"><input name="kinds" type="checkbox" value="rental">格位出租</label>
+<label class="inline"><input name="kinds" type="checkbox" value="residency">品牌進駐</label>
+<label class="inline"><input name="kinds" type="checkbox" value="popup">快閃活動</label>
+<label class="inline"><input name="kinds" type="checkbox" value="workshop">課程或體驗</label>
+<label class="inline"><input name="kinds" type="checkbox" value="cross_promotion">跨店合作</label>
+</div>
+<label id="consignmentField" hidden>店家自有的寄賣報名表連結（選填）<input name="consignment_url" type="url" maxlength="1500" placeholder="https://" disabled><small>可提供你原本使用的表單；經聯盟核對後才會顯示在地圖上。不需要另建一份。</small></label>
+<label>適合的商品類別（選填）<input name="categories" maxlength="480" placeholder="例如：紙品、生活用品"></label>
+<label>合作條件或想補充的事（不公開）<textarea name="private_terms" maxlength="1800"></textarea></label>
+</fieldset>
+<fieldset><legend>聯絡窗口（不公開）</legend>
+<p class="hint" id="contactHint">電話、電子郵件、LINE 至少留一項，供兔彼樂聯繫。</p>
+<div class="grid">
+<label>聯絡人（必填）<input name="owner_name" required maxlength="240" autocomplete="name"></label>
+<label>電話<input name="phone" type="tel" maxlength="240" autocomplete="tel" aria-describedby="contactHint"></label>
+<label>電子郵件<input name="email" type="email" maxlength="240" autocomplete="email" aria-describedby="contactHint"></label>
+<label>LINE ID<input name="line_id" maxlength="240" aria-describedby="contactHint"></label>
+</div>
+</fieldset>
+<fieldset><legend>是否同意店家資訊公開（必選）</legend>
+<p class="hint">聯盟確認合作並審核後，才會公開店家基本資料。不公開聯絡窗口與私下合作條件。</p>
+<label class="inline"><input name="public_consent" type="radio" value="yes" required>同意審核後刊登店家資訊</label>
+<label class="inline"><input name="public_consent" type="radio" value="no">先洽談，暫不公開</label>
+</fieldset>
+</fieldset>
+<p class="hint">送出即表示願意讓兔彼樂使用本表資料審查申請、聯繫合作；送出不代表已上架。</p>
+<div class="challenge" id="challenge" aria-label="送件驗證"></div>
+<button id="resetProof" class="reset-proof" type="button" hidden>重新驗證</button>
+<p id="formStatus" class="message" role="status" tabindex="-1"></p>
+<button id="send" type="submit" disabled>送出加入申請</button>
+</form>
+<section class="notice" id="received" hidden tabindex="-1"><h2>已收到店家加入申請</h2><p>謝謝你！我們會依填寫的聯絡方式與你聯繫。申請資料不會直接出現在地圖上，不用重複送出。</p><a class="action" href="/">回兔彼樂首頁</a></section>
+</main></body></html>

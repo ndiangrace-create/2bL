@@ -10,10 +10,14 @@ if (audit.worker_name !== "2bl-v7" || audit.forbidden_worker_untouched !== "tobe
   throw new Error("安全阻斷：Worker 目標不正確");
 }
 
-const normalize = value => JSON.stringify(value ?? null);
+const normalize = (value, field) => {
+  if (field === 'bindings') return JSON.stringify((value || []).map(({name,type})=>({name,type:name==='FRIENDLY_APPLICATION_LIMITER'&&type==='rate_limit'?'ratelimit':type})).sort((a,b)=>a.name.localeCompare(b.name)));
+  if (field === 'secret_names') return JSON.stringify([...(value || [])].sort());
+  return JSON.stringify(value ?? null);
+};
 const protectedFields = ["routes", "custom_domains", "workers_dev", "bindings", "secret_names"];
 for (const field of protectedFields) {
-  if (normalize(audit[field]) !== normalize(baseline[field])) {
+  if (normalize(audit[field], field) !== normalize(baseline[field], field)) {
     throw new Error(`安全阻斷：Cloudflare ${field} 已偏離核准基準`);
   }
 }

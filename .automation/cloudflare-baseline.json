@@ -124,6 +124,22 @@
     {
       "name": "THREADS_REDIRECT_URI",
       "type": "plain_text"
+    },
+    {
+      "name": "FRIENDLY_APPLICATION_LIMITER",
+      "type": "ratelimit"
+    },
+    {
+      "name": "FRIENDLY_TURNSTILE_SITE_KEY",
+      "type": "plain_text"
+    },
+    {
+      "name": "FRIENDLY_TURNSTILE_SECRET",
+      "type": "secret_text"
+    },
+    {
+      "name": "FRIENDLY_APPLICATION_ENABLED",
+      "type": "plain_text"
     }
   ],
   "secret_names": [
@@ -138,7 +154,8 @@
     "RESEND_KEY",
     "SUPABASE_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
-    "THREADS_APP_SECRET"
+    "THREADS_APP_SECRET",
+    "FRIENDLY_TURNSTILE_SECRET"
   ],
   "secrets_endpoint_available": true,
   "workers_dev": {
