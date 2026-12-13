@@ -12,6 +12,7 @@ test('store applications use the same store lifecycle as the public map', async 
   for(const file of ['schema.candidate.sql','public-map-rpc.candidate.sql','store-intake.candidate.sql']) {
     await db.exec(await readFile(new URL(file,import.meta.url),'utf8'));
   }
+  await db.exec(await readFile(new URL('store-review.candidate.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('store-admin-read.candidate.sql',import.meta.url),'utf8'));
   const role = async (name, fn) => {
     await db.exec('set role '+name);
@@ -63,7 +64,11 @@ test('store applications use the same store lifecycle as the public map', async 
     const detail=await role('service_role',async()=> (await db.query("select public.friendly_store_admin_read('tuibile',$1,'pending',null,20,$2) data",[randomUUID(),s.id])).rows[0].data);
     a.equal(detail.store.contact.venue_photo_url,photo);
     await a.rejects(apply({...added,name:'錯誤網址店',venue_photo_url:'http://photos.example.invalid'},randomUUID()),/invalid website URL/);
-    a.doesNotMatch(JSON.stringify(await map()),/photos\.example/);
+    await db.query("update friendly_alliance.stores set public_consent=true,status='active',latitude=24,longitude=120 where id=$1",[s.id]);
+    const visible=await map();
+    a.ok(visible.some(x=>x.name===added.name));
+    a.doesNotMatch(JSON.stringify(visible),/photos\.example/);
+    await db.query("update friendly_alliance.stores set status='paused',public_consent=false where id=$1",[s.id]);
   });
   await t.test('missing information, different tenant and direct public roles fail closed',async ()=>{
     await a.rejects(apply(valid,randomUUID(),'other'),/invalid application/);
