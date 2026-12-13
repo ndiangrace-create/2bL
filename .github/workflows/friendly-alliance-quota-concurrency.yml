@@ -1,0 +1,38 @@
+name: Friendly alliance PostgreSQL quota concurrency
+on:
+  push:
+    branches: [feature/friendly-store-alliance-2027]
+    paths:
+      - 'friendly-alliance/social-daily-quota.candidate.sql'
+      - 'friendly-alliance/social-daily-quota-concurrency.test.py'
+      - '.github/workflows/friendly-alliance-quota-concurrency.yml'
+permissions:
+  contents: read
+jobs:
+  postgres-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: isolated-test-only
+          POSTGRES_DB: quota_isolated
+        options: >-
+          --health-cmd "pg_isready -U postgres -d quota_isolated"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 5109bb803e60ad150e82605769718d41162c9e08
+          path: reviewed-main
+          persist-credentials: false
+      - run: python3 -m py_compile friendly-alliance/social-daily-quota-concurrency.test.py
+      - run: python3 friendly-alliance/social-daily-quota-concurrency.test.py
+        env:
+          QUOTA_TEST_CONTAINER: ${{ job.services.postgres.id }}
