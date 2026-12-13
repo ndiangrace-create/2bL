@@ -14,7 +14,7 @@ test('existing scheduler SQL: bound posts require matching durable review; legac
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);`);
  const base=new URL('../reviewed-main/supabase/',import.meta.url);
  for(const f of ['ai_social_scheduler.sql','20260819210736_add_threads_social_scheduler.sql','20260820183000_social_scheduler_destinations_references.sql'])await db.exec(await readFile(new URL(f,base),'utf8'));
- for(const f of ['schema','public-map-rpc','store-intake','store-review','social-source-rpc','social-binding'])await db.exec(await readFile(new URL(f+'.candidate.sql',import.meta.url),'utf8'));
+ for(const f of ['schema','public-map-rpc','store-intake','store-review','social-source-rpc','social-binding','social-daily-quota','social-publish-authorization'])await db.exec(await readFile(new URL(f+'.candidate.sql',import.meta.url),'utf8'));
  const id=(await db.query("insert into friendly_alliance.stores(tenant_id,source,name,city,address,latitude,longitude,slug,status,public_consent,review_revision) values('tuibile','manual','測試','台中市','地址',24,120,'a','active',true,1) returning id")).rows[0].id;
  await db.query("insert into friendly_alliance.offers(store_id,kind) values($1,'rental')",[id]);
  await db.query("insert into friendly_alliance.photos(store_id,object_path,public_consent) values($1,'cover.jpg',true)",[id]);
@@ -44,6 +44,31 @@ test('existing scheduler SQL: bound posts require matching durable review; legac
  await assert.rejects(db.exec("update public.social_posts set revision=revision+1 where id='p'"),/alliance_review_required/);
  assert.deepEqual(await state(),{status:'scheduled',revision:2,facebook_text:'核准文案'});
  const legacy=await role('service_role',()=>oldSchedule('legacy',{...item,id:'l'}));assert.equal(legacy.rows[0].result.ok,true);
+ // Publish-time authorization is checked on the real persisted rows, not just on scheduling.
+ await db.exec("update public.social_posts set status='publishing' where id in ('p','l')");
+ await db.exec("insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status) values('ap','tuibile','p','facebook','ap','processing'),('al','tuibile','l','facebook','al','processing')");
+ const authorize=async(c='c',p='p',a='ap',payload=reviewed,target='fb',count=1)=>(await db.query("select public.authorize_social_publish('tuibile',$1,$2,'facebook',$3,$4,$5,$6) ok",[c,p,a,count,payload,target])).rows[0].ok;
+ await role('anon',()=>assert.rejects(authorize(),/permission denied/));
+ await role('service_role',()=>assert.rejects(db.query("select public.reserve_social_daily_slot('tuibile','facebook','ap',1,'p')"),/permission denied/));
+ await role('service_role',async()=>{
+  assert.equal(await authorize('c','p','ap',reviewed,'other-page'),false);
+  assert.equal(await authorize('c','p','ap',{...reviewed,texts:{...reviewed.texts,facebook:'stale'}}),false);
+  assert.equal(await authorize('legacy','p','ap'),false);
+  assert.equal(await authorize('c','p','ap',reviewed,'fb',2),false);
+ });
+ await db.exec("update public.social_posts set facebook_text='changed after claim' where id='p'");
+ assert.equal(await role('service_role',()=>authorize()),false);
+ await db.exec("update public.social_posts set facebook_text='核准文案' where id='p'");
+ await db.query("update friendly_alliance.stores set status='paused' where id=$1",[id]);
+ assert.equal(await role('service_role',()=>authorize()),false);
+ await db.query("update friendly_alliance.stores set status='active' where id=$1",[id]);
+ assert.equal((await db.query("select count(*)::int n from friendly_alliance.social_daily_reservations")).rows[0].n,0);
+ await role('service_role',async()=>{
+  assert.equal(await authorize(),true);
+  assert.equal(await authorize(),false);
+  assert.equal(await authorize('legacy','l','al',null,''),true);
+ });
+ assert.equal((await db.query("select count(*)::int n from friendly_alliance.social_daily_reservations")).rows[0].n,2);
  await db.exec("update public.social_posts set status='cancelled' where id='p'");
  assert.equal((await state()).status,'cancelled');
  await db.query("update friendly_alliance.stores set status='paused',review_revision=2 where id=$1",[id]);
