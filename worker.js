@@ -9549,6 +9549,8 @@ async function hSocialCancelPost(env,b) {
 async function hSocialRetryPost(env,b) {
   const row=await socialOwnedPost(env,b,b.postId);if(!row)return jsonErr('找不到貼文或沒有權限');
   if(row.status!=='failed')return jsonErr('只有發布失敗的貼文可以重新發布');
+  const uncertain=await dbGet(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(row.id)}&status=in.(unknown,processing)&select=id&limit=1`);
+  if(uncertain.length)return jsonErr('社群平台可能已發布，請先人工確認，禁止重試');
   await dbDelete(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(row.id)}&status=eq.failed`).catch(()=>{});
   const updated=await dbUpdateReturning(env,'social_posts',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(row.id)}&status=eq.failed`,{status:'scheduled',scheduled_at:nowIso(),last_error:null,updated_at:nowIso()});
   if(!updated.length)return jsonErr('貼文狀態已改變，未重複加入發布');
@@ -9685,8 +9687,10 @@ function socialReadyMentions(post,platform){const status=safeJson(post.mention_s
 async function socialPublishFacebook(env,post,conn,pageToken){
   const cfg=socialMetaConfig(env),ready=socialReadyMentions(post,'facebook'),baseCaption=[post.facebook_text,...socialHashtags(post.hashtags)].join('\n\n');
   async function publish(withMentions){const url=new URL(cfg.base+'/'+conn.selected_page_id+'/photos');url.searchParams.set('url',post.image_url);const markup=withMentions?ready.map(x=>'@['+x.pageId+']').join(' '):'';url.searchParams.set('caption',[baseCaption,markup].filter(Boolean).join('\n\n'));url.searchParams.set('published','true');url.searchParams.set('access_token',pageToken);return socialMetaJson(url,{method:'POST'});}
-  let out,mentionResult={state:ready.length?'submitted':'none',items:ready};
-  try{out=await publish(ready.length>0);}catch(e){if(!ready.length)throw e;out=await publish(false);mentionResult={state:'unavailable',items:ready.map(x=>({...x,state:'unavailable',message:'Meta 拒絕粉專標註，貼文已改為不標註正常發布'}))};}
+  // /photos publishes immediately. A rejected/ambiguous response does not prove that no post exists.
+  // Never send a second publishing POST merely to remove mentions.
+  const out=await publish(ready.length>0);
+  let mentionResult={state:ready.length?'submitted':'none',items:ready};
   if(!out.id)throw new Error('Facebook 未回傳貼文編號');const remoteId=String(out.post_id||out.id);
   if(ready.length&&mentionResult.state==='submitted'){
     try{const verifyUrl=new URL(cfg.base+'/'+remoteId);verifyUrl.searchParams.set('fields','message_tags');verifyUrl.searchParams.set('access_token',pageToken);const verified=await socialMetaJson(verifyUrl),tags=Array.isArray(verified.message_tags)?verified.message_tags:Object.values(verified.message_tags||{}).flat();const found=new Set((tags||[]).map(x=>String(x&&x.id||'')));mentionResult={state:ready.every(x=>found.has(String(x.pageId)))?'verified':'unavailable',items:ready.map(x=>found.has(String(x.pageId))?{...x,state:'verified',message:'Meta 發布結果已確認標註'}:{...x,state:'unavailable',message:'Meta 發布結果未確認到標註'})};}
@@ -9718,7 +9722,31 @@ async function socialPublishThreads(env,post,conn,threadsToken){
   if(!out.id)throw new Error('Threads 未回傳貼文編號');
   return {remoteId:String(out.id),mentionResult:{state:'unsupported',items:[],message:'Threads 暫不自動標註合作帳號'}};
 }
-async function socialPublishPlatform(env,post,conn,platform,token){const attempt=await socialBeginPublishAttempt(env,post,platform);if(!attempt){const rows=await dbGet(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(post.id)}&platform=eq.${platform}&select=status,remote_id,error_message`);const old=rows[0];return old&&old.status==='published'?{ok:true,remoteId:old.remote_id,skipped:true}:{ok:false,error:old&&old.status==='processing'?'已有發布作業進行中':'此平台狀態需人工確認'};}let remoteId='',mentionResult={state:'none',items:[]};try{const published=platform==='facebook'?await socialPublishFacebook(env,post,conn,token):platform==='instagram'?await socialPublishInstagram(env,post,conn,token):await socialPublishThreads(env,post,conn,token);remoteId=published.remoteId;mentionResult=published.mentionResult;}catch(e){await dbUpdate(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(attempt.id)}`,{status:'failed',error_message:socialText(e.message,1000),completed_at:nowIso(),updated_at:nowIso()}).catch(()=>{});return{ok:false,error:e.message};}try{await dbUpdate(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(attempt.id)}`,{status:'published',remote_id:remoteId,completed_at:nowIso(),updated_at:nowIso()});return{ok:true,remoteId,mentionResult};}catch(e){await dbUpdate(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(attempt.id)}`,{status:'unknown',remote_id:remoteId||null,error_message:'Meta 已回傳成功，但本地確認寫入失敗；禁止自動重試',completed_at:nowIso(),updated_at:nowIso()}).catch(()=>{});return{ok:false,error:'Meta 可能已發布，需人工確認，系統不會自動重試'};}}
+async function socialPublishPlatform(env,post,conn,platform,token){
+  const attempt=await socialBeginPublishAttempt(env,post,platform);
+  if(!attempt){
+    const rows=await dbGet(env,'social_publish_attempts',`tenant_id=eq.${SOCIAL_TENANT_ID}&post_id=eq.${encodeURIComponent(post.id)}&platform=eq.${platform}&select=status,remote_id,error_message`);
+    const old=rows[0];
+    return old&&old.status==='published'&&old.remote_id?{ok:true,remoteId:old.remote_id,skipped:true}:{ok:false,error:old&&old.status==='processing'?'已有發布作業進行中':'此平台狀態需人工確認'};
+  }
+  const filter=`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(attempt.id)}&post_id=eq.${encodeURIComponent(post.id)}&platform=eq.${platform}&status=eq.processing&attempt_count=eq.${attempt.attempt_count}`;
+  let remoteId='',mentionResult={state:'none',items:[]};
+  try{
+    const published=platform==='facebook'?await socialPublishFacebook(env,post,conn,token):platform==='instagram'?await socialPublishInstagram(env,post,conn,token):await socialPublishThreads(env,post,conn,token);
+    if(typeof published?.remoteId!=='string'||!published.remoteId)throw new Error('missing remote id');
+    remoteId=published.remoteId;mentionResult=published.mentionResult;
+    const rows=await dbUpdateReturning(env,'social_publish_attempts',filter,{status:'published',remote_id:remoteId,completed_at:nowIso(),updated_at:nowIso()});
+    if(rows.length!==1)throw new Error('confirmation not saved');
+    return{ok:true,remoteId,mentionResult};
+  }catch{
+    // Conservatively block retries on every exception after invoking a provider adapter.
+    // Do not persist or return provider error text (it can include private credentials).
+    // If the confirmation write itself fails, processing remains a retry barrier.
+    const message='社群平台可能已發布，需人工確認，禁止重試';
+    await dbUpdateReturning(env,'social_publish_attempts',filter,{status:'unknown',remote_id:remoteId||null,error_message:message,completed_at:nowIso(),updated_at:nowIso()}).catch(()=>{});
+    return{ok:false,error:message};
+  }
+}
 async function cronSocialPublish(env){
   const due=await dbRpc(env,'claim_due_social_posts',{p_tenant_id:SOCIAL_TENANT_ID,p_limit:20}).catch(e=>{console.error('claim social posts failed',e);return[]});
   if(!Array.isArray(due)||!due.length)return;
