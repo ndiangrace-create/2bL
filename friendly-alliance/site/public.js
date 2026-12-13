@@ -95,7 +95,8 @@ async function loadEvents(append=false){
  }catch{
   if(eventRequest!==request)return;
   // Never retain an old public snapshot after a failed refresh.
-  events=[];eventAfter=null;render('events');.textContent='目前無法讀取市集活動。';eventMore.hidden=false;eventMore.textContent='重新載入市集';eventMore.dataset.retry='1';
+  events=[];eventAfter=null;render('events');
+  eventMessage.textContent='目前無法讀取市集活動。';eventMore.hidden=false;eventMore.textContent='重新載入市集';eventMore.dataset.retry='1';
  }finally{if(eventRequest===request){eventRequest=null;eventMore.disabled=false;}}
 }
 function syncView(){
