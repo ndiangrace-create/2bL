@@ -1,44 +1,15 @@
 {
   "schema": 1,
   "target": "2bl-v7",
-  "baselineSha256": "448ed231414cd96366f7c87e5ba1e31bfd0646b5b45d7b190665a7ad16346a3b",
-  "outputSha256": "7dbb7b083b82d8f87d6a7d300d0c46ad1e16539eadabbe8a6e34f1d4aa7a08df",
+  "baselineSha256": "7dbb7b083b82d8f87d6a7d300d0c46ad1e16539eadabbe8a6e34f1d4aa7a08df",
+  "outputSha256": "9b2a1a8cb3f52efffe2a14b5285908bd4eb5d120f22e90169058e8d37f3b57ef",
   "edits": [
     [
-      13485,
-      13486,
+      13523,
+      13524,
       [
-        "async function handleFriendlyApplication({env,request,dbRpc,verifyFetch=(...args)=>globalThis.fetch(...args)}){"
-      ]
-    ],
-    [
-      13521,
-      13521,
-      [
-        "    const form=new URLSearchParams({secret:env.FRIENDLY_TURNSTILE_SECRET.trim(),response:data.turnstile_token,remoteip:ip,idempotency_key:crypto.randomUUID()});"
-      ]
-    ],
-    [
-      13522,
-      13526,
-      [
-        "      method:'POST',body:form,redirect:'error',signal:AbortSignal.timeout(10000)});"
-      ]
-    ],
-    [
-      13527,
-      13528,
-      [
-        "    const codes=Array.isArray(verdict?.['error-codes'])?verdict['error-codes']:[];",
-        "    if(codes.includes('invalid-input-secret')||codes.includes('missing-input-secret')) {",
-        "      console.warn('Friendly store: verification setup not accepted');",
-        "      return reply({ok:false,error:'送件驗證設定異常，請稍後再試'},503);",
-        "    }",
-        "    if(!response.ok&&verdict?.success!==false)return reply({ok:false,error:'送件驗證服務暫時無法回應'},503);",
-        "  }catch{",
-        "    console.warn('Friendly store: verification service unavailable');",
-        "    return reply({ok:false,error:'暫時連不上送件驗證服務，請稍後再試'},503);",
-        "  }"
+        "      method:'POST',body:form,redirect:'manual',signal:AbortSignal.timeout(10000)});",
+        "    if(response.status>=300&&response.status<400)return reply({ok:false,error:'送件驗證服務暫時無法回應'},503);"
       ]
     ]
   ]

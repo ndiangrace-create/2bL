@@ -80,7 +80,7 @@ async function main(){
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if(mode!=='probe'&&(!uuid.test(expected)||expected!=='c95655fa-1272-4888-8e36-b104ed828c96'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if(mode!=='probe'&&(!uuid.test(expected)||expected!=='1a26ea88-a5f1-49dc-a78d-25636b34a6bc'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
  if(mode!=='probe'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
  if(mode==='prepare')fs.mkdirSync(privateDir,{mode:0o700});
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
@@ -129,7 +129,7 @@ async function main(){
  if(confirmId(current)!==expected)throw Error('Wrong baseline response version UUID.');
  const main=inspectVersion(current);
  const base=moduleBytes(main);
- if(digest(base)!=='448ed231414cd96366f7c87e5ba1e31bfd0646b5b45d7b190665a7ad16346a3b')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
+ if(digest(base)!=='7dbb7b083b82d8f87d6a7d300d0c46ad1e16539eadabbe8a6e34f1d4aa7a08df')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
  const delta=JSON.parse(fs.readFileSync(file('worker-delta.json'),'utf8'));
  if(digest(cleanSource(base))!==delta.baselineSha256)throw Error('Cloudflare baseline is not the source reviewed for this overlay.');
  const config=await snapshot();
