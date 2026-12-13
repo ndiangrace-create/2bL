@@ -43,6 +43,12 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  await page.getByLabel('串文月份').fill('2027-01');
  await page.getByLabel('Facebook 月串原始網址').fill(thread);
  await page.getByLabel('公開活動原文').fill(record.evidence);
+ await page.getByText('增加文字段落（最多四段）',{exact:true}).click();
+ const extra=page.getByLabel('第 2 段文字（選填）');
+ await extra.fill('字'.repeat(4001));await click('AI 整理');
+ await page.getByText('請確認月串網址與文字；每段最多 12 KB，合計最多 40 KB',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='preview').length),0);
+ await extra.fill('第二段公開公告');
  await click('AI 整理');
  await page.getByText('名稱／主辦／地址／縣市缺漏',{exact:true}).waitFor();
  assert.equal(await page.locator('img').count(),0);
@@ -93,7 +99,8 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  const calls=await page.evaluate(()=>window.calls);
- const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,2);assert.deepEqual(stages[0],stages[1]);
+ const previews=calls.filter(x=>x[0]==='preview');assert.equal(previews.length,1);assert.deepEqual(previews[0][1].chunks,[record.evidence,'第二段公開公告']);
+ const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,2);assert.deepEqual(stages[0],stages[1]);assert.equal(stages[0][1].source_text,record.evidence+'\n\n第二段公開公告');assert.equal('chunks' in stages[0][1],false);
  const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,4);assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);assert.equal(reviews[3][1].revision,2);assert.equal(reviews[3][1].action,'correct');assert.deepEqual(reviews[3][1].change,{application_url:'https://example.invalid/new-form',fee:'500'});
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
