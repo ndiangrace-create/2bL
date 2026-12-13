@@ -31,7 +31,7 @@ jobs:
       - run: node --test session-share-og.test.mjs
         env:
           OG_REVIEWED_WORKER: ${{ github.workspace }}/reviewed-main/worker.js
-      - run: node --test social-binding-pg.test.mjs social-source-pg.test.mjs social-draft.test.mjs social-review-gate.test.mjs social-binding.test.mjs social-publish-boundary.test.mjs social-worker-adapter.test.mjs
+      - run: node --test social-binding-pg.test.mjs social-daily-quota-pg.test.mjs social-source-pg.test.mjs social-draft.test.mjs social-review-gate.test.mjs social-binding.test.mjs social-publish-boundary.test.mjs social-worker-adapter.test.mjs
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run build:map-assets
       - run: node --test venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
