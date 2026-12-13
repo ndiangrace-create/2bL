@@ -6,8 +6,8 @@ const element=n=>form.elements.namedItem(n);
 const key=()=>new URLSearchParams({tenant:TENANT});
 const contact=['phone','email','line_id'];
 const texts=['name','city','address','store_type','hours','description','website','owner_name','phone','email','line_id','private_terms'];
-const tsScript='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-let widget, proof='', busy=false, delivered=false, attempt, starting=false;
+const tsScript='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=twoBlFriendlyProofReady';
+let widget, proof='', busy=false, delivered=false, attempt, starting=false, submitError=false;
 for(const city of CITIES)element('city').add(new Option(city,city));
 function message(text,error=false,focus=false){
   status.textContent=text;status.classList.toggle('error',error);
@@ -21,13 +21,19 @@ function consignment(){
 }
 id('kinds').addEventListener('change',consignment);
 function loadWidget(){
-  if(window.turnstile?.ready)return Promise.resolve();
   return new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-    const timer=setTimeout(()=>{script.remove();reject(new Error('timeout'));},12000);
+    const finish=(error)=>{
+      clearTimeout(timer);
+      delete window.twoBlFriendlyProofReady;
+      if(error){script.remove();reject(error);}else resolve();
+    };
+    const timer=setTimeout(()=>finish(new Error('timeout')),14000);
+    window.twoBlFriendlyProofReady=()=>{
+      finish(typeof window.turnstile?.render==='function'?null:new Error('unavailable'));
+    };
     script.src=tsScript;script.async=true;
-    script.addEventListener('load',()=>{clearTimeout(timer);resolve();},{once:true});
-    script.addEventListener('error',()=>{clearTimeout(timer);script.remove();reject(new Error('unavailable'));},{once:true});
+    script.addEventListener('error',()=>finish(new Error('unavailable')),{once:true});
     document.head.append(script);
   });
 }
@@ -44,31 +50,23 @@ async function start(){
     const cfg=await readData(API+'/apply-config?'+key(),{signal:AbortSignal.timeout(12000)});
     if(cfg.ready!==true){notice.textContent='店家申請暫未開放。';return;}
     if(!cfg.site_key||cfg.action!=='friendly_store_application')throw new Error('invalid config');
-    await loadWidget();
-    if(!window.turnstile?.ready||!window.turnstile?.render)throw new Error('unavailable');
     form.hidden=false;
-    widget=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(new Error('verification timeout')),10000);
-      window.turnstile.ready(()=>{
-        clearTimeout(timer);
-        try{
-          resolve(window.turnstile.render(verification,{
+    notice.textContent='正在載入送出驗證…';
+    await loadWidget();
+    widget=window.turnstile.render(verification,{
             sitekey:cfg.site_key,action:cfg.action,size:'compact','response-field':false,
-            callback:token=>{proof=token;resetProof.hidden=true;sync();if(!busy&&!delivered)message('驗證完成，可以送出。');},
+            callback:token=>{proof=token;resetProof.hidden=true;sync();if(!busy&&!delivered&&!submitError)message('驗證完成，可以送出。');},
             'expired-callback':()=>onProofError('驗證逾時，請重新驗證。'),
             'error-callback':()=>{onProofError('暫時無法驗證，請稍後再試。');return true;},
             'timeout-callback':()=>onProofError('驗證逾時，請重新驗證。'),
             'unsupported-callback':()=>{onProofError('此瀏覽器無法驗證，請換瀏覽器再試。');retry.hidden=false;}
-          }));
-        }catch(e){reject(e);}
-      });
     });
     notice.hidden=true;
   }catch{
-    form.hidden=true;notice.textContent='暫時無法載入申請表。請稍後再試。';retry.hidden=false;
+    notice.textContent=form.hidden?'暫時無法載入申請表。請稍後再試。':'暫時無法載入送出驗證。你可以先填資料，再重試驗證。';retry.hidden=false;
   }finally{starting=false;}
 }
-retry.addEventListener('click',()=>{window.location.reload();});
+retry.addEventListener('click',start);
 resetProof.addEventListener('click',()=>{
   if(busy||delivered)return;
   proof='';sync();message('正在重新驗證…');
@@ -94,6 +92,12 @@ function validate(){
   if([a.website,a.consignment_url].some(x=>x&&!x.startsWith('https://'))){
     message('請填寫以 https:// 開頭的連結。',true,true);return null;
   }
+  const photo=String(fd.get('venue_photo_url')??'').trim();
+  if(photo){
+    const x=photo;
+    if(!/^https:\/\/[a-z\d-]+(?:\.[a-z\d-]+)+(?:[/?#][^\s\x00-\x1F\x7F\\]*)?$/i.test(x)||Array.from(x).length>1500){message('場地照片連結請填寫有效 HTTPS 網址，不可含登入資訊。',true,true);return null;}
+    a.venue_photo_url=photo;
+  }
   const consent=fd.get('public_consent');
   if(!['yes','no'].includes(consent)){message('請選擇是否同意刊登。',true,true);return null;}
   a.public_consent=consent==='yes';
@@ -106,7 +110,7 @@ form.addEventListener('submit',async e=>{
   const identity=JSON.stringify(application);
   if(!attempt||attempt.identity!==identity)attempt={identity,id:crypto.randomUUID()};
   const turnstile_token=proof;
-  busy=true;fields.disabled=true;sync();message('送出中…');
+  submitError=false;busy=true;fields.disabled=true;sync();message('送出中…');
   try{
     const data=await readData(API+'/apply?'+key(),{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({request_id:attempt.id,turnstile_token,application}),signal:AbortSignal.timeout(18000)});
@@ -114,7 +118,7 @@ form.addEventListener('submit',async e=>{
     delivered=true;attempt=null;form.reset();form.hidden=true;
     id('received').hidden=false;id('received').focus();
   }catch(error){
-    proof='';
+    submitError=true;proof='';
     const fallback='尚未收到送出確認，資料仍保留在這頁。請驗證後再試。';
     resetProof.hidden=false;
     try{window.turnstile.reset(widget);}catch{}

@@ -34,6 +34,7 @@ export async function buildRecruitmentRelease({workerInput,adminInput,destinatio
   await from('admin/vendor/roster-xlsx.worker.js','public/alliance/admin/vendor/roster-xlsx.worker.js');
   for(let i=0;i<migrations.length;i++)
     await from(migrations[i]+'.candidate.sql','sql/'+String(i+1).padStart(2,'0')+'-'+migrations[i]+'.candidate.sql');
+  await from('releases/venue-photo-link.atomic.sql','sql/07-venue-photo-link.atomic.sql');
   await add('RELEASE-NOTES.txt',[
     '2027 友善店家｜正式收件候選（非正式部署工具）',
     '範圍：公開店家申請、原地圖與同一管理後台；不含照片上傳、社群排程、外部主辦登入或金流。',

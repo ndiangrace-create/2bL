@@ -12,6 +12,7 @@ test('store applications use the same store lifecycle as the public map', async 
   for(const file of ['schema.candidate.sql','public-map-rpc.candidate.sql','store-intake.candidate.sql']) {
     await db.exec(await readFile(new URL(file,import.meta.url),'utf8'));
   }
+  await db.exec(await readFile(new URL('store-admin-read.candidate.sql',import.meta.url),'utf8'));
   const role = async (name, fn) => {
     await db.exec('set role '+name);
     try { return await fn(); } finally { await db.exec('reset role'); }
@@ -52,13 +53,25 @@ test('store applications use the same store lifecycle as the public map', async 
     await a.rejects(apply({...valid,address:'另一處'}),/request ID already used/);
     a.equal((await db.query('select count(*)::int n from friendly_alliance.stores')).rows[0].n,1);
   });
+  await t.test('additive photo migration preserves old receipts, keeps new photo private',async()=>{
+    await db.exec(await readFile(new URL('releases/venue-photo-link.atomic.sql',import.meta.url),'utf8'));
+    a.deepEqual(await apply(),{accepted:true});
+    const photo='https://photos.example.invalid/album';
+    const added={...valid,name:'照片測試店',venue_photo_url:photo,public_consent:false};
+    await apply(added,randomUUID());
+    const {rows:[s]}=await db.query("select id from friendly_alliance.stores where name='照片測試店'");
+    const detail=await role('service_role',async()=> (await db.query("select public.friendly_store_admin_read('tuibile',$1,'pending',null,20,$2) data",[randomUUID(),s.id])).rows[0].data);
+    a.equal(detail.store.contact.venue_photo_url,photo);
+    await a.rejects(apply({...added,name:'錯誤網址店',venue_photo_url:'http://photos.example.invalid'},randomUUID()),/invalid website URL/);
+    a.doesNotMatch(JSON.stringify(await map()),/photos\.example/);
+  });
   await t.test('missing information, different tenant and direct public roles fail closed',async ()=>{
     await a.rejects(apply(valid,randomUUID(),'other'),/invalid application/);
     await a.rejects(apply({...valid,city:'不存在'},randomUUID()),/invalid city/);
     await a.rejects(apply({...valid,public_consent:'true'},randomUUID()),/incomplete/);
     await a.rejects(apply({...valid,consignment_url:'http://example.invalid'},randomUUID()),/invalid website URL/);
     for(const r of ['anon','authenticated']) await a.rejects(apply(valid,randomUUID(),'tuibile',r),/permission denied/);
-    a.equal((await db.query('select count(*)::int n from friendly_alliance.intake_receipts')).rows[0].n,2);
+    a.equal((await db.query('select count(*)::int n from friendly_alliance.intake_receipts')).rows[0].n,3);
   });
   await t.test('store-owned form is optional and downstream insert failure rolls back the entire submission',async ()=>{
     const second={...valid,name:'測試乙店',consignment_url:null,public_consent:false};

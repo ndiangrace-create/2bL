@@ -5,7 +5,7 @@ const applyConfigPath='/friendly-shops/apply-config';
 const applySubmitPath='/friendly-shops/apply';
 const maxApplyBytes=16000;
 const uuidV4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const scalarFields=new Set('name city address hours store_type description website owner_name phone email line_id consignment_url private_terms'.split(' '));
+const scalarFields=new Set('name city address hours store_type description website owner_name phone email line_id consignment_url private_terms venue_photo_url'.split(' '));
 const knownKinds=new Set(['consignment','rental','residency','popup','workshop','cross_promotion']);
 const cityNames=new Set('臺北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 臺中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 臺南市 高雄市 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣'.split(' '));
 
@@ -40,7 +40,7 @@ function validApplication(body){
   const a=body.application;
   for(const [key,value] of Object.entries(a)){
     if(['public_consent','kinds','categories'].includes(key))continue;
-    const limit=['description','private_terms'].includes(key)?1800:['website','consignment_url'].includes(key)?1500:240;
+    const limit=['description','private_terms'].includes(key)?1800:['website','consignment_url','venue_photo_url'].includes(key)?1500:240;
     if(!scalarFields.has(key)||typeof value!=='string'||Array.from(value.trim()).length>limit||value.includes('\0'))return false;
   }
   if(!a.name?.trim()||!a.address?.trim()||!a.owner_name?.trim()||
@@ -49,7 +49,7 @@ function validApplication(body){
      a.kinds.some(x=>!knownKinds.has(x))|| (a.categories!==undefined&&(!Array.isArray(a.categories)||a.categories.length>12||
        a.categories.some(x=>typeof x!=='string'||!x.trim()||Array.from(x.trim()).length>40||x.includes('\0')))))return false;
   if(a.consignment_url?.trim()&&!a.kinds.includes('consignment'))return false;
-  return [a.website,a.consignment_url].every(x=>!x?.trim()|| /^https:\/\/[a-z\d-]+(?:\.[a-z\d-]+)+(?:[/?#][^\s\x00-\x1F\x7F\\]*)?$/i.test(x.trim()));
+  return [a.website,a.consignment_url,a.venue_photo_url].every(x=>!x?.trim()|| /^https:\/\/[a-z\d-]+(?:\.[a-z\d-]+)+(?:[/?#][^\s\x00-\x1F\x7F\\]*)?$/i.test(x.trim()));
 }
 
 // The service remains closed until a real verification secret and Cloudflare limiter
