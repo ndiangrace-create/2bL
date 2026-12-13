@@ -2006,7 +2006,7 @@ function installFriendlyAllianceTile(){
     if(!getFriendlyOwnerSession()||friendlyOwnerOpening||friendlyOwnerDialog?.isOpen())return;
     friendlyOwnerOpening=true;
     try{
-      const mod=await import('/alliance/admin/admin-host.mjs');
+      const mod=await import('/alliance/admin/admin-host.mjs?v=20261213-venue');
       if(getFriendlyOwnerSession())friendlyOwnerDialog=await mod.openStoreAdminDialog({getSession:getFriendlyOwnerSession});
     }catch{toast('暫時無法開啟友善店家管理');}
     finally{friendlyOwnerOpening=false;}
