@@ -46,11 +46,11 @@ function inspectVersion(v){
 
 function versionInput(current,patched,commit){
  const original=inspectVersion(current);
- const data={deploy:false,annotations:{'workers/message':'2BL approved public share previews and registration experience '+commit.slice(0,12)}};
+ const data={deploy:false,annotations:{'workers/message':'2BL approved friendly store application intake '+commit.slice(0,12)}};
  for(const k of immutableConfigKeys)if(current[k]!==undefined)data[k]=current[k];
  if(!Array.isArray(current.bindings)||current.bindings.length===0)throw Error('No baseline binding inventory.');
  data.bindings=current.bindings.map(binding=>{
-  if(!['secret_text','secret_key','plain_text','ai','json'].includes(binding.type)||!binding.name)throw Error('Unrecognized binding requires explicit review.');
+  if(!['secret_text','secret_key','plain_text','ai','json'].includes(binding.type)&&!(binding.name==='FRIENDLY_APPLICATION_LIMITER'&&['ratelimit','rate_limit'].includes(binding.type)&&String(binding.namespace_id)==='29120731'&&binding.simple?.limit===12&&binding.simple?.period===60)||!binding.name)throw Error('Unrecognized binding requires explicit review.');
   if(binding.type==='secret_text'||binding.type==='secret_key')return {name:binding.name,type:'inherit',version_id:current.id};
   return binding;
  });
@@ -80,7 +80,7 @@ async function main(){
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if(mode!=='probe'&&(!uuid.test(expected)||expected!=='254307a5-3d70-4e76-b324-f0a5dd41757a'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if(mode!=='probe'&&(!uuid.test(expected)||expected!=='7e0ed4b3-40c6-4f51-808e-e7afd3cbc0e4'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
  if(mode!=='probe'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
  if(mode==='prepare')fs.mkdirSync(privateDir,{mode:0o700});
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
@@ -129,7 +129,7 @@ async function main(){
  if(confirmId(current)!==expected)throw Error('Wrong baseline response version UUID.');
  const main=inspectVersion(current);
  const base=moduleBytes(main);
- if(digest(base)!=='ae2cfea63ee9efc60764e49e04f560d2aa31d7f9bcc3dcd8db6f949998a64ed2')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
+ if(digest(base)!=='67846815a3915abaea4ab821706d55c73e97d9a429f5d8bf328986615a0cf589')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
  const delta=JSON.parse(fs.readFileSync(file('worker-delta.json'),'utf8'));
  if(digest(cleanSource(base))!==delta.baselineSha256)throw Error('Cloudflare baseline is not the source reviewed for this overlay.');
  const config=await snapshot();
@@ -173,7 +173,7 @@ async function main(){
  const still=await deployed();
  if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Worker state drifted before activation; staged version left inactive.');
  console.log(JSON.stringify({stage:'verified before traffic change',rollbackVersion:expected,stagedVersion:candidateId}));
- const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved public share previews and registration experience '+commit.slice(0,12)}});
+ const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved friendly store application intake '+commit.slice(0,12)}});
  let verified=false;
  for(let i=0;i<5;i++){
   const after=await deployed();
