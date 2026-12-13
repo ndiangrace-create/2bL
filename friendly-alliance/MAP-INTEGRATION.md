@@ -64,3 +64,6 @@ npm run test:map
 
 ### 手機公開招募表單候選
 將 `site/apply.html`、`apply.css`、`apply.js` 與地圖放同一路徑 /alliance/；兩處都讀含租戶的 apply-config，非就緒不在地圖顯示入口。表單不要求會員登入，店家自有寄賣表單可選填。意外失去送達回應時保留同頁資料；未改內容用同一 UUID 重送，不寫進瀏覽器儲存。正式上線須一併檢查防濫用設定、申請告知內容及真正的行動裝置驗證；不能只上傳前端或只把開關打開。客戶端參考 [Turnstile 元件載入](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/)。
+
+### 原後台入口候選
+`build-admin-host.mjs` 只接受已比對公開線上與 GitHub 的原版 admin.html（b73251db…），輸出隔離候選，不覆蓋主站。沿用現有登入與系統設定中「友善店家聯盟」入口，以同頁對話窗顯示既有 admin 模組，無新登入、無新角色或放寬授權。只有租戶 `tuibile` 全場域的 `organizer_owner` 可見；伺服器每次查最新授權並在拒絕後清除畫面。正式須將 admin 模組及 Excel Worker 一起放在 /alliance/admin/，且在部署前核對正式帳號角色、staff ID 型態與正式資料權限，再重跑一次。不要把開發版頁面當成已開放。
