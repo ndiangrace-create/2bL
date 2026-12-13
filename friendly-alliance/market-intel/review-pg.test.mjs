@@ -37,15 +37,31 @@ test('persistent review, privacy, approval/pause/reapproval, expiry and public f
  for(const k of ['evidence','issues','reviewed_by','record','public_snapshot','submitted_by'])a.equal(Object.hasOwn(rows[0],k),false);
  a.deepEqual((await pub({after:eventId})).rows,[]);
  a.deepEqual((await pub({to:day})).rows,[]);
+ const correction={organizer:'更新主辦',fee:'500',categories:['手作','插畫'],application_url:'https://example.org/updated',deadline:offset(3)};
+ a.equal((await review(1,'correct',correction)).status,409); // active cannot silently edit
  a.equal((await review(1,'pause')).reviewStatus,'paused');a.deepEqual((await pub()).rows,[]);
- a.equal((await review(2,'approve',change)).reviewStatus,'active');
+ a.equal((await review(2,'correct',correction,null)).status,403);
+ a.equal((await review(1,'correct',correction)).status,409);
+ for(const invalid of [{name:'identity'},{evidence:'replace'},{application_url:'javascript:alert(1)'},{application_url:'https://user:pass@example.org/'},{deadline:'2027-02-30'},{deadline:offset(6)},{categories:[1]},{organizer:'  '},{fee:123},{}])a.equal((await review(2,'correct',invalid)).status,400);
+ a.equal((await review(2,'correct',correction)).reviewStatus,'pending');
+ a.deepEqual((await pub()).rows,[]);
+ const corrected=(await list()).rows[0];
+ a.equal(corrected.revision,3);a.equal(corrected.record.evidence,e.evidence);a.equal(corrected.record.source_url,source);a.equal(corrected.record.application_url,correction.application_url);a.equal(corrected.public_snapshot,null);
+ a.equal((await review(3,'correct',correction)).status,409);
+ a.equal((await review(3,'approve',change)).status,422);
+ a.equal((await review(3,'approve',{...change,application_verified_url:correction.application_url})).reviewStatus,'active');
+ const changed=(await pub()).rows[0];a.equal(changed.application_url,correction.application_url);a.equal(changed.fee,'500');a.equal(changed.organizer,correction.organizer);a.deepEqual(changed.categories,correction.categories);
+ const audit=(await db.query("select prior_record,corrected_record from friendly_alliance.market_review_log where revision=3")).rows[0];
+ a.equal(audit.prior_record.application_url,e.application_url);a.equal(audit.corrected_record.application_url,correction.application_url);
+ const repeat=await stageMarketBatch({env:{},body:{...auth,source_kind:'ai_summary',thread_month:future.slice(0,7),thread_url:source,source_text:e.evidence,events:[e]},loadFreshAdminAuthorization:async()=>owner,dbRpc});
+ a.equal(repeat.rows[0].outcome,'duplicate');a.equal(repeat.rows[0].id,eventId);a.equal((await pub()).rows[0].application_url,correction.application_url);
  // Simulate the passage of the deadline and end date in the isolated database.
  await db.query("update friendly_alliance.market_event_inbox set public_snapshot=jsonb_set(public_snapshot,'{deadline}',to_jsonb($1::text)) where id=$2",[offset(-1),eventId]);
  a.equal((await pub()).rows[0].recruitment_status,'closed');
  a.deepEqual((await pub({recruiting:true})).rows,[]);
  await db.query('update friendly_alliance.market_event_inbox set public_start=$1,public_end=$2 where id=$3',[offset(-2),offset(-1),eventId]);
  a.deepEqual((await pub({from:offset(-2)})).rows,[]);
- a.equal((await db.query('select count(*)::int n from friendly_alliance.market_review_log')).rows[0].n,3);
+ a.equal((await db.query('select count(*)::int n from friendly_alliance.market_review_log')).rows[0].n,4);
  for(const name of ['anon','authenticated'])await role(name,async()=>{
   await a.rejects(db.query("select public.friendly_market_public($1,$2,false,null,50)",[day,end]),/permission denied/);
   await a.rejects(db.query("select public.friendly_market_inbox('tuibile','pending',null,50)"),/permission denied/);
