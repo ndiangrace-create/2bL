@@ -69,3 +69,38 @@ test('retry without any previous attempt is allowed; incomplete evidence fails c
   const f=fixture(settings);assert.equal((await f.retry()).ok,false);assert.equal(f.writes.length+f.deletes.length+f.requests.length,0);
  }
 });
+
+function cronFixture({destinations={threadsId:'thread-A'},platforms=['threads'],connection={},profileId='thread-A',profileFails=false}={}){
+ const sends=[],writes=[],profileCalls=[],tokenCalls=[];
+ const conn={id:'META',status:'connected',threads_status:'connected',selected_threads_id:'thread-A',encrypted_threads_token:'encrypted',selected_page_id:'wrong-fb',selected_instagram_id:'wrong-ig',available_accounts:[{pageId:'fb-A',encryptedPageToken:'fb-token',instagramAccounts:[{id:'ig-A'}]}],...connection};
+ const due={...post,tenant_id:'tuibile',campaign_id:'CAM',platforms,destinations};
+ const ctx=vm.createContext({
+  SOCIAL_TENANT_ID:'tuibile',encodeURIComponent,console,
+  socialStringArray:(v,allowed)=>v.filter(x=>allowed.includes(x)),safeJson:(v,f)=>v??f,nowIso:()=> '2026-12-14T00:00:00Z',
+  dbRpc:async()=>[due],dbGet:async(_,table)=>table==='social_meta_connections'?[conn]:[],
+  dbUpdate:async(_,table,filter,data)=>{writes.push({table,filter,data});},
+  socialDecryptToken:async(_,token)=>token,
+  socialThreadsAccessToken:async()=>{tokenCalls.push(true);return 'threads-token';},
+  socialThreadsProfile:async(token)=>{profileCalls.push(token);if(profileFails)throw Error('SECRET');return {id:profileId};},
+  socialPublishPlatform:async(_,p,c,platform,token)=>{sends.push({platform,token,target:platform==='threads'?c.selected_threads_id:platform==='facebook'?c.selected_page_id:c.selected_instagram_id});return {ok:true,remoteId:'remote'};}
+ });
+ vm.runInContext(segment('async function cronSocialPublish(','async function routeGet('),ctx);
+ return {sends,writes,profileCalls,tokenCalls,run:()=>ctx.cronSocialPublish({})};
+}
+test('native cron requires the scheduled Threads identity, including live token owner',async()=>{
+ for(const opts of [{destinations:{}},{destinations:{threadsId:'thread-B'}},{connection:{threads_status:'disconnected'}},{profileId:'thread-B'},{profileId:null},{profileFails:true}]){
+  const f=cronFixture(opts);await f.run();
+  assert.equal(f.sends.length,0);assert.equal(f.writes[0].data.status,'failed');
+  assert.doesNotMatch(JSON.stringify(f.writes),/SECRET|threads-token/);
+  if(opts.destinations||opts.connection)assert.equal(f.tokenCalls.length,0);
+ }
+ const f=cronFixture();await f.run();assert.equal(f.sends.length,1);assert.equal(f.sends[0].target,'thread-A');assert.equal(f.profileCalls.length,1);assert.equal(f.writes[0].data.status,'published');
+});
+test('native cron rejects disconnected, missing or ambiguous Meta destinations without fallback',async()=>{
+ for(const opts of [{destinations:{}},{destinations:{facebookPageId:'wrong-fb',instagramId:'wrong-ig'}},{connection:{status:'disconnected'}},{connection:{available_accounts:[{pageId:'fb-A',instagramAccounts:[{id:'ig-A'}]},{pageId:'fb-A',instagramAccounts:[{id:'ig-A'}]}]}}]){
+  const f=cronFixture({platforms:['facebook','instagram'],destinations:{facebookPageId:'fb-A',instagramId:'ig-A'},...opts});await f.run();
+  assert.equal(f.sends.length,0);assert.equal(f.writes[0].data.status,'failed');
+ }
+ const f=cronFixture({platforms:['facebook','instagram'],destinations:{facebookPageId:'fb-A',instagramId:'ig-A'}});await f.run();
+ assert.equal(f.sends.length,2);assert.equal(f.sends[0].target,'fb-A');assert.equal(f.sends[1].target,'ig-A');
+});

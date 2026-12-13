@@ -9755,16 +9755,26 @@ async function cronSocialPublish(env){
   if(!Array.isArray(due)||!due.length)return;
   const conns=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&select=*`),conn=conns[0]||null;
   for(const post of due){
-    const wanted=socialStringArray(post.platforms,['facebook','instagram','threads']),results={},tokens={},destinations=safeJson(post.destinations,{}),accounts=safeJson(conn&&conn.available_accounts,[]),targetConn={...conn};
-    const fbPage=accounts.find(x=>x.pageId===String(destinations.facebookPageId||''));
-    const igPage=accounts.find(x=>(x.instagramAccounts||[]).some(y=>y.id===String(destinations.instagramId||'')));
-    if(fbPage){targetConn.selected_page_id=fbPage.pageId;targetConn.selected_page_name=fbPage.pageName;try{tokens.facebook=await socialDecryptToken(env,fbPage.encryptedPageToken);}catch{tokens.facebook='';}}
-    if(igPage){targetConn.selected_instagram_id=String(destinations.instagramId||'');try{tokens.instagram=await socialDecryptToken(env,igPage.encryptedPageToken);}catch{tokens.instagram='';}}
-    if(wanted.includes('threads')&&conn&&conn.threads_status==='connected'&&conn.encrypted_threads_token){try{tokens.threads=await socialThreadsAccessToken(env,conn);}catch{tokens.threads='';}}
+    const wanted=socialStringArray(post.platforms,['facebook','instagram','threads']),results={},tokens={},destinations=safeJson(post.destinations,{})||{},rawAccounts=safeJson(conn&&conn.available_accounts,[]),accounts=conn?.status==='connected'&&Array.isArray(rawAccounts)?rawAccounts:[],targetConn={...conn,selected_page_id:null,selected_instagram_id:null,selected_threads_id:null};
+    // Never substitute a currently selected account for the scheduled destination.
+    const fbId=String(destinations.facebookPageId||''),igId=String(destinations.instagramId||''),threadsId=String(destinations.threadsId||'');
+    const fbMatches=fbId?accounts.filter(x=>x&&String(x.pageId||'')===fbId):[];
+    const igMatches=igId?accounts.filter(x=>x&&Array.isArray(x.instagramAccounts)&&x.instagramAccounts.some(y=>y&&String(y.id||'')===igId)):[];
+    const fbPage=fbMatches.length===1?fbMatches[0]:null,igPage=igMatches.length===1?igMatches[0]:null;
+    if(wanted.includes('facebook')&&fbPage){targetConn.selected_page_id=fbId;targetConn.selected_page_name=fbPage.pageName;try{tokens.facebook=await socialDecryptToken(env,fbPage.encryptedPageToken);}catch{tokens.facebook='';}}
+    if(wanted.includes('instagram')&&igPage){targetConn.selected_instagram_id=igId;try{tokens.instagram=await socialDecryptToken(env,igPage.encryptedPageToken);}catch{tokens.instagram='';}}
+    // Threads uses /me for publishing; verify the actual token owner, not just the DB selection.
+    if(wanted.includes('threads')&&threadsId&&conn?.threads_status==='connected'&&String(conn.selected_threads_id||'')===threadsId&&conn.encrypted_threads_token){
+      try{
+        const token=await socialThreadsAccessToken(env,conn);
+        const profile=token?await socialThreadsProfile(token):null;
+        if(String(profile?.id||'')===threadsId){tokens.threads=token;targetConn.selected_threads_id=threadsId;}
+      }catch{/* Missing, expired or unverifiable account: do not publish. */}
+    }
     for(const platform of wanted){
       if((platform==='facebook'||platform==='instagram')&&!tokens[platform]){results[platform]={ok:false,error:'此篇選擇的 Facebook／Instagram 帳號授權資料無法使用'};continue;}
       if(platform==='instagram'&&!targetConn.selected_instagram_id){results[platform]={ok:false,error:'這篇尚未選擇 Instagram 專業帳號'};continue;}
-      if(platform==='threads'&&(!tokens.threads||!conn?.selected_threads_id)){results[platform]={ok:false,error:'Threads 尚未連接或授權已失效'};continue;}
+      if(platform==='threads'&&(!tokens.threads||!targetConn.selected_threads_id)){results[platform]={ok:false,error:'Threads 排程帳號與目前授權不符或無法驗證，未發布'};continue;}
       results[platform]=await socialPublishPlatform(env,post,targetConn,platform,platform==='threads'?tokens.threads:tokens[platform]);
     }
     const allOk=wanted.length>0&&wanted.every(x=>results[x]&&results[x].ok),error=wanted.filter(x=>!results[x]||!results[x].ok).map(x=>`${x}：${results[x]&&results[x].error||'失敗'}`).join('；'),mentionStatus=safeJson(post.mention_status,{});
