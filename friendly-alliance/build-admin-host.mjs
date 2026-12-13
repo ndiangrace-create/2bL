@@ -11,9 +11,11 @@ export function buildAdminHost(source){
   const extension=`let friendlyOwnerDialog=null, friendlyOwnerOpening=false;
 function getFriendlyOwnerSession(){
   const scope=AdminState.authorization;
+  const owner=scope?.role==='organizer_owner'&&scope.scopeType==='all';
+  const platform=scope?.role==='platform_super_admin'&&scope.scopeType==='platform'&&scope.capabilities?.canPlatform===true;
   const valid=location.origin==='https://2b-love.com' && activeTenant()==='tuibile' &&
-    scope?.role==='organizer_owner' && scope.scopeType==='all' && scope.allowedSessionIds===null &&
-    AdminState.role==='organizer_owner' && !!AdminState.email && AdminState.token.split('.').length===3;
+    (owner||platform) && scope.allowedSessionIds===null && AdminState.role===scope.role &&
+    !!AdminState.email && AdminState.token.split('.').length===3;
   return valid?{tenantId:'tuibile',email:AdminState.email,token:AdminState.token}:null;
 }
 function installFriendlyAllianceTile(){
@@ -40,7 +42,7 @@ function installFriendlyAllianceTile(){
   const logout='function showAdminLogin(msg){';
   const withHook=once(source,hook,extension+hook+'\n  installFriendlyAllianceTile();');
   const withLogout=once(withHook,logout,logout+'\n  if(friendlyOwnerDialog)friendlyOwnerDialog.close();');
-  return once(withLogout,"const ADMIN_BUILD = '20260905-session-date-range-14';","const ADMIN_BUILD = '20261213-friendly-alliance-owner-candidate-1';");
+  return once(withLogout,"const ADMIN_BUILD = '20260905-session-date-range-14';","const ADMIN_BUILD = '20261213-friendly-alliance-owner-candidate-2';");
 }
 if(process.argv[1]&&new URL(import.meta.url).pathname===process.argv[1]){
   const [,,input,output]=process.argv;

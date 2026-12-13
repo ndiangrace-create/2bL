@@ -26,13 +26,18 @@ test('reviewed 2BL Worker verifies current owner before accessing alliance admin
  const owner={id:randomUUID(),email:'owner@example.invalid',role:'organizer_owner',normalized_role:'organizer_owner',scope_type:'all',is_active:true};
  const token=await issueAdminToken(owner,'tuibile',env);
  let fresh={...owner};
+ const platform={id:randomUUID(),email:owner.email,role:'platform_super_admin',normalized_role:'platform_super_admin',is_active:true};
+ const platformToken=await issueAdminToken(platform,'platform',env);
+ let platformEnabled=true;
  const called=[];
  const rpc={friendly_store_admin_read:6,friendly_add_store_rows:4,friendly_review_store:6,friendly_map_page:7};
  const oldFetch=globalThis.fetch;
  globalThis.fetch=async(input,options={})=>{
    const u=new URL(String(input));a.equal(u.origin,'https://db.example.invalid');
    called.push(u.pathname);
+   if(u.pathname==='/rest/v1/platform_staff')return Response.json(platformEnabled?[platform]:[]);
    if(u.pathname==='/rest/v1/staff'){
+     if(!u.searchParams.has('tenant_id'))return Response.json([]);
      a.equal(u.searchParams.get('tenant_id'),'eq.tuibile');
      return Response.json(fresh?[fresh]:[]);
    }
@@ -74,6 +79,12 @@ test('reviewed 2BL Worker verifies current owner before accessing alliance admin
  a.equal(called.filter(x=>x.endsWith('/friendly_review_store')).length,before);
  fresh={...owner,scope_type:'event'};
  a.equal((await ask('readFriendlyStoreAdmin')).status,403);
+ const platformQueue=await ask('readFriendlyStoreAdmin',{storeStatus:'active'},{token:platformToken});
+ a.equal(platformQueue.status,200);
+ a.equal((await platformQueue.json()).rows.length,1);
+ a.equal((await ask('readFriendlyStoreAdmin',{},{token:platformToken,query:'?tenant=other'})).status,404);
+ platformEnabled=false;
+ a.equal((await ask('readFriendlyStoreAdmin',{},{token:platformToken})).status,403);
  const legacy=await worker.fetch(new Request('https://2b-love.com/s/session/SES_example'),env,{waitUntil:()=>{}});
  a.equal(legacy.status,302);a.equal(legacy.headers.get('Location'),'https://2b-love.com/?page=session&ses=SES_example');
 });

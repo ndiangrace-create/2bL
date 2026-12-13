@@ -24,14 +24,14 @@ test('real 2BL Settings entry opens scoped management in-place with normal sign-
   }
  },{email,token});
  const calls=[];
- let restricted=false,pageRole='organizer_owner';
+ let restricted=false,pageRole='platform_super_admin';
  await page.route('**/*',async route=>{
    const req=route.request(),u=new URL(req.url());
    if(u.origin==='https://2b-love.com'){
      if(u.pathname==='/admin.html')return route.fulfill({body:app,contentType:'text/html'});
-     if(u.pathname==='/s/api/admin/me')return route.fulfill({json:{email,tenant_id:'tuibile',display_name:'測試帳號',
-       role:pageRole,normalized_role:pageRole,authorization:{role:pageRole,scopeType:pageRole==='organizer_owner'?'all':'event',
-        allowedSessionIds:pageRole==='organizer_owner'?null:['TEST'],capabilities:{canManageTenantSettings:pageRole==='organizer_owner'}}}});
+     if(u.pathname==='/s/api/admin/me')return route.fulfill({json:{email,tenant_id:pageRole==='platform_super_admin'?'platform':'tuibile',display_name:'測試帳號',
+       role:pageRole,normalized_role:pageRole,authorization:{role:pageRole,scopeType:pageRole==='platform_super_admin'?'platform':pageRole==='organizer_owner'?'all':'event',
+        allowedSessionIds:pageRole==='organizer_admin'?['TEST']:null,capabilities:{canManageTenantSettings:pageRole!=='organizer_admin',canPlatform:pageRole==='platform_super_admin'}}}});
      if(u.pathname==='/s/api')return route.fulfill({json:{data:[]}});
      if(u.pathname.startsWith('/alliance/admin/')){
        const f=u.pathname.slice('/alliance/admin/'.length);

@@ -11,7 +11,11 @@ export async function authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthor
   let auth;
   try {auth=await loadFreshAdminAuthorization(env,body.email,body.token,tenant);}
   catch {return {ok:false,status:503,error:'暫時無法核對管理權限'};}
-  if(auth?.tenantId!==tenant || auth.role!=='organizer_owner' || auth.scopeType!=='all' ||
+  const tenantOwner=auth?.role==='organizer_owner'&&auth.scopeType==='all';
+  // Existing platform owners already administer this tenant in 2BL. Reuse the
+  // freshly verified platform permission; this endpoint is still fixed to tuibile.
+  const platformOwner=auth?.role==='platform_super_admin'&&auth.scopeType==='platform'&&auth.capabilities?.canPlatform===true;
+  if(auth?.tenantId!==tenant || !(tenantOwner||platformOwner) ||
     auth.allowedSessionIds!==null || typeof auth.staffId!=='string' || !uuid.test(auth.staffId))
     return {ok:false,status:403,error:'沒有店家管理權限'};
   return {ok:true,staffId:auth.staffId};

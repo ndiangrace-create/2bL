@@ -25,7 +25,7 @@ npm run test:map
 `node --test store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：23 項通過。合成資料驗證重送、拒絕未授權呼叫、異動失敗整筆回滾、核准前不上地圖、公開仍不露私人欄位／未核對連結。本次測試中的狀態變更是合成資料直接操作，不是總管畫面驗收。下一步：串 Owner 管理後台與手動新增／匯入，再接招募 UI；正式 SQL、部署及回歸仍待另行確認。
 
 ## 管理審核 → 地圖（隔離候選）
-在收件 SQL 後加裝 `store-review.candidate.sql`。`store-review-api.mjs` 接既有 Worker 的即時授權結果，只允許該租戶全域 `organizer_owner`；預設拒絕其他角色，正式接線前須確認既有 staff ID 型別，勿轉用 email 或前端自填身分。店家審核與活動場次權限分離。版本不符會要求重新讀取；店家公開須有同意與定位。外部網址核對是獨立操作，只能核對當下同一個連結。狀態、版本與內部審核紀錄在同一交易保存，不自動寄信或貼社團。
+在收件 SQL 後加裝 `store-review.candidate.sql`。`store-review-api.mjs` 接既有 Worker 的即時授權結果，只允許該租戶全域 `organizer_owner` 或既有已驗證的平台總管；預設拒絕其他角色，正式接線前須確認既有 staff ID 型別，勿轉用 email 或前端自填身分。店家審核與活動場次權限分離。版本不符會要求重新讀取；店家公開須有同意與定位。外部網址核對是獨立操作，只能核對當下同一個連結。狀態、版本與內部審核紀錄在同一交易保存，不自動寄信或貼社團。
 
 執行 `node --test store-review-pg.test.mjs store-intake-pg.test.mjs public-map-pg.test.mjs public-map-api.test.mjs public-map.test.mjs`：27 項通過。以合成總管身分和本機資料庫測過：待審 → 洽談 → 核准地圖顯示 → 暫停隱藏 → 恢復顯示、舊版儲存衝突、跨租戶及其他角色拒絕、未核對表單不出現在地圖。這不是正式登入或 UI 驗收。下一步接後台待審列表、手動新增和名單匯入；正式環境不變。
 
@@ -66,9 +66,12 @@ npm run test:map
 將 `site/apply.html`、`apply.css`、`apply.js` 與地圖放同一路徑 /alliance/；兩處都讀含租戶的 apply-config，非就緒不在地圖顯示入口。表單不要求會員登入，店家自有寄賣表單可選填。意外失去送達回應時保留同頁資料；未改內容用同一 UUID 重送，不寫進瀏覽器儲存。正式上線須一併檢查防濫用設定、申請告知內容及真正的行動裝置驗證；不能只上傳前端或只把開關打開。客戶端參考 [Turnstile 元件載入](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/)。
 
 ### 原後台入口候選
-`build-admin-host.mjs` 只接受已比對公開線上與 GitHub 的原版 admin.html（b73251db…），輸出隔離候選，不覆蓋主站。沿用現有登入與系統設定中「友善店家聯盟」入口，以同頁對話窗顯示既有 admin 模組，無新登入、無新角色或放寬授權。只有租戶 `tuibile` 全場域的 `organizer_owner` 可見；伺服器每次查最新授權並在拒絕後清除畫面。正式須將 admin 模組及 Excel Worker 一起放在 /alliance/admin/，且在部署前核對正式帳號角色、staff ID 型態與正式資料權限，再重跑一次。不要把開發版頁面當成已開放。
+`build-admin-host.mjs` 只接受已比對公開線上與 GitHub 的原版 admin.html（b73251db…），輸出隔離候選，不覆蓋主站。沿用現有登入與系統設定中「友善店家聯盟」入口，以同頁對話窗顯示既有 admin 模組，無新登入、無新角色或放寬授權。只有租戶 `tuibile` 的全場域 `organizer_owner` 或既有平台總管可見；伺服器每次查最新授權並在拒絕後清除畫面。正式須將 admin 模組及 Excel Worker 一起放在 /alliance/admin/，且在部署前核對正式帳號角色、staff ID 型態與正式資料權限，再重跑一次。不要把開發版頁面當成已開放。
 
 ### 公開照片讀取候選（先不上傳）
 `public-photo.candidate.sql` 僅開放服務角色讀取單張已獲授權照片的受限索引；資料表及檔案桶保持私密。`build-photo-worker.mjs` 只在 `FRIENDLY_PHOTOS_ENABLED=true` 時投影照片，公開網址只含照片 UUID，不是 Storage 位置、來源檔名、金鑰或簽名下載連結。核對整個店家公開、啟用、有定位和單張同意，且固定鍵為 `tuibile/<store_uuid>/<photo_uuid>.webp`；下載有大小限制、拒絕非 WebP，取回後重查授權。撤回或暫停後，舊網址的新請求不會拿到照片；已下載的副本不可能遠端收回。不混用舊匯入或外部圖址。
  
 接續須先完成私密專用桶設定、不可覆寫的重新編碼上傳、管理員同意紀錄及欄位、實地驗收後再開功能。已驗證真實隔離 DB 與 Worker；Storage 讀取是合成供應商，尚未確認正式權限。[Supabase 私密儲存讀取說明](https://supabase.com/docs/guides/storage/serving/downloads)
+
+### 沿用平台管理員現有權限
+正式後台已用於一般場次管理的「超級管理員」是 `platform_super_admin`，不是 tenant `organizer_owner`。候選入口尊重兩種原本存在的權限：全範圍公司總管、或既有 2BL 即時核對為平台超級管理員（須具 `canPlatform`），且限 `tuibile`；不新增帳號、不修改員工角色。兩者皆須通過相同服務端簽章及 UUID 查核，取消原平台資格即不能讀寫。本輪只用合成資料測試，未開放正式入口。
