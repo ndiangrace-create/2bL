@@ -1,0 +1,109 @@
+"""Real PostgreSQL multi-connection test; only the disposable CI service is used."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import os
+import re
+import subprocess
+import time
+
+ROOT = Path(__file__).resolve().parent
+container = os.environ["QUOTA_TEST_CONTAINER"]
+assert re.fullmatch(r"[0-9a-f]{12,64}", container), "Docker service ID required"
+base = ["docker", "exec", "-i", "-e", "PGAPPNAME=quota-race", container,
+        "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres",
+        "-d", "quota_isolated"]
+
+def sql(statement):
+    p = subprocess.run(base, input=statement, text=True, capture_output=True, timeout=60)
+    if p.returncode:
+        raise RuntimeError(p.stderr)
+    return p.stdout.strip()
+
+def scalar(statement):
+    return sql(statement).splitlines()[-1]
+
+sql("""
+create role anon; create role authenticated; create role service_role;
+create table public.tenants(id text primary key);
+insert into public.tenants values ('tuibile');
+create table public.audit_logs(id text primary key,tenant_id text,actor_email text,actor_role text,
+ action text,target_table text,target_id text,before_json jsonb,after_json jsonb,meta_json jsonb,created_at timestamptz);
+create schema storage;
+create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);
+""")
+for name in ("ai_social_scheduler.sql", "20260819210736_add_threads_social_scheduler.sql",
+             "20260820183000_social_scheduler_destinations_references.sql"):
+    sql((ROOT.parent / "reviewed-main" / "supabase" / name).read_text())
+sql((ROOT / "social-daily-quota.candidate.sql").read_text())
+sql("""
+insert into public.social_campaigns(id,tenant_id,source_type,title,requested_mode,created_by)
+values ('legacy','tuibile','manual','legacy','5','owner'),('alliance','tuibile','manual','alliance','5','owner');
+insert into public.social_posts(id,tenant_id,campaign_id,sequence_no,angle,facebook_text,instagram_text,image_prompt,status,platforms)
+select 'p'||n,'tuibile',case when n%2=0 then 'legacy' else 'alliance' end,n,'a','','','a','publishing',
+ case when n<=8 then '["facebook"]'::jsonb else '["instagram"]'::jsonb end
+from generate_series(1,10) n;
+insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status)
+select 'a'||id,'tuibile',id,platforms->>0,'a'||id,'processing' from public.social_posts;
+""")
+
+def reserve_sql(n, platform):
+    assert isinstance(n, int) and platform in ("facebook", "instagram")
+    return f"select public.reserve_social_daily_slot('tuibile','{platform}','ap{n}',1,'p{n}');"
+
+def reserve(n, platform):
+    return scalar("set role service_role; " + reserve_sql(n, platform))
+
+def race(ids, platform):
+    # Observe actual lock contention before releasing a separate holder.
+    holder = subprocess.Popen(base, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, bufsize=1)
+    try:
+        holder.stdin.write("begin; select pg_advisory_xact_lock(hashtextextended("
+                           f"'2bl-social-daily:tuibile:{platform}',0)); select 'locked';\n")
+        holder.stdin.flush()
+        while True:
+            line = holder.stdout.readline()
+            if line == "":
+                raise RuntimeError("lock holder exited: " + holder.stderr.read())
+            if line.strip() == "locked":
+                break
+        with ThreadPoolExecutor(max_workers=len(ids)) as pool:
+            futures = [pool.submit(reserve, n, platform) for n in ids]
+            try:
+                deadline = time.monotonic() + 25
+                while True:
+                    waiting = int(scalar("select count(*) from pg_stat_activity "
+                                         "where application_name='quota-race' and wait_event_type='Lock' "
+                                         "and wait_event='advisory';"))
+                    if waiting == len(ids):
+                        break
+                    if time.monotonic() >= deadline:
+                        raise AssertionError(f"only {waiting}/{len(ids)} sessions waited on lock")
+                    time.sleep(.2)
+            finally:
+                holder.stdin.write("commit;\n\\q\n")
+                holder.stdin.flush()
+            return [f.result(timeout=60) for f in futures]
+    finally:
+        if holder.poll() is None:
+            holder.stdin.close()
+            try:
+                holder.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                holder.kill()
+                holder.wait()
+
+assert scalar("begin; set role service_role; " + reserve_sql(1, "facebook") + " rollback;") == "t"
+assert scalar("select count(*) from friendly_alliance.social_daily_reservations;") == "0"
+day = scalar("select (clock_timestamp() at time zone 'Asia/Taipei')::date;")
+results = race(list(range(1,9)), "facebook")
+assert results.count("t") == 2 and results.count("f") == 6, results
+assert scalar("select count(*) from friendly_alliance.social_daily_reservations where platform='facebook';") == "2"
+dupes = race([9]*6, "instagram")
+assert dupes.count("t") == 1 and dupes.count("f") == 5, dupes
+assert reserve(10, "instagram") == "t"
+assert reserve(9, "instagram") == "f"
+assert scalar("select (clock_timestamp() at time zone 'Asia/Taipei')::date;") == day, "test crossed midnight"
+assert scalar("select count(*) from friendly_alliance.social_daily_reservations where local_day = "
+              "(clock_timestamp() at time zone 'Asia/Taipei')::date;") == "4"
+print("PASS: real PostgreSQL simultaneous 8-way shared quota, 6-way replay, rollback and platform isolation")
