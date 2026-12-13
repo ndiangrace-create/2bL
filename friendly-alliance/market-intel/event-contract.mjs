@@ -21,7 +21,7 @@ function link(s){if(typeof s!=='string'||s.length>2048||/[\u0000-\u0020\u007f]/.
 function thread(s){const v=link(s);if(!v)return null;const u=new URL(v);return ['facebook.com','www.facebook.com','m.facebook.com'].includes(u.hostname)&&!u.port&&/^\/groups\/[^/]+\/(?:posts|permalink)\/[^/]+\/?$/.test(u.pathname)?u.href:null;}
 const identity=v=>v.normalize('NFKC').toLowerCase().replaceAll('臺','台').replace(/[\s\p{P}]+/gu,'');
 export const eventKey=r=>JSON.stringify([identity(r.name),r.start_date,r.end_date,identity(r.city),identity(r.address)]);
-const cities='台北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 台中市 彰化縣 南投縣 嘉義市 嘉義縣 台南市 高雄市 屏東縣 宜蘭縣 花蓮縣 台東縣 澎湖縣 金門縣 連江縣'.split(' ');
+const cities='台北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 台中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 台南市 高雄市 屏東縣 宜蘭縣 花蓮縣 台東縣 澎湖縣 金門縣 連江縣'.split(' ');
 export function previewBatch(input,existingKeys=[]){
   if(!input||!Array.isArray(input.events)||!input.events.length||input.events.length>100||typeof input.source_text!=='string'||input.source_text.length>200000||!input.source_text.trim()||!['original','ai_summary'].includes(input.source_kind)||typeof input.thread_month!=='string'||!dateOnly(input.thread_month+'-01')||!thread(input.thread_url))throw Error('invalid batch');
   const seen=new Set(existingKeys),rows=[];
