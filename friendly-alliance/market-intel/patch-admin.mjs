@@ -1,0 +1,43 @@
+import {createHash} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+// Exact reviewed production baseline; output is a separate candidate, not a deployment.
+export const reviewedAdminCommit='5109bb803e60ad150e82605769718d41162c9e08';
+export const reviewedAdminBlob='0f6ac264776d377f4222e39591afe28073384851';
+export function gitBlob(source){return createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex');}
+function once(s,a,b){if(s.split(a).length!==2)throw Error('Admin anchor mismatch');return s.replace(a,()=>b);}
+export function patchMarketAdmin(source){
+ if(gitBlob(source)!==reviewedAdminBlob)throw Error('Admin source differs from reviewed main');
+ const hook='function applyAdminAuthorizationUI(){';
+ const extension=`let marketOwnerDialog=null, marketOwnerOpening=false;
+function installMarketIntelTile(){
+ const grid=document.querySelector('#page-settings .settings-grid');
+ if(!grid)return;
+ const session=getFriendlyOwnerSession();
+ let tile=grid.querySelector('[data-market-intel]');
+ if(!session){if(tile)tile.hidden=true;if(marketOwnerDialog)marketOwnerDialog.close();return;}
+ if(tile){tile.hidden=false;return;}
+ tile=document.createElement('button');tile.type='button';tile.className='settings-tile';tile.dataset.marketIntel='true';
+ tile.innerHTML='<div class="ico" aria-hidden="true">＋</div><b>全台市集情報</b><span>Facebook 月串整理、活動審核與地圖上下架</span>';
+ tile.addEventListener('click',async()=>{
+  if(!getFriendlyOwnerSession()||marketOwnerOpening||marketOwnerDialog?.isOpen())return;
+  marketOwnerOpening=true;
+  try{
+   const mod=await import('/alliance/market-intel/admin-host.mjs?v=20261213-market');
+   if(getFriendlyOwnerSession())marketOwnerDialog=await mod.openMarketAdminDialog({getSession:getFriendlyOwnerSession});
+  }catch{toast('暫時無法開啟市集情報管理');}
+  finally{marketOwnerOpening=false;}
+ });
+ grid.append(tile);
+}
+`;
+ let next=once(source,hook,extension+hook+'\n  installMarketIntelTile();');
+ const login='function showAdminLogin(msg){';
+ next=once(next,login,login+'\n  if(marketOwnerDialog)marketOwnerDialog.close();');
+ return once(next,"const ADMIN_BUILD = '20261213-friendly-alliance-owner-candidate-2';","const ADMIN_BUILD = '20261213-market-intel-owner-candidate-1';");
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const [,,input,output]=process.argv;
+ if(!input||!output)throw Error('Provide reviewed admin.html and isolated output');
+ await writeFile(output,patchMarketAdmin(await readFile(input,'utf8')),{flag:'wx',mode:0o600});
+}
