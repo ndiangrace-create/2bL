@@ -17,9 +17,14 @@ export function mountMarketAdmin(root,{call}){
  const request=async(route,payload)=>{try{return await call(route,payload);}catch{return {ok:false,error:'連線未完成，請重試'};}};
  const section=el('section'),source=el('fieldset'),month=input('month',taipeiDay(new Date()).slice(0,7)),url=input('url'),kind=select({original:'原始串文',ai_summary:'AI 摘要（仍須核對原文）'}),raw=el('textarea'),drafts=el('div'),message=status();
  raw.rows=7;raw.placeholder='貼上本月串文的公開活動文字；請勿貼私人聯絡資料';
- source.append(el('legend','1. 月串整理'),label('串文月份',month),label('Facebook 月串原始網址',url),label('文字來源',kind),label('公開活動原文',raw));
+ const extra=el('details'),extraInputs=Array.from({length:3},()=>el('textarea'));
+ extra.append(el('summary','增加文字段落（最多四段）'),el('p','請以完整留言或活動公告為分段單位，不要截斷活動。每段最多 12 KB，合計最多 40 KB。'));
+ extraInputs.forEach((n,i)=>{n.rows=5;extra.append(label('第 '+(i+2)+' 段文字（選填）',n));});
+ const rawInputs=[raw,...extraInputs],byteLength=s=>new TextEncoder().encode(s).length;
+ source.append(el('legend','1. 月串整理'),label('串文月份',month),label('Facebook 月串原始網址',url),label('文字來源',kind),label('公開活動原文',raw),extra);
  let rows=[],busy=false,generation=0,base=null;
- const payload=()=>({thread_month:month.value,thread_url:url.value.trim(),source_kind:kind.value,source_text:raw.value});
+ const payload=()=>{const chunks=rawInputs.map(n=>n.value).filter(s=>s.trim());return {thread_month:month.value,thread_url:url.value.trim(),source_kind:kind.value,source_text:chunks.join('\n\n'),chunks};};
+ const validateSource=b=>{previewBatch({...b,events:[{}]});if(!b.chunks.length||b.chunks.length>4||b.chunks.some(s=>byteLength(s)>12000)||byteLength(b.source_text)>40000)throw Error('source limit');};
  const same=()=>base&&JSON.stringify(payload())===JSON.stringify(base);
  const preview=btn('AI 整理',()=>void runPreview()),manual=btn('人工新增一筆',()=>{if(busy)return;if(!same()){rows=[];base=payload();}rows.push({});render();}),save=btn('送入待審（不上架）',()=>void stage());
  function lock(value){busy=value;for(const n of [...source.querySelectorAll('input,select,textarea,button'),...drafts.querySelectorAll('input,textarea,button')])n.disabled=value;preview.disabled=manual.disabled=value;save.disabled=value||!rows.length;}
@@ -38,13 +43,13 @@ export function mountMarketAdmin(root,{call}){
   });
   save.disabled=busy||!rows.length;
  }
- for(const n of [month,url,kind,raw])n.addEventListener('input',()=>{generation++;rows=[];base=null;render();message.textContent='來源已變更，請重新整理；尚未儲存';});
+ for(const n of [month,url,kind,...rawInputs])n.addEventListener('input',()=>{generation++;rows=[];base=null;render();message.textContent='來源已變更，請重新整理；尚未儲存';});
  async function runPreview(){
   if(busy)return;
   const b=payload();const seq=++generation;
-  try{previewBatch({...b,events:[{}]});if(new TextEncoder().encode(b.source_text).length>12000)throw Error();}catch{message.textContent='請確認月串網址與文字；每次最多 12 KB，可分批整理';return;}
+  try{validateSource(b);}catch{message.textContent='請確認月串網址與文字；每段最多 12 KB，合計最多 40 KB';return;}
   lock(true);message.textContent='AI 整理中，尚未儲存';
-  const r=await request('preview',{thread_month:b.thread_month,thread_url:b.thread_url,source_kind:b.source_kind,chunks:[b.source_text]});
+  const r=await request('preview',{thread_month:b.thread_month,thread_url:b.thread_url,source_kind:b.source_kind,chunks:b.chunks});
   lock(false);if(seq!==generation)return;
   if(!r?.ok||!Array.isArray(r.rows)){message.textContent=r?.error||'整理失敗，可人工新增';return;}
   base=b;rows=r.rows.map(x=>({...x.record,comment_url:x.record.source_url}));render();
@@ -52,8 +57,8 @@ export function mountMarketAdmin(root,{call}){
  }
  async function stage(){
   if(busy||!same()||!rows.length)return;
-  try{const p=previewBatch({...base,events:rows});if(p.some(x=>x.issues.some(i=>blocking.has(i))))throw Error();}catch{message.textContent='請先修正所有缺漏，尚未送件';return;}
-  lock(true);const result=await request('stage',{...base,events:rows});lock(false);
+  try{validateSource(base);const p=previewBatch({...base,events:rows});if(p.some(x=>x.issues.some(i=>blocking.has(i))))throw Error();}catch{message.textContent='請先修正所有缺漏，尚未送件';return;}
+  lock(true);const {chunks,...stageBase}=base;const result=await request('stage',{...stageBase,events:rows});lock(false);
   if(!result?.ok||!Array.isArray(result.rows)||result.rows.length!==rows.length||!result.rows.every(x=>['staged','duplicate'].includes(x.outcome))){message.textContent=result?.error||'無法確認送件，可安全重送';return;}
   message.textContent='已新增 '+result.rows.filter(x=>x.outcome==='staged').length+' 筆待審；重複 '+result.rows.filter(x=>x.outcome==='duplicate').length+' 筆不覆寫。尚未上架。';
   rows=[];render();filter.value='pending';await load();
