@@ -48,6 +48,10 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   const headers={'access-control-allow-origin':'*'};
   if(url.pathname==='/friendly-shops/apply-config')return route.fulfill({json:{ready:false},headers});
   const q=Object.fromEntries(url.searchParams);requests.push(q);
+  if(url.pathname==='/market-intel/public'){
+    const data=await listPublicMarketEvents({env:{},query:{...q,limit:Number(q.limit),recruiting:q.recruiting==='true'},dbRpc:marketRpc});
+    return route.fulfill({json:data,status:data.status||200,headers});
+  }
   a.equal(q.action,'getFriendlyMap');
   const data=await readFriendlyMap({p:{...q,_tenantId:q.tenant},dbRpc:async(_,name,p)=>{
    a.equal(name,'friendly_map_page');
@@ -76,6 +80,51 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.goto('https://fixture.invalid/?shop=test-1');
  await page.getByRole('heading',{name:'光盒'}).waitFor();
  a.equal(await page.locator('#cards article').count(),1);
- a.equal(await page.locator('.filters').isVisible(),false);
+ a.equal(await page.locator('#shopFilters').isVisible(),false);
+ a.equal(await page.locator('#eventFilters').isVisible(),false);
+ a.equal(await page.locator('#mapViewLabel').isVisible(),false);
+ // Test the actual combined map, using a range independent of the current month boundary.
+ await page.goto('https://fixture.invalid/');
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.locator('#mapView').selectOption('all');
+ await page.locator('#eventRange').selectOption('custom');
+ await page.locator('#eventFrom').fill(day);
+ await page.locator('#eventTo').fill(e.end_date);
+ await page.locator('#eventGo').click();
+ const eventCard=page.locator('#eventCards article');
+ const eventHeading=eventCard.getByRole('heading',{name:e.name,exact:true});
+ await eventHeading.waitFor();
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.getByRole('heading',{name:'小島'}).waitFor();
+ a.equal(await page.locator('#shopFilters').isVisible(),true);
+ a.equal(await page.locator('#eventFilters').isVisible(),true);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),3);
+ a.equal(await page.locator('.market-event-pin').count(),1);
+ a.equal(await eventCard.getByRole('link',{name:'原主辦報名網址'}).getAttribute('href'),e.application_url);
+ a.equal(await eventCard.getByRole('link',{name:'原始公告'}).getAttribute('href'),source);
+ a.equal(await eventCard.locator('img').count(),0);
+ a.equal((await page.locator('body').innerText()).includes(e.evidence),false);
+ a.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ a.ok(requests.some(x=>x.kind==='custom'&&x.from===day&&x.to===e.end_date));
+ // A paused event disappears on refresh without affecting existing shops.
+ a.equal((await review(1,'pause')).reviewStatus,'paused');
+ await page.locator('#eventGo').click();
+ await page.getByText('此日期區間目前沒有公開市集。').waitFor();
+ a.equal(await eventCard.count(),0);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),2);
+ a.equal((await review(2,'approve',approve)).reviewStatus,'active');
+ await page.locator('#eventRecruiting').check();
+ await eventHeading.waitFor();
+ a.ok(requests.some(x=>x.kind==='custom'&&x.recruiting==='true'));
+ // Switching to event-only must hide shops and preserve the selected date range.
+ await page.locator('#mapView').selectOption('events');
+ await eventHeading.waitFor();
+ a.equal(await page.locator('#shopFilters').isVisible(),false);
+ a.equal(await page.locator('#shopResults').isVisible(),false);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),1);
+ await page.getByRole('button',{name:'只看列表',exact:true}).click();
+ a.equal(await page.locator('#map').isVisible(),false);
+ await page.getByRole('button',{name:'顯示地圖',exact:true}).click();
+ a.equal(await page.locator('#map').isVisible(),true);
  a.deepEqual(errors,[]);
 });
