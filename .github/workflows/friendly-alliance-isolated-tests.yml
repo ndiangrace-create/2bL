@@ -10,7 +10,7 @@ permissions:
 jobs:
   isolated:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     defaults:
       run:
         working-directory: friendly-alliance
@@ -22,3 +22,6 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --check site/apply.js && node --check admin/store-admin.mjs && node --check patch-venue-photo-worker.mjs
       - run: node --test venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs
+
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: node --test venue-photo-mobile.test.mjs
