@@ -1,0 +1,88 @@
+import {readFile} from 'node:fs/promises';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const origin='https://2b-love.com',thread='https://www.facebook.com/groups/example/posts/123/';
+const record={name:'<img src=x onerror=alert(1)>隔離市集',organizer:'隔離主辦',city:'台中市',address:'測試地址',start_date:'2027-01-16',end_date:'2027-01-17',deadline:'2027-01-15',application_url:'https://example.invalid/apply',source_url:thread,fee:'',categories:['手作'],evidence:'公開原文'};
+for(const width of [320,390])test('market owner UI '+width+'px: correction, stage, attest, stale and pause',async t=>{
+ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(10000);
+ const errors=[],unexpected=[];page.on('pageerror',e=>errors.push(String(e)));
+ const html=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/market/admin.css"><main class="market-admin"></main><script type="module">
+ import {mountMarketAdmin} from '/market/admin.mjs';
+ const record=${JSON.stringify(record)};let rows=[],lost=true,stale=true;
+ window.calls=[];
+ async function call(route,p){
+ window.calls.push([route,structuredClone(p)]);
+ if(route==='preview')return {ok:true,rows:[{record:{...record,address:''}}]};
+ if(route==='stage'){
+  if(lost){lost=false;return {ok:false,error:'隔離斷線'};}
+  rows=[{id:'00000000-0000-0000-0000-000000000001',record:{...record,address:p.events[0].address},review_status:'pending',revision:0,issues:[]}];
+  return {ok:true,rows:[{outcome:'staged'}]};
+ }
+ if(route==='inbox')return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};
+ if(route==='review'){
+  if(stale){stale=false;return {ok:false,status:409,error:'資料已更新，請重新讀取'};}
+  const r=rows[0];r.review_status=p.action==='approve'?'active':'paused';r.revision++;
+  return {ok:true,reviewStatus:r.review_status,revision:r.revision};
+ }
+ throw Error('unexpected route');
+ }
+ mountMarketAdmin(document.querySelector('main'),{call});
+ </script></html>`;
+ await page.route('**/*',async route=>{
+  const u=new URL(route.request().url());
+  if(u.origin===origin&&u.pathname==='/market/index.html')return route.fulfill({body:html,contentType:'text/html'});
+  if(u.origin===origin&&['/market/admin.mjs','/market/event-contract.mjs','/market/admin.css'].includes(u.pathname)){
+   const file=u.pathname.split('/').at(-1);return route.fulfill({body:await readFile(new URL(file,import.meta.url)),contentType:file.endsWith('.css')?'text/css':'text/javascript'});
+  }
+  unexpected.push(u.href);return route.abort();
+ });
+ const click=name=>page.getByRole('button',{name,exact:true}).click();
+ await page.goto(origin+'/market/index.html');
+ await page.getByLabel('串文月份').fill('2027-01');
+ await page.getByLabel('Facebook 月串原始網址').fill(thread);
+ await page.getByLabel('公開活動原文').fill(record.evidence);
+ await click('AI 整理');
+ await page.getByText('名稱／主辦／地址／縣市缺漏',{exact:true}).waitFor();
+ assert.equal(await page.locator('img').count(),0);
+ await click('送入待審（不上架）');
+ await page.getByText('請先修正所有缺漏，尚未送件').waitFor();
+ assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='stage').length),0);
+ await page.getByLabel('地址',{exact:true}).fill(record.address);
+ await click('送入待審（不上架）');
+ await page.getByText('隔離斷線').waitFor();
+ assert.equal(await page.getByLabel('地址',{exact:true}).inputValue(),record.address);
+ await click('送入待審（不上架）');
+ await page.getByText('已新增 1 筆待審；重複 0 筆不覆寫。尚未上架。').waitFor();
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ assert.equal(await page.locator('img').count(),0);
+ await click('核准上架');
+ await page.getByText('請完成三項核對及有效座標').waitFor();
+ assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='review').length),0);
+ await page.getByLabel('確認可公開此活動資訊').check();
+ await page.getByLabel('已核對原串文及報名網址').check();
+ await page.getByLabel('已核對日期、地址與地圖座標').check();
+ await page.getByLabel('緯度',{exact:true}).fill('24.1');
+ await page.getByLabel('經度',{exact:true}).fill('120.6');
+ await click('核准上架');
+ await page.getByText('資料已更新，請重新讀取').waitFor();
+ await click('重新整理');
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
+ for(const s of ['確認可公開此活動資訊','已核對原串文及報名網址','已核對日期、地址與地圖座標'])await page.getByLabel(s).check();
+ await page.getByLabel('緯度',{exact:true}).fill('24.1');
+ await page.getByLabel('經度',{exact:true}).fill('120.6');
+ await click('核准上架');
+ await page.getByText('審核已儲存，請查看最新狀態').waitFor();
+ assert.equal(await page.getByLabel('審核狀態').inputValue(),'active');
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ await page.getByLabel('確認立即下架').check();await click('暫停下架');
+ await page.getByText('審核已儲存，請查看最新狀態').waitFor();
+ assert.equal(await page.getByLabel('審核狀態').inputValue(),'paused');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ const calls=await page.evaluate(()=>window.calls);
+ const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,2);assert.deepEqual(stages[0],stages[1]);
+ const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,3);assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);
+ assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+});
