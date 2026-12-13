@@ -19,6 +19,8 @@ create table friendly_alliance.market_review_log (
  next_status text not null,
  revision integer not null,
  created_at timestamptz not null default now(),
+ prior_record jsonb,
+ corrected_record jsonb,
  unique(inbox_id,revision)
 );
 alter table friendly_alliance.market_review_log enable row level security;
@@ -31,7 +33,7 @@ declare r friendly_alliance.market_event_inbox%rowtype; rec jsonb; next_status t
  today date:=(now() at time zone 'Asia/Taipei')::date;
 begin
  if p_tenant is distinct from 'tuibile' or p_actor is null or p_id is null or p_revision is null or p_revision<0
- or p_revision>=2147483647 or p_action is null or p_action not in ('approve','pause','reject')
+ or p_revision>=2147483647 or p_action is null or p_action not in ('approve','pause','reject','correct')
  or jsonb_typeof(p_change) is distinct from 'object' then
   raise exception using errcode='22023',message='invalid market review';
  end if;
@@ -39,6 +41,35 @@ begin
  if not found then return jsonb_build_object('outcome','not_found'); end if;
  if r.revision<>p_revision then return jsonb_build_object('outcome','stale'); end if;
  rec:=r.record;
+ if p_action='correct' then
+  -- Identity fields remain immutable here so the original batch deduplication key stays valid.
+  -- A live listing must first be paused. A correction always returns to pending.
+  if r.review_status not in ('pending','paused') then return jsonb_build_object('outcome','invalid_transition'); end if;
+  if p_change='{}'::jsonb or (p_change - array['organizer','deadline','application_url','categories','fee']) <> '{}'::jsonb
+   or (p_change ? 'organizer' and (jsonb_typeof(p_change->'organizer') is distinct from 'string' or length(btrim(p_change->>'organizer')) not between 1 and 120 or p_change->>'organizer' ~ '[[:cntrl:]]'))
+   or (p_change ? 'fee' and (jsonb_typeof(p_change->'fee') is distinct from 'string' or length(p_change->>'fee')>120 or p_change->>'fee' ~ '[[:cntrl:]]'))
+   or (p_change ? 'application_url' and (jsonb_typeof(p_change->'application_url') is distinct from 'string' or length(p_change->>'application_url')>2048 or p_change->>'application_url' !~ '^https://[^[:space:]/?#@]+([/?#].*)?$' or p_change->>'application_url' ~ '[[:space:][:cntrl:]]'))
+   or (p_change ? 'categories' and jsonb_typeof(p_change->'categories') is distinct from 'array')
+   or (p_change ? 'deadline' and jsonb_typeof(p_change->'deadline') not in ('null','string'))
+   then raise exception using errcode='22023',message='invalid correction'; end if;
+  if p_change ? 'categories' then
+   if jsonb_array_length(p_change->'categories')>20 or exists(select 1 from jsonb_array_elements(p_change->'categories') as x(v) where jsonb_typeof(v)<>'string' or length(btrim(v#>>'{}')) not between 1 and 60 or v#>>'{}' ~ '[[:cntrl:]]')
+   then raise exception using errcode='22023',message='invalid categories'; end if;
+  end if;
+  if p_change ? 'deadline' and p_change->>'deadline' is not null then
+   if p_change->>'deadline' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception using errcode='22023',message='invalid deadline'; end if;
+   begin dl:=(p_change->>'deadline')::date;
+   exception when data_exception then raise exception using errcode='22023',message='invalid deadline'; end;
+   if dl<date '2000-01-01' or dl>(rec->>'end_date')::date then raise exception using errcode='22023',message='invalid deadline'; end if;
+  end if;
+  rec:=rec||p_change;
+  if rec=r.record then return jsonb_build_object('outcome','no_change'); end if;
+  update friendly_alliance.market_event_inbox set record=rec,review_status='pending',revision=r.revision+1,
+   public_snapshot=null,public_start=null,public_end=null,reviewed_at=null,reviewed_by=null where id=r.id;
+  insert into friendly_alliance.market_review_log(inbox_id,actor_id,prior_status,next_status,revision,prior_record,corrected_record)
+   values(r.id,p_actor,r.review_status,'pending',r.revision+1,r.record,rec);
+  return jsonb_build_object('outcome','saved','status','pending','revision',r.revision+1);
+ end if;
  if p_action='approve' then
   if r.review_status not in ('pending','paused') then return jsonb_build_object('outcome','invalid_transition'); end if;
   if p_change->'public_consent' is distinct from 'true'::jsonb
