@@ -1,0 +1,24 @@
+name: Friendly alliance isolated tests
+on:
+  push:
+    branches: [feature/friendly-store-alliance-2027]
+    paths:
+      - 'friendly-alliance/**'
+      - '.github/workflows/friendly-alliance-isolated-tests.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: friendly-alliance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --check site/apply.js && node --check admin/store-admin.mjs && node --check patch-venue-photo-worker.mjs
+      - run: node --test venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs
