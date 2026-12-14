@@ -9519,17 +9519,36 @@ async function hSocialScheduleCampaign(env,b) {
   const campaigns=await dbGet(env,'social_campaigns',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(campaignId)}&select=partner_ids`);if(!campaigns.length)return jsonErr('找不到這批宣傳');
   const allowedPartnerIds=socialStringArray(campaigns[0].partner_ids),partners=allowedPartnerIds.length?await dbGet(env,'social_partners',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=in.(${allowedPartnerIds.map(encodeURIComponent).join(',')})&is_active=eq.true&select=*`):[];
   const conn=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&select=status,available_accounts,threads_status,selected_threads_id,selected_threads_username`),connection=conn[0]||{},available=safeJson(connection.available_accounts,[]);
+  if(!posts.length||posts.some(p=>!p||typeof p!=='object'||Array.isArray(p)))return jsonErr('請先選擇有效的排程貼文');
+  if(!Array.isArray(conn)||conn.length>1)return jsonErr('社群帳號資料異常，請重新確認授權');
   const requestedPlatforms=new Set(posts.flatMap(p=>socialStringArray(p.platforms,['facebook','instagram','threads'])));
-  if((requestedPlatforms.has('facebook')||requestedPlatforms.has('instagram'))&&(connection.status!=='connected'||!available.length))return jsonErr('有貼文選擇 Facebook／Instagram，請先完成 Meta 授權並同步可用粉專');
+  if(posts.some(p=>!socialStringArray(p.platforms,['facebook','instagram','threads']).length))return jsonErr('每篇貼文至少須選擇一個發布平台');
+  if((requestedPlatforms.has('facebook')||requestedPlatforms.has('instagram'))&&(connection.status!=='connected'||!Array.isArray(available)||!available.length))return jsonErr('有貼文選擇 Facebook／Instagram，請先完成 Meta 授權並同步可用粉專');
   if(requestedPlatforms.has('threads')&&(connection.threads_status!=='connected'||!connection.selected_threads_id))return jsonErr('有貼文選擇 Threads，但尚未連接 Threads 帳號');
-  const normalized=posts.map(p=>{
+  // Validate the whole batch before its atomic RPC. Never clear a requested target
+  // or silently substitute a newly connected account for an explicit destination.
+  const normalized=[];
+  const accounts=Array.isArray(available)?available:[];
+  for(const p of posts){
     const fixedHashtags=socialHashtags(p.fixedHashtags),topicHashtags=socialHashtags(p.topicHashtags).filter(x=>!fixedHashtags.includes(x)),facebookPartnerIds=socialPartnerIds(p.facebookPartnerIds,allowedPartnerIds),instagramPartnerIds=socialPartnerIds(p.instagramPartnerIds,allowedPartnerIds);
-    const destinations=safeJson(p.destinations,{}),fb=available.find(x=>x.pageId===String(destinations.facebookPageId||'')),igOwner=available.find(x=>(x.instagramAccounts||[]).some(y=>y.id===String(destinations.instagramId||'')));
-    if(destinations.facebookPageId&&!fb)destinations.facebookPageId='';
-    if(destinations.instagramId&&!igOwner)destinations.instagramId='';
-    if(connection.threads_status==='connected'&&connection.selected_threads_id){destinations.threadsId=connection.selected_threads_id;destinations.threadsUsername=connection.selected_threads_username||'';}
-    return {id:socialText(p.id,120),facebookText:socialText(p.facebookText,12000),instagramText:socialText(p.instagramText,12000),threadsText:socialText(p.threadsText,500),hashtags:[...fixedHashtags,...topicHashtags].slice(0,30),fixedHashtags,topicHashtags,facebookPartnerIds,instagramPartnerIds,mentionStatus:{...socialMentionStatus(env,partners,facebookPartnerIds,instagramPartnerIds),threads:{state:'unsupported',items:[],message:'Threads 暫不自動標註合作帳號'}},scheduledAt:socialText(p.scheduledAt,80),platforms:socialStringArray(p.platforms,['facebook','instagram','threads']),destinations,imageUrl:socialText(p.imageUrl,2000),imageStoragePath:socialText(p.imageStoragePath,1000)};
-  });
+    const rawDest=safeJson(p.destinations,{});
+    if(!rawDest||typeof rawDest!=='object'||Array.isArray(rawDest))return jsonErr('發布帳號格式錯誤');
+    const destinations={...rawDest},wanted=socialStringArray(p.platforms,['facebook','instagram','threads']);
+    const fbId=String(destinations.facebookPageId||''),igId=String(destinations.instagramId||'');
+    const fb=fbId?accounts.filter(x=>x&&String(x.pageId||'')===fbId):[];
+    const ig=igId?accounts.flatMap(x=>x&&Array.isArray(x.instagramAccounts)?x.instagramAccounts.filter(y=>y&&String(y.id||'')===igId).map(()=>x):[]):[];
+    if(wanted.includes('facebook')&&(fb.length!==1||!fb[0].encryptedPageToken))return jsonErr('Facebook 發布帳號缺漏、重複或未授權，請重新選擇');
+    if(wanted.includes('instagram')&&(ig.length!==1||!ig[0].encryptedPageToken))return jsonErr('Instagram 發布帳號缺漏、重複或未授權，請重新選擇');
+    if(!wanted.includes('facebook')&&fb.length!==1)destinations.facebookPageId='';
+    if(!wanted.includes('instagram')&&ig.length!==1)destinations.instagramId='';
+    if(wanted.includes('threads')){
+      const current=String(connection.selected_threads_id||'');
+      if(destinations.threadsId&&String(destinations.threadsId)!==current)return jsonErr('Threads 發布帳號已變更，請重新確認排程');
+      // Legacy UI may omit this field; freeze the sole explicitly connected identity now.
+      destinations.threadsId=current;destinations.threadsUsername=connection.selected_threads_username||'';
+    }
+    normalized.push({id:socialText(p.id,120),facebookText:socialText(p.facebookText,12000),instagramText:socialText(p.instagramText,12000),threadsText:socialText(p.threadsText,500),hashtags:[...fixedHashtags,...topicHashtags].slice(0,30),fixedHashtags,topicHashtags,facebookPartnerIds,instagramPartnerIds,mentionStatus:{...socialMentionStatus(env,partners,facebookPartnerIds,instagramPartnerIds),threads:{state:'unsupported',items:[],message:'Threads 暫不自動標註合作帳號'}},scheduledAt:socialText(p.scheduledAt,80),platforms:wanted,destinations,imageUrl:socialText(p.imageUrl,2000),imageStoragePath:socialText(p.imageStoragePath,1000)});
+  }
   const result=await dbRpc(env,'schedule_social_campaign',{p_tenant_id:SOCIAL_TENANT_ID,p_campaign_id:campaignId,p_posts:normalized,p_actor_email:b.email});
   if(result&&result.ok){result.mentionWarnings=normalized.map((p,index)=>({sequenceNo:index+1,items:[...(p.mentionStatus.facebook.items||[]),...(p.mentionStatus.instagram.items||[])].filter(x=>x.state!=='ready')})).filter(x=>x.items.length);}
   return jsonOk(result);
@@ -9825,7 +9844,7 @@ async function cronSocialPublish(env){
     // Never substitute a currently selected account for the scheduled destination.
     const fbId=String(destinations.facebookPageId||''),igId=String(destinations.instagramId||''),threadsId=String(destinations.threadsId||'');
     const fbMatches=fbId?accounts.filter(x=>x&&String(x.pageId||'')===fbId):[];
-    const igMatches=igId?accounts.filter(x=>x&&Array.isArray(x.instagramAccounts)&&x.instagramAccounts.some(y=>y&&String(y.id||'')===igId)):[];
+    const igMatches=igId?accounts.flatMap(x=>x&&Array.isArray(x.instagramAccounts)?x.instagramAccounts.filter(y=>y&&String(y.id||'')===igId).map(()=>x):[]):[];
     const fbPage=fbMatches.length===1?fbMatches[0]:null,igPage=igMatches.length===1?igMatches[0]:null;
     if(wanted.includes('facebook')&&fbPage){targetConn.selected_page_id=fbId;targetConn.selected_page_name=fbPage.pageName;try{tokens.facebook=await socialDecryptToken(env,fbPage.encryptedPageToken);}catch{tokens.facebook='';}}
     if(wanted.includes('instagram')&&igPage){targetConn.selected_instagram_id=igId;try{tokens.instagram=await socialDecryptToken(env,igPage.encryptedPageToken);}catch{tokens.instagram='';}}
