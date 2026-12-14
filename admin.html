@@ -3666,12 +3666,15 @@ function collectSessionEquip(){
   document.querySelectorAll('.equip-line-row[data-eq-name]').forEach(row=>{
     const name=row.dataset.eqName;
     if(!name) return;
+    const specInput=row.querySelector('.eq-spec');
+    const specification=specInput?.value.trim().slice(0,80)||'';
+    const oldSpecification=specInput?.defaultValue.trim().slice(0,80)||'';
     out[name]={
       open: !!row.querySelector('.eq-open')?.checked,
       incl: Number(row.querySelector('.eq-incl')?.value||0)||0,
       price: Number(row.querySelector('.eq-price')?.value||0)||0,
       maxPerStall: Number(row.querySelector('.eq-max')?.value||0)||0,
-      ...(row.querySelector('.eq-spec')?.value.trim()?{specification:row.querySelector('.eq-spec').value.trim().slice(0,80)}:{})
+      ...(specInput&&specification!==oldSpecification?{specification:specification||null}:{})
     };
   });
   return out;
