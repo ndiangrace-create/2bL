@@ -60,3 +60,61 @@ test('shared daily quota uses actual scheduler claims, Taipei day, durable reser
  assert.equal(await reserve('p10','instagram'),true);
  assert.equal(await reserve('p11','instagram'),false);
 });
+
+test('quota cutover snapshots legacy exposure without reopening old post IDs',async t=>{
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec(`create role anon; create role authenticated; create role service_role;
+ create table public.tenants(id text primary key);
+ insert into public.tenants values ('tuibile'),('other');
+ create table public.audit_logs(id text primary key,tenant_id text,actor_email text,actor_role text,action text,target_table text,target_id text,before_json jsonb,after_json jsonb,meta_json jsonb,created_at timestamptz);
+ create schema storage;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);`);
+ const base=new URL('../reviewed-main/supabase/',import.meta.url);
+ for(const f of ['ai_social_scheduler.sql','20260819210736_add_threads_social_scheduler.sql','20260820183000_social_scheduler_destinations_references.sql'])await db.exec(await readFile(new URL(f,base),'utf8'));
+ await db.exec(`insert into public.social_campaigns(id,tenant_id,source_type,title,requested_mode,created_by) values('legacy','tuibile','manual','legacy','5','owner'),('other','other','manual','other','5','owner');`);
+ let seq=0;
+ const add=async(id,platform,status,count,remote,age,tenant='tuibile')=>{
+  await db.query("insert into public.social_posts(id,tenant_id,campaign_id,sequence_no,angle,facebook_text,instagram_text,image_prompt,status,platforms) values($1,$2,$3,$4,'a','','','a','publishing',$5)",[id,tenant,tenant==='other'?'other':'legacy',++seq,JSON.stringify([platform])]);
+  await db.query("insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status,attempt_count,remote_id,started_at,completed_at) values($1,$2,$3,$4,$1,$5,$6,$7,clock_timestamp()-($8::int*interval '1 day'),case when $5='processing' then null else clock_timestamp()-($8::int*interval '1 day') end)",['a'+id,tenant,id,platform,status,count,remote,age]);
+ };
+ await add('today','facebook','published',1,'confirmed',0);
+ await add('yesterday','facebook','published',1,'older',1);
+ await add('unknown','instagram','unknown',1,null,3);
+ await add('failed','instagram','failed',1,null,5);
+ await add('retried','threads','published',2,'last-confirmed',7);
+ await add('unrelated','facebook','unknown',1,null,0,'other');
+ await db.exec(await readFile(new URL('social-daily-quota.candidate.sql',import.meta.url),'utf8'));
+ const snapshots=(await db.query("select attempt_id,weight,confirmed_day is not null as confirmed from friendly_alliance.social_legacy_exposure order by attempt_id")).rows;
+ assert.deepEqual(snapshots,[
+  {attempt_id:'afailed',weight:1,confirmed:false},
+  {attempt_id:'aretried',weight:2,confirmed:false},
+  {attempt_id:'atoday',weight:1,confirmed:true},
+  {attempt_id:'aunknown',weight:1,confirmed:false},
+  {attempt_id:'ayesterday',weight:1,confirmed:true}
+ ]);
+ await add('f1','facebook','processing',1,null,0);
+ await add('f2','facebook','processing',1,null,0);
+ await add('i1','instagram','processing',1,null,0);
+ await add('t1','threads','processing',1,null,0);
+ const reserve=async(id,platform,attempt='a'+id)=>(await db.query('select public.reserve_social_daily_slot($1,$2,$3,1,$4) as ok',['tuibile',platform,attempt,id])).rows[0].ok;
+ await db.exec("set role service_role");
+ try{
+  await assert.rejects(db.query("select * from friendly_alliance.social_legacy_exposure"),/permission denied/);
+  assert.equal(await reserve('f1','facebook'),true);
+  assert.equal(await reserve('f2','facebook'),false);
+  assert.equal(await reserve('i1','instagram'),false);
+  assert.equal(await reserve('t1','threads'),false);
+ }finally{await db.exec("reset role");}
+ // Legacy rows are not a live counter: even deletion cannot release exposure.
+ await db.exec("delete from public.social_publish_attempts where id in ('atoday','aunknown','ayesterday')");
+ assert.equal(await reserve('f2','facebook'),false);
+ assert.equal(await reserve('i1','instagram'),false);
+ // Simulate next day for confirmed legacy and completed new reservation.
+ await db.exec("update friendly_alliance.social_legacy_exposure set confirmed_day=confirmed_day-1 where confirmed_day is not null; update friendly_alliance.social_daily_reservations set local_day=local_day-1,reserved_at=reserved_at-interval '1 day'; update public.social_publish_attempts set status='published',remote_id='new-remote',completed_at=clock_timestamp()-interval '1 day' where id='af1'");
+ // Re-creating an old attempt under a fresh ID still cannot replay the old post.
+ await db.exec("insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status) values('fresh-old','tuibile','yesterday','facebook','fresh-old','processing')");
+ assert.equal(await reserve('yesterday','facebook','fresh-old'),false);
+ assert.equal(await reserve('f2','facebook'),true);
+ assert.equal(await reserve('i1','instagram'),false);
+ assert.equal(await reserve('t1','threads'),false);
+});
