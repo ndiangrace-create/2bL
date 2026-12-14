@@ -5086,10 +5086,13 @@ function renderDynFormFull(s, isNew=false){
     html+=`</div>`;
   }
 
-  // ── ② 設備確認 ──
+  // ── ② 攤位數量與設備 ──
   if(!isCollab){
-    html+=`<div class="form-card-new card-yellow">
-      <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-yellow)">+</span>${equipDefs.length||addons.length?(isMkt?'攤位數量與設備':'報名數量與設備'):(isMkt?'攤位數量':'報名數量')}</div>`;
+    const basicEquip=String(s.basicEquip??s.basic_equip??'').trim();
+    const includedDefs=Object.entries(s.equip||{}).filter(([k,v])=>frontEffectiveEquipIncl(k,v,basicEquip)>0&&!(s.registrationFenglePrices&&k==='帳篷'));
+    const hasIncluded=!!s.registrationFenglePrices||!!basicEquip||includedDefs.length>0;
+    html+=`<div class="form-card-new card-yellow" id="registrationEquipmentCard">
+      <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-yellow)">+</span>${hasIncluded||equipDefs.length||addons.length?(isMkt?'攤位數量與設備':'報名數量與設備'):(isMkt?'攤位數量':'報名數量')}</div>`;
 
     // 報名數量
     html+=`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
@@ -5104,42 +5107,58 @@ function renderDynFormFull(s, isNew=false){
       </div>
     </div>`;
 
-    // 設備品項
-    const equipIcons={'桌':'🪑','椅':'🪑','延長線':'🔌','燈':'💡','燈具':'💡','帳篷':'⛺','電':'⚡'};
-    equipDefs.forEach(([k,v])=>{
-      ST.equipQty[k]=frontEquipFreeTotal(k,v,s);
-      const icon=Object.entries(equipIcons).find(([key])=>k.includes(key))?.[1]||'📦';
-      const hasIncl=Number(v.incl)>0;
-      const inclNote=hasIncl?`<span class="qty-name-incl">（每攤含${v.incl}）</span>`:'';
-      const priceTxt=Number(v.price)>0?` NT$${v.price}`:'';
-      html+=`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
-        <div class="qty-name-wrap" style="min-width:0"><span class="qty-icon">${icon}</span><span class="qty-name">${esc(k)}${priceTxt}</span>${inclNote}</div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <div class="qty-ctrl">
-            <button type="button" class="qty-btn" onclick="adjEquip('${k}',-1)">−</button>
-            <span class="qty-num" id="eq_num_${k}">${ST.equipQty[k]||0}</span>
-            <button type="button" class="qty-btn" onclick="adjEquip('${k}',1)">+</button>
-          </div>
-          <div class="qty-total" id="eqTotal_${k}">（NT$0）</div>
-        </div>
-      </div>`;
-    });
+    if(hasIncluded){
+      const includedTitle=isMkt?'攤位費已含設備':'報名費已含設備';
+      html+=`<section aria-labelledby="registrationIncludedTitle" style="margin:14px 0;padding:12px;background:#f6faf5;border:1px solid #dbe9d9;border-radius:10px;overflow-wrap:anywhere">
+        <h3 id="registrationIncludedTitle" style="margin:0 0 6px;font-size:16px">${includedTitle}</h3>
+        ${s.registrationFenglePrices?'<div id="registrationFengleIncluded" aria-live="polite"></div>':basicEquip?`<div style="white-space:pre-line">${escHtml(basicEquip)}</div>`:''}
+        ${includedDefs.filter(([k])=>!basicEquip.includes(k==='椅子'?'椅':k)||!!s.registrationFenglePrices).map(([k,v])=>`<div>${escHtml(k)}：每${isMkt?'攤':'份'}含 ${frontEffectiveEquipIncl(k,v,basicEquip)} ${frontEquipUnit(k)}</div>`).join('')}
+      </section>`;
+    }
+    if(s.registrationFenglePrices){
+      html+=`<p id="registrationBringEquipment" style="margin:8px 0;font-size:14px">桌攤請自備桌椅。如需租借未列出的設備，請先向主辦確認。</p>`;
+    }
 
-    // 加購品項
-    addons.forEach((a)=>{
-      ST.addonQty[a._idx]=0;
-      html+=`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
-        <div class="qty-name-wrap" style="min-width:0"><span class="qty-icon">➕</span><span class="qty-name">${esc(a.name||'')}${Number(a.price)>0?' NT$'+a.price:''}</span></div>
+    // 選項只顯示額外數量；既有計價及提交格式仍保留總量（已含＋額外）。
+    const equipIcons={'桌':'🪑','椅':'🪑','延長線':'🔌','燈':'💡','燈具':'💡','帳篷':'⛺','電':'⚡'};
+    const equipmentRows=equipDefs.flatMap(([k,v])=>{
+      ST.equipQty[k]=frontEquipFreeTotal(k,v,s);
+      const incl=frontEffectiveEquipIncl(k,v,basicEquip);
+      const max=Number(v.maxPerStall)||0;
+      if(max>0&&max<=incl)return [];
+      const icon=Object.entries(equipIcons).find(([key])=>k.includes(key))?.[1]||'📦';
+      const price=Number(v.price)||0, label=escHtml(k);
+      return [{price,html:`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
+        <div class="qty-name-wrap" style="min-width:0;flex-wrap:wrap"><span class="qty-icon" aria-hidden="true">${icon}</span><span class="qty-name">${label} ${price>0?'NT$'+price+'／'+frontEquipUnit(k):'不另收費'}</span></div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div class="qty-ctrl">
-            <button type="button" class="qty-btn" onclick="adjAddon(${a._idx},-1)">−</button>
-            <span class="qty-num" id="addon_num_${a._idx}">0</span>
-            <button type="button" class="qty-btn" onclick="adjAddon(${a._idx},1)">+</button>
+            <button type="button" class="qty-btn" aria-label="減少額外${label}" data-equip-name="${label}" onclick="adjEquip(this.dataset.equipName,-1)">−</button>
+            <span class="qty-num" data-extra-only id="eq_num_${label}" aria-live="polite">0</span>
+            <button type="button" class="qty-btn" aria-label="增加額外${label}" data-equip-name="${label}" onclick="adjEquip(this.dataset.equipName,1)">+</button>
+          </div>
+          <div class="qty-total" id="eqTotal_${label}">（NT$0）</div>
+        </div>
+      </div>`}];
+    });
+    const addonRows=addons.map(a=>{
+      ST.addonQty[a._idx]=0;
+      const price=Number(a.price)||0,label=escHtml(a.name||'');
+      return {price,html:`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
+        <div class="qty-name-wrap" style="min-width:0;flex-wrap:wrap"><span class="qty-icon" aria-hidden="true">➕</span><span class="qty-name">${label} ${price>0?'NT$'+price+'／件':'不另收費'}</span></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div class="qty-ctrl">
+            <button type="button" class="qty-btn" aria-label="減少${label}" onclick="adjAddon(${a._idx},-1)">−</button>
+            <span class="qty-num" id="addon_num_${a._idx}" aria-live="polite">0</span>
+            <button type="button" class="qty-btn" aria-label="增加${label}" onclick="adjAddon(${a._idx},1)">+</button>
           </div>
           <div class="qty-total" id="addonTotal_${a._idx}">（NT$0）</div>
         </div>
-      </div>`;
+      </div>`};
     });
+    const addEquipmentGroup=(id,title,rows)=>rows.length?`<section aria-labelledby="${id}" style="margin-top:14px"><h3 id="${id}" style="margin:0 0 6px;font-size:16px">${title}</h3>${rows.map(row=>row.html).join('')}</section>`:'';
+    html+=addEquipmentGroup('registrationPaidEquipment','額外付費租借',equipmentRows.filter(r=>r.price>0));
+    html+=addEquipmentGroup('registrationPaidAddons','其他付費加購',addonRows.filter(r=>r.price>0));
+    html+=addEquipmentGroup('registrationFreeEquipment','其他可選項目（不另收費）',[...equipmentRows,...addonRows].filter(r=>r.price<=0));
 
     html+=`</div>`;
 
@@ -6193,6 +6212,27 @@ function frontEquipFreeTotal(k, def, session, stallCount){
   const inclPerStall=Math.max(0, frontEffectiveEquipIncl(k, def, session?.basicEquip||session?.basic_equip||''));
   return inclPerStall*stalls;
 }
+function frontEquipUnit(name){
+  return ({桌:'張',椅子:'張',椅:'張',帳篷:'頂',野餐墊:'張',桌布:'張',燈:'盞',燈具:'盞',電:'份'})[name]||'件';
+}
+function syncRegistrationEquipmentDisplay(s){
+  const el=$('registrationFengleIncluded');
+  if(!el||!s.registrationFenglePrices)return;
+  const draft=stallCategoryDraftFor(s);
+  const category=draft.choices[s.id]||'';
+  const shelter=draft.details[s.id]?.shelter;
+  let message;
+  if(/(?:餐車|攤車|餐飲車|food[ -]?truck)/i.test(category)){
+    message='餐車區不提供帳篷。';
+  }else if(category&&shelter==='organizer_tent'){
+    message='每攤已含 1 頂 2 米帳篷（本次 '+(ST.stallCount||1)+' 頂）。';
+  }else if(category&&shelter==='own_light_umbrella'){
+    message='請自備米色或白色陽傘，主辦不提供帳篷。';
+  }else {
+    message='選好攤別及適用分區後，這裡會顯示主辦提供的設備。';
+  }
+  if(el.textContent!==message)el.textContent=message;
+}
 function ensureIncludedEquipQty(){
   const s=ST.currentSession||{};
   if(!ST.equipQty) ST.equipQty={};
@@ -6202,7 +6242,7 @@ function ensureIncludedEquipQty(){
     const cur=Number(ST.equipQty[k]||0);
     if(cur < free) ST.equipQty[k]=free;
     const elNum=document.getElementById('eq_num_'+k);
-    if(elNum) elNum.textContent=ST.equipQty[k]||0;
+    if(elNum) elNum.textContent=elNum.hasAttribute('data-extra-only')?Math.max(0,Number(ST.equipQty[k]||0)-free):(ST.equipQty[k]||0);
     const elInput=document.getElementById('eq_'+k);
     if(elInput) elInput.value=ST.equipQty[k]||0;
   });
@@ -6232,7 +6272,7 @@ function adjEquip(k,delta){
   const elInput=document.getElementById('eq_'+k);
   if(elInput) elInput.value=next;
   const elNum=document.getElementById('eq_num_'+k);
-  if(elNum) elNum.textContent=next;
+  if(elNum&&!elNum.hasAttribute('data-extra-only')) elNum.textContent=next;
   // 動態更新說明：已含幾件、額外幾件
   const _ed=(s?.equip||{})[k]||{};
   const inclFree=frontEquipFreeTotal(k,_ed,s,stalls);   // 內含總量＝每攤內含 × 攤位數
@@ -6273,6 +6313,7 @@ function frontEarlyBirdBreakdown(s,dates,stalls,regular){
 function updateFee(){
   const s=ST.currentSession; if(!s)return;
   ensureIncludedEquipQty();
+  syncRegistrationEquipmentDisplay(s);
   const stalls=ST.stallCount||1;
   const dep=(s.deposit||0);  // 保證金固定，不乘攤數
   // 同步儲存最新狀態（刷新還原用）
