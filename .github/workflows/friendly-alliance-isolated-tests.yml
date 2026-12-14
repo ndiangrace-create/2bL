@@ -48,6 +48,8 @@ jobs:
         run: node --test build-shared-static-release.test.mjs
         env:
           SHARED_REVIEWED_MAIN: ${{ github.workspace }}/reviewed-main
+      - name: Build and verify unified offline release candidate
+        run: node --test build-shared-release.test.mjs
       - run: node --test venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
         env:
           MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-main/admin.html
