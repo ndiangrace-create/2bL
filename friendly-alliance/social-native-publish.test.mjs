@@ -188,3 +188,47 @@ test('Meta selection only accepts one explicit page and its unique Instagram acc
  const duplicateIg=metaSnapshotFixture({accounts:[page]});assert.equal((await duplicateIg.select()).ok,false);assert.equal(duplicateIg.writes.length,0);
  assert.equal((await duplicateIg.refresh()).ok,true);assert.equal(duplicateIg.writes[0].data.selected_instagram_id,null);
 });
+
+function scheduleDestinationFixture({connection={},rows=null}={}){
+ const calls=[];
+ const account={pageId:'fb-A',encryptedPageToken:'cipher',instagramAccounts:[{id:'ig-A'}]};
+ const conn={status:'connected',available_accounts:[account],threads_status:'connected',selected_threads_id:'thread-A',selected_threads_username:'name',...connection};
+ const ctx=vm.createContext({SOCIAL_TENANT_ID:'tuibile',encodeURIComponent,
+  socialRequireOwner:async()=>true,socialText:(v,n)=>String(v??'').slice(0,n),
+  socialStringArray:(v,allowed)=>Array.isArray(v)?v.filter(x=>!allowed||allowed.includes(x)):[],
+  socialHashtags:()=>[],socialPartnerIds:()=>[],socialMentionStatus:()=>({facebook:{items:[]},instagram:{items:[]}}),
+  safeJson:(v,f)=>v??f,jsonErr:error=>({ok:false,error}),jsonOk:data=>data,
+  dbGet:async(_,table)=>table==='social_campaigns'?[{partner_ids:[]}]:rows??[conn],
+  dbRpc:async(_,name,args)=>{calls.push({name,args});return {ok:true};}
+ });
+ vm.runInContext(segment('async function hSocialScheduleCampaign(','async function hSocialCalendar('),ctx);
+ return {calls,run:posts=>ctx.hSocialScheduleCampaign({}, {campaignId:'CAM',posts,email:'owner@example.com'})};
+}
+test('schedule rejects entire batch before RPC for invalid or stale destination',async()=>{
+ const good={id:'P1',platforms:['facebook'],destinations:{facebookPageId:'fb-A'}};
+ for(const bad of [{platforms:['facebook'],destinations:{}},{platforms:['facebook'],destinations:{facebookPageId:'old'}},{platforms:['instagram'],destinations:{instagramId:'old'}},{platforms:['threads'],destinations:{threadsId:'old'}},{platforms:[],destinations:{}},{platforms:['facebook'],destinations:[]},null]){
+  const f=scheduleDestinationFixture();
+  assert.equal((await f.run([good,bad])).ok,false);assert.equal(f.calls.length,0);
+ }
+ for(const connection of [{available_accounts:[{pageId:'fb-A',encryptedPageToken:'x'},{pageId:'fb-A',encryptedPageToken:'y'}]},{available_accounts:[{pageId:'fb-A'}]},{available_accounts:{}}]){
+  const f=scheduleDestinationFixture({connection});assert.equal((await f.run([good])).ok,false);assert.equal(f.calls.length,0);
+ }
+ const f=scheduleDestinationFixture({rows:[{},{}]});assert.equal((await f.run([good])).ok,false);assert.equal(f.calls.length,0);
+});
+test('schedule persists exact selected identities without mutating caller payload',async()=>{
+ const f=scheduleDestinationFixture(),destinations={facebookPageId:'fb-A',instagramId:'ig-A',threadsId:'thread-A'};
+ assert.equal((await f.run([{id:'P1',platforms:['facebook','instagram','threads'],destinations}])).ok,true);
+ assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'schedule_social_campaign');
+ const saved=f.calls[0].args.p_posts[0].destinations;
+ assert.equal(saved.facebookPageId,'fb-A');assert.equal(saved.instagramId,'ig-A');assert.equal(saved.threadsId,'thread-A');assert.equal(saved.threadsUsername,'name');
+ assert.equal(destinations.threadsUsername,undefined);
+ const legacy=scheduleDestinationFixture();assert.equal((await legacy.run([{id:'P2',platforms:['threads'],destinations:{}}])).ok,true);
+ assert.equal(legacy.calls[0].args.p_posts[0].destinations.threadsId,'thread-A');
+});
+test('duplicate Instagram identity within a single page fails scheduling and cron',async()=>{
+ const connection={available_accounts:[{pageId:'fb-A',encryptedPageToken:'cipher',instagramAccounts:[{id:'ig-A'},{id:'ig-A'}]}]};
+ const f=scheduleDestinationFixture({connection});
+ assert.equal((await f.run([{id:'P1',platforms:['instagram'],destinations:{instagramId:'ig-A'}}])).ok,false);assert.equal(f.calls.length,0);
+ const c=cronFixture({connection,platforms:['instagram'],destinations:{instagramId:'ig-A'}});
+ await c.run();assert.equal(c.sends.length,0);assert.equal(c.writes[0].data.status,'failed');
+});
