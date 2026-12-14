@@ -33,7 +33,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(0,'approve',approve)).reviewStatus,'active');
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args,headless:true}:{headless:true}); t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const requests=[],errors=[];
+ const requests=[],errors=[];let shopPageMode='normal';
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -53,6 +53,9 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
     return route.fulfill({json:data,status:data.status||200,headers});
   }
   a.equal(q.action,'getFriendlyMap');
+  if(shopPageMode==='fail'&&q.after)return route.fulfill({status:503,json:{ok:false},headers});
+  if(shopPageMode==='repeat'&&q.after)return route.fulfill({json:{ok:true,stores:[],next_cursor:q.after},headers});
+  if(shopPageMode!=='normal'&&!q.slug)q.limit='1';
   const data=await readFriendlyMap({p:{...q,_tenantId:q.tenant},dbRpc:async(_,name,p)=>{
    a.equal(name,'friendly_map_page');
    return (await db.query('select public.friendly_map_page($1,$2,$3,$4,$5,$6,$7) as data',Object.values(p))).rows[0].data;
@@ -134,5 +137,39 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal(await page.locator('#map').isVisible(),false);
  await page.getByRole('button',{name:'顯示地圖',exact:true}).click();
  a.equal(await page.locator('#map').isVisible(),true);
+ // Failed pagination removes stale public cards/pins and preserves the other layer.
+ shopPageMode='fail';
+ await page.locator('#mapView').selectOption('all');
+ await page.locator('#city').selectOption('');
+ await page.locator('#query').fill('');
+ await page.locator('#query').press('Enter');
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await eventHeading.waitFor();
+ await page.locator('#more').waitFor({state:'visible'});
+ a.equal(await page.locator('#cards article').count(),1);
+ await db.exec("update friendly_alliance.stores set status='paused' where slug='test-1'");
+ await page.locator('#query').fill('尚未送出的搜尋');
+ await page.locator('#more').click();
+ await page.getByText('目前無法讀取店家。').waitFor();
+ a.equal(await page.locator('#cards article').count(),0);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),1);
+ a.equal(await eventHeading.count(),1);
+ a.ok(requests.some(x=>x.after==='10000000-0000-4000-a000-000000000001'&&!x.q));
+ shopPageMode='normal';
+ await page.locator('#query').fill('');
+ await page.locator('#more').click();
+ await page.getByRole('heading',{name:'小島'}).waitFor();
+ a.equal(await page.locator('#cards article').count(),1);
+ a.equal(await page.getByRole('heading',{name:'光盒'}).count(),0);
+ // A non-advancing cursor must not create an endless load-more loop.
+ await db.exec("update friendly_alliance.stores set status='active' where slug='test-1'");
+ shopPageMode='repeat';
+ await page.locator('#filterGo').click();
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.locator('#more').click();
+ await page.getByText('目前無法讀取店家。').waitFor();
+ a.equal(await page.locator('#cards article').count(),0);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),1);
+ a.equal(await eventHeading.count(),1);
  a.deepEqual(errors,[]);
 });

@@ -3,7 +3,8 @@ import {KINDS,mapResult,queryUrl} from './public-map-client.mjs';
 import {marketQuery,marketResult} from './market-map-client.mjs';
 const $=id=>document.getElementById(id), city=$('city'),mode=$('mode'),goods=$('goods'),cards=$('cards'),message=$('message'),more=$('more'),view=$('mapView'),eventCards=$('eventCards'),eventMessage=$('eventMessage'),eventMore=$('eventMore'),range=$('eventRange');
 let shops=[],after=null,events=[],eventAfter=null,lf=null,shopLayer=null,eventLayer=null;
-let activeRequest,eventRequest;
+let activeRequest,eventRequest,shopFilters,eventFilters;
+const invalidCursor=(next,previous,rows)=>next&&(!rows.length||(previous&&next.toLowerCase()<=previous.toLowerCase()));
 const motion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const query=$('query'),slug=new URL(location.href).searchParams.get('shop')||'';
 const wantsShops=()=>!!slug||view.value!=='events',wantsEvents=()=>!slug&&view.value!=='shops';
@@ -66,29 +67,31 @@ function shopStatus(){message.textContent=shops.length?'顯示 '+shops.length+' 
 async function load(append=false){
  if(!wantsShops()||(append&&(activeRequest||!after)))return;
  activeRequest?.abort();const request=new AbortController();activeRequest=request;more.disabled=true;
- if(!append){shops=[];after=null;render('shops');}message.textContent='載入聯盟店家…';
- const filters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value,after:append?after:''};
+ if(!append){shops=[];after=null;more.hidden=true;delete more.dataset.retry;shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops');}message.textContent='載入聯盟店家…';
+ const filters={...shopFilters,after:append?after:''};
  try{
   const out=mapResult(await readData(queryUrl(filters),{signal:request.signal}));
   if(activeRequest!==request)return;
+  if(invalidCursor(out.after,after,out.shops))throw Error('重複或無效頁面');
   shops=[...new Map([...shops,...out.shops].map(x=>[x.id,x])).values()];after=out.after;
   delete more.dataset.retry;more.hidden=!after;more.textContent='載入更多店家';render('shops');shopStatus();
  }catch{
   if(activeRequest!==request)return;
-  if(!append){shops=[];after=null;render('shops');}
+  // A failed page cannot certify that previously loaded shops remain public.
+  shops=[];after=null;render('shops');
   message.textContent='目前無法讀取店家。';more.hidden=false;more.textContent='重新載入';more.dataset.retry='1';
  }finally{if(activeRequest===request){activeRequest=null;more.disabled=false;}}
 }
 async function loadEvents(append=false){
  if(!wantsEvents()||(append&&(eventRequest||!eventAfter)))return;
  eventRequest?.abort();const request=new AbortController();eventRequest=request;eventMore.disabled=true;
- if(!append){events=[];eventAfter=null;render('events');}eventMessage.textContent='載入市集活動…';
+ if(!append){events=[];eventAfter=null;eventMore.hidden=true;delete eventMore.dataset.retry;eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events');}eventMessage.textContent='載入市集活動…';
  let url;
- try{url=marketQuery({kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked,after:append?eventAfter:''});}
+ try{url=marketQuery({...eventFilters,after:append?eventAfter:''});}
  catch{eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
  try{
   const out=marketResult(await readData(url,{signal:request.signal}));if(eventRequest!==request)return;
-  if(out.after&&out.after===eventAfter)throw Error('重複頁面');
+  if(invalidCursor(out.after,eventAfter,out.events))throw Error('重複或無效頁面');
   events=[...new Map([...events,...out.events].map(x=>[x.id,x])).values()];eventAfter=out.after;
   delete eventMore.dataset.retry;eventMore.hidden=!eventAfter;eventMore.textContent='載入更多市集';
   render('events');eventMessage.textContent=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):'此日期區間目前沒有公開市集。';
@@ -115,7 +118,7 @@ range.addEventListener('change',()=>{$('eventFromLabel').hidden=$('eventToLabel'
 $('eventRecruiting').addEventListener('change',()=>loadEvents());
 $('eventGo').addEventListener('click',()=>loadEvents());
 $('toggleMap').addEventListener('click',event=>{const el=event.currentTarget,hide=!$('map').hidden;$('map').hidden=hide;el.textContent=hide?'顯示地圖':wantsEvents()?'只看列表':'只看店家列表';el.setAttribute('aria-pressed',String(hide));if(!hide)lf?.invalidateSize();});
-more.addEventListener('click',()=>{if(more.dataset.retry){delete more.dataset.retry;load(Boolean(after));}else load(true);});
+more.addEventListener('click',()=>{if(more.dataset.retry)load();else load(true);});
 eventMore.addEventListener('click',()=>loadEvents(!eventMore.dataset.retry));
 mapInit();syncView();
 readData(API+'/apply-config?'+new URLSearchParams({tenant:TENANT})).then(o=>{if(o.ready===true)$('applyLink').hidden=false;}).catch(()=>{});
