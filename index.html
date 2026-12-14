@@ -3332,6 +3332,17 @@ function memberSaveToken(token){
 function memberClearToken(){
   memberSaveToken('');
 }
+// 報名與「我的報名」使用同一個由伺服器核發的會員憑證；不保留手機作為本機登入依據。
+async function rememberVerifiedRegistrationMember(email,phone,isCurrent){
+  const priorToken=memberSafeToken(),generation=ST._memberAuthGeneration||0;
+  if(!isCurrent())return false;
+  const login=await apiPost({action:'memberEmailPhoneLogin',email,phone},9000);
+  if(!isCurrent()||generation!==(ST._memberAuthGeneration||0)||priorToken!==memberSafeToken())return false;
+  const owner=String(login?.member?.email||'').trim().toLowerCase();
+  if(login?.error||!login?.token||owner!==String(email||'').trim().toLowerCase())return false;
+  memberSaveToken(login.token);
+  return true;
+}
 function memberSaveEmail(email){
   const next=String(email||'').trim();
   try{localStorage.setItem('tb_member_email', next); localStorage.removeItem('tb_member');}catch(e){}
@@ -4836,7 +4847,7 @@ function showNewMemberProfileStep(s){
   try{ dynEl.scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){}
 }
 async function saveMemberProfileToDb({silent=false}={}){
-  const flow=ST._sessionDetailsFlow;
+  const flow=ST._sessionDetailsFlow,authGeneration=ST._memberAuthGeneration||0;
   const g=id=>String(($(id)||{}).value||'').trim();
   const err=$('np_err');
   const status=$('np_save_status');
@@ -4869,7 +4880,7 @@ async function saveMemberProfileToDb({silent=false}={}){
       if(!silent && err) err.textContent=(res&&res.error)||'儲存失敗，請稍後再試';
       return {success:false,error:(res&&res.error)||'儲存失敗'};
     }
-    if(flow && !activeSessionDetailsFlow(flow)) return {success:true,profileComplete:!!res.profileComplete,missingFields:res.missingFields||[]};
+    if(authGeneration!==(ST._memberAuthGeneration||0)||(flow&&!activeSessionDetailsFlow(flow)))return {success:true,profileComplete:!!res.profileComplete,missingFields:res.missingFields||[]};
     const member=res.member||{};
     ST.member={...(ST.member||{}),...member};
     ST.memberEmail=String(member.email||email).trim();
@@ -4877,6 +4888,12 @@ async function saveMemberProfileToDb({silent=false}={}){
     memberSaveEmail(ST.memberEmail); memberSavePhone(ST._verifiedMemberPhone);
     if(res.profileComplete){
       if(!silent){
+        const verifiedEmail=String(member.email||'').trim();
+        const savedPhone=String(member.phone||'').trim();
+        if(flow&&verifiedEmail&&savedPhone){
+          await rememberVerifiedRegistrationMember(verifiedEmail,savedPhone,()=>activeSessionDetailsFlow(flow)&&$('saveMemberProfileBtn')===btn);
+          if(authGeneration!==(ST._memberAuthGeneration||0)||!activeSessionDetailsFlow(flow)||$('saveMemberProfileBtn')!==btn)return {success:true,profileComplete:true};
+        }
         if(status){ status.style.display='block'; status.style.background='#DDEAD1'; status.style.color='#2a4d18'; status.textContent='✅ 會員資料已完整儲存，正在進入報名表'; }
         toast('會員資料已儲存');
         renderDynFormFull(ST.currentSession,false);
@@ -4940,6 +4957,11 @@ async function checkMemberStep(){
       throw new Error((member&&member.error)||(chk&&chk.error)||'會員查詢失敗');
     }
     if(chk && chk.exists && !chk.match){ showPhoneMismatchStep(email,phone); return; }
+    if(flow&&chk?.exists===true&&chk?.match===true&&member?.source==='members'){
+      const loginGeneration=ST._memberAuthGeneration||0;
+      await rememberVerifiedRegistrationMember(email,phone,()=>activeSessionDetailsFlow(flow)&&$('memberLookupContinueBtn')===checkBtn);
+      if(!activeSessionDetailsFlow(flow)||$('memberLookupContinueBtn')!==checkBtn||loginGeneration!==(ST._memberAuthGeneration||0))return;
+    }
     ST.memberEmail=email;
     memberSaveEmail(email); memberSavePhone(phone);
     ST._verifiedMemberPhone=phone;
@@ -5216,6 +5238,52 @@ function renderDynFormFull(s, isNew=false){
 
   const cardNum=isCollab?2:4;
 
+  html+=registrationProductsFieldsHtml(s);
+  html+=stallPhotoFormHtml(s);
+
+  // ── 自訂欄位（如有）──
+  const customFields=registrationCustomFields(s);
+  if(customFields.length){
+    customFields.forEach((f,i)=>{
+      html+=`<div class="form-card-new">
+        <div class="form-card-title-new" style="font-size:17px;margin-bottom:10px">${esc(f.label)}${f.required?` <span style="color:#e74c3c;font-size:16px">必填</span>`:''}</div>`;
+      if(f.type==='select'&&f.options){
+        html+=`<select id="cf_${i}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;background:#fff">
+          <option value="">請選擇</option>
+          ${(f.options||[]).map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}
+        </select>`;
+      } else if(f.type==='textarea'){
+        html+=`<textarea id="cf_${i}" rows="3" placeholder="${esc(f.placeholder||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;resize:none"></textarea>`;
+      } else {
+        html+=`<input type="${f.type==='number'?'number':'text'}" id="cf_${i}" placeholder="${esc(f.placeholder||f.label||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit">`;
+      }
+      html+=`</div>`;
+    });
+  }
+
+  // 有備註與其他填寫項目時，先填完再讀合約。
+  const contractSection=`<div class="form-card-new card-purple" id="contractCard">
+    <div class="form-card-head">
+      <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-purple)">${cardNum+2}</span>合約</div>
+      <span class="contract-done-badge" id="contractDoneBadge">✅ 已完成合約同意</span>
+    </div>
+    <p style="font-size:16px;color:#555;margin-bottom:12px">請先查看合約內容，完成同意後才能送出報名。</p>
+    <button type="button" class="contract-open-btn" onclick="openAgreementModal()">查看合約內容 ›</button>
+  </div>`;
+
+  if(!fieldSwitches || formSettings.fields.note) {
+  // ── ⑦ 備註留言 ──
+  html+=`<div class="form-card-new card-pink">
+    <div class="form-card-title-new" style="margin-bottom:10px">
+      <span class="form-card-num" style="background:var(--c-pink)">${cardNum+3}</span>
+      備註留言 <span style="font-size:16px;font-weight:500;color:var(--muted)">${fieldSwitches?'必填':'選填'}</span>
+    </div>
+    <textarea id="f_note" class="note-textarea" maxlength="200" placeholder="如有特殊需求或想跟主辦說的話，請在這裡留言…" oninput="document.getElementById('noteCount').textContent=this.value.length+' / 200'"></textarea>
+    <div class="note-count" id="noteCount">0 / 200</div>
+  </div>`;
+
+  }
+
   // ── ④ 會員資料 ──
   const socialHtml=(vFb||vIg||vWeb)?`<div class="social-row">
     ${vFb?`<a href="${esc(vFb)}" target="_blank" class="social-icon-new" style="background:#1877F2;color:#fff;border-color:#1877F2">f</a>`:''}
@@ -5288,52 +5356,6 @@ function renderDynFormFull(s, isNew=false){
   html+=`<input type="hidden" id="f_invoiceTitle" value="${esc(vCompany)}">`;
   html+=`<input type="hidden" id="f_invoiceCarrier" value="${esc(vCarrier)}">`;
   html+=`<input type="hidden" id="f_invoiceEmail" value="${esc(vInvEmail)}">`;
-
-  }
-
-  html+=registrationProductsFieldsHtml(s);
-  html+=stallPhotoFormHtml(s);
-
-  // ── 自訂欄位（如有）──
-  const customFields=registrationCustomFields(s);
-  if(customFields.length){
-    customFields.forEach((f,i)=>{
-      html+=`<div class="form-card-new">
-        <div class="form-card-title-new" style="font-size:17px;margin-bottom:10px">${esc(f.label)}${f.required?` <span style="color:#e74c3c;font-size:16px">必填</span>`:''}</div>`;
-      if(f.type==='select'&&f.options){
-        html+=`<select id="cf_${i}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;background:#fff">
-          <option value="">請選擇</option>
-          ${(f.options||[]).map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}
-        </select>`;
-      } else if(f.type==='textarea'){
-        html+=`<textarea id="cf_${i}" rows="3" placeholder="${esc(f.placeholder||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;resize:none"></textarea>`;
-      } else {
-        html+=`<input type="${f.type==='number'?'number':'text'}" id="cf_${i}" placeholder="${esc(f.placeholder||f.label||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit">`;
-      }
-      html+=`</div>`;
-    });
-  }
-
-  // 有備註與其他填寫項目時，先填完再讀合約。
-  const contractSection=`<div class="form-card-new card-purple" id="contractCard">
-    <div class="form-card-head">
-      <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-purple)">${cardNum+2}</span>合約</div>
-      <span class="contract-done-badge" id="contractDoneBadge">✅ 已完成合約同意</span>
-    </div>
-    <p style="font-size:16px;color:#555;margin-bottom:12px">請先查看合約內容，完成同意後才能送出報名。</p>
-    <button type="button" class="contract-open-btn" onclick="openAgreementModal()">查看合約內容 ›</button>
-  </div>`;
-
-  if(!fieldSwitches || formSettings.fields.note) {
-  // ── ⑦ 備註留言 ──
-  html+=`<div class="form-card-new card-pink">
-    <div class="form-card-title-new" style="margin-bottom:10px">
-      <span class="form-card-num" style="background:var(--c-pink)">${cardNum+3}</span>
-      備註留言 <span style="font-size:16px;font-weight:500;color:var(--muted)">${fieldSwitches?'必填':'選填'}</span>
-    </div>
-    <textarea id="f_note" class="note-textarea" maxlength="200" placeholder="如有特殊需求或想跟主辦說的話，請在這裡留言…" oninput="document.getElementById('noteCount').textContent=this.value.length+' / 200'"></textarea>
-    <div class="note-count" id="noteCount">0 / 200</div>
-  </div>`;
 
   }
 
@@ -6074,17 +6096,30 @@ async function startSessionRegistration(flow){
     }
     if(!activeSessionDetailsFlow(flow)) return;
     flow.phase='registration';
-    if(!ST.member && memberSafeToken()){
-      const token=memberSafeToken();
-      const restored=await apiPost({action:'memberSession',memberToken:token});
-      if(!activeSessionDetailsFlow(flow)) return;
-      if(token===memberSafeToken() && restored?.member && !restored.error && restored.member.email){
+    const token=memberSafeToken(),generation=ST._memberAuthGeneration||0;
+    if(token){
+      const restored=await apiPost({action:'memberSession',memberToken:token},10000);
+      if(!activeSessionDetailsFlow(flow))return;
+      if(generation!==(ST._memberAuthGeneration||0)||token!==memberSafeToken()){
+        flow.phase='details';
+        if(btn?.isConnected)btn.disabled=false;
+        return;
+      }
+      if(restored?.member?.email&&!restored.error){
         ST.member={...restored.member};
         ST.memberEmail=String(ST.member.email).trim();
+        ST._verifiedMemberPhone=String(ST.member.phone||'').trim();
         memberSaveEmail(ST.memberEmail);
-        memberSavePhone(ST.member.phone||'',ST.memberEmail);
-      } else if(token===memberSafeToken() && String(restored?.error||'').includes('登入憑證已失效')){
+      }else if(String(restored?.error||'').includes('登入憑證已失效')){
         memberClearToken();
+        ST.member=null;ST.memberEmail='';ST._verifiedMemberPhone='';
+        showEmailStep(fresh);
+        return;
+      }else{
+        flow.phase='details';
+        $('dynForm').innerHTML='<p role="status">暫時無法確認登入狀態。登入資料仍保留，不用重新輸入。</p><button class="btn-submit" id="startSessionRegistrationBtn" type="button">重新確認登入</button>';
+        $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));
+        return;
       }
     }
     if(!ST.member || !ST.memberEmail){ showEmailStep(fresh); return; }
@@ -6096,7 +6131,10 @@ async function startSessionRegistration(flow){
       list=Array.isArray(records)?records:[];
     }catch(e){}
     if(!activeSessionDetailsFlow(flow)) return;
-    if(ST.member!==member || !ST.memberEmail){ showEmailStep(fresh); return; }
+    if(generation!==(ST._memberAuthGeneration||0))return;
+    if(!ST.memberEmail||String(ST.member?.email||'').trim().toLowerCase()!==String(member.email||'').trim().toLowerCase()){
+      showEmailStep(fresh);return;
+    }
     ST.regs=list;
     const alive=rg=>String(rg.status||'')!=='不錄取'&&String(rg.status||'')!=='已取消'&&String(rg.transferStatus||'')!=='已退費';
     const dup=list.find(rg=>String(rg.sessionId)===flow.id&&alive(rg));
@@ -6840,6 +6878,8 @@ async function submitReg(ev){
 
 // ── 會員登出 ──
 function memberLogout(){
+  ST._memberAuthGeneration=(ST._memberAuthGeneration||0)+1;
+  ST._verifiedMemberPhone='';
   invalidateMemberRecordRequests();
   ST.regs=[];
   // 清除所有前台會員 token（報名者登出）
