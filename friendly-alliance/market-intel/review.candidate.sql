@@ -147,7 +147,7 @@ returns jsonb language plpgsql stable security definer set search_path=pg_catalo
 declare today date:=(now() at time zone 'Asia/Taipei')::date;
 begin
  if p_from is null or p_to is null or p_from>p_to or p_from<date '2000-01-01' or p_to>date '2099-12-31'
- or p_recruiting is null or p_limit is null or p_limit not between 1 and 100
+ or p_recruiting is null or p_limit is null or p_limit not between 1 and 101
  then raise exception using errcode='22023',message='invalid map range'; end if;
  return coalesce((select jsonb_agg(q.snapshot order by q.id) from
  (select id, jsonb_set(public_snapshot,'{recruitment_status}',to_jsonb(

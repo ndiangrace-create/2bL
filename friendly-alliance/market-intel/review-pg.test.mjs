@@ -32,7 +32,16 @@ test('persistent review, privacy, approval/pause/reapproval, expiry and public f
  for(const invalid of [{public_consent:false},{source_verified:false},{location_verified:false},{application_verified_url:'https://example.org/other'},{verified_address:'other'},{latitude:0}])a.equal((await review(0,'approve',{...change,...invalid})).status,422);
  a.equal((await review(0,'approve',change)).reviewStatus,'active');
  a.equal((await review(0,'pause')).status,409);
- const rows=(await pub({recruiting:true,limit:1})).rows;a.equal(rows.length,1);
+ const onePage=await pub({recruiting:true,limit:1});const rows=onePage.rows;a.equal(rows.length,1);a.equal(onePage.next,null,'exactly full final page has no phantom cursor');
+ a.equal((await pub({limit:100})).rows.length,1,'maximum public limit can look ahead');
+ const second=await stageMarketBatch({env:{},body:{...auth,source_kind:'ai_summary',thread_month:future.slice(0,7),thread_url:source,source_text:e.evidence,events:[{...e,name:'另一市集'}]},loadFreshAdminAuthorization:async()=>owner,dbRpc});
+ const secondId=second.rows[0].id;
+ a.equal((await reviewMarketEvent({env:{},body:{...auth,eventId:secondId,revision:0,action:'approve',change},loadFreshAdminAuthorization:async()=>owner,dbRpc})).reviewStatus,'active');
+ const first=await pub({limit:1});a.equal(first.rows.length,1);a.equal(first.next,first.rows[0].id);
+ const last=await pub({limit:1,after:first.next});a.equal(last.rows.length,1);a.equal(last.next,null);a.deepEqual([first.rows[0].id,last.rows[0].id],[eventId,secondId].sort());
+ // Restore the original single-event fixture before subsequent review assertions.
+ await db.query('delete from friendly_alliance.market_review_log where inbox_id=$1',[secondId]);
+ await db.query('delete from friendly_alliance.market_event_inbox where id=$1',[secondId]);
  a.equal(rows[0].application_url,e.application_url);a.equal(rows[0].recruitment_status,'open');
  for(const k of ['evidence','issues','reviewed_by','record','public_snapshot','submitted_by'])a.equal(Object.hasOwn(rows[0],k),false);
  a.deepEqual((await pub({after:eventId})).rows,[]);
@@ -67,4 +76,11 @@ test('persistent review, privacy, approval/pause/reapproval, expiry and public f
   await a.rejects(db.query("select public.friendly_market_inbox('tuibile','pending',null,50)"),/permission denied/);
   await a.rejects(db.query('select public.friendly_market_review($1,$2,$3,3,$4,$5)',['tuibile',owner.staffId,eventId,'pause',{}]),/permission denied/);
  });
+});
+
+test('public cursor rejects duplicate, backwards and out-of-order RPC rows',async()=>{
+ const aId='10000000-0000-4000-a000-000000000001',bId='10000000-0000-4000-a000-000000000002';
+ const read=(rows,query={})=>listPublicMarketEvents({env:{},query:{kind:'month',limit:1,...query},dbRpc:async()=>rows});
+ for(const [rows,query] of [[[{id:aId},{id:aId}],{}],[[{id:bId},{id:aId}],{}],[[{id:aId}],{after:bId}],[[{id:aId}],{after:aId}]])a.equal((await read(rows,query)).status,503);
+ const good=await read([{id:aId},{id:bId}]);a.deepEqual(good.rows,[{id:aId}]);a.equal(good.next,aId);
 });

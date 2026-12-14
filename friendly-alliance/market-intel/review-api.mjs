@@ -6,7 +6,12 @@ const fail=(status,error)=>({ok:false,status,error});
 const page=(body)=>({after:body.after??null,limit:body.limit??50});
 const pageValid=({after,limit})=>(after===null||uuid(after))&&Number.isInteger(limit)&&limit>=1&&limit<=100;
 const pageResult=(rows,limit)=>({ok:true,status:200,rows,next:rows.length===limit?rows.at(-1).id:null});
-const validRows=(rows,limit)=>Array.isArray(rows)&&rows.length<=limit&&rows.every(r=>r&&uuid(r.id));
+const validRows=(rows,limit,after=null)=>{
+ if(!Array.isArray(rows)||rows.length>limit)return false;
+ let last=after?.toLowerCase()||'';
+ for(const r of rows){if(!r||!uuid(r.id)||r.id.toLowerCase()<=last)return false;last=r.id.toLowerCase();}
+ return true;
+};
 export async function listMarketInbox({env,body,loadFreshAdminAuthorization,dbRpc}){
  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
  if(!auth.ok)return auth;
@@ -14,7 +19,7 @@ export async function listMarketInbox({env,body,loadFreshAdminAuthorization,dbRp
  if(!pageValid(p)||!statuses.includes(body.reviewStatus))return fail(400,'請確認查詢條件');
  try{
   const rows=await dbRpc(env,'friendly_market_inbox',{p_tenant:'tuibile',p_status:body.reviewStatus,p_after:p.after,p_limit:p.limit});
-  if(!validRows(rows,p.limit))throw Error('invalid inbox response');
+  if(!validRows(rows,p.limit,p.after))throw Error('invalid inbox response');
   return pageResult(rows,p.limit);
  }catch{return fail(503,'暫時無法讀取待審活動');}
 }
@@ -67,10 +72,11 @@ export async function listPublicMarketEvents({env,query={},dbRpc,now=new Date()}
  try{range=eventRange(query.kind??'month',now,query.from,query.to);}catch{return fail(400,'請確認日期區間');}
  if(!pageValid(p)||(query.recruiting!==undefined&&typeof query.recruiting!=='boolean'))return fail(400,'請確認查詢條件');
  try{
-  const rows=await dbRpc(env,'friendly_market_public',{p_from:range[0],p_to:range[1],p_recruiting:query.recruiting??false,p_after:p.after,p_limit:p.limit});
-  if(!validRows(rows,p.limit))throw Error('invalid public response');
+  const rows=await dbRpc(env,'friendly_market_public',{p_from:range[0],p_to:range[1],p_recruiting:query.recruiting??false,p_after:p.after,p_limit:p.limit+1});
+  if(!validRows(rows,p.limit+1,p.after))throw Error('invalid public response');
   const fields=['id','resource_type','origin','name','organizer','city','address','start_date','end_date','deadline','latitude','longitude','application_url','source_url','categories','fee','recruitment_status'];
   // Defense in depth: do not forward unknown columns from the RPC.
-  return pageResult(rows.map(r=>Object.fromEntries(fields.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]]))),p.limit);
+  const publicRows=rows.slice(0,p.limit).map(r=>Object.fromEntries(fields.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]])));
+  return {ok:true,status:200,rows:publicRows,next:rows.length>p.limit?publicRows.at(-1).id:null};
  }catch{return fail(503,'暫時無法讀取市集活動');}
 }
