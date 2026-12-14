@@ -2,13 +2,55 @@
   "schema": 1,
   "target": "2bl-v7",
   "baselineSha256": "86a9a25eb8731c0b44e91d44beb1c87d569917612f6d67fa8e6bb763be79dcd7",
-  "outputSha256": "33d7104518feb808574d498fd8156eb1b90bf23c2b8b52521b3a4ace8d9c441b",
+  "outputSha256": "d995772e4674f9fe0d6353b59841078d71920280935d330f76fc3c507f594bef",
   "edits": [
     [
       1734,
       1734,
       [
-        "    ...(fengleEquipmentEnabled(s,s.tenant_id)?{registrationFengleEquipment:true}:{}),"
+        "    ...(fengleEquipmentEnabled(s,s.tenant_id)?{registrationFengleEquipment:true,registrationFenglePrices:fengleRateTable(s),registrationFengleSetup:FENGLE_SETUP_TEXT,registrationFengleSize:FENGLE_SIZE_TEXT}:{}),"
+      ]
+    ],
+    [
+      2650,
+      2651,
+      [
+        "async function mailRegConfirm(env, email, displayName, sesName, regId, total, stallCount, selectedDates, equip, tenantCtx = null, sessionRow = null, answers = null) {"
+      ]
+    ],
+    [
+      2659,
+      2660,
+      [
+        "    \"\\u8A2D\\u5099\": _noticeEquipmentText(equip, sessionRow, stallCount, answers) || \"\\u7121\","
+      ]
+    ],
+    [
+      2665,
+      2666,
+      [
+        "async function mailApproval(env, email, displayName, sesName, regId, fee, stallCount, selectedDates, equip, sessionRow = null, tenantCtx = null, answers = null) {"
+      ]
+    ],
+    [
+      2674,
+      2675,
+      [
+        "    \"\\u8A2D\\u5099\": _noticeEquipmentText(equip, sessionRow, stallCount, answers) || \"\\u7121\","
+      ]
+    ],
+    [
+      2760,
+      2761,
+      [
+        "async function mailDeadlineReminder(env, email, displayName, sesName, regId, fee, selectedDates, equip, sessionRow = null, tenantCtx = null, stallCount = 1, answers = null) {"
+      ]
+    ],
+    [
+      2769,
+      2770,
+      [
+        "    \"\\u8A2D\\u5099\": _noticeEquipmentText(equip, sessionRow, stallCount, answers) || \"\\u7121\","
       ]
     ],
     [
@@ -26,10 +68,84 @@
       ]
     ],
     [
+      4569,
+      4569,
+      [
+        "  if(fengleEquipmentEnabled(session,session?.tenant_id)){",
+        "    const zone=fengleSupplyChoice(r||{});",
+        "    if(zone){",
+        "      delete base['帳篷']; delete selected['帳篷'];",
+        "      if(zone==='organizer_tent')base['帳篷']=stallCount;",
+        "    }",
+        "  }"
+      ]
+    ],
+    [
+      4572,
+      4574,
+      [
+        "function _noticeEquipmentText(equip, session, stallCount = 1, answers = null) {",
+        "  return _equipmentTextFromMap(_effectiveEquipmentMapForReg({ equipment_json: equip || {}, stall_count: stallCount, custom_fields_json: answers }, session || {}));"
+      ]
+    ],
+    [
+      5238,
+      5239,
+      [
+        "  const active = regs.filter(_isActiveFinanceReg).filter(r=>!fengleEquipmentEnabled(s,TENANT)||(_reviewStatus(r)!=='不錄取'&&_payStatus(r)!=='已退款'&&_payStatus(r)!=='已退費'&&String(r.transfer_status||'')!=='已退款'&&String(r.transfer_status||'')!=='已退費'));"
+      ]
+    ],
+    [
+      5253,
+      5253,
+      [
+        "  const isFengle=fengleEquipmentEnabled(s,TENANT);",
+        "  const countRows=(entries,date,choice)=>entries.filter(r=>regDates(r).includes(date)&&fengleSupplyChoice(r)===choice).reduce((acc,r)=>acc+(safeNum(r.stall_count)||1),0);",
+        "  const notConfirmed=active.filter(r=>!(_isApprovedReg(r)&&_isPaidReg(r)));",
+        "  const fengleDaily=isFengle?sessionDates.map(date=>({date,",
+        "    confirmedTent:countRows(prepare,date,'organizer_tent'),pendingTent:countRows(notConfirmed,date,'organizer_tent'),",
+        "    confirmedLegacy:countRows(prepare,date,null),pendingLegacy:countRows(notConfirmed,date,null)",
+        "  })):[];"
+      ]
+    ],
+    [
+      5257,
+      5258,
+      [
+        "    const zoneDay=fengleDaily.find(row=>row.date===d);",
+        "    const text=_equipmentTextFromMap(dayMap);",
+        "    const rentalMap={...dayMap};",
+        "    if(zoneDay)delete rentalMap['帳篷'];",
+        "    const scopedText=zoneDay?'已確認主辦帳篷 '+zoneDay.confirmedTent+' 頂；待確認 '+zoneDay.pendingTent+' 頂；舊單未分區 '+zoneDay.confirmedLegacy+' 攤已確認、'+zoneDay.pendingLegacy+' 攤待確認；其他已確認設備：'+_equipmentTextFromMap(rentalMap):text;",
+        "    return { date: d, key: d, label: sessionDateLabels.get(d) || d, stallCount, equipmentText: scopedText };"
+      ]
+    ],
+    [
+      5262,
+      5263,
+      [
+        "    const inclMap = _effectiveEquipmentMapForReg({...r,equipment_json:{}}, s);"
+      ]
+    ],
+    [
+      5296,
+      5296,
+      [
+        "      ...(isFengle?{fengleDaily,tentReadyPeak:Math.max(0,...fengleDaily.map(d=>d.confirmedTent))}:{}),"
+      ]
+    ],
+    [
       6495,
       6496,
       [
         "  const sess = await dbGet(env, \"sessions\", `tenant_id=eq.${T}&select=id,tenant_id,name,status,dates_json,registration_schedule_json,modules_json,venue`).catch(() => []);"
+      ]
+    ],
+    [
+      6500,
+      6501,
+      [
+        "    return sids.length >= 2 && sids.every((id) => sMap[id]&&!fengleEquipmentEnabled(sMap[id],T));"
       ]
     ],
     [
@@ -51,7 +167,38 @@
         "  SES_bf847a1e79114d31a87d:['2027-03-13','2027-03-14']",
         "});",
         "const FENGLE_EQUIPMENT_KEY = 'registrationStallShelter';",
-        "const FENGLE_EQUIPMENT_CHOICES = Object.freeze({organizer_tent:'主辦提供 2 米帳篷', own_light_umbrella:'自備白色／米白色洋傘'});",
+        "const FENGLE_EQUIPMENT_CHOICES = Object.freeze({organizer_tent:'帳篷區（主辦提供 2 米帳篷）', own_light_umbrella:'自備陽傘區（限米色、白色）'});",
+        "const FENGLE_PRICES = Object.freeze({organizer_tent:850,own_light_umbrella:750,truck:850,earlyDiscount:100});",
+        "function checkFengleRates(raw){",
+        "  const keys=['organizer_tent','own_light_umbrella','truck'];",
+        "  if(!raw||typeof raw!=='object'||Array.isArray(raw)||!keys.every(k=>Number.isSafeInteger(raw[k])&&raw[k]>=100&&raw[k]<=999999))return null;",
+        "  return Object.fromEntries(keys.map(k=>[k,raw[k]]));",
+        "}",
+        "function fengleRateTable(s){",
+        "  const validated=checkFengleRates(safeJson(s?.modules_json,{})?.registrationFenglePrices);",
+        "  return validated?{...validated,earlyDiscount:100}:FENGLE_PRICES;",
+        "}",
+        "const FENGLE_SETUP_TEXT = '桌攤須自備桌椅，可另付費租借（數量有限；報名表未開放租借的項目，請先向主辦確認）。帳篷區每攤含 1 頂 2 米帳篷；自備陽傘區限米色、白色；餐車區不提供帳篷。';",
+        "const FENGLE_SIZE_TEXT = '攤位陳列及設備若超出指定攤位範圍，按兩攤收費；不得占用公共走道。';",
+        "const isFengleTruck = value => /(?:餐車|攤車|餐飲車|food[ -]?truck)/i.test(String(value||''));",
+        "function fenglePricing(session,dates,count,ms,equipment,category){",
+        "  const chosen=dates.map(value=>sessionDateEntryBySelection(safeJson(session.dates_json,[]),value)).filter(Boolean);",
+        "  const rates=fengleRateTable(session);",
+        "  const unit=isFengleTruck(category)?rates.truck:rates[equipment?.choice];",
+        "  if(!unit||chosen.length<1)return null;",
+        "  const promo=registrationEarlyBird(session), applicable=!!promo&&earlyBirdWindow(promo,ms);",
+        "  return {fee:(unit-(applicable?rates.earlyDiscount:0))*chosen.length*count,applicable};",
+        "}",
+        "function fengleSupplyChoice(r){",
+        "  const answers=safeJson(r.custom_fields_json,[]);",
+        "  if(!Array.isArray(answers))return null;",
+        "  const chosen=answers.find(a=>a?.key===FENGLE_EQUIPMENT_KEY&&a.kind==='registration_stall_shelter_v1');",
+        "  if(Object.hasOwn(FENGLE_EQUIPMENT_CHOICES,chosen?.choice))return chosen.choice;",
+        "  if(chosen?.value===FENGLE_EQUIPMENT_CHOICES.organizer_tent||chosen?.value==='主辦提供 2 米帳篷')return 'organizer_tent';",
+        "  if(chosen?.value===FENGLE_EQUIPMENT_CHOICES.own_light_umbrella||chosen?.value==='自備白色／米白色洋傘')return 'own_light_umbrella';",
+        "  if(isFengleTruck(answers.find(a=>a?.key===STALL_CATEGORY_KEY&&a.kind===STALL_CATEGORY_KIND)?.value))return 'truck';",
+        "  return null;",
+        "}",
         "function fengleEquipmentEnabled(session, tenant) {",
         "  if(tenant!=='tuibile'||!Object.hasOwn(FENGLE_EQUIPMENT_SESSIONS,session?.id)||!/^(?:(?:臺|台)中(?:捷運)?\\s*[・｜：:—-]?\\s*)?豐樂公園(?:捷運站|站)(?:[・·．｜:：—-]?站?外廣場)?$/u.test(String(session?.venue||'').normalize('NFKC').replace(/\\s+/g,'')))return false;",
         "  if(!stallCategoryOptions(session,tenant).length)return false;",
@@ -59,12 +206,12 @@
         "  return Array.isArray(dates)&&dates.length>0&&dates.every(entry=>FENGLE_EQUIPMENT_SESSIONS[session.id].includes(String(typeof entry==='object'?entry?.date:entry).trim()));",
         "}",
         "function collectFengleEquipment(session,body,tenant,category) {",
-        "  if(!fengleEquipmentEnabled(session,tenant)||!category||/(?:餐車|攤車|餐飲車|food[ -]?truck)/i.test(category))return null;",
+        "  if(!fengleEquipmentEnabled(session,tenant)||!category||isFengleTruck(category))return null;",
         "  const entries=body.registrationStallDetails;",
         "  const entry=entries&&Object.hasOwn(entries,session.id)?entries[session.id]:null;",
         "  const value=entry?.shelter;",
         "  if(typeof value!=='string'||!Object.hasOwn(FENGLE_EQUIPMENT_CHOICES,value))return {error:'請選擇本場桌攤設備；若看不到選項，請重新整理報名頁。'};",
-        "  return {key:FENGLE_EQUIPMENT_KEY,kind:'registration_stall_shelter_v1',label:'桌攤設備',value:FENGLE_EQUIPMENT_CHOICES[value]};"
+        "  return {key:FENGLE_EQUIPMENT_KEY,kind:'registration_stall_shelter_v1',label:'攤位分區',choice:value,value:FENGLE_EQUIPMENT_CHOICES[value]};"
       ]
     ],
     [
@@ -73,6 +220,18 @@
       [
         "  const fengleEquipment=collectFengleEquipment(ses,b,TENANT,stallCategory?.value);",
         "  if(fengleEquipment?.error)return {error:fengleEquipment.error};"
+      ]
+    ],
+    [
+      6891,
+      6893,
+      [
+        "  const useFengle=fengleEquipmentEnabled(ses,TENANT);",
+        "  if(useFengle&&b.bundleGroupId)return {error:'本場採分區計費，請由個別場次報名。'};",
+        "  const pricing = useFengle?fenglePricing(ses,selectedDates,stallCount,pricingReceivedAt,fengleEquipment,stallCategory?.value):",
+        "    b.bundleGroupId ? {fee:Number(b.bundleFee)||0,applicable:false} : registrationEarlyBirdPrice(ses,selectedDates,stallCount,pricingReceivedAt);",
+        "  if(!pricing)return {error:'請選擇有效的場次日期及攤位類型。'};",
+        "  if(!b.bundleGroupId && (useFengle||pricing.applicable||b.earlyBirdShownFee!==undefined) &&"
       ]
     ],
     [
@@ -87,6 +246,90 @@
       6921,
       [
         "  if(fengleEquipment)stallDisplayPhoto.answers.push(fengleEquipment);"
+      ]
+    ],
+    [
+      6987,
+      6988,
+      [
+        "    invoiceStatus,",
+        "    ...(useFengle?{stallEquipmentAnswers:stallDisplayPhoto.answers}:{})"
+      ]
+    ],
+    [
+      6997,
+      6998,
+      [
+        "      await mailRegConfirm(env, b.email, dn, ses.name || b.sessionId, id, meta.total, meta.stallCount, displayDates, b.equip || {}, tcReg, ses, meta.stallEquipmentAnswers);"
+      ]
+    ],
+    [
+      6999,
+      7000,
+      [
+        "        await mailApproval(env, b.email, dn, ses.name || b.sessionId, id, meta.total, meta.stallCount, displayDates, b.equip || {}, ses, tcReg, meta.stallEquipmentAnswers);"
+      ]
+    ],
+    [
+      7044,
+      7044,
+      [
+        "  if(T==='tuibile'){",
+        "    for(const id of sids.filter(sid=>Object.hasOwn(FENGLE_EQUIPMENT_SESSIONS,sid))){",
+        "      if(fengleEquipmentEnabled(await getSessionRow(env,id,T),T))return jsonErr('本場採分區計費，請由個別場次報名。');",
+        "    }",
+        "  }"
+      ]
+    ],
+    [
+      7167,
+      7168,
+      [
+        "  if(prep.code==='STALL_PRICE_CHANGED')return jsonOk({error:prep.error,code:prep.code,fee:prep.fee,pricingNow:Date.now(),promo:registrationEarlyBird(prep.session),...(fengleEquipmentEnabled(prep.session,prep.session.tenant_id)?{fenglePrices:fengleRateTable(prep.session)}:{})});"
+      ]
+    ],
+    [
+      8749,
+      8749,
+      [
+        "  if(Object.hasOwn(b.modules||{},'registrationFenglePrices')){",
+        "    const intended={...currentSession,venue:b.venue||'',dates_json:dateResult.dates,modules_json:updatedModules};",
+        "    if(fengleEquipmentEnabled(intended,TENANT)){",
+        "      const checked=checkFengleRates(b.modules.registrationFenglePrices);",
+        "      if(!checked)return jsonErr('各區原價請填 100～999999 元的整數。');",
+        "      updatedModules.registrationFenglePrices=checked;",
+        "    }else if(Object.hasOwn(safeJson(currentSession.modules_json,{}),'registrationFenglePrices')){",
+        "      delete updatedModules.registrationFenglePrices;",
+        "    }else return jsonErr('此場次不適用豐樂分區費率。');",
+        "  }"
+      ]
+    ],
+    [
+      8927,
+      8928,
+      [
+        "      await mailApproval(env, reg.email, dn, sesName, reg.id, Number(reg.amount) || 0, reg.stall_count, displayDates, reg.equipment_json, sr[0] || {}, tc, reg.custom_fields_json);"
+      ]
+    ],
+    [
+      9081,
+      9082,
+      [
+        "  const result = await mailDeadlineReminder(env, reg.email, displayName, sesName, reg.id, amount, displayDates, reg.equipment_json, sesRow || {}, tc, reg.stall_count, reg.custom_fields_json);"
+      ]
+    ],
+    [
+      11266,
+      11267,
+      [
+        "        await mailDeadlineReminder(env, r.email, dn, sesName, r.id, Number(r.amount || 0), displayDates, r.equipment_json, sr[0] || {}, tc, r.stall_count, r.custom_fields_json);"
+      ]
+    ],
+    [
+      12853,
+      12854,
+      [
+        "      await mailRegConfirm(env, reg.email, dn, sesName, reg.id, total, stallCount, displayDates, equip, tcResend, sesRow || {}, reg.custom_fields_json);"
       ]
     ]
   ]

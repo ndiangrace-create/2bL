@@ -2703,7 +2703,8 @@ async function openEquipmentPanel(sid,dateKey='',dateLabel=''){
     const selectedDailyRows=dateKey?allDailyRows.filter(r=>String(r.date||r.key||'')===String(dateKey)):allDailyRows;
     if(dateKey){ rows=rows.filter(r=>regMatchesEquipmentDate(r,dateKey,dateLabel)); }
     const totalText=dateKey ? (selectedDailyRows[0] ? selectedDailyRows[0].equipmentText : '無') : (summary.totalText||summary.neededText||'無');
-    const dailyText=dateKey ? (selectedDailyRows[0] ? ((selectedDailyRows[0].label||dateLabel||dateKey)+'：攤數 '+(selectedDailyRows[0].stallCount||0)+'，'+(selectedDailyRows[0].equipmentText||'無')) : '無') : (summary.dailyText||'無');
+    const peak=Number.isSafeInteger(summary.tentReadyPeak)&&!dateKey?'兩日共用帳篷時，已確認單日最高 '+summary.tentReadyPeak+' 頂。此數未扣庫存；待確認、舊單請見每日明細。':'';
+    const dailyText=dateKey ? (selectedDailyRows[0] ? ((selectedDailyRows[0].label||dateLabel||dateKey)+'：攤數 '+(selectedDailyRows[0].stallCount||0)+'，'+(selectedDailyRows[0].equipmentText||'無')) : '無') : (peak?peak+' '+(summary.dailyText||''):(summary.dailyText||'無'));
     let html='<div class="compact-grid"><div class="info-box"><div class="section-label" style="margin-top:0">'+(dateKey?'單日設備需求':'整場設備需求')+'</div><button type="button" class="info-line click" onclick="openEquipmentPanel(\''+attr(sid)+'\')"><span>應租／準備設備（單日峰值）</span><span>'+safe(summary.totalText||summary.neededText||'無')+'</span></button><div class="info-line"><span>'+(dateKey?'本日實際需求':'各日攤位／設備需求')+'</span><span>'+ (dateKey?safe(dailyText):dailyChipHtml(allDailyRows,summary.dailyText,sid)) +'</span></div><button type="button" class="info-line click" onclick="openEquipmentPanel(\''+attr(sid)+'\',\''+(dateKey?attr(dateKey):'')+'\',\''+(dateKey?attr(dateLabel):'')+'\')"><span class="metric-click">'+(dateKey?'本日設備需求':'各設備單日最高需求')+'</span><span>'+safe(totalText)+'</span></button></div></div><div style="height:14px"></div>';
     if(!rows.length){ html+='<div class="empty">沒有符合此口徑的設備名單</div>'; } else { html+='<div class="cards">'; for(const r of rows){ html+='<article class="reg-card"><div><div class="reg-title">'+safe(r.brand||'未填品牌')+'</div><div class="reg-sub">'+safe(r.reviewStatus||'')+'｜'+safe(r.paymentStatus||'')+'｜'+safe(r.selectedDatesText||'')+'</div><div class="kv"><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div></article>'; } html+='</div>'; }
     $('panelBody').innerHTML=html;
@@ -3527,6 +3528,22 @@ function registrationCheckinEnabled(session) {
 
 function sessionModules(s){ return safeJson(sessionField(s,'modules','modulesJson','modules_json'), {}); }
 
+function fengleRatesSettingsHtml(s){
+  const v=s?.registrationFenglePrices;
+  if(!v)return '';
+  const fields=[['organizer_tent','帳篷區'],['own_light_umbrella','自備陽傘區（米色、白色）'],['truck','餐車區']];
+  return '<div class="report-card"><div class="report-title">豐樂分區原價｜每攤每日</div><div class="form-grid">'
+   +fields.map(([k,label])=>'<div class="form-field"><label for="set_fengle_'+k+'">'+safe(label)+'</label><input id="set_fengle_'+k+'" type="number" min="100" max="999999" step="1" value="'+attr(v[k])+'"></div>').join('')
+   +'</div><div class="sub">前台按分區原價計費；早鳥有效期間，每攤每天固定折 100 元。只影響新送出的報名，押金不折抵。</div></div>';
+}
+function collectFengleRates(){
+  const out={};for(const key of ['organizer_tent','own_light_umbrella','truck']){
+    const raw=$('set_fengle_'+key)?.value??'',n=Number(raw);
+    if(!raw.trim()||!Number.isSafeInteger(n)||n<100||n>999999)throw Error('各區原價請填 100～999999 元的整數。');
+    out[key]=n;
+  }
+  return out;
+}
 function earlyBirdSettingsHtml(s){
   if(s?.earlyBirdSupported!==true)return '';
   const p=sessionModules(s).registrationEarlyBird||{};
@@ -3535,7 +3552,8 @@ function earlyBirdSettingsHtml(s){
   <div class="form-grid" style="margin:10px 0">
   <div class="form-field"><label for="set_early_bird_start">優惠開始日</label><input id="set_early_bird_start" type="date" value="${attr(p.startDate||'')}"></div>
   <div class="form-field"><label for="set_early_bird_end">優惠截止日</label><input id="set_early_bird_end" type="date" value="${attr(p.endDate||'')}"></div>
-  <div class="form-field"><label for="set_early_bird_fee">早鳥價（每攤每日，NT$）</label><input id="set_early_bird_fee" type="number" step="1" min="0" max="999999" inputmode="numeric" value="${attr(p.dailyFee??'')}"></div>
+  ${s.registrationFenglePrices?'<input id="set_early_bird_fee" type="hidden" value="0"><div class="form-field">每攤每日固定折 NT$100</div>':`<div class="form-field"><label for="set_early_bird_fee">早鳥價（每攤每日，NT$）</label><input id="set_early_bird_fee" type="number" step="1" min="0" max="999999" inputmode="numeric" value="${attr(p.dailyFee??'')}"></div>`}
+
   </div><div class="sub">按台灣日期計算，截止日全天有效，隔天自動恢復原本費用。早鳥不與其他優惠疊加，保留較低價格；不影響整檔、跨場套組、押金與設備。</div></div>`;
 }
 function collectEarlyBirdSettings(){
@@ -4907,12 +4925,13 @@ function sessionSettingsForm(s, agreementTemplates=[]){
   +'</div></div>'
   +'<div id="registrationSchedulePreview" style="margin-top:10px"></div></div>'
   +'<div class="report-card"><div class="report-title">費用與名額</div><div class="form-grid">'
-  +'<div class="form-field"><label>多日優惠總價</label><input id="set_fee" type="number" value="'+attr(s.fee||0)+'"><div class="sub">0＝不設優惠</div></div>'
+  +'<div class="form-field"><label>多日優惠總價</label><input id="set_fee" type="number" value="'+attr(s.fee||0)+'"><div class="sub">'+(s.registrationFenglePrices?'豐樂前台依下方分區原價計費，不套用此多日優惠。':'0＝不設優惠')+'</div></div>'
   +'<div class="form-field"><label>保證金 / 押金</label><input id="set_deposit" type="number" value="'+attr(s.deposit||0)+'"></div>'
   +'<div class="form-field"><label>開放攤數 / 名額</label><input id="set_limit" type="number" value="'+attr(s.limit||s.limitCount||s.limit_count||s.capacity||0)+'"></div>'
   +'<div class="form-field"><label>最大攤數</label><input id="set_maxStalls" type="number" value="'+attr(s.maxStalls||s.max_stalls||0)+'"></div>'
   +'</div></div>'
   +'<div class="report-card"><div class="report-title">多日報名優惠</div><div class="sub" style="margin-bottom:9px">符合級距後，所選全部日期都以該級「每攤每日優惠價」計算；設備與押金不折扣。至多天數填 0 代表無上限。</div><div id="set_multiDayTiers">'+multiDayTiers.map(multiDayTierRowHtml).join('')+'</div><button type="button" class="btn secondary small" style="margin-top:8px" onclick="addMultiDayTier()">＋ 新增優惠級距</button></div>'
+  +fengleRatesSettingsHtml(s)
   +earlyBirdSettingsHtml(s)
   +registrationFormSettingsHtml(s)
   +featureSectionHtml('equipment','設備選擇',mods,equipmentBody)
@@ -4937,6 +4956,7 @@ async function saveSessionSettings(sid,btn){
     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
     if(modules.stallDisplayPhoto==='category_rules'&&!modules.registrationStallCategory?.enabled)throw Error('請先啟用攤位類別，再依攤位類別設定陳列照');
     if(activeTenant()==='tuibile'&&$('set_registration_products')) modules.registrationProducts=$('set_registration_products').checked?'text_or_photo':'off';
+    if($('set_fengle_organizer_tent'))modules.registrationFenglePrices=collectFengleRates();
     if($('set_early_bird_enabled')) modules.registrationEarlyBird=collectEarlyBirdSettings();
     const entry=($('set_entry')?.value||'市集報名').trim();
     const mappedType=entryTypeMap(entry);
