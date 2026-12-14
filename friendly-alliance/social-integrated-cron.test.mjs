@@ -67,3 +67,90 @@ test('native cron never bypasses denied, missing or changed authorization',async
 test('native cron retains unknown attempt when provider outcome is ambiguous',async()=>{
  const f=fixture({remoteError:true});await f.run();assert.equal(f.calls.filter(x=>x==='remote').length,1);assert.equal(f.writes[0].data.status,'unknown');assert.doesNotMatch(JSON.stringify(f.writes),/secret-A/);
 });
+
+ // Exercise actual Instagram and Threads two-step providers through the integrated
+ // native cron, with no network or real credentials. Check final publish separately
+ // from media creation: a lost final response must never cause a second publish.
+async function multiFixture(platform,{isAlliance=false,quota=true,revoke=false,rotate=false,duplicate=false,wrongProfile=false,remoteError=false,edit=false}={}){
+ const target=platform==='instagram'?'ig-A':'th-A';
+ const candidate={...post,platforms:[platform],destinations:platform==='instagram'?{instagramId:target}:{threadsId:target},instagram_text:'IG reviewed',threads_text:'Threads reviewed'};
+ const approved=await makeApproval(allianceSource(shop,'https://2b-love.com/alliance/?shop=test-store',()=>cover),candidate,'owner');
+ const binding=isAlliance?{kind:'alliance',row:shop,approval:approved}:{kind:'legacy'};
+ const calls=[],writes=[];let reserved=false,reads=0;
+ const connection={id:'META',status:'connected',threads_status:'connected',selected_threads_id:'th-A',encrypted_threads_token:'cipher-T',available_accounts:[{pageId:'fb-A',encryptedPageToken:'cipher-I',instagramAccounts:[{id:'ig-A'}]}]};
+ const expectedToken=platform==='instagram'?'token-I':'token-T';
+ const endpoints=platform==='instagram'?['/v1/ig-A/media','/v1/ig-A/media_publish']:['/me/threads','/me/threads_publish'];
+ async function provider(url,opts){
+  assert.equal(opts.method,'POST');
+  assert.equal(url.searchParams.get('access_token'),expectedToken);
+  const stage=endpoints.indexOf(url.pathname);
+  assert.ok(stage>=0,'unexpected provider path');
+  calls.push('remote-'+stage);
+  if(stage===0){assert.equal(url.searchParams.get('image_url'),cover);assert.equal(url.searchParams.get(platform==='instagram'?'caption':'text'),platform==='instagram'?'IG reviewed':'Threads reviewed');return {id:'container-1'};}
+  assert.equal(url.searchParams.get('creation_id'),'container-1');
+  if(remoteError)throw Error(expectedToken);
+  return {id:'remote-'+platform};
+ }
+ const ctx=vm.createContext({URL,TextEncoder,crypto:webcrypto,console,encodeURIComponent,SOCIAL_TENANT_ID:'tuibile',
+  nowIso:()=>new Date().toISOString(),genId:()=> 'PUB_1',safeJson:(v,f)=>typeof v==='string'?JSON.parse(v):v??f,
+  socialStringArray:(v,a)=>v.filter(x=>a.includes(x)),socialHashtags:()=>[],socialText:(s,n)=>s.slice(0,n),
+  socialDecryptToken:async(_,cipher)=>({'cipher-I':'token-I','cipher-T':'token-T','cipher-new':'token-new'})[cipher],
+  socialThreadsAccessToken:async()=> 'token-T',socialThreadsProfile:async()=>({id:wrongProfile?'th-other':'th-A'}),
+  socialMetaConfig:()=>({base:'https://graph.facebook.com/v1'}),socialMetaJson:provider,socialThreadsJson:provider,
+  dbRpc:async(_,name,args)=>{
+   calls.push(name);
+   if(name==='claim_due_social_posts')return [candidate];
+   if(name==='friendly_social_binding')return binding;
+   if(name==='authorize_social_publish'){assert.equal(args.p_target,target);assert.equal(args.p_platform,platform);assert.equal(args.p_payload.texts[platform],platform==='instagram'?'IG reviewed':'Threads reviewed');reserved=true;return quota;}
+   assert.fail('unexpected RPC '+name);
+  },
+  dbGet:async(_,table,filter)=>{
+   if(table==='social_meta_connections'){
+    if(platform==='instagram'&&duplicate)return [{...connection,available_accounts:[...connection.available_accounts,...connection.available_accounts]}];
+    if(reserved&&revoke)return [{...connection,status:'disconnected',threads_status:'disconnected'}];
+    if(reserved&&rotate)return [{...connection,encrypted_threads_token:'cipher-new',available_accounts:[{...connection.available_accounts[0],encryptedPageToken:'cipher-new'}]}];
+    return [connection];
+   }
+   if(table==='social_posts'&&filter.endsWith('select=*'))return [edit&&reads++>0?{...candidate,instagram_text:'changed',threads_text:'changed'}:candidate];
+   if(table==='social_posts'&&filter.includes('select=id'))return [];
+   if(table==='social_publish_attempts')return [];
+   assert.fail('unexpected query '+table);
+  },
+  dbInsert:async(_,table,data)=>{assert.equal(table,'social_publish_attempts');return data;},
+  dbUpdateReturning:async(_,table,filter,data)=>{assert.equal(table,'social_publish_attempts');writes.push({table,filter,data});return [data];},
+  dbUpdate:async(_,table,filter,data)=>{writes.push({table,filter,data});return true;}
+ });
+ vm.runInContext(segment,ctx);
+ await ctx.cronSocialPublish({FRIENDLY_PHOTOS_ENABLED:'true'});
+ return {calls,writes};
+}
+test('integrated IG and Threads: approved account, container and final publish follow shared authorization',async()=>{
+ for(const platform of ['instagram','threads'])for(const isAlliance of [false,true]){
+  const f=await multiFixture(platform,{isAlliance});
+  assert.deepEqual(f.calls,['claim_due_social_posts','friendly_social_binding','authorize_social_publish','friendly_social_binding','remote-0','remote-1']);
+  assert.equal(f.writes[0].data.status,'published');
+  assert.equal(f.writes[0].data.remote_id,'remote-'+platform);
+  assert.equal(f.writes.find(x=>x.table==='social_posts').data.status,'published');
+ }
+});
+test('integrated IG and Threads fail closed on quota, revoked or rotated credential, changed post, duplicate account and wrong profile',async()=>{
+ for(const platform of ['instagram','threads']){
+  const cases=[{quota:false},{revoke:true},{rotate:true},{edit:true},platform==='instagram'?{duplicate:true}:{wrongProfile:true}];
+  for(const opts of cases){
+   const f=await multiFixture(platform,opts);
+   assert.ok(!f.calls.some(x=>x.startsWith('remote-')),JSON.stringify({platform,opts,calls:f.calls}));
+   assert.equal(f.writes.find(x=>x.table==='social_posts').data.status,'failed');
+   assert.doesNotMatch(JSON.stringify(f.writes),/token-[IT]/);
+  }
+ }
+});
+test('integrated IG and Threads never repeat final publish after ambiguous response',async()=>{
+ for(const platform of ['instagram','threads']){
+  const f=await multiFixture(platform,{remoteError:true});
+  assert.equal(f.calls.filter(x=>x==='remote-0').length,1);
+  assert.equal(f.calls.filter(x=>x==='remote-1').length,1);
+  assert.equal(f.writes[0].data.status,'unknown');
+  assert.equal(f.writes.find(x=>x.table==='social_posts').data.status,'failed');
+  assert.doesNotMatch(JSON.stringify(f.writes),/token-[IT]/);
+ }
+});
