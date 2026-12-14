@@ -54,7 +54,7 @@ select 'p'||n,'tuibile',case when n%2=0 then 'legacy' else 'alliance' end,n,'a',
  case when n<=8 then '["facebook"]'::jsonb when n<=10 then '["instagram"]'::jsonb else '["threads"]'::jsonb end
 from generate_series(1,16) n;
 insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status)
-select 'a'||id,'tuibile',id,platforms->>0,'a'||id,'processing' from public.social_posts;
+select 'a'||id,'tuibile',id,platforms->>0,'a'||id,'processing' from public.social_posts where campaign_id in ('legacy','alliance');
 """)
 
 def reserve_sql(n, platform):
