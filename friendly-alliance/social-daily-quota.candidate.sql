@@ -80,17 +80,18 @@ begin
   and (confirmed_day is null or confirmed_day>=d);
  -- Carry forward unresolved reservations and late completions across Taipei midnight.
  -- A prior-day call may have reached the provider today; do not assume midnight
- -- resets its exposure. Missing/mismatched attempts also fail conservatively.
+ -- resets its exposure. A failed label alone is not proof of no remote send.
+ -- Only a confirmed publication with a nonblank remote ID can age out.
+ -- Missing/mismatched attempts also fail conservatively.
  select count(*) into used
  from friendly_alliance.social_daily_reservations r
  left join public.social_publish_attempts a
   on a.id=r.attempt_id and a.tenant_id=r.tenant_id and a.platform=r.platform
   and a.post_id=r.post_id and a.attempt_count=r.attempt_count
  where r.tenant_id=p_tenant_id and r.platform=p_platform
-  and (r.local_day>=d or a.id is null or a.status not in ('published','failed')
+  and (r.local_day>=d or a.id is null or a.status is distinct from 'published'
        or a.completed_at is null
-       or (a.status='published' and coalesce(a.remote_id,'')='')
-       or (a.status='failed' and a.remote_id is not null)
+       or coalesce(btrim(a.remote_id),'')=''
        or (a.completed_at at time zone 'Asia/Taipei')::date>=d);
  if used+legacy_used>=2 then return false; end if;
  for n in 1..2 loop
