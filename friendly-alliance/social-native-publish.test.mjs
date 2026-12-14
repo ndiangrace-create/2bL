@@ -139,3 +139,52 @@ test('native cron re-reads authorization for each claimed post',async()=>{
  assert.equal(f.sends.length,1);assert.equal(f.writes.filter(x=>x.table==='social_posts').length,2);
  assert.equal(f.writes.filter(x=>x.table==='social_posts')[1].data.status,'failed');
 });
+
+function metaSnapshotFixture({owner=true,rows=null,casRows=[{id:'META'}],remoteFails=false,writeFails=false,accounts=null,connection={}}={}){
+ const pageA={pageId:'fb-A',pageName:'A',pageToken:'REMOTE_SECRET',instagramAccounts:[{id:'ig-A',name:'A'},{id:'ig-B',name:'B'}]};
+ const pageB={pageId:'fb-B',pageName:'B',pageToken:'OTHER_SECRET',instagramAccounts:[{id:'ig-C',name:'C'}]};
+ const discovered=accounts??[pageA,pageB];
+ const encrypted=async list=>list.map(({pageToken,...rest})=>({...rest,encryptedPageToken:'page-cipher'}));
+ const writes=[],reads=[],calls=[];
+ const ctx=vm.createContext({SOCIAL_TENANT_ID:'tuibile',encodeURIComponent,nowIso:()=> '2026-12-14T01:00:01Z',
+  socialRequireOwner:async()=>owner,safeJson:(v,f)=>v??f,jsonErr:error=>({ok:false,error}),jsonOk:data=>data,
+  dbGet:async(_,table,filter)=>{reads.push({table,filter});return rows??[{id:'META',status:'connected',encrypted_user_token:'user.cipher',updated_at:'2026-12-14T01:00:00+00:00',selected_page_id:'fb-A',selected_instagram_id:'ig-A',encrypted_page_token:'old.page.cipher',available_accounts:await encrypted(discovered),...connection}];},
+  socialDecryptToken:async()=> 'USER_SECRET',socialEncryptToken:async()=> 'new-page-cipher',
+  socialMetaAccounts:async()=>{calls.push(true);if(remoteFails)throw Error('USER_SECRET');return discovered;},
+  socialEncryptedAccounts:async(_,list)=>encrypted(list),
+  dbUpdateReturning:async(_,table,filter,data)=>{writes.push({table,filter,data});if(writeFails)throw Error('USER_SECRET');return casRows;}
+ });
+ vm.runInContext(segment('function socialMetaSnapshotFilter(','async function hSocialMetaDisconnect('),ctx);
+ return {writes,reads,calls,refresh:()=>ctx.hSocialRefreshMetaAccounts({},{}),select:(b={pageId:'fb-A',instagramId:'ig-A'})=>ctx.hSocialSelectMetaAccounts({},b)};
+}
+test('Meta refresh preserves explicit destinations, clears missing ones, and never defaults',async()=>{
+ const f=metaSnapshotFixture();assert.equal((await f.refresh()).ok,true);
+ const w=f.writes[0];assert.equal(w.data.selected_page_id,'fb-A');assert.equal(w.data.selected_instagram_id,'ig-A');
+ assert.match(w.filter,/status=eq.connected&encrypted_user_token=eq.user.cipher&updated_at=eq.2026-12-14T01%3A00%3A00%2B00%3A00/);
+ assert.match(w.filter,/selected_page_id=eq.fb-A&selected_instagram_id=eq.ig-A&encrypted_page_token=eq.old.page.cipher/);
+ assert.doesNotMatch(JSON.stringify(w),/USER_SECRET|REMOTE_SECRET|OTHER_SECRET/);
+ for(const connection of [{selected_page_id:'missing'},{selected_page_id:null}]){
+  const g=metaSnapshotFixture({connection});assert.equal((await g.refresh()).ok,true);
+  assert.equal(g.writes[0].data.selected_page_id,null);assert.equal(g.writes[0].data.selected_instagram_id,null);assert.equal(g.writes[0].data.encrypted_page_token,null);
+ }
+ const g=metaSnapshotFixture({connection:{selected_instagram_id:null}});await g.refresh();assert.equal(g.writes[0].data.selected_instagram_id,null);assert.match(g.writes[0].filter,/selected_instagram_id=is.null/);
+});
+test('Meta refresh and selection fail closed on stale or ambiguous snapshots and redact errors',async()=>{
+ for(const options of [{casRows:[]},{casRows:[{id:'OTHER'}]},{writeFails:true}]){
+  const f=metaSnapshotFixture(options);for(const result of [await f.refresh(),await f.select()]){assert.equal(result.ok,false);assert.doesNotMatch(JSON.stringify(result),/USER_SECRET|user.cipher/);}
+  assert.equal(f.writes.length,2);
+ }
+ for(const options of [{owner:false},{rows:[]},{connection:{updated_at:null}},{connection:{status:'disconnected'}}]){
+  const f=metaSnapshotFixture(options);assert.equal((await f.refresh()).ok,false);assert.equal((await f.select()).ok,false);assert.equal(f.writes.length+f.calls.length,0);
+ }
+ const f=metaSnapshotFixture({remoteFails:true});const result=await f.refresh();assert.equal(result.ok,false);assert.doesNotMatch(JSON.stringify(result),/USER_SECRET/);assert.equal(f.writes.length,0);
+});
+test('Meta selection only accepts one explicit page and its unique Instagram account',async()=>{
+ const f=metaSnapshotFixture();assert.equal((await f.select({pageId:'fb-B',instagramId:'ig-C'})).ok,true);assert.equal(f.writes[0].data.selected_page_id,'fb-B');
+ assert.equal((await f.select({pageId:'fb-B',instagramId:'ig-A'})).ok,false);
+ assert.equal((await f.select({pageId:'fb-B'})).ok,true);assert.equal(f.writes[1].data.selected_instagram_id,null);
+ const page={pageId:'fb-A',pageName:'A',pageToken:'SECRET',instagramAccounts:[{id:'ig-A'},{id:'ig-A'}]};
+ const duplicate=metaSnapshotFixture({accounts:[page,page]});assert.equal((await duplicate.select()).ok,false);assert.equal(duplicate.writes.length,0);
+ const duplicateIg=metaSnapshotFixture({accounts:[page]});assert.equal((await duplicateIg.select()).ok,false);assert.equal(duplicateIg.writes.length,0);
+ assert.equal((await duplicateIg.refresh()).ok,true);assert.equal(duplicateIg.writes[0].data.selected_instagram_id,null);
+});
