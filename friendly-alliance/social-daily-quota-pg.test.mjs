@@ -43,9 +43,12 @@ test('shared daily quota uses actual scheduler claims, Taipei day, durable reser
  assert.deepEqual(rows,[{platform:'facebook',slot:1,taipei:true},{platform:'facebook',slot:2,taipei:true},{platform:'instagram',slot:1,taipei:true},{platform:'threads',slot:1,taipei:true}]);
  // Simulate a reservation on the prior Taipei day without changing the server clock.
  // Unknown/processing attempts and completions on the current day carry forward.
- await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1, reserved_at=reserved_at-interval '1 day' where platform='facebook'");
+ await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1, reserved_at=reserved_at-interval '1 day' where platform='facebook'; update public.social_publish_attempts set started_at=started_at-interval '1 day' where id in ('ap1','ap2')");
  await db.exec("update public.social_publish_attempts set status='published',remote_id='remote2',completed_at=clock_timestamp() where id='ap2'");
  assert.equal(await reserve('p2'),false);
+ assert.equal(await reserve('p3'),false);
+ // A fabricated completion earlier than its reservation cannot free a slot.
+ await db.exec("update public.social_publish_attempts set completed_at=(select reserved_at-interval '1 second' from friendly_alliance.social_daily_reservations where attempt_id='ap2') where id='ap2'");
  assert.equal(await reserve('p3'),false);
  // A prior reservation confirmed completed yesterday no longer uses today's quota.
  await db.exec("update public.social_publish_attempts set completed_at=clock_timestamp()-interval '1 day' where id='ap2'");
@@ -67,13 +70,15 @@ test('shared daily quota uses actual scheduler claims, Taipei day, durable reser
  assert.equal(await reserve('p5','instagram',1,'tuibile','ap5-i'),true);
  // Move this confirmed reservation to yesterday's unused slot 2 so the
  // earlier missing claim remains the only carry-forward exposure.
- await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1,slot=2,reserved_at=reserved_at-interval '1 day' where attempt_id='ap5-i'; update public.social_publish_attempts set status='published',remote_id='p5-i-confirmed',completed_at=clock_timestamp()-interval '1 day' where id='ap5-i'");
+ await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1,slot=2,reserved_at=reserved_at-interval '1 day' where attempt_id='ap5-i'; update public.social_publish_attempts set status='published',remote_id='p5-i-confirmed',started_at=started_at-interval '1 day',completed_at=clock_timestamp()-interval '1 day' where id='ap5-i'");
  await add('p10','legacy','instagram');await add('p11','legacy','instagram');
  // A failed prior-day attempt is not proof that the provider did not send.
  await db.exec("update public.social_publish_attempts set status='failed',remote_id=null where id='ap5-i'");
  assert.equal(await reserve('p10','instagram'),false);
  // A whitespace-only remote ID is not confirmation either.
  await db.exec("update public.social_publish_attempts set status='published',remote_id='   ' where id='ap5-i'");
+ assert.equal(await reserve('p10','instagram'),false);
+ await db.exec("update public.social_publish_attempts set remote_id=chr(9)||chr(10) where id='ap5-i'");
  assert.equal(await reserve('p10','instagram'),false);
  await db.exec("update public.social_publish_attempts set remote_id='p5-i-confirmed' where id='ap5-i'");
  assert.equal(await reserve('p10','instagram'),true);
@@ -129,7 +134,7 @@ test('quota cutover snapshots legacy exposure without reopening old post IDs',as
  assert.equal(await reserve('f2','facebook'),false);
  assert.equal(await reserve('i1','instagram'),false);
  // Simulate next day for confirmed legacy and completed new reservation.
- await db.exec("update friendly_alliance.social_legacy_exposure set confirmed_day=confirmed_day-1 where confirmed_day is not null; update friendly_alliance.social_daily_reservations set local_day=local_day-1,reserved_at=reserved_at-interval '1 day'; update public.social_publish_attempts set status='published',remote_id='new-remote',completed_at=clock_timestamp()-interval '1 day' where id='af1'");
+ await db.exec("update friendly_alliance.social_legacy_exposure set confirmed_day=confirmed_day-1 where confirmed_day is not null; update friendly_alliance.social_daily_reservations set local_day=local_day-1,reserved_at=reserved_at-interval '1 day'; update public.social_publish_attempts set status='published',remote_id='new-remote',started_at=started_at-interval '1 day',completed_at=clock_timestamp()-interval '1 day' where id='af1'");
  // Re-creating an old attempt under a fresh ID still cannot replay the old post.
  await db.exec("insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status) values('fresh-old','tuibile','yesterday','facebook','fresh-old','processing')");
  assert.equal(await reserve('yesterday','facebook','fresh-old'),false);

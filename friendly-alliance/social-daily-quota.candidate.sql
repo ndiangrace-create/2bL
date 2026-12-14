@@ -41,7 +41,7 @@ revoke all on friendly_alliance.social_legacy_exposure from public,anon,authenti
 insert into friendly_alliance.social_legacy_exposure(tenant_id,platform,attempt_id,post_id,weight,confirmed_day)
 select tenant_id,platform,id,post_id,
  case when attempt_count=1 then 1 else 2 end,
- case when attempt_count=1 and status='published' and coalesce(trim(remote_id),'')<>''
+ case when attempt_count=1 and status='published' and coalesce(remote_id,'') ~ '[^[:space:]]'
  and completed_at>=started_at and completed_at<=clock_timestamp()
  then (completed_at at time zone 'Asia/Taipei')::date else null end
 from public.social_publish_attempts where tenant_id='tuibile';
@@ -81,7 +81,8 @@ begin
  -- Carry forward unresolved reservations and late completions across Taipei midnight.
  -- A prior-day call may have reached the provider today; do not assume midnight
  -- resets its exposure. A failed label alone is not proof of no remote send.
- -- Only a confirmed publication with a nonblank remote ID can age out.
+ -- Only a confirmed publication with a nonblank remote ID and a completion
+ -- no earlier than its start and durable reservation can age out.
  -- Missing/mismatched attempts also fail conservatively.
  select count(*) into used
  from friendly_alliance.social_daily_reservations r
@@ -90,8 +91,9 @@ begin
   and a.post_id=r.post_id and a.attempt_count=r.attempt_count
  where r.tenant_id=p_tenant_id and r.platform=p_platform
   and (r.local_day>=d or a.id is null or a.status is distinct from 'published'
-       or a.completed_at is null
-       or coalesce(btrim(a.remote_id),'')=''
+       or a.started_at is null or a.completed_at is null
+       or a.completed_at<a.started_at or a.completed_at<r.reserved_at
+       or coalesce(a.remote_id,'') !~ '[^[:space:]]'
        or (a.completed_at at time zone 'Asia/Taipei')::date>=d);
  if used+legacy_used>=2 then return false; end if;
  for n in 1..2 loop
