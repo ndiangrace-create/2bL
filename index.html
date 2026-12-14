@@ -5057,6 +5057,8 @@ function renderDynFormFull(s, isNew=false){
       .catch(()=>{}); // 查詢失敗不影響報名表
   }
   if(s.earlyBirdSupported)html+='<div id="earlyBirdHint" class="form-card-new" role="status" style="display:none"></div>';
+  // 豐樂的攤位類別及分區會影響攤費，必須放在日期、設備與金額之前。
+  if(s.registrationFenglePrices)html+='<div id="stallCategoryFields" hidden></div>';
   // ── 多日選擇（如有）──
   if(dates.length>1){
     html+=`<div class="form-card-new"><div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-blue)">+</span>${hasRangeDates?'選擇參加日期／整檔區段':'選擇參加日期'}</div>`;
@@ -5174,6 +5176,7 @@ function renderDynFormFull(s, isNew=false){
     // ── ③ 總計費用 ──
     html+=`<div class="total-new" id="feeBox">
       <div class="form-card-title-new" style="margin-bottom:12px"><span class="form-card-num" style="background:var(--c-yellow)">3</span>總計費用</div>
+      ${s.registrationFenglePrices?'<p id="fengleFeeMessage" role="status" style="margin:0 0 10px;font-size:16px;line-height:1.5"></p>':''}
       <div class="total-row" id="feeBaseRow"><span id="feeBaseLabel">攤位小計</span><span id="feeBase">NT$0</span></div>
       <div class="total-row" id="feeEarlyBirdRow" style="display:none;color:#23513d"><span>早鳥折抵</span><span id="feeEarlyBirdAmount">−NT$0</span></div>
       <div class="total-row" id="feeEquipRow" style="display:none"><span>設備小計</span><span id="feeEquip">NT$0</span></div>
@@ -5264,7 +5267,7 @@ function renderDynFormFull(s, isNew=false){
   }
 
   html+=registrationProductsFieldsHtml(s);
-  html+='<div id="stallCategoryFields" hidden></div>';
+  if(!s.registrationFenglePrices)html+='<div id="stallCategoryFields" hidden></div>';
   html+=stallPhotoFormHtml(s);
 
   // ── 自訂欄位（如有）──
@@ -6319,16 +6322,20 @@ function updateFee(){
   } else {
     fee=(Number(s.fee)||0)*stalls;
   }
-  if(s.registrationFenglePrices){
-    const selectedDays=dates.length<=1?dates.length:dates.filter((_,i)=>$('dp_'+i)?.checked).length;
-    fee=(fengleChosenRate(s)||0)*selectedDays*stalls;
+  const fengleRates=s.registrationFenglePrices;
+  const fengleDays=fengleRates?(dates.length<=1?dates.length:dates.filter((_,i)=>$('dp_'+i)?.checked).length):0;
+  const fengleRate=fengleRates?fengleChosenRate(s):null;
+  const fengleZonePending=!!fengleRates&&!Number.isFinite(fengleRate);
+  const fengleQuotePending=!!fengleRates&&(!fengleDays||fengleZonePending);
+  if(fengleRates){
+    fee=(fengleRate||0)*fengleDays*stalls;
     if($('fullPkgHint'))$('fullPkgHint').style.display='none';
   }
   const beforeEarlyBirdFee=fee;
   const early=frontEarlyBirdBreakdown(s,dates,stalls,fee);
   fee=early.fee;
   if(early.discount&&$('fullPkgHint'))$('fullPkgHint').style.display='none';
-  ST.earlyBirdShownFee=s.earlyBirdSupported&&(s.registrationEarlyBird||s.registrationFenglePrices)&&!ST.bundleAddon?{id:s.id,fee}:null;
+  ST.earlyBirdShownFee=s.earlyBirdSupported&&(s.registrationEarlyBird||fengleRates)&&!ST.bundleAddon&&!fengleQuotePending?{id:s.id,fee}:null;
   const earlyHint=$('earlyBirdHint'),p=s.registrationEarlyBird;
   if(earlyHint){
     earlyHint.style.display=p&&early.stage&&early.stage!=='ended'&&!(early.discount&&$('feeEarlyBirdRow'))?'':'none';
@@ -6380,6 +6387,27 @@ function updateFee(){
   if($('feeDeposit')) $('feeDeposit').textContent=shownCurrency(_bdep);
   const fdRow=$('feeDepRow'); if(fdRow) fdRow.style.display=_bdep>0?'':'none';
   if($('feeTotal')) $('feeTotal').textContent=shownCurrency(total);
+  const feeMessage=$('fengleFeeMessage');
+  if(feeMessage){
+    let message='';
+    if(fengleQuotePending){
+      const cat=stallCategoryDraftFor(s).choices[s.id];
+      message=!fengleDays?'請先勾選參加日期。':cat?'請選桌攤分區，以下是可選分區的預估總計。':'請選攤位類別與分區，以下是預估總計。';
+      if($('feeTotalLabel'))$('feeTotalLabel').textContent=fengleDays?'預估總計':'總計費用';
+      if($('feeTotal')){
+        if(!fengleDays)$('feeTotal').textContent='待選日期';
+        else{
+          const candidates=[fengleRates.own_light_umbrella,fengleRates.organizer_tent,...(!cat?[fengleRates.truck]:[])].filter(Number.isFinite);
+          const discount=early.stage==='active'?fengleRates.earlyDiscount:0;
+          const all=candidates.map(n=>(n-discount)*fengleDays*stalls+_bdep+equipTotal+addonTotal);
+          const min=Math.min(...all),max=Math.max(...all);
+          $('feeTotal').textContent=all.length?(min===max?shownCurrency(min):shownCurrency(min)+'–'+shownCurrency(max)):'待選分區';
+        }
+      }
+    }
+    feeMessage.textContent=message;
+    feeMessage.hidden=!message;
+  }
   // feeBox 在卡片內時永遠顯示（不需要切換）
   const feeBoxEl=$('feeBox');
   if(feeBoxEl && !feeBoxEl.closest('#dynForm')) feeBoxEl.style.display=total>0?'block':'none';
@@ -6389,7 +6417,7 @@ function updateFee(){
   const stEl=$('stallTotal');
   if(stEl){
     const isQtyRow=stEl.classList.contains('qty-total');
-    stEl.textContent=isQtyRow?'（NT$'+_bfee+'）':'NT$'+_bfee;
+    stEl.textContent=fengleQuotePending?(!fengleDays?'待選日期':'待選分區'):(isQtyRow?'（NT$'+_bfee+'）':'NT$'+_bfee);
   }
   // 設備各列小計
   Object.entries(_s.equip||{}).forEach(([k,v])=>{
@@ -6580,7 +6608,15 @@ async function submitReg(ev){
     const productsError=registrationProductsInputError(s);
     if(productsError){showFormError(productsError);restoreBtn();return false;}
     const stallChoices=collectStallCategoryChoices(s);
-    if(stallChoices.error){showFormError(escHtml(stallChoices.error));restoreBtn();return false;}
+    if(stallChoices.error){
+      showFormError(escHtml(stallChoices.error));
+      if(s.registrationFenglePrices&&$('stallCategoryFields')){
+        const prompt=$('stallCategoryFields').querySelector('select:invalid');
+        prompt?.focus({preventScroll:true});
+        prompt?.scrollIntoView({behavior:'smooth',block:'center'});
+      }
+      restoreBtn();return false;
+    }
     const photoError=stallPhotoFormError(s);
     if(photoError){showFormError(photoError);restoreBtn();return false;}
     const fieldSwitches=!!registrationFormSettings(s)?.enabled;
