@@ -127,6 +127,17 @@ sql("update friendly_alliance.social_daily_reservations "
 sql(f"update public.social_publish_attempts set status='unknown' where id='ap{winners[0]}';"
     f"update public.social_publish_attempts set status='published',remote_id='confirmed',"
     f"completed_at=clock_timestamp()-interval '1 day' where id='ap{winners[1]}';")
+# Attempt count changes must not open another send for the same post.
+sql(f"update public.social_publish_attempts set status='processing',remote_id=null,"
+    f"completed_at=null,attempt_count=2 where id='ap{winners[0]}';")
+assert scalar(f"set role service_role; select public.reserve_social_daily_slot('tuibile','facebook','ap{winners[0]}',2,'p{winners[0]}');") == "f"
+# Delete/recreate the unknown claim with a different ID. Its durable reservation
+# still counts, and its post identity must remain fenced despite one free slot.
+n = winners[0]
+sql(f"delete from public.social_publish_attempts where id='ap{n}';"
+    f"insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status) "
+    f"values('replay-{n}','tuibile','p{n}','facebook','replay-{n}','processing');")
+assert scalar(f"set role service_role; select public.reserve_social_daily_slot('tuibile','facebook','replay-{n}',1,'p{n}');") == "f"
 carry = race(losers, "facebook")
 assert carry.count("t") == 1 and carry.count("f") == 5, carry
 assert scalar("select count(*) from friendly_alliance.social_daily_reservations "
