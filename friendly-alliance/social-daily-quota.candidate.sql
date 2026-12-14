@@ -1,8 +1,10 @@
 -- Candidate only. Do not apply until production schema/roles and historical attempts are verified.
 -- One shared limit for all existing scheduler paths, not a separate alliance queue.
 -- Count attempts conservatively: unknown/failed remote calls may have succeeded.
--- Cut over at Taipei midnight with all publishers paused and no in-flight attempts,
--- or backfill that day's previously attempted publications before enabling. Never reset slots on retry.
+-- Pause ALL old publishers and drain in-flight requests before applying this transaction.
+-- Snapshot legacy attempts before any new reservation. Never reset slots on retry.
+begin;
+lock table public.social_publish_attempts in share row exclusive mode;
 create schema if not exists friendly_alliance;
 create table friendly_alliance.social_daily_reservations (
  tenant_id text not null check(tenant_id='tuibile'),
@@ -18,11 +20,35 @@ create table friendly_alliance.social_daily_reservations (
 );
 alter table friendly_alliance.social_daily_reservations enable row level security;
 revoke all on friendly_alliance.social_daily_reservations from public, anon, authenticated, service_role;
+-- Durable cutover snapshot: legacy rows predate the reservation protocol.
+-- Only a single attempt with a confirmed remote ID and consistent completion
+-- time can age out automatically. Old failed/unknown/multiple attempts need
+-- explicit reconciliation; the old publisher did not guarantee no remote send.
+-- Never fabricate slot IDs or delete legacy attempt history.
+create table friendly_alliance.social_legacy_exposure (
+ tenant_id text not null check(tenant_id='tuibile'),
+ platform text not null check(platform in ('facebook','instagram','threads')),
+ attempt_id text not null,
+ post_id text not null,
+ weight smallint not null check(weight in (1,2)),
+ confirmed_day date,
+ primary key(tenant_id,platform,attempt_id),
+ unique(tenant_id,platform,post_id)
+);
+alter table friendly_alliance.social_legacy_exposure enable row level security;
+revoke all on friendly_alliance.social_legacy_exposure from public,anon,authenticated,service_role;
+insert into friendly_alliance.social_legacy_exposure(tenant_id,platform,attempt_id,post_id,weight,confirmed_day)
+select tenant_id,platform,id,post_id,
+ case when attempt_count=1 then 1 else 2 end,
+ case when attempt_count=1 and status='published' and coalesce(trim(remote_id),'')<>''
+ and completed_at>=started_at and completed_at<=clock_timestamp()
+ then (completed_at at time zone 'Asia/Taipei')::date else null end
+from public.social_publish_attempts where tenant_id='tuibile';
 -- Public schema wrapper follows the existing Worker dbRpc/PostgREST pattern.
 -- No client-supplied day, no direct client execution, no extra scheduled task.
 create function public.reserve_social_daily_slot(p_tenant_id text,p_platform text,p_attempt_id text,p_attempt_count integer,p_post_id text)
 returns boolean language plpgsql security definer set search_path=pg_catalog as $$
-declare d date; n integer; changed integer; used integer;
+declare d date; n integer; changed integer; used bigint; legacy_used bigint;
 begin
  if p_tenant_id is distinct from 'tuibile' or p_platform is null or p_platform not in ('facebook','instagram','threads') or coalesce(length(p_attempt_id),0)=0 or coalesce(length(p_post_id),0)=0 or coalesce(p_attempt_count,0)<1 then return false; end if;
  -- Lock per tenant/platform, including across midnight, and use DB clock after lock.
@@ -39,6 +65,14 @@ begin
  ) then return false; end if;
  d := (clock_timestamp() at time zone 'Asia/Taipei')::date;
  if exists(select 1 from friendly_alliance.social_daily_reservations where tenant_id=p_tenant_id and platform=p_platform and attempt_id=p_attempt_id and attempt_count=p_attempt_count) then return false; end if;
+ -- An old post/attempt cannot regain a fresh slot even if its source row
+ -- was deleted or replaced. Legacy exposure remains immutable until reconciliation.
+ if exists(select 1 from friendly_alliance.social_legacy_exposure
+  where tenant_id=p_tenant_id and platform=p_platform
+  and (attempt_id=p_attempt_id or post_id=p_post_id)) then return false; end if;
+ select coalesce(sum(weight),0) into legacy_used from friendly_alliance.social_legacy_exposure
+  where tenant_id=p_tenant_id and platform=p_platform
+  and (confirmed_day is null or confirmed_day>=d);
  -- Carry forward unresolved reservations and late completions across Taipei midnight.
  -- A prior-day call may have reached the provider today; do not assume midnight
  -- resets its exposure. Missing/mismatched attempts also fail conservatively.
@@ -53,7 +87,7 @@ begin
        or (a.status='published' and coalesce(a.remote_id,'')='')
        or (a.status='failed' and a.remote_id is not null)
        or (a.completed_at at time zone 'Asia/Taipei')::date>=d);
- if used>=2 then return false; end if;
+ if used+legacy_used>=2 then return false; end if;
  for n in 1..2 loop
   insert into friendly_alliance.social_daily_reservations(tenant_id,platform,local_day,slot,attempt_id,attempt_count,post_id)
   values(p_tenant_id,p_platform,d,n,p_attempt_id,p_attempt_count,p_post_id) on conflict do nothing;
@@ -65,3 +99,4 @@ end;
 $$;
 revoke all on function public.reserve_social_daily_slot(text,text,text,integer,text) from public, anon, authenticated;
 grant execute on function public.reserve_social_daily_slot(text,text,text,integer,text) to service_role;
+commit;
