@@ -69,6 +69,13 @@ test('shared daily quota uses actual scheduler claims, Taipei day, durable reser
  // earlier missing claim remains the only carry-forward exposure.
  await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1,slot=2,reserved_at=reserved_at-interval '1 day' where attempt_id='ap5-i'; update public.social_publish_attempts set status='published',remote_id='p5-i-confirmed',completed_at=clock_timestamp()-interval '1 day' where id='ap5-i'");
  await add('p10','legacy','instagram');await add('p11','legacy','instagram');
+ // A failed prior-day attempt is not proof that the provider did not send.
+ await db.exec("update public.social_publish_attempts set status='failed',remote_id=null where id='ap5-i'");
+ assert.equal(await reserve('p10','instagram'),false);
+ // A whitespace-only remote ID is not confirmation either.
+ await db.exec("update public.social_publish_attempts set status='published',remote_id='   ' where id='ap5-i'");
+ assert.equal(await reserve('p10','instagram'),false);
+ await db.exec("update public.social_publish_attempts set remote_id='p5-i-confirmed' where id='ap5-i'");
  assert.equal(await reserve('p10','instagram'),true);
  assert.equal(await reserve('p11','instagram'),false);
 });
