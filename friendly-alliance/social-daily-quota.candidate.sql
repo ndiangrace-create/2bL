@@ -16,7 +16,8 @@ create table friendly_alliance.social_daily_reservations (
  post_id text not null check(length(post_id)>0),
  reserved_at timestamptz not null default clock_timestamp(),
  primary key(tenant_id,platform,local_day,slot),
- unique(tenant_id,platform,attempt_id,attempt_count)
+ unique(tenant_id,platform,attempt_id),
+ unique(tenant_id,platform,post_id)
 );
 alter table friendly_alliance.social_daily_reservations enable row level security;
 revoke all on friendly_alliance.social_daily_reservations from public, anon, authenticated, service_role;
@@ -64,7 +65,11 @@ begin
     and a.status='processing' and a.remote_id is null
  ) then return false; end if;
  d := (clock_timestamp() at time zone 'Asia/Taipei')::date;
- if exists(select 1 from friendly_alliance.social_daily_reservations where tenant_id=p_tenant_id and platform=p_platform and attempt_id=p_attempt_id and attempt_count=p_attempt_count) then return false; end if;
+ -- Reservation is a permanent send fence, not just a daily counter. A new
+ -- attempt ID/count after deletion or retry must never reopen the same post.
+ if exists(select 1 from friendly_alliance.social_daily_reservations
+  where tenant_id=p_tenant_id and platform=p_platform
+  and (attempt_id=p_attempt_id or post_id=p_post_id)) then return false; end if;
  -- An old post/attempt cannot regain a fresh slot even if its source row
  -- was deleted or replaced. Legacy exposure remains immutable until reconciliation.
  if exists(select 1 from friendly_alliance.social_legacy_exposure
