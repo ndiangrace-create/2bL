@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {join,resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {patchMarketAdmin,reviewedAdminCommit} from './market-intel/patch-admin.mjs';
+import {patchFrontNavigation} from './patch-front-navigation.mjs';
 
 export const preserved=Object.freeze({
  'alliance/apply.html':'3b1fc36a493da52f7f2d53caa9fbaedc4ec3a618',
@@ -37,6 +38,7 @@ export async function buildSharedStaticRelease({mainRoot,destination}){
  if(css.length<=baseCss.length||!css.subarray(0,baseCss.length).equals(baseCss))throw Error('Shared CSS is not an additive overlay');
  inputs.set('alliance/shared.css',css);
  inputs.set('admin.html',Buffer.from(admin));
+ inputs.set('index.html',Buffer.from(patchFrontNavigation(await readFile(join(mainRoot,'index.html'),'utf8'))));
  for(const f of ['index.html','public.js','public-map-client.mjs','market-map-client.mjs'])
   inputs.set('alliance/'+f,await candidate('site/'+f));
  for(const f of ['admin-host.mjs','admin.mjs','admin.css','event-contract.mjs'])

@@ -15,7 +15,7 @@ test('offline package binds static, SQL and Worker including relative authorizat
  const manifest=await buildSharedRelease(options);
  assert.equal(manifest.deployable,false);
  assert.deepEqual(await verifySharedRelease(destination),manifest);
- for(const p of ['static/public/alliance/index.html','static/public/alliance/market-map-client.mjs','static/public/admin.html','database/additive.sql','backend/worker.mjs','backend/lib/admin-authorization.js'])assert.ok(manifest.files[p],p);
+ for(const p of ['static/public/alliance/index.html','static/public/alliance/market-map-client.mjs','static/public/admin.html','static/public/index.html','database/additive.sql','backend/worker.mjs','backend/lib/admin-authorization.js'])assert.ok(manifest.files[p],p);
  execFileSync(process.execPath,['--check',join(destination,'backend/worker.mjs')]);
  await import(new URL('file://'+join(destination,'backend/worker.mjs')).href);
  await assert.rejects(buildSharedRelease(options),/EEXIST/);

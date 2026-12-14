@@ -28,7 +28,7 @@ jobs:
       - run: node --check ../worker.js
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --check site/apply.js && node --check admin/store-admin.mjs && node --check patch-venue-photo-worker.mjs && node --check market-intel/admin-host.mjs && node --check market-intel/patch-admin.mjs && node --check market-intel/admin.mjs && node --check site/public.js && node --check site/market-map-client.mjs
-      - run: node --test venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs market-intel/stage-pg.test.mjs market-intel/review-pg.test.mjs market-intel/http-worker.test.mjs market-intel/map-client.test.mjs public-map.test.mjs public-map-api.test.mjs public-map-pg.test.mjs
+      - run: node --test patch-front-navigation.test.mjs venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs market-intel/stage-pg.test.mjs market-intel/review-pg.test.mjs market-intel/http-worker.test.mjs market-intel/map-client.test.mjs public-map.test.mjs public-map-api.test.mjs public-map-pg.test.mjs
 
       - name: Market HTTP regression against current pinned main Worker
         run: node --test market-intel/http-worker.test.mjs
@@ -50,6 +50,6 @@ jobs:
           SHARED_REVIEWED_MAIN: ${{ github.workspace }}/reviewed-main
       - name: Build and verify unified offline release candidate
         run: node --test build-shared-release.test.mjs
-      - run: node --test venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
+      - run: node --test front-navigation-mobile.test.mjs venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
         env:
           MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-main/admin.html

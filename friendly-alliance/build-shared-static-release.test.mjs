@@ -35,7 +35,9 @@ test('combined static package retains reviewed venue assets and resolves both ma
   const body=await readFile(join(out,p),'utf8');
   const refs=[...body.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|new URL\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)].map(x=>x[1]);
   // Host HTML is a legacy full page: unrelated root assets stay in the existing site.
-  if(p==='public/admin.html'){
+  if(p==='public/index.html'){
+   for(const x of body.matchAll(/href=['"](\/alliance\/[^'"]+)['"]/g))refs.push(x[1]);
+  }else if(p==='public/admin.html'){
    for(const x of body.matchAll(/\bimport\s*\(\s*['"](\/alliance\/[^'"]+)['"]/g))refs.push(x[1]);
   }else if(p.endsWith('.html')){
    for(const x of body.matchAll(/(?:src|href)=['"]([^'"]+)['"]/g))if(!/^(?:https?:|#|\/(?!alliance\/))/.test(x[1]))refs.push(x[1]);
@@ -43,10 +45,10 @@ test('combined static package retains reviewed venue assets and resolves both ma
   if(p.endsWith('.css'))for(const x of body.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g))if(!/^(?:https?:|data:|#)/.test(x[1]))refs.push(x[1]);
   for(const ref of refs){
    const u=new URL(ref,'https://example.invalid/'+p.replace(/^public\//,''));
-   await visit('public'+u.pathname);
+   await visit('public'+(u.pathname.endsWith('/')?u.pathname+'index.html':u.pathname));
   }
  }
- for(const p of ['public/admin.html','public/alliance/index.html','public/alliance/apply.html','public/alliance/admin/index.html'])await visit(p);
+ for(const p of ['public/index.html','public/admin.html','public/alliance/index.html','public/alliance/apply.html','public/alliance/admin/index.html'])await visit(p);
  for(const p of ['market-map-client.mjs','public-map-client.mjs','market-intel/admin-host.mjs','market-intel/admin.mjs','market-intel/event-contract.mjs','admin/vendor/roster-xlsx.worker.js'])assert.ok(visited.has('public/alliance/'+p),p);
  await assert.rejects(buildSharedStaticRelease({mainRoot,destination:out}),{code:'EEXIST'});
  const bad=join(root,'bad-main');await mkdir(bad);await cp(join(mainRoot,'alliance'),join(bad,'alliance'),{recursive:true});

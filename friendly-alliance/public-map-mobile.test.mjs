@@ -66,7 +66,25 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   }});
   return route.fulfill({json:data,status:data.status||200,headers});
  });
- await page.goto('https://fixture.invalid/');
+ // Direct entry from the actual homepage: no organizer login and no shop
+ // query for event-only mode. Date range stays the existing Taipei month.
+ const requestStart=requests.length;
+ await page.goto('https://fixture.invalid/index.html?view=events');
+ await page.waitForFunction(()=>/顯示|目前沒有公開市集/.test(document.querySelector('#eventMessage').textContent));
+ a.equal(await page.locator('#mapView').inputValue(),'events');
+ a.equal(await page.locator('#eventRange').inputValue(),'month');
+ a.equal(await page.locator('#shopResults').isVisible(),false);
+ a.ok(requests.slice(requestStart).some(x=>x.kind==='month'));
+ a.ok(!requests.slice(requestStart).some(x=>x.action==='getFriendlyMap'));
+ a.equal(await page.getByRole('link',{name:'回兔彼樂活動報名首頁'}).getAttribute('href'),'/?tenant=tuibile');
+ await page.goto('https://fixture.invalid/index.html?view=all');
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ a.equal(await page.locator('#mapView').inputValue(),'all');
+ a.equal(await page.locator('#eventFilters').isVisible(),true);
+ await page.goto('https://fixture.invalid/index.html?view=events&view=all');
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ a.equal(await page.locator('#mapView').inputValue(),'shops');
+ await page.goto('https://fixture.invalid/'); 
  await page.getByRole('heading',{name:'光盒'}).waitFor();
  await page.getByRole('heading',{name:'小島'}).waitFor();
  a.equal(await page.locator('.leaflet-marker-icon').count(),2);
@@ -84,7 +102,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.locator('#query').press('Enter');
  await page.getByText('目前篩選條件沒有符合的店家。').waitFor();
  a.equal(await page.locator('#cards article').count(),0);
- await page.goto('https://fixture.invalid/?shop=test-1');
+ await page.goto('https://fixture.invalid/?shop=test-1&view=events');
  await page.getByRole('heading',{name:'光盒'}).waitFor();
  a.equal(await page.locator('#cards article').count(),1);
  a.equal(await page.locator('#shopFilters').isVisible(),false);

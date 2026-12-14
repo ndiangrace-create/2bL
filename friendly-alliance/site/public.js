@@ -149,5 +149,9 @@ setInterval(()=>{
  if(wantsShops()&&shopFilters)void load(false,true,true);
  if(wantsEvents()&&eventFilters)void loadEvents(false,true,true);
 },REFRESH_INTERVAL_MS);
+// Homepage links can select a public map layer without changing the default
+// for existing shared store URLs. Reject duplicate or unrecognized values.
+const requestedView=new URL(location.href).searchParams.getAll('view');
+if(!slug&&requestedView.length===1&&['all','events','shops'].includes(requestedView[0]))view.value=requestedView[0];
 mapInit();syncView();
 readData(API+'/apply-config?'+new URLSearchParams({tenant:TENANT})).then(o=>{if(o.ready===true)$('applyLink').hidden=false;}).catch(()=>{});
