@@ -2,8 +2,8 @@ import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 // Exact reviewed production baseline; output is a separate candidate, not a deployment.
-export const reviewedAdminCommit='5109bb803e60ad150e82605769718d41162c9e08';
-export const reviewedAdminBlob='0f6ac264776d377f4222e39591afe28073384851';
+export const reviewedAdminCommit='a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c';
+export const reviewedAdminBlob='d2407b69555d2f71facd4924fc4d22eb1f600d9a';
 export function gitBlob(source){return createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex');}
 function once(s,a,b){if(s.split(a).length!==2)throw Error('Admin anchor mismatch');return s.replace(a,()=>b);}
 export function patchMarketAdmin(source){

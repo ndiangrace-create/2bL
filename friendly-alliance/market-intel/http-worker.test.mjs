@@ -2,16 +2,18 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,writeFile,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 import {PGlite} from '@electric-sql/pglite';
 import {patchMarketWorker,sha256} from './patch-worker.mjs';
 import {taipeiDay} from './event-contract.mjs';
 
 test('isolated actual Worker HTTP, existing signed token / AI binding, and persistent review',async t=>{
- const source=await readFile(new URL('../../worker.js',import.meta.url),'utf8');
+ const sourceURL=process.env.MARKET_REVIEWED_WORKER?pathToFileURL(process.env.MARKET_REVIEWED_WORKER):new URL('../../worker.js',import.meta.url);
+ const source=await readFile(sourceURL,'utf8');
  await assert.rejects(patchMarketWorker(source,'0'.repeat(64)),/hash mismatch/);
  const patched=await patchMarketWorker(source,sha256(source));
  await assert.rejects(patchMarketWorker(patched,sha256(patched)),/anchor mismatch/);
- const file=new URL('../../.market-worker-'+randomUUID()+'.mjs',import.meta.url);
+ const file=new URL('./.market-worker-'+randomUUID()+'.mjs',sourceURL);
  await writeFile(file,patched,{flag:'wx'});
  t.after(()=>unlink(file));
  const {default:worker,issueAdminToken}=await import(file.href);

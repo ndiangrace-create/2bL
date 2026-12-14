@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 5109bb803e60ad150e82605769718d41162c9e08
+          ref: a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c
           path: reviewed-main
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -30,6 +30,10 @@ jobs:
       - run: node --check site/apply.js && node --check admin/store-admin.mjs && node --check patch-venue-photo-worker.mjs && node --check market-intel/admin-host.mjs && node --check market-intel/patch-admin.mjs && node --check market-intel/admin.mjs && node --check site/public.js && node --check site/market-map-client.mjs
       - run: node --test venue-photo-link.test.mjs store-intake-pg.test.mjs market-intel/event-contract.test.mjs market-intel/ai-preview.test.mjs market-intel/stage-pg.test.mjs market-intel/review-pg.test.mjs market-intel/http-worker.test.mjs market-intel/map-client.test.mjs public-map.test.mjs public-map-api.test.mjs public-map-pg.test.mjs
 
+      - name: Market HTTP regression against current pinned main Worker
+        run: node --test market-intel/http-worker.test.mjs
+        env:
+          MARKET_REVIEWED_WORKER: ${{ github.workspace }}/reviewed-main/worker.js
       - run: node --test session-share-og.test.mjs
         env:
           OG_REVIEWED_WORKER: ${{ github.workspace }}/reviewed-main/worker.js
