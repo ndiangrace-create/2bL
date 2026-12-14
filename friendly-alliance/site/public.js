@@ -64,8 +64,8 @@ function render(kind='all'){
  if(lf&&bounds.length)lf.fitBounds(bounds,{maxZoom:12,padding:[22,22],animate:false});
 }
 function shopStatus(){message.textContent=shops.length?'顯示 '+shops.length+' 間店家'+(after?'（還有更多）':''):((shopFilters?.city||shopFilters?.kind||shopFilters?.category||shopFilters?.q)&&!slug)?'目前篩選條件沒有符合的店家。':'目前尚無公開店家。';}
-// Revalidate only the number of pages already loaded, beginning at the first
-// cursor. Never use old cursors after a public record is withdrawn.
+// Revalidate the loaded prefix from the first cursor, including one extra
+// page on load-more. Never append to a potentially withdrawn public snapshot.
 async function readSnapshot(count,readPage,key){
  let cursor='',rows=[],pages=0;
  do {
@@ -78,13 +78,13 @@ async function load(append=false,reuseFilters=false,background=false){
  activeRequest?.abort();const request=new AbortController();activeRequest=request;more.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){shops=[];after=null;shopPages=0;more.hidden=true;delete more.dataset.retry;if(!reuseFilters||!shopFilters)shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops');}if(!background)message.textContent='載入聯盟店家…';
- const filters={...shopFilters,after:append?after:''};
+ const filters={...shopFilters};
  try{
   const readPage=async cursor=>mapResult(await readData(queryUrl({...filters,after:cursor}),{signal:request.signal}),cursor);
-  const out=background?await readSnapshot(shopPages,readPage,'shops'):await readPage(filters.after);
+  const out=await readSnapshot(background?shopPages:append?shopPages+1:1,readPage,'shops');
   if(activeRequest!==request)return;
-  const next=background?out.rows:[...shops,...out.shops],changed=JSON.stringify(shops)!==JSON.stringify(next);
-  shops=next;after=out.after;shopPages=background?out.pages:shopPages+1;
+  const next=out.rows,changed=JSON.stringify(shops)!==JSON.stringify(next);
+  shops=next;after=out.after;shopPages=out.pages;
   delete more.dataset.retry;more.hidden=!after;more.textContent='載入更多店家';if(!background||changed)render('shops');shopStatus();
  }catch{
   if(activeRequest!==request)return;
@@ -98,15 +98,15 @@ async function loadEvents(append=false,reuseFilters=false,background=false){
  eventRequest?.abort();const request=new AbortController();eventRequest=request;eventMore.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){events=[];eventAfter=null;eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events');}if(!background)eventMessage.textContent='載入市集活動…';
- const filters={...eventFilters},start=append?eventAfter:'';
- try{marketQuery({...filters,after:start});}
+ const filters={...eventFilters};
+ try{marketQuery({...filters,after:''});}
  catch{clearTimeout(timeout);eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
  try{
   const readPage=async cursor=>marketResult(await readData(marketQuery({...filters,after:cursor}),{signal:request.signal}),cursor);
-  const out=background?await readSnapshot(eventPages,readPage,'events'):await readPage(start);
+  const out=await readSnapshot(background?eventPages:append?eventPages+1:1,readPage,'events');
   if(eventRequest!==request)return;
-  const next=background?out.rows:[...events,...out.events],changed=JSON.stringify(events)!==JSON.stringify(next);
-  events=next;eventAfter=out.after;eventPages=background?out.pages:eventPages+1;
+  const next=out.rows,changed=JSON.stringify(events)!==JSON.stringify(next);
+  events=next;eventAfter=out.after;eventPages=out.pages;
   delete eventMore.dataset.retry;eventMore.hidden=!eventAfter;eventMore.textContent='載入更多市集';
   if(!background||changed)render('events');eventMessage.textContent=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):'此日期區間目前沒有公開市集。';
  }catch{

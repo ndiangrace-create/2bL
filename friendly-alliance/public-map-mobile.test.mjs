@@ -33,7 +33,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(0,'approve',approve)).reviewStatus,'active');
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args,headless:true}:{headless:true}); t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const requests=[],errors=[];let shopPageMode='normal';
+ const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal';
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -49,7 +49,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   if(url.pathname==='/friendly-shops/apply-config')return route.fulfill({json:{ready:false},headers});
   const q=Object.fromEntries(url.searchParams);requests.push(q);
   if(url.pathname==='/market-intel/public'){
-    const data=await listPublicMarketEvents({env:{},query:{...q,limit:Number(q.limit),recruiting:q.recruiting==='true'},dbRpc:marketRpc});
+    const data=await listPublicMarketEvents({env:{},query:{...q,limit:eventPageMode==='page'?1:Number(q.limit),recruiting:q.recruiting==='true'},dbRpc:marketRpc});
     return route.fulfill({json:data,status:data.status||200,headers});
   }
   a.equal(q.action,'getFriendlyMap');
@@ -151,7 +151,6 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await eventHeading.waitFor();
  await page.locator('#more').waitFor({state:'visible'});
  a.equal(await page.locator('#cards article').count(),1);
- await db.exec("update friendly_alliance.stores set status='paused' where slug='test-1'");
  await page.locator('#query').fill('尚未送出的搜尋');
  await page.locator('#more').click();
  await page.getByText('目前無法讀取店家。').waitFor();
@@ -160,6 +159,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal(await eventHeading.count(),1);
  a.ok(requests.some(x=>x.after==='10000000-0000-4000-a000-000000000001'&&!x.q));
  shopPageMode='normal';
+ await db.exec("update friendly_alliance.stores set status='paused' where slug='test-1'");
  await page.locator('#more').click();
  await page.getByRole('heading',{name:'小島'}).waitFor();
  a.equal(await page.locator('#cards article').count(),1);
@@ -246,5 +246,46 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal(await page.locator('.leaflet-marker-icon').count(),1);
  a.equal(await page.locator('#query').inputValue(),'未套用搜尋');
  a.equal(await page.locator('#eventTo').inputValue(),offset(5));
+ // Load-more itself must revalidate the first page, rather than append to
+ // a stale prefix when the first record is withdrawn before the next timer.
+ await db.exec("update friendly_alliance.stores set status='active' where slug='test-1'");
+ await page.locator('#query').fill('');
+ await page.locator('#filterGo').click();
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.locator('#more').waitFor({state:'visible'});
+ await db.exec("update friendly_alliance.stores set status='paused' where slug='test-1'");
+ before=requests.length;
+ await page.locator('#more').click();
+ await page.getByText('顯示 1 間店家',{exact:true}).waitFor();
+ a.equal(await page.getByRole('heading',{name:'光盒'}).count(),0);
+ a.equal(await page.getByRole('heading',{name:'小島'}).count(),1);
+ a.ok(requests.slice(before).some(x=>x.action==='getFriendlyMap'&&!x.after));
+ a.ok(!requests.slice(before).some(x=>x.action==='getFriendlyMap'&&x.after));
+ // Exercise the same withdrawal on the real market RPC with two active events.
+ const e2={...e,name:'第二隔離市集',address:'第二隔離活動地址',evidence:'second private test evidence'};
+ const stage2=await stageMarketBatch({...ctx,body:{...auth,source_kind:'original',thread_month:e2.start_date.slice(0,7),thread_url:source,source_text:e2.evidence,events:[e2]}});
+ a.equal(stage2.ok,true);
+ const id2=stage2.rows[0].id;
+ a.notEqual(id2,eventId);
+ const review2=(revision,action,change={})=>reviewMarketEvent({...ctx,body:{...auth,eventId:id2,revision,action,change}});
+ a.equal((await review2(0,'approve',{...approve,verified_address:e2.address})).reviewStatus,'active');
+ a.equal((await review(6,'approve',approve)).reviewStatus,'active');
+ eventPageMode='page';
+ await page.locator('#eventTo').fill(e.end_date);
+ await page.locator('#eventGo').click();
+ await page.locator('#eventMore').waitFor({state:'visible'});
+ a.equal(await eventCard.count(),1);
+ const first=await eventCard.getAttribute('id');
+ a.ok(['event-'+eventId,'event-'+id2].includes(first));
+ if(first==='event-'+eventId)a.equal((await review(7,'pause')).reviewStatus,'paused');
+ else a.equal((await review2(1,'pause')).reviewStatus,'paused');
+ before=requests.length;
+ await page.locator('#eventMore').click();
+ await page.getByText('顯示 1 場市集',{exact:true}).waitFor();
+ a.equal(await eventCard.count(),1);
+ a.notEqual(await eventCard.getAttribute('id'),first);
+ a.ok(requests.slice(before).some(x=>x.kind==='custom'&&!x.after));
+ a.ok(!requests.slice(before).some(x=>x.kind==='custom'&&x.after));
+ a.equal(await page.locator('.leaflet-marker-icon').count(),2);
  a.deepEqual(errors,[]);
 });
