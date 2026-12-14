@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import {buildSharedSqlCandidate} from './build-shared-sql-candidate.mjs';
+const root=new URL('../reviewed-main/supabase/',import.meta.url);
+const sql=await buildSharedSqlCandidate();
+const init=async db=>{
+ await db.exec(`create role anon; create role authenticated; create role service_role;
+ create table public.tenants(id text primary key);
+ insert into public.tenants values ('tuibile');
+ create table public.sessions(id text primary key);
+ create table public.staff(id text primary key);
+ create table public.audit_logs(id text primary key,tenant_id text,actor_email text,actor_role text,action text,target_table text,target_id text,before_json jsonb,after_json jsonb,meta_json jsonb,created_at timestamptz);
+ create schema storage;
+ create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);`);
+ for(const f of ['ai_social_scheduler.sql','20260819210736_add_threads_social_scheduler.sql','20260820183000_social_scheduler_destinations_references.sql'])await db.exec(await readFile(new URL(f,root),'utf8'));
+ for(const f of ['friendly-store-intake.atomic.sql','venue-photo-link.atomic.sql'])await db.exec(await readFile(new URL('releases/'+f,import.meta.url),'utf8'));
+ await db.exec(`insert into public.sessions values ('old-booking-session');
+ insert into friendly_alliance.stores(id,tenant_id,source,name,city,address,latitude,longitude,slug,status,public_consent,review_revision) values('11111111-1111-4111-8111-111111111111','tuibile','manual','Existing store','台中市','Address',24,120,'existing','active',true,1);
+ insert into friendly_alliance.contacts(store_id,venue_photo_url,internal_notes) values('11111111-1111-4111-8111-111111111111','https://example.org/photo','private note');
+ insert into public.social_campaigns(id,tenant_id,source_type,title,requested_mode,created_by) values('old','tuibile','manual','Old campaign','5','owner');`);
+};
+const value=async(db,q)=>(await db.query(q)).rows[0].v;
+const retained=async db=>{
+ assert.equal(await value(db,"select count(*)::int v from public.sessions where id='old-booking-session'"),1);
+ assert.equal(await value(db,"select venue_photo_url v from friendly_alliance.contacts"),'https://example.org/photo');
+ assert.equal(await value(db,"select internal_notes v from friendly_alliance.contacts"),'private note');
+ assert.equal(await value(db,"select count(*)::int v from public.social_campaigns where id='old'"),1);
+};
+test('atomic additive candidate on exact intake and venue release SQL retains existing records and isolates RPC grants',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);
+ assert.equal(sql.match(/^begin;$/gm).length,1);assert.equal(sql.match(/^commit;$/gm).length,1);
+ await db.exec(sql);await retained(db);
+ const result=await value(db,"select public.friendly_social_source('11111111-1111-4111-8111-111111111111') v");
+ assert.equal(result.name,'Existing store');assert.ok(!JSON.stringify(result).includes('private note'));
+ assert.equal(await value(db,"select to_regclass('friendly_alliance.market_event_inbox') is not null v"),true);
+ for(const fn of ['public.friendly_market_public(date,date,boolean,uuid,integer)','public.friendly_public_photo(uuid)','public.friendly_social_source(uuid)','public.authorize_social_publish(text,text,text,text,text,integer,jsonb,text)']){
+  assert.equal(await value(db,"select has_function_privilege('service_role','"+fn+"','EXECUTE') v"),true);
+  for(const role of ['anon','authenticated'])assert.equal(await value(db,"select has_function_privilege('"+role+"','"+fn+"','EXECUTE') v"),false);
+ }
+ assert.equal(await value(db,"select has_function_privilege('service_role','public.reserve_social_daily_slot(text,text,text,integer,text)','EXECUTE') v"),false);
+ await assert.rejects(db.exec(sql),/Existing upgrade requires reconciliation/);await db.exec('rollback');await retained(db);
+});
+test('late SQL conflict rolls back earlier new modules without deleting baseline data',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);
+ await db.exec("create function public.authorize_social_publish(text,text,text,text,text,integer,jsonb,text) returns boolean language sql as 'select false'");
+ await assert.rejects(db.exec(sql),/already exists/);await db.exec('rollback');
+ await retained(db);
+ assert.equal(await value(db,"select to_regclass('friendly_alliance.market_event_inbox') is null v"),true);
+ assert.equal(await value(db,"select to_regclass('friendly_alliance.social_daily_reservations') is null v"),true);
+ assert.equal(await value(db,"select to_regprocedure('public.friendly_public_photo(uuid)') is null v"),true);
+ assert.equal(await value(db,"select count(*)::int v from information_schema.columns where table_schema='public' and table_name='social_campaigns' and column_name='friendly_store_id'"),0);
+});
