@@ -41,9 +41,22 @@ test('shared daily quota uses actual scheduler claims, Taipei day, durable reser
  assert.equal(await reserve('p3'),false);
  const rows=(await db.query("select platform,slot,local_day=(reserved_at at time zone 'Asia/Taipei')::date as taipei from friendly_alliance.social_daily_reservations order by platform,slot")).rows;
  assert.deepEqual(rows,[{platform:'facebook',slot:1,taipei:true},{platform:'facebook',slot:2,taipei:true},{platform:'instagram',slot:1,taipei:true},{platform:'threads',slot:1,taipei:true}]);
- // Simulated previous day without changing server time: prior attempt remains blocked.
- await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1 where platform='facebook'");
+ // Simulate a reservation on the prior Taipei day without changing the server clock.
+ // Unknown/processing attempts and completions on the current day carry forward.
+ await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1, reserved_at=reserved_at-interval '1 day' where platform='facebook'");
+ await db.exec("update public.social_publish_attempts set status='published',remote_id='remote2',completed_at=clock_timestamp() where id='ap2'");
  assert.equal(await reserve('p2'),false);
+ assert.equal(await reserve('p3'),false);
+ // A prior reservation confirmed completed yesterday no longer uses today's quota.
+ await db.exec("update public.social_publish_attempts set completed_at=clock_timestamp()-interval '1 day' where id='ap2'");
  assert.equal(await reserve('p3'),true);
+ assert.equal(await reserve('p9'),false);
+ // Unknown prior outcome remains charged until independently reconciled.
+ await db.exec("update public.social_publish_attempts set status='published',remote_id='remote1',completed_at=clock_timestamp()-interval '1 day' where id='ap1'");
  assert.equal(await reserve('p9'),true);
+ // If an old attempt row is missing, its durable reservation still counts.
+ await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1,reserved_at=reserved_at-interval '1 day' where platform='instagram'; delete from public.social_publish_attempts where id='ap4'");
+ await add('p10','legacy','instagram');await add('p11','legacy','instagram');
+ assert.equal(await reserve('p10','instagram'),true);
+ assert.equal(await reserve('p11','instagram'),false);
 });
