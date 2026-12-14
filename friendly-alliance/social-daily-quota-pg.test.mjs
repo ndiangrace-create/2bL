@@ -56,6 +56,17 @@ test('shared daily quota uses actual scheduler claims, Taipei day, durable reser
  assert.equal(await reserve('p9'),true);
  // If an old attempt row is missing, its durable reservation still counts.
  await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1,reserved_at=reserved_at-interval '1 day' where platform='instagram'; delete from public.social_publish_attempts where id='ap4'");
+ // A deleted claim cannot be recreated under a new ID, even with one free slot.
+ await db.exec("insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status) values('replayed-ap4','tuibile','p4','instagram','replayed-ap4','processing')");
+ assert.equal(await reserve('p4','instagram',1,'tuibile','replayed-ap4'),false);
+ // Nor can an old successful post replay after its original reservation aged out.
+ await db.exec("update public.social_publish_attempts set status='processing',remote_id=null,completed_at=null,attempt_count=2 where id='ap5'");
+ assert.equal(await reserve('p5','threads',2),false);
+ // The restriction is platform-specific, not a ban on legitimate other platforms.
+ await db.exec("update public.social_posts set platforms='[\"threads\",\"instagram\"]'::jsonb where id='p5'; insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status) values('ap5-i','tuibile','p5','instagram','ap5-i','processing')");
+ assert.equal(await reserve('p5','instagram',1,'tuibile','ap5-i'),true);
+ // Use a separate test platform slot for the remaining missing-claim assertion:
+ await db.exec("update friendly_alliance.social_daily_reservations set local_day=local_day-1,reserved_at=reserved_at-interval '1 day' where attempt_id='ap5-i'; update public.social_publish_attempts set status='published',remote_id='p5-i-confirmed',completed_at=clock_timestamp()-interval '1 day' where id='ap5-i'");
  await add('p10','legacy','instagram');await add('p11','legacy','instagram');
  assert.equal(await reserve('p10','instagram'),true);
  assert.equal(await reserve('p11','instagram'),false);
