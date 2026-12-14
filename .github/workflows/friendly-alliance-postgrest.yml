@@ -1,0 +1,71 @@
+name: Friendly alliance real PostgREST integration
+on:
+  push:
+    branches: [feature/friendly-store-alliance-2027]
+    paths:
+      - 'friendly-alliance/**'
+      - 'worker.js'
+      - '.github/workflows/friendly-alliance-postgrest.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-postgrest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: isolated-test-only
+          POSTGRES_DB: alliance_isolated
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alliance_isolated"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c
+          path: reviewed-main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: friendly-alliance
+      - name: Install exact reviewed baseline and additive SQL in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          apply() { docker exec -i "$TEST_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d alliance_isolated < "$1"; }
+          apply friendly-alliance/test-fixtures/postgrest-baseline.sql
+          for f in ai_social_scheduler.sql 20260819210736_add_threads_social_scheduler.sql 20260820183000_social_scheduler_destinations_references.sql; do
+            apply "reviewed-main/supabase/$f"
+          done
+          apply friendly-alliance/releases/friendly-store-intake.atomic.sql
+          apply friendly-alliance/releases/venue-photo-link.atomic.sql
+          node friendly-alliance/build-shared-sql-candidate.mjs "$RUNNER_TEMP/alliance-additive.sql"
+          apply "$RUNNER_TEMP/alliance-additive.sql"
+      - name: Start loopback-only PostgREST (synthetic credentials, no external database)
+        run: |
+          docker run -d --name alliance-postgrest --network host \
+            -e PGRST_DB_URI=postgres://authenticator:isolated-test-only@127.0.0.1:55432/alliance_isolated \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_SERVER_HOST=127.0.0.1 -e PGRST_SERVER_PORT=53000 \
+            -e PGRST_JWT_SECRET=isolated-postgrest-test-secret-not-production \
+            postgrest/postgrest:v12.2.3
+      - name: Combined Worker over real HTTP and named PostgREST RPC parameters
+        run: node --test friendly-alliance/postgrest-integration.test.mjs
+      - name: PostgREST diagnostics and cleanup
+        if: always()
+        run: |
+          docker logs alliance-postgrest || true
+          docker rm -f alliance-postgrest || true
