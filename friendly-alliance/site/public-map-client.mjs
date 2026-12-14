@@ -10,8 +10,16 @@ export function queryUrl({city='',kind='',category='',q='',slug='',after=''}={})
 }
 function arr(v){return Array.isArray(v)?v:[];}
 function https(v){try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:'';}catch{return '';}}
-export function mapResult(result){
+export function mapResult(result,after=''){
+ if(typeof after!=='string'||(after&&!uuid.test(after)))throw Error('無效分頁游標');
   if(result?.ok!==true||!Array.isArray(result.stores)||result.stores.length>30||(result.next_cursor!=null&&!uuid.test(result.next_cursor)))throw Error('地圖回傳資料格式不符');
+ // Reject overlapping, reversed or skipped-cursor pages rather than silently merging them.
+ let previous=after.toLowerCase();
+ for(const row of result.stores){
+  if(typeof row?.id!=='string'||!uuid.test(row.id)||row.id.toLowerCase()<=previous)throw Error('分頁順序不符');
+  previous=row.id.toLowerCase();
+ }
+ if(result.next_cursor!=null&&(typeof result.next_cursor!=='string'||!result.stores.length||result.next_cursor.toLowerCase()!==previous))throw Error('分頁游標不符');
   const shops=[];
   for(const s of result.stores){
     if(!s||!uuid.test(s.id)||typeof s.name!=='string'||!Number.isFinite(s.latitude)||!Number.isFinite(s.longitude)||Math.abs(s.latitude)>90||Math.abs(s.longitude)>180)throw Error('店家位置無法確認');

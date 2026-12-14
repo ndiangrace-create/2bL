@@ -16,3 +16,12 @@ test('map contract only returns public fields and rejects malformed coordinates 
  assert.throws(()=>marketResult({ok:true,rows:[],next:'bad'}));
  assert.deepEqual(marketResult({ok:true,rows:[]}),{events:[],after:null});
 });
+
+test('market client rejects duplicate, overlapping and reversed terminal pages and cursor gaps',()=>{
+ const a=row,b={...row,id:'10000000-0000-4000-a000-000000000002'},c={...row,id:'10000000-0000-4000-a000-000000000003'};
+ const page=(rows,next=null)=>({ok:true,rows,next});
+ assert.equal(marketResult(page([b,c],c.id),a.id).after,c.id);
+ assert.equal(marketResult(page([b,c]),a.id).events.length,2);
+ for(const bad of [page([a,b]),page([c,b]),page([b,b]),page([b],c.id),page([],c.id),page([b],a.id),page([b],'')])assert.throws(()=>marketResult(bad,a.id));
+ assert.throws(()=>marketResult(page([a]),'bad'));
+});

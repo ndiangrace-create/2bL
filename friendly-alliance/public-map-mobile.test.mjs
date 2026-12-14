@@ -55,6 +55,10 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   a.equal(q.action,'getFriendlyMap');
   if(shopPageMode==='fail'&&q.after)return route.fulfill({status:503,json:{ok:false},headers});
   if(shopPageMode==='repeat'&&q.after)return route.fulfill({json:{ok:true,stores:[],next_cursor:q.after},headers});
+  if(shopPageMode==='overlap'&&q.after){
+   const stale={id:q.after,name:'撤權舊店家',slug:'stale',city:'台中市',address:'舊地址',latitude:24.1,longitude:120.6};
+   return route.fulfill({json:{ok:true,stores:[stale],next_cursor:null},headers});
+  }
   if(shopPageMode!=='normal'&&!q.slug)q.limit='1';
   const data=await readFriendlyMap({p:{...q,_tenantId:q.tenant},dbRpc:async(_,name,p)=>{
    a.equal(name,'friendly_map_page');
@@ -164,6 +168,14 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  // A non-advancing cursor must not create an endless load-more loop.
  await db.exec("update friendly_alliance.stores set status='active' where slug='test-1'");
  shopPageMode='repeat';
+ await page.locator('#filterGo').click();
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.locator('#more').click();
+ await page.getByText('目前無法讀取店家。').waitFor();
+ a.equal(await page.locator('#cards article').count(),0);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),1);
+ a.equal(await eventHeading.count(),1);
+ shopPageMode='overlap';
  await page.locator('#filterGo').click();
  await page.getByRole('heading',{name:'光盒'}).waitFor();
  await page.locator('#more').click();

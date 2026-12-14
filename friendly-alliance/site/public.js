@@ -4,7 +4,6 @@ import {marketQuery,marketResult} from './market-map-client.mjs';
 const $=id=>document.getElementById(id), city=$('city'),mode=$('mode'),goods=$('goods'),cards=$('cards'),message=$('message'),more=$('more'),view=$('mapView'),eventCards=$('eventCards'),eventMessage=$('eventMessage'),eventMore=$('eventMore'),range=$('eventRange');
 let shops=[],after=null,events=[],eventAfter=null,lf=null,shopLayer=null,eventLayer=null;
 let activeRequest,eventRequest,shopFilters,eventFilters;
-const invalidCursor=(next,previous,rows)=>next&&(!rows.length||(previous&&next.toLowerCase()<=previous.toLowerCase()));
 const motion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const query=$('query'),slug=new URL(location.href).searchParams.get('shop')||'';
 const wantsShops=()=>!!slug||view.value!=='events',wantsEvents=()=>!slug&&view.value!=='shops';
@@ -70,10 +69,9 @@ async function load(append=false){
  if(!append){shops=[];after=null;more.hidden=true;delete more.dataset.retry;shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops');}message.textContent='載入聯盟店家…';
  const filters={...shopFilters,after:append?after:''};
  try{
-  const out=mapResult(await readData(queryUrl(filters),{signal:request.signal}));
+  const out=mapResult(await readData(queryUrl(filters),{signal:request.signal}),filters.after);
   if(activeRequest!==request)return;
-  if(invalidCursor(out.after,after,out.shops))throw Error('重複或無效頁面');
-  shops=[...new Map([...shops,...out.shops].map(x=>[x.id,x])).values()];after=out.after;
+  shops=[...shops,...out.shops];after=out.after;
   delete more.dataset.retry;more.hidden=!after;more.textContent='載入更多店家';render('shops');shopStatus();
  }catch{
   if(activeRequest!==request)return;
@@ -90,9 +88,8 @@ async function loadEvents(append=false){
  try{url=marketQuery({...eventFilters,after:append?eventAfter:''});}
  catch{eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
  try{
-  const out=marketResult(await readData(url,{signal:request.signal}));if(eventRequest!==request)return;
-  if(invalidCursor(out.after,eventAfter,out.events))throw Error('重複或無效頁面');
-  events=[...new Map([...events,...out.events].map(x=>[x.id,x])).values()];eventAfter=out.after;
+  const out=marketResult(await readData(url,{signal:request.signal}),append?eventAfter:'');if(eventRequest!==request)return;
+  events=[...events,...out.events];eventAfter=out.after;
   delete eventMore.dataset.retry;eventMore.hidden=!eventAfter;eventMore.textContent='載入更多市集';
   render('events');eventMessage.textContent=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):'此日期區間目前沒有公開市集。';
  }catch{

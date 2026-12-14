@@ -13,8 +13,16 @@ export function marketQuery({kind='month',from='',to='',recruiting=false,after='
  if(after)u.searchParams.set('after',after);
  return u.href;
 }
-export function marketResult(result){
+export function marketResult(result,after=''){
+ if(typeof after!=='string'||(after&&!uuid.test(after)))throw Error('無效分頁游標');
  if(result?.ok!==true||!Array.isArray(result.rows)||result.rows.length>30||(result.next!=null&&!uuid.test(result.next)))throw Error('市集活動回傳格式不符');
+ // Reject overlapping, reversed or skipped-cursor pages rather than silently merging them.
+ let previous=after.toLowerCase();
+ for(const row of result.rows){
+  if(typeof row?.id!=='string'||!uuid.test(row.id)||row.id.toLowerCase()<=previous)throw Error('分頁順序不符');
+  previous=row.id.toLowerCase();
+ }
+ if(result.next!=null&&(typeof result.next!=='string'||!result.rows.length||result.next.toLowerCase()!==previous))throw Error('分頁游標不符');
  const events=[];
  for(const r of result.rows){
   if(!r||!uuid.test(r.id)||r.resource_type!=='market_event'||r.origin!=='external_facebook'||!str(r.name)||!str(r.city)||!str(r.address)||!date(r.start_date)||!date(r.end_date)||r.start_date>r.end_date||!Number.isFinite(r.latitude)||!Number.isFinite(r.longitude)||r.latitude<20||r.latitude>27||r.longitude<117||r.longitude>125||!https(r.application_url)||!https(r.source_url))throw Error('市集活動資料不符');

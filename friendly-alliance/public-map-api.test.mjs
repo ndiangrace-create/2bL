@@ -13,3 +13,13 @@ test('only trusted consented photo resolver',async()=>{const r=await read([{...r
 test('bad tenant, withdrawn store, duplicate and bad cursor fail closed',async()=>{for(const rows of [[{...row(1),tenant_id:'other'}],[{...row(1),status:'paused'}],[row(1),row(1)],[row(2),row(1)]])assert.equal((await read(rows)).status,503);assert.equal((await read([row(1)],{after:id(1)})).status,503);});
 test('detail route returns 404 or unique exact slug',async()=>{assert.equal((await read([],{slug:'shop-1'})).status,404);assert.equal((await read([row(1)],{slug:'shop-2'})).status,503);assert.equal((await read([row(1)],{slug:'shop-1'})).stores.length,1);});
 test('DB errors redacted, Worker handler follows status',async()=>{const r=await friendlyMapHandler({},query,{dbRpc:async()=>{throw Error('secret');},jsonOk:x=>x,jsonErr:(error,status)=>({error,status})});assert.equal(r.status,503);assert.equal(r.error.includes('secret'),false);});
+
+import {mapResult} from './site/public-map-client.mjs';
+test('shop client validates every ID and exact next cursor, including terminal pages',async()=>{
+ const rows=(await read([row(1),row(2),row(3)])).stores;
+ const page=(stores,next_cursor=null)=>({ok:true,stores,next_cursor});
+ assert.equal(mapResult(page(rows.slice(1),id(3)),id(1)).after,id(3));
+ assert.equal(mapResult(page(rows.slice(1)),id(1)).shops.length,2);
+ for(const bad of [page([rows[0],rows[1]]),page([rows[2],rows[1]]),page([rows[1],rows[1]]),page([rows[1]],id(3)),page([],id(2)),page([rows[1]],id(1)),page([rows[1]],'')])assert.throws(()=>mapResult(bad,id(1)));
+ assert.throws(()=>mapResult(page(rows),'bad'));
+});
