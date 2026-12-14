@@ -9586,8 +9586,57 @@ function socialOAuthCallbackError(url,platform){
 }
 async function hSocialMetaCallback(env,url){let state;try{socialOAuthCallbackError(url,'Facebook／Instagram');state=await verifyAdminJwt(url.searchParams.get('state')||'',env);if(!state||state.type!=='meta_oauth'||state.tenant_id!==SOCIAL_TENANT_ID)throw new Error('Meta 登入狀態已失效，請重新連接');const code=url.searchParams.get('code');if(!code)throw new Error('Meta 未回傳授權碼');const cfg=socialMetaConfig(env),tokenUrl=new URL(cfg.base+'/oauth/access_token');tokenUrl.searchParams.set('client_id',cfg.appId);tokenUrl.searchParams.set('client_secret',cfg.appSecret);tokenUrl.searchParams.set('redirect_uri',cfg.redirect);tokenUrl.searchParams.set('code',code);const short=await socialMetaJson(tokenUrl),longUrl=new URL(cfg.base+'/oauth/access_token');longUrl.searchParams.set('grant_type','fb_exchange_token');longUrl.searchParams.set('client_id',cfg.appId);longUrl.searchParams.set('client_secret',cfg.appSecret);longUrl.searchParams.set('fb_exchange_token',short.access_token);const long=await socialMetaJson(longUrl),token=long.access_token||short.access_token,accounts=await socialMetaAccounts(env,token),existing=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&select=*`),old=existing[0]||{},savedAccounts=await socialEncryptedAccounts(env,accounts);const selectedPage=accounts.find(x=>x.pageId===old.selected_page_id)||accounts[0]||null,selectedIg=selectedPage&&selectedPage.instagramAccounts.find(x=>x.id===old.selected_instagram_id)||selectedPage&&selectedPage.instagramAccounts[0]||null;const record={id:old.id||genId('META'),tenant_id:SOCIAL_TENANT_ID,status:'connected',encrypted_user_token:await socialEncryptToken(env,token),encrypted_page_token:selectedPage?await socialEncryptToken(env,selectedPage.pageToken):null,token_expires_at:long.expires_in?new Date(Date.now()+Number(long.expires_in)*1000).toISOString():null,available_accounts:savedAccounts,selected_page_id:selectedPage&&selectedPage.pageId||null,selected_page_name:selectedPage&&selectedPage.pageName||null,selected_instagram_id:selectedIg&&selectedIg.id||null,selected_instagram_name:selectedIg&&(selectedIg.name||selectedIg.username)||null,created_by:state.email,updated_at:nowIso()};if(!old.id)record.created_at=nowIso();await dbUpsert(env,'social_meta_connections',record,'tenant_id');await writeAuditLog(env,SOCIAL_TENANT_ID,state.email,'platform_super_admin','connect_social_meta','social_meta_connections',record.id,{}, {pageCount:accounts.length},{});return Response.redirect('https://2b-love.com/social.html?meta=connected'+(accounts.length?'':'&warning=no_pages'),302);}catch(e){if(state&&state.email)await writeAuditLog(env,SOCIAL_TENANT_ID,state.email,'platform_super_admin','connect_social_meta_failed','social_meta_connections','',{}, {},{error:publicErrorMessage(e.message)}).catch(()=>{});return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><h2>Meta 連接未完成</h2><p>'+publicErrorMessage(e.message)+'</p><p><a href="https://2b-love.com/social.html">返回 AI 貼文排程小幫手</a></p>',{status:400,headers:{'Content-Type':'text/html;charset=utf-8'}});}}
 async function hSocialMetaStatus(env,p){if(!await socialRequireOwner(env,p))return jsonErr('此工具限平台總管理員使用');const oauthSetup={appDomain:SOCIAL_OAUTH_APP_DOMAIN,facebookInstagramRedirectUri:SOCIAL_META_REDIRECT_URI,threadsRedirectUri:SOCIAL_THREADS_REDIRECT_URI,threadsDeauthorizeUri:SOCIAL_THREADS_DEAUTHORIZE_URI,threadsDeleteUri:SOCIAL_THREADS_DELETE_URI};const rows=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&select=status,token_expires_at,available_accounts,selected_page_id,selected_page_name,selected_instagram_id,selected_instagram_name,threads_status,threads_token_expires_at,selected_threads_id,selected_threads_username,updated_at`);if(!rows.length)return jsonOk({status:'disconnected',availableAccounts:[],threadsStatus:'disconnected',oauthSetup});const r=rows[0];return jsonOk({status:r.status,tokenExpiresAt:r.token_expires_at||'',availableAccounts:socialSafeAccounts(r.available_accounts),selectedPageId:r.selected_page_id||'',selectedPageName:r.selected_page_name||'',selectedInstagramId:r.selected_instagram_id||'',selectedInstagramName:r.selected_instagram_name||'',threadsStatus:r.threads_status||'disconnected',threadsTokenExpiresAt:r.threads_token_expires_at||'',selectedThreadsId:r.selected_threads_id||'',selectedThreadsUsername:r.selected_threads_username||'',updatedAt:r.updated_at||'',oauthSetup});}
-async function hSocialRefreshMetaAccounts(env,b){if(!await socialRequireOwner(env,b))return jsonErr('此工具限平台總管理員使用');const rows=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&status=eq.connected&select=*`);if(!rows.length)return jsonErr('請先連接 Meta');const conn=rows[0],accounts=await socialMetaAccounts(env,await socialDecryptToken(env,conn.encrypted_user_token)),saved=await socialEncryptedAccounts(env,accounts),selected=accounts.find(x=>x.pageId===conn.selected_page_id)||accounts[0]||null,ig=selected&&selected.instagramAccounts.find(x=>x.id===conn.selected_instagram_id)||selected&&selected.instagramAccounts[0]||null;await dbUpdate(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(conn.id)}`,{available_accounts:saved,encrypted_page_token:selected?await socialEncryptToken(env,selected.pageToken):null,selected_page_id:selected&&selected.pageId||null,selected_page_name:selected&&selected.pageName||null,selected_instagram_id:ig&&ig.id||null,selected_instagram_name:ig&&(ig.name||ig.username)||null,updated_at:nowIso()});return jsonOk({ok:true,count:accounts.length});}
-async function hSocialSelectMetaAccounts(env,b){if(!await socialRequireOwner(env,b))return jsonErr('此工具限平台總管理員使用');const rows=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&status=eq.connected&select=*`);if(!rows.length)return jsonErr('請先連接 Meta');const conn=rows[0],accounts=safeJson(conn.available_accounts,[]),page=accounts.find(x=>x.pageId===String(b.pageId||''));if(!page||!page.encryptedPageToken)return jsonErr('找不到選擇的 Facebook 粉絲專頁，請先重新整理可用粉專');const ig=(page.instagramAccounts||[]).find(x=>x.id===String(b.instagramId||''))||null;if(b.instagramId&&!ig)return jsonErr('Instagram 帳號不屬於選擇的粉絲專頁');await dbUpdate(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(conn.id)}`,{encrypted_page_token:page.encryptedPageToken,selected_page_id:page.pageId,selected_page_name:page.pageName,selected_instagram_id:ig&&ig.id||null,selected_instagram_name:ig&&(ig.name||ig.username)||null,updated_at:nowIso()});return jsonOk({ok:true});}
+// Meta account refresh and selection use the same compare-and-set snapshot.
+function socialMetaSnapshotFilter(conn){
+  if(!conn?.id||conn.status!=='connected'||!conn.encrypted_user_token||!conn.updated_at)return null;
+  const eq=(key,value)=>value==null?key+'=is.null':key+'=eq.'+encodeURIComponent(String(value));
+  return [eq('tenant_id',SOCIAL_TENANT_ID),eq('id',conn.id),'status=eq.connected',
+    eq('encrypted_user_token',conn.encrypted_user_token),eq('updated_at',conn.updated_at),
+    eq('selected_page_id',conn.selected_page_id),eq('selected_instagram_id',conn.selected_instagram_id),
+    eq('encrypted_page_token',conn.encrypted_page_token),'select=id'].join('&');
+}
+async function socialMetaSaveSnapshot(env,conn,data){
+  const filter=socialMetaSnapshotFilter(conn);
+  if(!filter)return false;
+  try{
+    const changed=await dbUpdateReturning(env,'social_meta_connections',filter,{...data,updated_at:nowIso()});
+    return Array.isArray(changed)&&changed.length===1&&changed[0].id===conn.id;
+  }catch{return false;} // Never surface credential-bearing database diagnostics.
+}
+async function hSocialRefreshMetaAccounts(env,b){
+  if(!await socialRequireOwner(env,b))return jsonErr('此工具限平台總管理員使用');
+  try{
+    const rows=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&status=eq.connected&select=*&limit=2`);
+    if(rows.length!==1||!socialMetaSnapshotFilter(rows[0]))return jsonErr('請先確認 Meta 連接狀態');
+    const conn=rows[0],accounts=await socialMetaAccounts(env,await socialDecryptToken(env,conn.encrypted_user_token));
+    const saved=await socialEncryptedAccounts(env,accounts);
+    const matches=accounts.filter(x=>x.pageId===conn.selected_page_id);
+    const selected=matches.length===1?matches[0]:null;
+    const igMatches=(selected?.instagramAccounts||[]).filter(x=>x.id===conn.selected_instagram_id);
+    const ig=igMatches.length===1?igMatches[0]:null;
+    // Refresh discovers accounts; it must never silently select a different destination.
+    const ok=await socialMetaSaveSnapshot(env,conn,{available_accounts:saved,encrypted_page_token:selected?await socialEncryptToken(env,selected.pageToken):null,selected_page_id:selected?.pageId||null,selected_page_name:selected?.pageName||null,selected_instagram_id:ig?.id||null,selected_instagram_name:ig&&(ig.name||ig.username)||null});
+    if(!ok)return jsonErr('Meta 授權或帳號已變更，請重新讀取');
+    return jsonOk({ok:true,count:accounts.length});
+  }catch{return jsonErr('Meta 帳號更新未完成，請重新讀取');}
+}
+async function hSocialSelectMetaAccounts(env,b){
+  if(!await socialRequireOwner(env,b))return jsonErr('此工具限平台總管理員使用');
+  try{
+    const rows=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&status=eq.connected&select=*&limit=2`);
+    if(rows.length!==1||!socialMetaSnapshotFilter(rows[0]))return jsonErr('請先確認 Meta 連接狀態');
+    const conn=rows[0],accounts=safeJson(conn.available_accounts,[]);
+    const pages=accounts.filter(x=>x.pageId===String(b.pageId||''));
+    const page=pages.length===1?pages[0]:null;
+    if(!page||!page.encryptedPageToken)return jsonErr('找不到唯一的 Facebook 粉絲專頁，請先重新整理可用粉專');
+    const igMatches=(page.instagramAccounts||[]).filter(x=>x.id===String(b.instagramId||''));
+    const ig=b.instagramId&&igMatches.length===1?igMatches[0]:null;
+    if(b.instagramId&&!ig)return jsonErr('Instagram 帳號不屬於選擇的粉絲專頁或對應重複');
+    const ok=await socialMetaSaveSnapshot(env,conn,{encrypted_page_token:page.encryptedPageToken,selected_page_id:page.pageId,selected_page_name:page.pageName,selected_instagram_id:ig?.id||null,selected_instagram_name:ig&&(ig.name||ig.username)||null});
+    if(!ok)return jsonErr('Meta 授權或帳號已變更，請重新讀取');
+    return jsonOk({ok:true});
+  }catch{return jsonErr('Meta 帳號選擇未完成，請重新讀取');}
+}
 async function hSocialMetaDisconnect(env,b){if(!await socialRequireOwner(env,b))return jsonErr('此工具限平台總管理員使用');const rows=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&select=id`);if(rows.length)await dbUpdate(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(rows[0].id)}`,{status:'disconnected',encrypted_user_token:await socialEncryptToken(env,''),encrypted_page_token:null,available_accounts:[],selected_page_id:null,selected_page_name:null,selected_instagram_id:null,selected_instagram_name:null,updated_at:nowIso()});return jsonOk({ok:true});}
 function socialThreadsConfig(env){
   const appId=socialText(env.THREADS_APP_ID||env.META_APP_ID,120);
