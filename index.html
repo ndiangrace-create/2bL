@@ -4455,7 +4455,7 @@ function renderStallCategoryFields(session) {
   const host=$('stallCategoryFields');if(!host)return;
   const fields=stallCategorySelections(session),draft=stallCategoryDraftFor(session).choices;
   host.hidden=fields.length===0;
-  host.innerHTML=fields.map((f,i)=>'<div class="form-card-new"><label class="form-card-title-new" for="stallCategory_'+i+'">攤位類別（必選）'+(String(f.id)===String(session.id)?'':'｜'+escHtml(f.name))+'</label><select id="stallCategory_'+i+'" required style="display:block;width:100%;max-width:100%;font-size:16px"><option value="">請選擇</option>'+f.options.map(v=>'<option value="'+escHtml(v)+'" '+(draft[f.id]===v?'selected':'')+'>'+escHtml(v)+'</option>').join('')+'</select><div id="stallRules_'+i+'"></div></div>').join('');
+  host.innerHTML=fields.map((f,i)=>'<div class="form-card-new"><label class="form-card-title-new" for="stallCategory_'+i+'"><span class="form-card-num" style="background:var(--c-blue)">+</span>攤位類別（必選）'+(String(f.id)===String(session.id)?'':'｜'+escHtml(f.name))+'</label><select id="stallCategory_'+i+'" required style="display:block;width:100%;max-width:100%;font-size:16px"><option value="">請選擇</option>'+f.options.map(v=>'<option value="'+escHtml(v)+'" '+(draft[f.id]===v?'selected':'')+'>'+escHtml(v)+'</option>').join('')+'</select><div id="stallRules_'+i+'"></div></div>').join('');
   fields.forEach((f,i)=>{
     $('stallCategory_'+i).onchange=e=>{draft[f.id]=e.target.value;renderStallRuleFields(session,f,i);syncStallCategoryRequirements(session);updateFee();};
     renderStallRuleFields(session,f,i);
@@ -4996,6 +4996,12 @@ window.addEventListener('pagehide',()=>{ saveVisibleMemberProfileOnBackground();
 window.checkMemberStep=checkMemberStep;
 window.saveMemberProfileToDb=saveMemberProfileToDb;
 function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; updateStallPhotoPolicy(ST.currentSession); renderStallCategoryFields(ST.currentSession); updateRegistrationProductsPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
+function renumberRegistrationCards(){
+  let step=2;
+  for(const badge of $('dynForm')?.querySelectorAll('.form-card-num')||[]){
+    if(badge.getClientRects().length)badge.textContent=String(step++);
+  }
+}
 function renderDynFormFull(s, isNew=false){
   ST.seatChoiceIntent='auto';
   const V=ST.member||{};
@@ -5023,7 +5029,7 @@ function renderDynFormFull(s, isNew=false){
   const equipDefs=Object.entries(s.equip||{}).filter(([k,v])=>v&&(v.open===true||v.open==='true'));
   const addons=(s.addons||[]).map((a,i)=>({...a,_idx:i})).filter(a=>a.open===true||a.open==='true');
 
-  let html='';
+  let html='',feeSummary='';
   // ── 已報名狀態提示（非同步查詢，不阻塞報名表渲染）──
   const _email = getMemberEmail();
   if (_email && s && s.id) {
@@ -5057,8 +5063,8 @@ function renderDynFormFull(s, isNew=false){
       .catch(()=>{}); // 查詢失敗不影響報名表
   }
   if(s.earlyBirdSupported)html+='<div id="earlyBirdHint" class="form-card-new" role="status" style="display:none"></div>';
-  // 豐樂的攤位類別及分區會影響攤費，必須放在日期、設備與金額之前。
-  if(s.registrationFenglePrices)html+='<div id="stallCategoryFields" hidden></div>';
+  // 類別若有開放，先選才知道要填哪些資料、選哪些場次與設備。
+  html+='<div id="stallCategoryFields" hidden></div>';
   // ── 多日選擇（如有）──
   if(dates.length>1){
     html+=`<div class="form-card-new"><div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-blue)">+</span>${hasRangeDates?'選擇參加日期／整檔區段':'選擇參加日期'}</div>`;
@@ -5083,11 +5089,11 @@ function renderDynFormFull(s, isNew=false){
   // ── ② 設備確認 ──
   if(!isCollab){
     html+=`<div class="form-card-new card-yellow">
-      <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-yellow)">2</span>設備確認</div>`;
+      <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-yellow)">+</span>${equipDefs.length||addons.length?(isMkt?'攤位數量與設備':'報名數量與設備'):(isMkt?'攤位數量':'報名數量')}</div>`;
 
     // 報名數量
     html+=`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
-      <div class="qty-name-wrap" style="min-width:0"><span class="qty-icon">🏪</span><span class="qty-name">報名數量</span></div>
+      <div class="qty-name-wrap" style="min-width:0"><span class="qty-icon">🏪</span><span class="qty-name">${isMkt?'攤位數量':'報名數量'}</span></div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div class="qty-ctrl">
           <button type="button" class="qty-btn" onclick="adjStall(-1)">−</button>
@@ -5173,9 +5179,9 @@ function renderDynFormFull(s, isNew=false){
       </div>`;
     }
 
-    // ── ③ 總計費用 ──
-    html+=`<div class="total-new" id="feeBox">
-      <div class="form-card-title-new" style="margin-bottom:12px"><span class="form-card-num" style="background:var(--c-yellow)">3</span>總計費用</div>
+    // 費用摘要放在完成資料與合約之後，仍由既有即時計費邏輯更新。
+    feeSummary=`<div class="total-new" id="feeBox">
+      <div class="form-card-title-new" style="margin-bottom:12px"><span class="form-card-num" style="background:var(--c-yellow)">✓</span>確認總額</div>
       ${s.registrationFenglePrices?'<p id="fengleFeeMessage" role="status" style="margin:0 0 10px;font-size:16px;line-height:1.5"></p>':''}
       <div class="total-row" id="feeBaseRow"><span id="feeBaseLabel">攤位小計</span><span id="feeBase">NT$0</span></div>
       <div class="total-row" id="feeEarlyBirdRow" style="display:none;color:#23513d"><span>早鳥折抵</span><span id="feeEarlyBirdAmount">−NT$0</span></div>
@@ -5267,7 +5273,6 @@ function renderDynFormFull(s, isNew=false){
   }
 
   html+=registrationProductsFieldsHtml(s);
-  if(!s.registrationFenglePrices)html+='<div id="stallCategoryFields" hidden></div>';
   html+=stallPhotoFormHtml(s);
 
   // ── 自訂欄位（如有）──
@@ -5290,8 +5295,8 @@ function renderDynFormFull(s, isNew=false){
     });
   }
 
-  // ── ⑥ 合約 ──
-  html+=`<div class="form-card-new card-purple" id="contractCard">
+  // 有備註與其他填寫項目時，先填完再讀合約。
+  const contractSection=`<div class="form-card-new card-purple" id="contractCard">
     <div class="form-card-head">
       <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-purple)">${cardNum+2}</span>合約</div>
       <span class="contract-done-badge" id="contractDoneBadge">✅ 已完成合約同意</span>
@@ -5313,6 +5318,7 @@ function renderDynFormFull(s, isNew=false){
 
   }
 
+  html+=contractSection+feeSummary;
   const dynEl=$('dynForm');
   // banner 放在 dynForm 前面（form-hero 和 dynForm 之間）
   let bannerEl=document.getElementById('regStatusBanner');
@@ -5363,6 +5369,8 @@ function renderDynFormFull(s, isNew=false){
   // 阻斷性修正：每次重繪報名表後，都必須重新初始化合約狀態。
   // 避免「合約讀完但送出仍 disabled」或沿用上一場次合約狀態。
   initAgreementArea(s);
+  // 用實際顯示的卡片順序重新編號，隱藏區塊不佔序。
+  renumberRegistrationCards();
 
   updateFee();
   setTimeout(()=>{ preFillMemberFields(); }, 100);
@@ -6454,7 +6462,9 @@ async function initAgreementArea(session) {
   // 合約 UI 只保留 dynForm 內的 contractCard；此函式保留為相容入口，不再產生第二個合約區。
   const submitBtn = $('submitBtn');
   const badge = $('contractDoneBadge');
+  const contractCard = $('contractCard');
   const setUnlocked = () => {
+    if(contractCard){contractCard.hidden=true;renumberRegistrationCards();}
     ST._agreementRequired = false;
     ST._agreementViewed   = true;
     ST._agreementAccepted = true;
@@ -6478,6 +6488,7 @@ async function initAgreementArea(session) {
   if (session && session.id) {
     try {
       const ag = await api({ action:'getSessionAgreement', id: session.id });
+      if ($('contractCard')!==contractCard) return;
       if (ag && !ag.error) {
         if (!agreementRequiredOn(ag.agreementRequired)) {
           setUnlocked();
@@ -6605,20 +6616,23 @@ async function submitReg(ev){
       toast('⏱ '+(s.registrationMessage||'本場目前未開放報名'),6000);
       restoreBtn(); return false;
     }
-    const productsError=registrationProductsInputError(s);
-    if(productsError){showFormError(productsError);restoreBtn();return false;}
     const stallChoices=collectStallCategoryChoices(s);
     if(stallChoices.error){
       showFormError(escHtml(stallChoices.error));
-      if(s.registrationFenglePrices&&$('stallCategoryFields')){
-        const prompt=$('stallCategoryFields').querySelector('select:invalid');
+      if($('stallCategoryFields')){
+        const prompt=$('stallCategoryFields').querySelector('select:invalid,input:invalid,textarea:invalid');
         prompt?.focus({preventScroll:true});
         prompt?.scrollIntoView({behavior:'smooth',block:'center'});
       }
       restoreBtn();return false;
     }
-    const photoError=stallPhotoFormError(s);
-    if(photoError){showFormError(photoError);restoreBtn();return false;}
+    let selectedDates=[];
+    if(Array.isArray(s.dates) && s.dates.length>1){
+      selectedDates=s.dates.filter((_,i)=>document.getElementById('dp_'+i)?.checked).map(frontSessionDateSelectionKey).filter(Boolean);
+      if(!selectedDates.length){ const msg=s.dates.some(frontSessionDateIsRange)?'請至少選擇一個參加日期或整檔區段':'請至少選擇一個參加日期'; toast(msg); showFormError(msg); $('dp_0')?.focus({preventScroll:true}); $('dp_0')?.scrollIntoView({behavior:'smooth',block:'center'}); restoreBtn(); return false; }
+    }else if(Array.isArray(s.dates) && s.dates.length===1 && frontSessionDateStartKey(s.dates[0])){
+      selectedDates=[frontSessionDateSelectionKey(s.dates[0])];
+    }
     const fieldSwitches=!!registrationFormSettings(s)?.enabled;
     const email=($('f_email')?.value||ST.memberEmail||'').trim();
     const name=($('f_name')?.value||'').trim();
@@ -6633,13 +6647,10 @@ async function submitReg(ev){
     if(!ok){ toast('請確認必填欄位'); showFormError('請確認上方必填欄位（姓名 / 手機 / Email）'); restoreBtn(); return false; }
     const inputError=registrationFormInputError(s);
     if(inputError){toast(inputError);showFormError(inputError);restoreBtn();return false;}
-    let selectedDates=[];
-    if(Array.isArray(s.dates) && s.dates.length>1){
-      selectedDates=s.dates.filter((_,i)=>document.getElementById('dp_'+i)?.checked).map(frontSessionDateSelectionKey).filter(Boolean);
-      if(!selectedDates.length){ const msg=s.dates.some(frontSessionDateIsRange)?'請至少選擇一個參加日期或整檔區段':'請至少選擇一個參加日期'; toast(msg); showFormError(msg); restoreBtn(); return false; }
-    }else if(Array.isArray(s.dates) && s.dates.length===1 && frontSessionDateStartKey(s.dates[0])){
-      selectedDates=[frontSessionDateSelectionKey(s.dates[0])];
-    }
+    const productsError=registrationProductsInputError(s);
+    if(productsError){showFormError(productsError);restoreBtn();return false;}
+    const photoError=stallPhotoFormError(s);
+    if(photoError){showFormError(photoError);restoreBtn();return false;}
     const invoiceType=$('f_invoiceType')?.value||document.querySelector('input[name="f_invoiceType"]:checked')?.value||'個人';
     if(invoiceType==='公司／機關'){
       const tax=($('f_taxId')?.value||'').trim();
