@@ -22,7 +22,7 @@ revoke all on friendly_alliance.social_daily_reservations from public, anon, aut
 -- No client-supplied day, no direct client execution, no extra scheduled task.
 create function public.reserve_social_daily_slot(p_tenant_id text,p_platform text,p_attempt_id text,p_attempt_count integer,p_post_id text)
 returns boolean language plpgsql security definer set search_path=pg_catalog as $$
-declare d date; n integer; changed integer;
+declare d date; n integer; changed integer; used integer;
 begin
  if p_tenant_id is distinct from 'tuibile' or p_platform is null or p_platform not in ('facebook','instagram','threads') or coalesce(length(p_attempt_id),0)=0 or coalesce(length(p_post_id),0)=0 or coalesce(p_attempt_count,0)<1 then return false; end if;
  -- Lock per tenant/platform, including across midnight, and use DB clock after lock.
@@ -39,6 +39,21 @@ begin
  ) then return false; end if;
  d := (clock_timestamp() at time zone 'Asia/Taipei')::date;
  if exists(select 1 from friendly_alliance.social_daily_reservations where tenant_id=p_tenant_id and platform=p_platform and attempt_id=p_attempt_id and attempt_count=p_attempt_count) then return false; end if;
+ -- Carry forward unresolved reservations and late completions across Taipei midnight.
+ -- A prior-day call may have reached the provider today; do not assume midnight
+ -- resets its exposure. Missing/mismatched attempts also fail conservatively.
+ select count(*) into used
+ from friendly_alliance.social_daily_reservations r
+ left join public.social_publish_attempts a
+  on a.id=r.attempt_id and a.tenant_id=r.tenant_id and a.platform=r.platform
+  and a.post_id=r.post_id and a.attempt_count=r.attempt_count
+ where r.tenant_id=p_tenant_id and r.platform=p_platform
+  and (r.local_day>=d or a.id is null or a.status not in ('published','failed')
+       or a.completed_at is null
+       or (a.status='published' and coalesce(a.remote_id,'')='')
+       or (a.status='failed' and a.remote_id is not null)
+       or (a.completed_at at time zone 'Asia/Taipei')::date>=d);
+ if used>=2 then return false; end if;
  for n in 1..2 loop
   insert into friendly_alliance.social_daily_reservations(tenant_id,platform,local_day,slot,attempt_id,attempt_count,post_id)
   values(p_tenant_id,p_platform,d,n,p_attempt_id,p_attempt_count,p_post_id) on conflict do nothing;
