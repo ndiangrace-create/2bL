@@ -9603,18 +9603,34 @@ async function socialThreadsJson(url,options={}){
   return data;
 }
 async function socialThreadsAccessToken(env,connection){
-  const encrypted=String(connection&&connection.encrypted_threads_token||'').trim();
-  if(!encrypted)throw new Error('Threads 尚未連接，請先完成 Threads 授權');
+  const encrypted=String(connection&&connection.encrypted_threads_token||'').trim(),accountId=String(connection?.selected_threads_id||'');
+  if(!encrypted||!accountId||connection?.threads_status!=='connected'||!connection.id)throw new Error('Threads 尚未連接，請先完成 Threads 授權');
   const token=await socialDecryptToken(env,encrypted),expiresAtMs=Date.parse(String(connection.threads_token_expires_at||'')),refreshWindowMs=7*24*60*60*1000;
   if(!Number.isFinite(expiresAtMs)||expiresAtMs-Date.now()>refreshWindowMs)return token;
+  // Match the encrypted credential, not the plaintext token. Never log the filter.
+  const filter=`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(connection.id)}&threads_status=eq.connected&selected_threads_id=eq.${encodeURIComponent(accountId)}&encrypted_threads_token=eq.${encodeURIComponent(encrypted)}`;
+  let refreshed;
   try{
     const url=new URL('https://graph.threads.net/refresh_access_token');
     url.searchParams.set('grant_type','th_refresh_token');url.searchParams.set('access_token',token);
-    const refreshed=await socialThreadsJson(url),refreshedToken=String(refreshed.access_token||token).trim(),expiresIn=Number(refreshed.expires_in||0);
-    const threadsExpiresAt=expiresIn>0?new Date(Date.now()+expiresIn*1000).toISOString():connection.threads_token_expires_at||null;
-    await dbUpdate(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&id=eq.${encodeURIComponent(connection.id)}`,{encrypted_threads_token:await socialEncryptToken(env,refreshedToken),threads_token_expires_at:threadsExpiresAt,updated_at:nowIso()});
-    return refreshedToken;
-  }catch(e){if(Number.isFinite(expiresAtMs)&&expiresAtMs>Date.now())return token;throw e;}
+    refreshed=await socialThreadsJson(url);
+  }catch{
+    // Fallback is allowed only when the old token is unexpired AND still current.
+    if(expiresAtMs<=Date.now())throw new Error('Threads 授權已過期，請重新連接');
+    let current;
+    try{current=await dbGet(env,'social_meta_connections',filter+'&select=id&limit=2');}catch{throw new Error('Threads 授權狀態無法確認');}
+    if(current.length!==1)throw new Error('Threads 授權已變更，請重新讀取');
+    return token;
+  }
+  const refreshedToken=String(refreshed?.access_token||'').trim(),expiresIn=Number(refreshed?.expires_in||0);
+  if(!refreshedToken||!Number.isFinite(expiresIn)||expiresIn<=0)throw new Error('Threads 更新授權回應不完整');
+  const threadsExpiresAt=new Date(Date.now()+expiresIn*1000).toISOString();
+  let changed;
+  try{
+    changed=await dbUpdateReturning(env,'social_meta_connections',filter+'&select=id',{encrypted_threads_token:await socialEncryptToken(env,refreshedToken),threads_token_expires_at:threadsExpiresAt,updated_at:nowIso()});
+  }catch{throw new Error('Threads 更新授權未確認，請重新讀取');}
+  if(changed.length!==1)throw new Error('Threads 授權已變更，請重新讀取');
+  return refreshedToken;
 }
 async function socialThreadsProfile(token){
   const url=new URL('https://graph.threads.net/me');
@@ -9753,8 +9769,9 @@ async function socialPublishPlatform(env,post,conn,platform,token){
 async function cronSocialPublish(env){
   const due=await dbRpc(env,'claim_due_social_posts',{p_tenant_id:SOCIAL_TENANT_ID,p_limit:20}).catch(e=>{console.error('claim social posts failed',e);return[]});
   if(!Array.isArray(due)||!due.length)return;
-  const conns=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&select=*`),conn=conns[0]||null;
   for(const post of due){
+    // Re-read authorization for each post, rather than reuse a batch-wide credential snapshot.
+    const conns=await dbGet(env,'social_meta_connections',`tenant_id=eq.${SOCIAL_TENANT_ID}&select=*`).catch(()=>[]),conn=conns.length===1?conns[0]:null;
     const wanted=socialStringArray(post.platforms,['facebook','instagram','threads']),results={},tokens={},destinations=safeJson(post.destinations,{})||{},rawAccounts=safeJson(conn&&conn.available_accounts,[]),accounts=conn?.status==='connected'&&Array.isArray(rawAccounts)?rawAccounts:[],targetConn={...conn,selected_page_id:null,selected_instagram_id:null,selected_threads_id:null};
     // Never substitute a currently selected account for the scheduled destination.
     const fbId=String(destinations.facebookPageId||''),igId=String(destinations.instagramId||''),threadsId=String(destinations.threadsId||'');

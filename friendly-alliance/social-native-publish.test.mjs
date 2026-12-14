@@ -70,14 +70,14 @@ test('retry without any previous attempt is allowed; incomplete evidence fails c
  }
 });
 
-function cronFixture({destinations={threadsId:'thread-A'},platforms=['threads'],connection={},profileId='thread-A',profileFails=false}={}){
- const sends=[],writes=[],profileCalls=[],tokenCalls=[];
+function cronFixture({destinations={threadsId:'thread-A'},platforms=['threads'],connection={},profileId='thread-A',profileFails=false,secondConnection=null}={}){
+ const sends=[],writes=[],profileCalls=[],tokenCalls=[];let connectionReads=0;
  const conn={id:'META',status:'connected',threads_status:'connected',selected_threads_id:'thread-A',encrypted_threads_token:'encrypted',selected_page_id:'wrong-fb',selected_instagram_id:'wrong-ig',available_accounts:[{pageId:'fb-A',encryptedPageToken:'fb-token',instagramAccounts:[{id:'ig-A'}]}],...connection};
  const due={...post,tenant_id:'tuibile',campaign_id:'CAM',platforms,destinations};
  const ctx=vm.createContext({
   SOCIAL_TENANT_ID:'tuibile',encodeURIComponent,console,
   socialStringArray:(v,allowed)=>v.filter(x=>allowed.includes(x)),safeJson:(v,f)=>v??f,nowIso:()=> '2026-12-14T00:00:00Z',
-  dbRpc:async()=>[due],dbGet:async(_,table)=>table==='social_meta_connections'?[conn]:[],
+  dbRpc:async()=>secondConnection?[due,{...due,id:'POST2'}]:[due],dbGet:async(_,table)=>table==='social_meta_connections'?[connectionReads++===0?conn:{...conn,...secondConnection}]:[],
   dbUpdate:async(_,table,filter,data)=>{writes.push({table,filter,data});},
   socialDecryptToken:async(_,token)=>token,
   socialThreadsAccessToken:async()=>{tokenCalls.push(true);return 'threads-token';},
@@ -103,4 +103,39 @@ test('native cron rejects disconnected, missing or ambiguous Meta destinations w
  }
  const f=cronFixture({platforms:['facebook','instagram'],destinations:{facebookPageId:'fb-A',instagramId:'ig-A'}});await f.run();
  assert.equal(f.sends.length,2);assert.equal(f.sends[0].target,'fb-A');assert.equal(f.sends[1].target,'ig-A');
+});
+
+function refreshFixture({remoteFails=false,expired=false,casRows=[{id:'META'}],readRows=[{id:'META'}],writeFails=false,response={access_token:'NEW_SECRET',expires_in:3600}}={}){
+ const writes=[],reads=[],remote=[];
+ const ctx=vm.createContext({URL,encodeURIComponent,SOCIAL_TENANT_ID:'tuibile',
+  nowIso:()=>new Date().toISOString(),socialDecryptToken:async()=> 'OLD_SECRET',socialEncryptToken:async()=> 'new-cipher',
+  socialThreadsJson:async u=>{remote.push(u.pathname);if(remoteFails)throw Error('OLD_SECRET');return response;},
+  dbGet:async(_,table,filter)=>{reads.push(filter);return readRows;},
+  dbUpdateReturning:async(_,table,filter,data)=>{writes.push({filter,data});if(writeFails)throw Error('NEW_SECRET');return casRows;}
+ });
+ vm.runInContext(segment('async function socialThreadsAccessToken(','async function socialThreadsProfile('),ctx);
+ const connection={id:'META',threads_status:'connected',selected_threads_id:'thread-A',encrypted_threads_token:'old.cipher',threads_token_expires_at:new Date(Date.now()+(expired?-1000:3600000)).toISOString()};
+ return {writes,reads,remote,run:()=>ctx.socialThreadsAccessToken({},connection)};
+}
+test('Threads refresh uses conditional update and does not overwrite reauthorization or disconnect',async()=>{
+ const ok=refreshFixture();assert.equal(await ok.run(),'NEW_SECRET');
+ assert.match(ok.writes[0].filter,/threads_status=eq.connected&selected_threads_id=eq.thread-A&encrypted_threads_token=eq.old.cipher/);
+ assert.equal(ok.writes[0].data.encrypted_threads_token,'new-cipher');
+ assert.doesNotMatch(JSON.stringify(ok.writes),/OLD_SECRET|NEW_SECRET/);
+ for(const opts of [{casRows:[]},{writeFails:true},{response:{access_token:'NEW_SECRET'}}]){
+  const f=refreshFixture(opts);await assert.rejects(f.run(),e=>!/OLD_SECRET|NEW_SECRET/.test(e.message));
+  assert.equal(f.reads.length,0);
+ }
+});
+test('Threads refresh API failure can use old token only with current unexpired authorization',async()=>{
+ const ok=refreshFixture({remoteFails:true});assert.equal(await ok.run(),'OLD_SECRET');assert.equal(ok.reads.length,1);assert.equal(ok.writes.length,0);
+ for(const opts of [{readRows:[]},{expired:true}]){
+  const f=refreshFixture({remoteFails:true,...opts});await assert.rejects(f.run(),e=>!/OLD_SECRET|NEW_SECRET/.test(e.message));assert.equal(f.writes.length,0);
+ }
+});
+
+test('native cron re-reads authorization for each claimed post',async()=>{
+ const f=cronFixture({secondConnection:{threads_status:'disconnected'}});await f.run();
+ assert.equal(f.sends.length,1);assert.equal(f.writes.filter(x=>x.table==='social_posts').length,2);
+ assert.equal(f.writes.filter(x=>x.table==='social_posts')[1].data.status,'failed');
 });
