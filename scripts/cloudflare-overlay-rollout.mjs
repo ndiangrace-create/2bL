@@ -129,7 +129,7 @@ async function main(){
  if(confirmId(current)!==expected)throw Error('Wrong baseline response version UUID.');
  const main=inspectVersion(current);
  const base=moduleBytes(main);
- if(digest(base)!=='9b2a1a8cb3f52efffe2a14b5285908bd4eb5d120f22e90169058e8d37f3b57ef')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
+ if(digest(base)!=='86a9a25eb8731c0b44e91d44beb1c87d569917612f6d67fa8e6bb763be79dcd7')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
  const delta=JSON.parse(fs.readFileSync(file('worker-delta.json'),'utf8'));
  if(digest(cleanSource(base))!==delta.baselineSha256)throw Error('Cloudflare baseline is not the source reviewed for this overlay.');
  const config=await snapshot();
