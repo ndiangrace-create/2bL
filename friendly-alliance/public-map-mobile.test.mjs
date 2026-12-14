@@ -160,11 +160,12 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal(await eventHeading.count(),1);
  a.ok(requests.some(x=>x.after==='10000000-0000-4000-a000-000000000001'&&!x.q));
  shopPageMode='normal';
- await page.locator('#query').fill('');
  await page.locator('#more').click();
  await page.getByRole('heading',{name:'小島'}).waitFor();
  a.equal(await page.locator('#cards article').count(),1);
  a.equal(await page.getByRole('heading',{name:'光盒'}).count(),0);
+ a.equal(await page.locator('#query').inputValue(),'尚未送出的搜尋');
+ await page.locator('#query').fill('');
  // A non-advancing cursor must not create an endless load-more loop.
  await db.exec("update friendly_alliance.stores set status='active' where slug='test-1'");
  shopPageMode='repeat';
@@ -211,5 +212,39 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.getByRole('heading',{name:'光盒'}).waitFor();
  await eventHeading.waitFor();
  a.equal(await page.locator('.leaflet-marker-icon').count(),3);
+ // A continuously visible idle tab must revalidate all already loaded pages,
+ // without discarding unchanged cards or applying draft search/date inputs.
+ await page.clock.install();
+ shopPageMode='page';
+ await page.goto('https://fixture.invalid/');
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.locator('#mapView').selectOption('all');
+ await page.locator('#eventRange').selectOption('custom');
+ await page.locator('#eventFrom').fill(day);
+ await page.locator('#eventTo').fill(e.end_date);
+ await page.locator('#eventGo').click();
+ await eventHeading.waitFor();
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.locator('#more').click();
+ await page.getByRole('heading',{name:'小島'}).waitFor();
+ await page.evaluate(()=>{window.__idleCards=[...document.querySelectorAll('#cards article,#eventCards article')];});
+ await page.locator('#query').fill('未套用搜尋');
+ await page.locator('#eventTo').fill(offset(5));
+ let before=requests.length;
+ await page.clock.fastForward(120000);
+ await page.waitForFunction(()=>!document.querySelector('#more').disabled&&!document.querySelector('#eventMore').disabled);
+ a.ok(requests.slice(before).some(x=>x.after==='10000000-0000-4000-a000-000000000001'&&!x.q));
+ a.ok(requests.slice(before).some(x=>x.kind==='custom'&&x.to===e.end_date));
+ a.equal(await page.evaluate(()=>window.__idleCards.every((card,i)=>card===document.querySelectorAll('#cards article,#eventCards article')[i])),true);
+ await db.exec("update friendly_alliance.stores set status='paused' where slug='test-1'");
+ a.equal((await review(5,'pause')).reviewStatus,'paused');
+ await page.clock.fastForward(120000);
+ await page.getByText('顯示 1 間店家',{exact:true}).waitFor();
+ await page.getByText('此日期區間目前沒有公開市集。').waitFor();
+ a.equal(await page.getByRole('heading',{name:'光盒'}).count(),0);
+ a.equal(await page.getByRole('heading',{name:'小島'}).count(),1);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),1);
+ a.equal(await page.locator('#query').inputValue(),'未套用搜尋');
+ a.equal(await page.locator('#eventTo').inputValue(),offset(5));
  a.deepEqual(errors,[]);
 });
