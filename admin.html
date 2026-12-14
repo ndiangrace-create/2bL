@@ -1796,7 +1796,16 @@
 #scScopePicker .sc-history summary{cursor:pointer;padding:6px 0}
 .staff-pick-list summary{cursor:pointer;padding:9px 2px}
 .staff-pick-selected{margin-top:4px;background:#f3f9fb;padding:5px 3px;border-radius:5px}
-</style></head>
+</style><style>
+.tight-session-settings .equip-spec-label{grid-column:1/-1;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px;align-items:center;margin:2px 0 5px;font-size:13px;color:#555}
+.tight-session-settings .equip-spec-label .eq-spec{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;min-height:34px;font-size:16px;border:1px solid var(--line);border-radius:8px}
+@media(max-width:600px){
+  .tight-session-settings .equip-table-box .equip-table-head,.tight-session-settings .equip-table-box .equip-table-row{grid-template-columns:minmax(40px,1.05fr) repeat(3,minmax(34px,.8fr)) minmax(48px,.9fr)!important;gap:4px!important}
+  .tight-session-settings .equip-spec-label{grid-template-columns:1fr;gap:3px}
+  .tight-session-settings .equip-table-box .equip-table-row .tight-check{font-size:12px!important;gap:2px!important}
+}
+</style>
+</head>
 <body>
 <section id="loginPage" class="login-wrap">
   <div class="login-card">
@@ -3647,6 +3656,7 @@ function sessionEquipFormHtml(equip){
       +'<input class="eq-price" type="number" min="0" value="'+attr(price)+'" title="單價" placeholder="單價">'
       +'<input class="eq-max" type="number" min="0" value="'+attr(max)+'" title="每攤上限" placeholder="上限">'
       +'<label class="tight-check"><input class="eq-open" type="checkbox" '+(open?'checked':'')+'> 開放</label>'
+      +'<label class="equip-spec-label"><span>尺寸／規格（選填）</span><input class="eq-spec" type="text" maxlength="80" aria-label="'+attr(name+' 尺寸／規格')+'" placeholder="例如：150 × 60 公分" value="'+attr(String(x.specification??''))+'"></label>' 
       +'</div>';
   }).join('');
   return '<div class="equip-table-box"><div class="equip-table-head"><span>設備</span><span>內含</span><span>單價</span><span>上限</span><span>開放</span></div>'+rows+'</div>';
@@ -3656,11 +3666,15 @@ function collectSessionEquip(){
   document.querySelectorAll('.equip-line-row[data-eq-name]').forEach(row=>{
     const name=row.dataset.eqName;
     if(!name) return;
+    const specInput=row.querySelector('.eq-spec');
+    const specification=specInput?.value.trim().slice(0,80)||'';
+    const oldSpecification=specInput?.defaultValue.trim().slice(0,80)||'';
     out[name]={
       open: !!row.querySelector('.eq-open')?.checked,
       incl: Number(row.querySelector('.eq-incl')?.value||0)||0,
       price: Number(row.querySelector('.eq-price')?.value||0)||0,
-      maxPerStall: Number(row.querySelector('.eq-max')?.value||0)||0
+      maxPerStall: Number(row.querySelector('.eq-max')?.value||0)||0,
+      ...(specInput&&specification!==oldSpecification?{specification:specification||null}:{})
     };
   });
   return out;

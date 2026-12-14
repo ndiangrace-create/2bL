@@ -5138,7 +5138,11 @@ function renderDynFormFull(s, isNew=false){
       html+=`<section aria-labelledby="registrationIncludedTitle" style="margin:14px 0;padding:12px;background:#f6faf5;border:1px solid #dbe9d9;border-radius:10px;overflow-wrap:anywhere">
         <h3 id="registrationIncludedTitle" style="margin:0 0 6px;font-size:16px">${includedTitle}</h3>
         ${s.registrationFenglePrices?'<div id="registrationFengleIncluded" aria-live="polite"></div>':basicEquip?`<div style="white-space:pre-line">${escHtml(basicEquip)}</div>`:''}
-        ${includedDefs.filter(([k])=>!basicEquip.includes(k==='椅子'?'椅':k)||!!s.registrationFenglePrices).map(([k,v])=>`<div>${escHtml(k)}：每${isMkt?'攤':'份'}含 ${frontEffectiveEquipIncl(k,v,basicEquip)} ${frontEquipUnit(k)}</div>`).join('')}
+        ${includedDefs.map(([k,v])=>{
+          const namedInBasic=!s.registrationFenglePrices&&basicEquip.includes(k==='椅子'?'椅':k);
+          if(namedInBasic&&!frontEquipSpec(v))return '';
+          return `<div>${escHtml(k)}${namedInBasic?'':`：每${isMkt?'攤':'份'}含 ${frontEffectiveEquipIncl(k,v,basicEquip)} ${frontEquipUnit(k)}`}${frontEquipSpecHtml(v)}</div>`;
+        }).join('')}
       </section>`;
     }
     if(s.registrationFenglePrices){
@@ -5155,7 +5159,7 @@ function renderDynFormFull(s, isNew=false){
       const icon=Object.entries(equipIcons).find(([key])=>k.includes(key))?.[1]||'📦';
       const price=Number(v.price)||0, label=escHtml(k);
       return [{price,html:`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
-        <div class="qty-name-wrap" style="min-width:0;flex-wrap:wrap"><span class="qty-icon" aria-hidden="true">${icon}</span><span class="qty-name">${label} ${price>0?'NT$'+price+'／'+frontEquipUnit(k):'不另收費'}</span></div>
+        <div class="qty-name-wrap" style="min-width:0;flex-wrap:wrap"><span class="qty-icon" aria-hidden="true">${icon}</span><span class="qty-name">${label} ${price>0?'NT$'+price+'／'+frontEquipUnit(k):'不另收費'}${frontEquipSpecHtml(v)}</span></div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
           <div class="qty-ctrl">
             <button type="button" class="qty-btn" aria-label="減少額外${label}" data-equip-name="${label}" onclick="adjEquip(this.dataset.equipName,-1)">−</button>
@@ -6254,6 +6258,13 @@ function frontEquipFreeTotal(k, def, session, stallCount){
   const inclPerStall=Math.max(0, frontEffectiveEquipIncl(k, def, session?.basicEquip||session?.basic_equip||''));
   return inclPerStall*stalls;
 }
+function frontEquipSpec(def){
+  return typeof def?.specification==='string'?def.specification.trim().slice(0,80):'';
+}
+function frontEquipSpecHtml(def){
+  const value=frontEquipSpec(def);
+  return value?`<span class="equipment-spec" style="display:block;font-weight:500;overflow-wrap:anywhere">尺寸／規格：${escHtml(value)}</span>`:'';
+}
 function frontEquipUnit(name){
   return ({桌:'張',椅子:'張',椅:'張',帳篷:'頂',野餐墊:'張',桌布:'張',燈:'盞',燈具:'盞',電:'份'})[name]||'件';
 }
@@ -6267,7 +6278,8 @@ function syncRegistrationEquipmentDisplay(s){
   if(/(?:餐車|攤車|餐飲車|food[ -]?truck)/i.test(category)){
     message='餐車區不提供帳篷。';
   }else if(category&&shelter==='organizer_tent'){
-    message='每攤已含 1 頂 2 米帳篷（本次 '+(ST.stallCount||1)+' 頂）。';
+    const spec=frontEquipSpec(s.equip?.['帳篷']);
+    message='每攤已含 1 頂 '+(spec?'帳篷（尺寸／規格：'+spec+'）':'2 米帳篷')+'（本次 '+(ST.stallCount||1)+' 頂）。';
   }else if(category&&shelter==='own_light_umbrella'){
     message='請自備米色或白色陽傘，主辦不提供帳篷。';
   }else {
