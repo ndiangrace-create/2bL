@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,writeFile,mkdir,rm,readdir,cp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {buildSharedStaticRelease,preserved} from './build-shared-static-release.mjs';
+
+test('combined static package retains reviewed venue assets and resolves both map and admin dependency graphs',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'2bl-shared-static-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const mainRoot=process.env.SHARED_REVIEWED_MAIN;
+ assert.ok(mainRoot,'A reviewed main checkout is required');
+ const out=join(root,'release');
+ const m=await buildSharedStaticRelease({mainRoot,destination:out});
+ assert.equal(m.deployable,false);
+ assert.equal(m.kind,'shared-static-candidate');
+ assert.deepEqual(JSON.parse(await readFile(join(out,'manifest.json'),'utf8')),m);
+ for(const p of Object.keys(preserved)){
+  const actual=await readFile(join(out,'public',p)),original=await readFile(join(mainRoot,p));
+  if(p.endsWith('/shared.css'))assert.ok(actual.subarray(0,original.length).equals(original));
+  else assert.deepEqual(actual,original,p);
+ }
+ const keys=Object.keys(m.files);
+ for(const [p,meta] of Object.entries(m.files)){
+  const bytes=await readFile(join(out,p));
+  assert.equal(meta.bytes,bytes.length);assert.equal(meta.sha256,createHash('sha256').update(bytes).digest('hex'));
+ }
+ async function walk(dir){const entries=await readdir(join(out,dir),{withFileTypes:true});return (await Promise.all(entries.map(e=>e.isDirectory()?walk(dir+'/'+e.name):dir+'/'+e.name))).flat();}
+ assert.deepEqual((await walk('public')).sort(),keys.sort());
+ const visited=new Set();
+ async function visit(p){
+  if(visited.has(p))return;visited.add(p);
+  assert.ok(m.files[p],'Missing packaged dependency '+p);
+  if(!/\.(?:m?js|html|css)$/.test(p)||p.includes('/vendor/'))return;
+  const body=await readFile(join(out,p),'utf8');
+  const refs=[...body.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|new URL\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)].map(x=>x[1]);
+  // Host HTML is a legacy full page: unrelated root assets stay in the existing site.
+  if(p==='public/admin.html'){
+   for(const x of body.matchAll(/\bimport\s*\(\s*['"](\/alliance\/[^'"]+)['"]/g))refs.push(x[1]);
+  }else if(p.endsWith('.html')){
+   for(const x of body.matchAll(/(?:src|href)=['"]([^'"]+)['"]/g))if(!/^(?:https?:|#|\/(?!alliance\/))/.test(x[1]))refs.push(x[1]);
+  }
+  if(p.endsWith('.css'))for(const x of body.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g))if(!/^(?:https?:|data:|#)/.test(x[1]))refs.push(x[1]);
+  for(const ref of refs){
+   const u=new URL(ref,'https://example.invalid/'+p.replace(/^public\//,''));
+   await visit('public'+u.pathname);
+  }
+ }
+ for(const p of ['public/admin.html','public/alliance/index.html','public/alliance/apply.html','public/alliance/admin/index.html'])await visit(p);
+ for(const p of ['market-map-client.mjs','public-map-client.mjs','market-intel/admin-host.mjs','market-intel/admin.mjs','market-intel/event-contract.mjs','admin/vendor/roster-xlsx.worker.js'])assert.ok(visited.has('public/alliance/'+p),p);
+ await assert.rejects(buildSharedStaticRelease({mainRoot,destination:out}),{code:'EEXIST'});
+ const bad=join(root,'bad-main');await mkdir(bad);await cp(join(mainRoot,'alliance'),join(bad,'alliance'),{recursive:true});
+ await writeFile(join(bad,'alliance/core.js'),'tampered');
+ const rejected=join(root,'rejected');
+ await assert.rejects(buildSharedStaticRelease({mainRoot:bad,destination:rejected}),/Reviewed main asset changed/);
+ await assert.rejects(readdir(rejected),{code:'ENOENT'});
+});

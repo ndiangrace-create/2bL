@@ -40,6 +40,10 @@ jobs:
       - run: node --test social-binding-pg.test.mjs social-daily-quota-pg.test.mjs social-source-pg.test.mjs social-draft.test.mjs social-review-gate.test.mjs social-binding.test.mjs social-publish-boundary.test.mjs social-worker-adapter.test.mjs social-native-publish.test.mjs social-integrated-cron.test.mjs
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run build:map-assets
+      - name: Build and validate shared static candidate manifest
+        run: node --test build-shared-static-release.test.mjs
+        env:
+          SHARED_REVIEWED_MAIN: ${{ github.workspace }}/reviewed-main
       - run: node --test venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
         env:
           MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-main/admin.html
