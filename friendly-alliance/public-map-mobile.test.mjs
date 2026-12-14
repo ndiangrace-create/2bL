@@ -183,5 +183,33 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal(await page.locator('#cards article').count(),0);
  a.equal(await page.locator('.leaflet-marker-icon').count(),1);
  a.equal(await eventHeading.count(),1);
+ // Restoring the page must invalidate already rendered data without applying draft filters.
+ shopPageMode='normal';
+ await page.locator('#filterGo').click();
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.getByRole('heading',{name:'小島'}).waitFor();
+ await eventHeading.waitFor();
+ await db.exec("update friendly_alliance.stores set status='paused' where slug='test-1'");
+ a.equal((await review(3,'pause')).reviewStatus,'paused');
+ await page.locator('#query').fill('未套用的搜尋');
+ await page.locator('#eventTo').fill(offset(5));
+ const beforeRestore=requests.length;
+ await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+ await page.getByText('此日期區間目前沒有公開市集。').waitFor();
+ await page.getByText('顯示 1 間店家',{exact:true}).waitFor();
+ a.equal(await page.getByRole('heading',{name:'光盒'}).count(),0);
+ a.equal(await page.getByRole('heading',{name:'小島'}).count(),1);
+ a.equal(await page.locator('.leaflet-marker-icon').count(),1);
+ a.equal(await page.locator('#query').inputValue(),'未套用的搜尋');
+ a.equal(await page.locator('#eventTo').inputValue(),offset(5));
+ a.ok(requests.slice(beforeRestore).some(x=>x.action==='getFriendlyMap'&&!x.q&&!x.after));
+ a.ok(requests.slice(beforeRestore).some(x=>x.kind==='custom'&&x.to===e.end_date&&!x.after));
+ // Visibility-based return also fetches the previously applied filters, not drafts.
+ await db.exec("update friendly_alliance.stores set status='active' where slug='test-1'");
+ a.equal((await review(4,'approve',approve)).reviewStatus,'active');
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await eventHeading.waitFor();
+ a.equal(await page.locator('.leaflet-marker-icon').count(),3);
  a.deepEqual(errors,[]);
 });

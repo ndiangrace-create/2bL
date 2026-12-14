@@ -62,11 +62,11 @@ function render(kind='all'){
  const bounds=[...(wantsShops()?shops:[]),...(wantsEvents()?events:[])].map(x=>[x.lat,x.lng]).filter(p=>p.every(Number.isFinite));
  if(lf&&bounds.length)lf.fitBounds(bounds,{maxZoom:12,padding:[22,22],animate:false});
 }
-function shopStatus(){message.textContent=shops.length?'顯示 '+shops.length+' 間店家'+(after?'（還有更多）':''):((city.value||mode.value||goods.value||query.value)&&!slug)?'目前篩選條件沒有符合的店家。':'目前尚無公開店家。';}
-async function load(append=false){
+function shopStatus(){message.textContent=shops.length?'顯示 '+shops.length+' 間店家'+(after?'（還有更多）':''):((shopFilters?.city||shopFilters?.kind||shopFilters?.category||shopFilters?.q)&&!slug)?'目前篩選條件沒有符合的店家。':'目前尚無公開店家。';}
+async function load(append=false,reuseFilters=false){
  if(!wantsShops()||(append&&(activeRequest||!after)))return;
  activeRequest?.abort();const request=new AbortController();activeRequest=request;more.disabled=true;
- if(!append){shops=[];after=null;more.hidden=true;delete more.dataset.retry;shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops');}message.textContent='載入聯盟店家…';
+ if(!append){shops=[];after=null;more.hidden=true;delete more.dataset.retry;if(!reuseFilters||!shopFilters)shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops');}message.textContent='載入聯盟店家…';
  const filters={...shopFilters,after:append?after:''};
  try{
   const out=mapResult(await readData(queryUrl(filters),{signal:request.signal}),filters.after);
@@ -80,10 +80,10 @@ async function load(append=false){
   message.textContent='目前無法讀取店家。';more.hidden=false;more.textContent='重新載入';more.dataset.retry='1';
  }finally{if(activeRequest===request){activeRequest=null;more.disabled=false;}}
 }
-async function loadEvents(append=false){
+async function loadEvents(append=false,reuseFilters=false){
  if(!wantsEvents()||(append&&(eventRequest||!eventAfter)))return;
  eventRequest?.abort();const request=new AbortController();eventRequest=request;eventMore.disabled=true;
- if(!append){events=[];eventAfter=null;eventMore.hidden=true;delete eventMore.dataset.retry;eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events');}eventMessage.textContent='載入市集活動…';
+ if(!append){events=[];eventAfter=null;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events');}eventMessage.textContent='載入市集活動…';
  let url;
  try{url=marketQuery({...eventFilters,after:append?eventAfter:''});}
  catch{eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
@@ -117,5 +117,13 @@ $('eventGo').addEventListener('click',()=>loadEvents());
 $('toggleMap').addEventListener('click',event=>{const el=event.currentTarget,hide=!$('map').hidden;$('map').hidden=hide;el.textContent=hide?'顯示地圖':wantsEvents()?'只看列表':'只看店家列表';el.setAttribute('aria-pressed',String(hide));if(!hide)lf?.invalidateSize();});
 more.addEventListener('click',()=>{if(more.dataset.retry)load();else load(true);});
 eventMore.addEventListener('click',()=>loadEvents(!eventMore.dataset.retry));
+// A restored browser tab or back/forward-cache entry must not keep a stale public snapshot.
+function refreshVisibleSnapshot(){
+ if(document.visibilityState!=='visible')return;
+ if(wantsShops()&&shopFilters)void load(false,true);
+ if(wantsEvents()&&eventFilters)void loadEvents(false,true);
+}
+document.addEventListener('visibilitychange',refreshVisibleSnapshot);
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleSnapshot();});
 mapInit();syncView();
 readData(API+'/apply-config?'+new URLSearchParams({tenant:TENANT})).then(o=>{if(o.ready===true)$('applyLink').hidden=false;}).catch(()=>{});
