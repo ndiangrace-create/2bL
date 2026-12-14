@@ -127,6 +127,14 @@ sql("update friendly_alliance.social_daily_reservations "
 sql(f"update public.social_publish_attempts set status='unknown' where id='ap{winners[0]}';"
     f"update public.social_publish_attempts set status='published',remote_id='confirmed',"
     f"completed_at=clock_timestamp()-interval '1 day' where id='ap{winners[1]}';")
+# Neither a failed result nor a blank remote ID proves a safe prior-day release.
+sql(f"update public.social_publish_attempts set status='failed',remote_id=null,"
+    f"completed_at=clock_timestamp()-interval '1 day' where id='ap{winners[1]}';")
+assert reserve(losers[0], "facebook") == "f"
+sql(f"update public.social_publish_attempts set status='published',remote_id='   ' "
+    f"where id='ap{winners[1]}';")
+assert reserve(losers[0], "facebook") == "f"
+sql(f"update public.social_publish_attempts set remote_id='confirmed' where id='ap{winners[1]}';")
 # Attempt count changes must not open another send for the same post.
 sql(f"update public.social_publish_attempts set status='processing',remote_id=null,"
     f"completed_at=null,attempt_count=2 where id='ap{winners[0]}';")
