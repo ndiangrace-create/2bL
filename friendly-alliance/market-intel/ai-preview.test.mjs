@@ -10,3 +10,14 @@ test('only pending preview, never asserts complete coverage, dedupe across chunk
 test('missing evidence and summary remain flagged',async()=>{const r=await run({body:{...body,source_kind:'ai_summary'},workersAIJson:async()=>({data:{events:[{...event,evidence:'不存在'}]}})});assert.deepEqual(r.rows[0].issues,['evidence_missing','verify_original_comment']);});
 test('malformed, extra approval flags, full cap, and provider failure fail closed',async()=>{for(const events of [[{...event,status:'active'}],[null],Array(21).fill(event)])assert.equal((await run({workersAIJson:async()=>({data:{events}})})).status,503);assert.equal((await run({workersAIJson:async()=>({data:{events:Array(20).fill(event)}})})).status,422);let calls=0;const r=await run({body:{...body,chunks:[event.evidence,event.evidence]},workersAIJson:async()=>{if(++calls===2)throw Error('quota');return {data:{events:[event]}};}});assert.equal(r.status,503);assert.equal(r.rows,undefined);});
 test('zero events is not an error; revoked or changed owner cannot receive preview',async()=>{assert.deepEqual((await run({workersAIJson:async()=>({data:{events:[]}})})).rows,[]);let n=0;assert.equal((await run({loadFreshAdminAuthorization:async()=>++n===1?owner:null})).status,403);n=0;assert.equal((await run({loadFreshAdminAuthorization:async()=>++n===1?owner:{...owner,staffId:'87654321-1234-1234-1234-123456789abc'}})).status,403);});
+
+test('revocation, staff change, or auth outage between chunks stops AI without partial output',async()=>{
+ for(const changed of [null,{...owner,staffId:'87654321-1234-1234-1234-123456789abc'},'outage']){
+  let authCalls=0,aiCalls=0;
+  const r=await run({body:{...body,chunks:[event.evidence,event.evidence,event.evidence]},
+   loadFreshAdminAuthorization:async()=>{if(++authCalls===1)return owner;if(changed==='outage')throw Error('unavailable');return changed;},
+   workersAIJson:async()=>{aiCalls++;return {data:{events:[event]}};}});
+  assert.equal(r.status,changed==='outage'?503:403);
+  assert.equal(aiCalls,1);assert.equal(authCalls,2);assert.equal(r.rows,undefined);
+ }
+});

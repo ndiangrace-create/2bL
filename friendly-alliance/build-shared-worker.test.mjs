@@ -73,3 +73,36 @@ test('combined HTTP uses single database, preserves legacy short links, rejects 
  assert.equal(human.status,302);assert.equal(human.headers.get('location'),'https://tenant.example.invalid/?page=session&ses=SES_test');
  assert.deepEqual(calls.slice(count),['/rest/v1/short_links','/rest/v1/sessions','/rest/v1/rpc/short_link_hit','/rest/v1/tenants']);
 });
+
+test('combined Worker market AI preview uses actual helper, rejects revoked owner between chunks and never stages',async t=>{
+ const file=new URL('../reviewed-main/.shared-ai-'+randomUUID()+'.mjs',import.meta.url);
+ await writeFile(file,combined,{flag:'wx',mode:0o600});t.after(()=>unlink(file));
+ const {default:worker,issueAdminToken}=await import(file.href);
+ const staff={id:randomUUID(),email:'owner@example.invalid',role:'organizer_owner',scope_type:'all',is_active:true};
+ const event={name:'隔離市集',organizer:'測試主辦',city:'台中市',address:'測試地址',start_date:'2027-01-09',end_date:'2027-01-10',deadline:'2027-01-07',application_url:'https://example.invalid/form',comment_url:'',fee:'',evidence:'隔離市集原文',categories:[]};
+ let aiCalls=0,dbCalls=0,mode='ok';
+ const env={SUPABASE_URL:'https://db.example.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',AUTH_SECRET:'isolated-auth-'+randomUUID(),JWT_SECRET:'isolated-jwt-'+randomUUID(),AI:{run:async(model,input)=>{
+  aiCalls++;assert.equal(input.response_format.type,'json_schema');assert.equal(input.max_tokens,6000);
+  assert.equal(JSON.parse(input.messages[1].content).source_text,event.evidence);
+  if(mode==='revoked')staff.is_active=false;
+  if(mode==='error')throw Error('synthetic AI quota');
+  if(mode==='malformed')return {response:'not JSON'};
+  return {response:JSON.stringify({events:[event]})};
+ }}};
+ const token=await issueAdminToken(staff,'tuibile',env);
+ const old=globalThis.fetch;t.after(()=>{globalThis.fetch=old;});
+ globalThis.fetch=async(input,init)=>{
+  const u=new URL(input);assert.equal(u.origin,env.SUPABASE_URL);assert.equal(u.pathname,'/rest/v1/staff','preview must never persist or fetch external URLs');
+  dbCalls++;return Response.json([staff]);
+ };
+ const payload={_tenantId:'tuibile',email:staff.email,token,source_kind:'original',thread_month:'2027-01',thread_url:'https://www.facebook.com/groups/example/posts/123/',chunks:[event.evidence,event.evidence]};
+ const req=(body=payload)=>worker.fetch(new Request('https://2bl-v7.ndiangrace.workers.dev/market-intel/preview',{method:'POST',headers:{Origin:'https://2b-love.com','Content-Type':'application/json'},body:JSON.stringify(body)}),env,{});
+ const good=await req();assert.equal(good.status,200);const result=await good.json();
+ assert.equal(result.requiresReview,true);assert.equal(result.completeCoverageVerified,false);
+ assert.equal(result.rows.length,2);assert.equal(result.rows[0].record.status,'pending');assert.deepEqual(result.rows[1].issues,['possible_duplicate']);
+ assert.equal(aiCalls,2);assert.ok(dbCalls>=3);
+ mode='revoked';aiCalls=0;const denied=await req();assert.equal(denied.status,403);assert.equal(aiCalls,1);assert.equal((await denied.json()).rows,undefined);
+ staff.is_active=true;mode='malformed';aiCalls=0;const malformed=await req();assert.equal(malformed.status,503);assert.equal(aiCalls,1);assert.equal((await malformed.json()).rows,undefined);
+ mode='error';aiCalls=0;const failure=await req();assert.equal(failure.status,503);assert.equal(aiCalls,1);assert.doesNotMatch(await failure.text(),/synthetic AI quota/);
+ delete env.AI;aiCalls=0;assert.equal((await req()).status,503);assert.equal(aiCalls,0);
+});

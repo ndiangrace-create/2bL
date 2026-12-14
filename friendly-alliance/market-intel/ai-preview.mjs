@@ -30,6 +30,13 @@ export async function extractMarketPreview({env,body,loadFreshAdminAuthorization
   const rows=[],keys=[],chunks=[];
   try{
     for(let i=0;i<body.chunks.length;i++){
+      // Re-check before consuming further AI quota or sending another chunk.
+      // Revocation or account change during a long batch must stop the remaining calls.
+      if(i>0){
+        const current=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+        if(!current.ok)return current;
+        if(current.staffId!==auth.staffId)return {ok:false,status:403,error:'管理身分已變更，請重新登入'};
+      }
       const source=body.chunks[i];
       const output=await workersAIJson(env,'market_intel_preview',instructions,JSON.stringify({thread_month:body.thread_month,source_kind:body.source_kind,source_text:source}),schema,6000);
       const data=output?.data;
