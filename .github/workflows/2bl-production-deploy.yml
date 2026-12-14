@@ -69,7 +69,7 @@ jobs:
           if (req.confirmation !== '確認部署 2bl-v7') throw Error('確認文字不正確');
           const head = git('HEAD');
           if (req.approved_source_commit !== git(manual ? 'HEAD' : 'HEAD^')) throw Error('不是已核准的提交');
-          if (req.expected_cloudflare_version !== '6752f5a3-89ac-40bc-9b8e-5aa3da7be552') throw Error('缺少本次指定的完整正式版本 UUID');
+          if (req.expected_cloudflare_version !== '2611b09f-0db5-46c7-a30e-efd79a23b5bd') throw Error('缺少本次指定的完整正式版本 UUID');
           fs.appendFileSync(process.env.GITHUB_ENV,[
             'PROTECTED_DEPLOYMENT_APPROVAL=確認部署 2bl-v7',
             'EXPECTED_COMMIT='+head,
