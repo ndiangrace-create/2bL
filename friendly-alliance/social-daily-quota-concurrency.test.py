@@ -106,4 +106,19 @@ assert reserve(9, "instagram") == "f"
 assert scalar("select (clock_timestamp() at time zone 'Asia/Taipei')::date;") == day, "test crossed midnight"
 assert scalar("select count(*) from friendly_alliance.social_daily_reservations where local_day = "
               "(clock_timestamp() at time zone 'Asia/Taipei')::date;") == "4"
-print("PASS: real PostgreSQL simultaneous 8-way shared quota, 6-way replay, rollback and platform isolation")
+# Simulate yesterday's reservations using the same real multi-session lock.
+# One outcome remains unknown; the other was verified before Taipei midnight.
+winners = [n for n, result in zip(range(1,9), results) if result == "t"]
+losers = [n for n, result in zip(range(1,9), results) if result == "f"]
+assert len(winners) == 2 and len(losers) == 6
+sql("update friendly_alliance.social_daily_reservations "
+    "set local_day=local_day-1,reserved_at=reserved_at-interval '1 day' where platform='facebook';")
+sql(f"update public.social_publish_attempts set status='unknown' where id='ap{winners[0]}';"
+    f"update public.social_publish_attempts set status='published',remote_id='confirmed',"
+    f"completed_at=clock_timestamp()-interval '1 day' where id='ap{winners[1]}';")
+carry = race(losers, "facebook")
+assert carry.count("t") == 1 and carry.count("f") == 5, carry
+assert scalar("select count(*) from friendly_alliance.social_daily_reservations "
+              "where platform='facebook' and local_day=(clock_timestamp() at time zone 'Asia/Taipei')::date;") == "1"
+assert scalar("select (clock_timestamp() at time zone 'Asia/Taipei')::date;") == day, "test crossed midnight"
+print("PASS: real PostgreSQL simultaneous 8-way shared quota, 6-way replay, rollback, platform isolation and 6-way prior-day carry-forward")
