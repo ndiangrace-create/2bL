@@ -34,20 +34,31 @@ create table storage.buckets(id text primary key,name text,public boolean,file_s
 for name in ("ai_social_scheduler.sql", "20260819210736_add_threads_social_scheduler.sql",
              "20260820183000_social_scheduler_destinations_references.sql"):
     sql((ROOT.parent / "reviewed-main" / "supabase" / name).read_text())
+# Real PostgreSQL cutover fixture: one confirmed today and one confirmed yesterday.
+sql("""
+insert into public.social_campaigns(id,tenant_id,source_type,title,requested_mode,created_by)
+values ('legacy-history','tuibile','manual','history','5','owner');
+insert into public.social_posts(id,tenant_id,campaign_id,sequence_no,angle,facebook_text,instagram_text,image_prompt,status,platforms)
+values ('old-today','tuibile','legacy-history',1,'a','','','a','published','["threads"]'),
+ ('old-yesterday','tuibile','legacy-history',2,'a','','','a','published','["threads"]');
+insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status,remote_id,started_at,completed_at)
+values ('old-a','tuibile','old-today','threads','old-a','published','remote-a',clock_timestamp(),clock_timestamp()),
+ ('old-b','tuibile','old-yesterday','threads','old-b','published','remote-b',clock_timestamp()-interval '1 day',clock_timestamp()-interval '1 day');
+""")
 sql((ROOT / "social-daily-quota.candidate.sql").read_text())
 sql("""
 insert into public.social_campaigns(id,tenant_id,source_type,title,requested_mode,created_by)
 values ('legacy','tuibile','manual','legacy','5','owner'),('alliance','tuibile','manual','alliance','5','owner');
 insert into public.social_posts(id,tenant_id,campaign_id,sequence_no,angle,facebook_text,instagram_text,image_prompt,status,platforms)
 select 'p'||n,'tuibile',case when n%2=0 then 'legacy' else 'alliance' end,n,'a','','','a','publishing',
- case when n<=8 then '["facebook"]'::jsonb else '["instagram"]'::jsonb end
-from generate_series(1,10) n;
+ case when n<=8 then '["facebook"]'::jsonb when n<=10 then '["instagram"]'::jsonb else '["threads"]'::jsonb end
+from generate_series(1,16) n;
 insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status)
 select 'a'||id,'tuibile',id,platforms->>0,'a'||id,'processing' from public.social_posts;
 """)
 
 def reserve_sql(n, platform):
-    assert isinstance(n, int) and platform in ("facebook", "instagram")
+    assert isinstance(n, int) and platform in ("facebook", "instagram", "threads")
     return f"select public.reserve_social_daily_slot('tuibile','{platform}','ap{n}',1,'p{n}');"
 
 def reserve(n, platform):
@@ -122,3 +133,13 @@ assert scalar("select count(*) from friendly_alliance.social_daily_reservations 
               "where platform='facebook' and local_day=(clock_timestamp() at time zone 'Asia/Taipei')::date;") == "1"
 assert scalar("select (clock_timestamp() at time zone 'Asia/Taipei')::date;") == day, "test crossed midnight"
 print("PASS: real PostgreSQL simultaneous 8-way shared quota, 6-way replay, rollback, platform isolation and 6-way prior-day carry-forward")
+
+# Even if a legacy source attempt disappears after migration, its captured
+# exposure leaves just one slot for six simultaneous Threads claims.
+sql("delete from public.social_publish_attempts where id='old-a';")
+assert scalar("select count(*) from friendly_alliance.social_legacy_exposure where platform='threads';") == "2"
+historical = race(list(range(11,17)), "threads")
+assert historical.count("t") == 1 and historical.count("f") == 5, historical
+assert scalar("select count(*) from friendly_alliance.social_daily_reservations where platform='threads';") == "1"
+assert scalar("select (clock_timestamp() at time zone 'Asia/Taipei')::date;") == day, "test crossed midnight"
+print("PASS: real PostgreSQL legacy exposure snapshot and six-way cutover contention")
