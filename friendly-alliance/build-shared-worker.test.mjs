@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
+import {readFile,writeFile,mkdtemp,rm,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {PGlite} from '@electric-sql/pglite';
 import {buildSharedWorker} from './build-shared-worker.mjs';
@@ -19,9 +19,10 @@ test('combined exact Worker builds, parses, refuses altered baseline',async t=>{
  await assert.rejects(buildSharedWorker({mainSource,candidateSource:candidateSource+'\n'}),/baseline/);
 });
 test('combined HTTP uses single database, preserves legacy short links, rejects wrong origin and fails closed',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'2bl-shared-http-'));t.after(()=>rm(dir,{recursive:true,force:true}));
- const file=join(dir,'worker.mjs');await writeFile(file,combined);
- const {default:worker}=await import(pathToFileURL(file).href);
+ // Preserve the pinned main Worker's relative lib imports; never overwrite it.
+ const file=new URL('../reviewed-main/.shared-http-'+randomUUID()+'.mjs',import.meta.url);
+ await writeFile(file,combined,{flag:'wx',mode:0o600});t.after(()=>unlink(file));
+ const {default:worker}=await import(file.href);
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('create role anon; create role authenticated; create role service_role;');
  for(const p of ['schema.candidate.sql','public-map-rpc.candidate.sql','market-intel/inbox.candidate.sql','market-intel/review.candidate.sql'])await db.exec(await readFile(new URL(p,import.meta.url),'utf8'));
