@@ -25,8 +25,6 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 20
-    env:
-      TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +41,8 @@ jobs:
         working-directory: friendly-alliance
       - name: Install exact reviewed baseline and additive SQL in disposable PostgreSQL
         shell: bash
+        env:
+          TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           apply() { docker exec -i "$TEST_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d alliance_isolated < "$1"; }
@@ -63,6 +63,8 @@ jobs:
             -e PGRST_JWT_SECRET=isolated-postgrest-test-secret-not-production \
             postgrest/postgrest:v12.2.3
       - name: Combined Worker over real HTTP and named PostgREST RPC parameters
+        env:
+          TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
         run: node --test friendly-alliance/postgrest-integration.test.mjs
       - name: PostgREST diagnostics and cleanup
         if: always()
