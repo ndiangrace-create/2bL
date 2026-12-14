@@ -35,6 +35,7 @@ test('combined HTTP uses single database, preserves legacy short links, rejects 
   calls.push(u.pathname);
   if(u.pathname==='/rest/v1/short_links')return Response.json([{tenant_id:'tuibile',session_id:'SES_test'}]);
   if(u.pathname==='/rest/v1/sessions')return Response.json([{id:'SES_test',tenant_id:'tuibile',name:'Legacy session',status:'報名中',force_cancel:false}]);
+  if(u.pathname==='/rest/v1/tenants')return Response.json([{id:'tuibile',site_url:'https://tenant.example.invalid'}]);
   if(u.pathname==='/rest/v1/rpc/short_link_hit')return Response.json([{tenant_id:'tuibile',session_id:'SES_test'}]);
   const name=u.pathname.split('/').at(-1);
   assert.ok(['friendly_map_page','friendly_market_public'].includes(name),'Unexpected RPC '+name);
@@ -69,6 +70,6 @@ test('combined HTTP uses single database, preserves legacy short links, rejects 
  const crawler=await req('/s/test123',{headers:{'User-Agent':'facebookexternalhit/1.1'}},origin);
  assert.equal(crawler.status,200);assert.match(await crawler.text(),/Legacy session/);
  const human=await req('/s/test123',{headers:{'User-Agent':'Mozilla/5.0'}},origin);
- assert.equal(human.status,302);assert.match(human.headers.get('location'),/SES_test/);
- assert.deepEqual(calls.slice(count),['/rest/v1/short_links','/rest/v1/sessions','/rest/v1/rpc/short_link_hit']);
+ assert.equal(human.status,302);assert.equal(human.headers.get('location'),'https://tenant.example.invalid/?page=session&ses=SES_test');
+ assert.deepEqual(calls.slice(count),['/rest/v1/short_links','/rest/v1/sessions','/rest/v1/rpc/short_link_hit','/rest/v1/tenants']);
 });
