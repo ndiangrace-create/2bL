@@ -38,6 +38,8 @@ jobs:
         env:
           OG_REVIEWED_WORKER: ${{ github.workspace }}/reviewed-main/worker.js
       - run: node --test social-binding-pg.test.mjs social-daily-quota-pg.test.mjs social-source-pg.test.mjs social-draft.test.mjs social-review-gate.test.mjs social-binding.test.mjs social-publish-boundary.test.mjs social-worker-adapter.test.mjs social-native-publish.test.mjs social-integrated-cron.test.mjs
+      - name: Build and test shared Worker against pinned main and candidate
+        run: node --test build-shared-worker.test.mjs
       - name: Validate atomic additive SQL against existing intake and venue releases
         run: node --test build-shared-sql-candidate.test.mjs
       - run: npx --no-install playwright install --with-deps chromium
