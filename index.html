@@ -4552,6 +4552,10 @@ function stallPhotoFormHtml(session) {
   <div id="stallPhotoTypeWrap" ${stallPhotoNeedsType(mode)?'':'hidden'}><label for="stallPhotoType">攤位類型（必選）</label>
   <select id="stallPhotoType"><option value="">請選擇</option>${STALL_PHOTO_TYPES.map(([key,label])=>`<option value="${key}" ${draft.type===key?'selected':''}>${label}</option>`).join('')}</select></div>
   <p><span id="stallPhotoPolicy">${stallPhotoPolicyText(mode)}</span> 上傳一張照片，或貼可開啟的 HTTPS 照片／相簿連結。</p>
+  <p id="stallReviewFriendlyReminder" style="margin:8px 0 12px;padding:10px 12px;border-left:3px solid #d4ba67;background:#fffaf0;line-height:1.65;overflow-wrap:anywhere">
+    <strong>友善提醒｜審核需要可查看的資料</strong><br>
+    請提供攤位陳列照，或補上可公開查看攤位、商品開箱資訊的粉專、IG 或其他連結。若都未提供，或連結無法開啟且沒有其他可查閱資料，將無法通過審核。若本攤別要求陳列照，仍須上傳照片或貼出可查看陳列照的連結。
+  </p>
   <label for="stallPhotoUpload">從手機上傳照片</label>
   <input style="display:block;max-width:100%" id="stallPhotoUpload" type="file" accept="image/jpeg,image/png,image/webp,.heic,.heif">
   <p id="stallPhotoFileStatus" role="status">${draft.file?escHtml(draft.file.name):''}</p>
