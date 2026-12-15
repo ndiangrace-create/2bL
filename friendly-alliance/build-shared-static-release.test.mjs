@@ -20,6 +20,8 @@ test('combined static package retains reviewed venue assets and resolves both ma
   if(p.endsWith('/shared.css'))assert.ok(actual.subarray(0,original.length).equals(original));
   else assert.deepEqual(actual,original,p);
  }
+ assert.ok(m.files['public/social.html']);
+ assert.match(await readFile(join(out,'public/social.html'),'utf8'),/data-social-reconcile=/);
  const keys=Object.keys(m.files);
  for(const [p,meta] of Object.entries(m.files)){
   const bytes=await readFile(join(out,p));

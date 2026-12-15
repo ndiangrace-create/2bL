@@ -28,18 +28,21 @@ export async function buildSharedWorker({mainSource,candidateSource}){
   "import {handleFriendlyOwner} from './store-owner-http.mjs';",
   "import {handleFriendlyApplication} from './store-application-http.mjs';",
   "import {handleMarketIntel} from './market-intel/http.mjs';",
+  "import {handleSocialReconcile} from './social-reconcile-http.mjs';",
   photo,
   "const origin='https://2bl-v7.ndiangrace.workers.dev';",
   "const keys=new Set(['tenant','action','city','kind','category','q','slug','after','limit']);",
   "const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Cache-Control','Cache-Control':'no-store, max-age=0','X-Content-Type-Options':'nosniff'};",
   "const reply=(data,status)=>Response.json(data,{status,headers});",
-  "export async function route({request,env,dbRpc,loadFreshAdminAuthorization,workersAIJson,getSecret}){",
+  "export async function route({request,env,dbRpc,dbGet,loadFreshAdminAuthorization,socialRequireOwner,workersAIJson,getSecret}){",
   " const url=new URL(request.url),path=url.pathname;",
   " const map=path==='/'&&url.searchParams.getAll('action').includes('getFriendlyMap');",
   " const owner=path==='/friendly-alliance/admin',apply=path==='/friendly-shops/apply'||path==='/friendly-shops/apply-config';",
   " const photo=path.startsWith('/friendly-alliance/photo/'),market=path==='/market-intel'||path.startsWith('/market-intel/');",
-  " if(!map&&!owner&&!apply&&!photo&&!market)return null;",
+  " const reconcile=path==='/friendly-alliance/social-reconcile';",
+  " if(!map&&!owner&&!apply&&!photo&&!market&&!reconcile)return null;",
   " if(url.origin!==origin)return reply({ok:false,error:'找不到服務'},404);",
+  " if(reconcile)return handleSocialReconcile({request,env,dbGet,socialRequireOwner});",
   " if(owner)return handleFriendlyOwner({env,request,loadFreshAdminAuthorization,dbRpc});",
   " if(apply)return handleFriendlyApplication({env,request,dbRpc});",
   " if(photo)return handleFriendlyPhoto({env,request,url,dbRpc,getSecret});",
@@ -54,7 +57,7 @@ export async function buildSharedWorker({mainSource,candidateSource}){
  ].join('\n');
  const bundle=await build({stdin:{contents:code,resolveDir:fileURLToPath(new URL('.',import.meta.url)),sourcefile:'shared-alliance-entry.mjs'},bundle:true,write:false,format:'iife',globalName:'SHARED_ALLIANCE_HTTP',platform:'neutral',target:'es2022',legalComments:'inline'});
  return withOg.replace(entry,()=>marker+'\n'+bundle.outputFiles[0].text+'\n'+entry+
-  '    const allianceResponse = await SHARED_ALLIANCE_HTTP.route({request,env,dbRpc,loadFreshAdminAuthorization,workersAIJson:socialWorkersAIJson,getSecret:supabaseServiceRoleKey});\n'+
+  '    const allianceResponse = await SHARED_ALLIANCE_HTTP.route({request,env,dbRpc,dbGet,loadFreshAdminAuthorization,socialRequireOwner,workersAIJson:socialWorkersAIJson,getSecret:supabaseServiceRoleKey});\n'+
   '    if (allianceResponse !== null) return allianceResponse;\n');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

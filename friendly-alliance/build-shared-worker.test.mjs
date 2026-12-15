@@ -64,6 +64,9 @@ test('combined HTTP uses single database, preserves legacy short links, rejects 
  assert.equal((await req('/friendly-shops/apply?tenant=tuibile',{method:'POST'},origin)).status,404);
  assert.equal((await req('/friendly-alliance/photo/11111111-1111-4111-8111-111111111111')).status,404);
  assert.equal((await req('/market-intel/preview',{method:'POST',headers:{Origin:'https://evil.invalid'}})).status,403);
+ assert.equal((await req('/friendly-alliance/social-reconcile',{method:'POST',headers:{Origin:'https://evil.invalid'}})).status,403);
+ assert.equal((await req('/friendly-alliance/social-reconcile',{headers:{Origin:origin}})).status,405);
+ assert.equal((await req('/friendly-alliance/social-reconcile',{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST'}})).status,204);
  assert.equal((await req(market,{},origin)).status,404);
  assert.equal((await req(map,{method:'OPTIONS',headers:{'Access-Control-Request-Method':'GET'}})).status,204);
  assert.equal(calls.length,count);
