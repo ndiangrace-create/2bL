@@ -1,0 +1,69 @@
+--- a/worker.js
++++ b/worker.js
+@@ -102,6 +102,7 @@
+   "voidMemberCredit"
+ ]);
+ var PLATFORM_ADMIN_ACTIONS = /* @__PURE__ */ new Set([
++  "adminCorrectMemberEmail",
+   "applyList",
+   "getTenantsAdmin",
+   "approveApply",
+@@ -3164,6 +3165,10 @@
+     dbGet(env, "registrations", `tenant_id=eq.${tenantId}&email=ilike.${encodeURIComponent(email)}&select=*&order=created_at.desc`)
+   ]);
+   let member = memberRows[0] || null;
++  if (!member) {
++    const retired=await dbGet(env,"admin_retired_member_emails",`tenant_id=eq.${encodeURIComponent(tenantId)}&email=eq.${encodeURIComponent(email)}&select=email&limit=1`);
++    if (retired.length) return {error:"此 Email 已更正，請使用更新後的 Email 登入"};
++  }
+   const regMatched = regsByEmail.find((r) => phoneMatches(r.phone, phone));
+   if (member && !phoneMatches(member.phone, phone)) {
+     if (!regMatched) return { error: "Email \u5DF2\u5B58\u5728\uFF0C\u4F46\u624B\u6A5F\u8207\u6703\u54E1\u8CC7\u6599\u4E0D\u4E00\u81F4\uFF0C\u8ACB\u78BA\u8A8D\u5831\u540D\u6642\u4F7F\u7528\u7684\u624B\u6A5F\u865F\u78BC\u3002" };
+@@ -3953,7 +3958,7 @@
+       scopeType: auth.scopeType,
+       scopeEventId: auth.scopeEventId,
+       allowedSessionIds: auth.allowedSessionIds,
+-      capabilities: auth.capabilities
++      capabilities: {...auth.capabilities, memberEmailCorrection:auth.role==="platform_super_admin" && auth.capabilities.canPlatform===true}
+     },
+     issued_at: payload.issued_at,
+     expires_at: payload.expires_at
+@@ -10035,6 +10040,20 @@
+   return { name: String(r.name || r.display_name || ""), phone: String(r.phone || ""), brand_name: String(r.brand_name || r.brand || ""), sell_category: String(r.sell_category || r.sale_category || ""), fb_url: String(r.fb_url || ""), ig_url: String(r.ig_url || ""), collab_url: String(r.collab_url || ""), brand_intro: String(r.brand_intro || "") };
+ }
+ __name(memberProfileAuditSnapshot, "memberProfileAuditSnapshot");
++async function hAdminCorrectMemberEmail(env, b) {
++  const tenant = b._tenantId;
++  if (tenant!=='tuibile' || !await verifyPlatformSuperAdmin(env,b.email,b.token,tenant)) return jsonErr('僅總管理員可更正會員 Email',403);
++  const oldEmail=normEmail(b.targetEmail||''), newEmail=normEmail(b.newEmail||'');
++  if (!oldEmail || newEmail.length>254 || !/^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(newEmail) || oldEmail===newEmail)
++    return jsonErr('請輸入不同且有效的 Email');
++  try {
++    const result=await dbRpc(env,'admin_correct_member_email',{p_tenant:tenant,p_old:oldEmail,p_new:newEmail,p_actor:normEmail(b.email),p_audit:genId('AUD')});
++    if (result?.code==='ok') return jsonOk({success:true,email:result.email});
++    return jsonErr(({stale:'會員資料已有變動，請重新開啟後再試',conflict:'新 Email 已有帳號或紀錄，未修改',ambiguous:'舊報名資料的身分不一致，未修改',invalid:'請輸入有效的 Email'})[result?.code]||'未確認更正結果，請重新載入會員資料');
++  } catch (_) {
++    return jsonErr('無法確認更正結果，請重新載入會員資料後再確認');
++  }
++}
+ async function hAdminUpdateMemberProfile(env, b) {
+   const T = b._tenantId;
+   if (!await verifyStaff(env, b.email, b.token, T, "members")) return jsonErr("\u7121\u6B0A\u9650");
+@@ -10063,7 +10082,7 @@
+   const target = normEmail(p.memberEmail || p.targetEmail || "");
+   if (!target) return jsonErr("\u7F3A\u5C11\u6703\u54E1 Email");
+   const rows = await dbGet(env, "audit_logs", `tenant_id=eq.${T}&target_table=eq.members&target_id=eq.${encodeURIComponent(target)}&select=action,before_json,after_json,actor_email,actor_role,created_at&order=created_at.desc&limit=80`).catch(() => []);
+-  return jsonOk((rows || []).filter((r) => ["admin_member_profile_update", "member_profile_self_update"].includes(String(r.action || ""))).map((r) => ({ action: r.action, actionLabel: r.action === "admin_member_profile_update" ? "\u7BA1\u7406\u8005\u5354\u52A9\u4FEE\u6539" : "\u6703\u54E1\u672C\u4EBA\u4FEE\u6539", before: r.before_json || {}, after: r.after_json || {}, actorEmail: r.actor_email || "", actorRole: r.actor_role || "", createdAt: r.created_at || "" })));
++  return jsonOk((rows || []).filter((r) => ["admin_member_profile_update", "member_profile_self_update", "admin_member_email_corrected"].includes(String(r.action || ""))).map((r) => ({ action: r.action, actionLabel: r.action === "admin_member_email_corrected" ? "總管理員更正 Email" : r.action === "admin_member_profile_update" ? "\u7BA1\u7406\u8005\u5354\u52A9\u4FEE\u6539" : "\u6703\u54E1\u672C\u4EBA\u4FEE\u6539", before: r.before_json || {}, after: r.after_json || {}, actorEmail: r.actor_email || "", actorRole: r.actor_role || "", createdAt: r.created_at || "" })));
+ }
+ __name(hGetMemberEditHistory, "hGetMemberEditHistory");
+ async function hSaveMemberNote(env, b) {
+@@ -12754,6 +12773,8 @@
+       return hSaveMember(env, b);
+     case "adminUpdateMemberProfile":
+       return hAdminUpdateMemberProfile(env, b);
++    case "adminCorrectMemberEmail":
++      return hAdminCorrectMemberEmail(env, b);
+     case "saveMemberNote":
+       return hSaveMemberNote(env, b);
+     case "saveMemberCategory":
