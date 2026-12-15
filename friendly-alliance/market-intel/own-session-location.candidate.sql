@@ -19,13 +19,46 @@ revoke all on friendly_alliance.own_session_locations from public,anon,authentic
 create table friendly_alliance.own_session_location_log (
  id bigint generated always as identity primary key,
  session_id text not null,
- actor_id uuid not null,
+ actor_id uuid,
  revision integer not null,
- action text not null check(action in ('verify','pause')),
+ action text not null check(action in ('verify','pause','invalidate')),
+ check ((action='invalidate') = (actor_id is null)),
  created_at timestamptz not null default now()
 );
 alter table friendly_alliance.own_session_location_log enable row level security;
 revoke all on friendly_alliance.own_session_location_log from public,anon,authenticated,service_role;
+
+-- Invalidate permanently on source changes, even if the source later returns to
+-- its previous values. Session UPDATE and review RPC acquire the same session
+-- row first; the trigger never modifies the source session or booking rows.
+-- An automatic audit event has no human actor; keep last reviewer unchanged.
+create function friendly_alliance.invalidate_own_session_location()
+returns trigger language plpgsql security definer set search_path=pg_catalog as $
+begin
+ if old.tenant_id is distinct from 'tuibile' and new.tenant_id is distinct from 'tuibile' then
+  return new;
+ end if;
+ with invalidated as (
+  update friendly_alliance.own_session_locations
+   set enabled=false, revision=revision+1
+   where session_id=old.id and tenant_id='tuibile'
+   returning session_id,revision
+ )
+ insert into friendly_alliance.own_session_location_log(session_id,actor_id,revision,action)
+ select session_id,null,revision,'invalidate' from invalidated;
+ return new;
+end; $;
+revoke all on function friendly_alliance.invalidate_own_session_location() from public,anon,authenticated,service_role;
+create trigger friendly_own_location_invalidate
+after update on public.sessions for each row
+when (
+ old.tenant_id is distinct from new.tenant_id
+ or old.venue is distinct from new.venue
+ or old.region is distinct from new.region
+ or (old.status in ('報名中','開放中') and coalesce(new.status,'') not in ('報名中','開放中'))
+ or (old.force_cancel is distinct from true and new.force_cancel is true)
+)
+execute function friendly_alliance.invalidate_own_session_location();
 
 -- Only a fresh, independently authorized owner adapter may call the service RPC.
 -- Session row locking serializes concurrent first writes and location changes.
@@ -99,7 +132,8 @@ begin
  'session',jsonb_build_object('id',s.id,'tenant_id',s.tenant_id,'name',s.name,'organizer',s.organizer,'venue',s.venue,'region',s.region,'status',s.status,'force_cancel',s.force_cancel,'dates_json',s.dates_json),
  'location',case when l.session_id is null then null else jsonb_build_object(
  'tenant_id',l.tenant_id,'session_id',l.session_id,'verified',true,
- 'enabled',l.enabled and l.verified_venue=s.venue and l.verified_region=s.region,
+ 'enabled',l.enabled and l.verified_venue=s.venue and l.verified_region=s.region
+  and coalesce(s.status,'') in ('報名中','開放中') and s.force_cancel is not true,
  'verified_venue',l.verified_venue,'verified_region',l.verified_region,'city',l.city,'address',l.address,
  'latitude',l.latitude,'longitude',l.longitude,'revision',l.revision) end)
  from public.sessions s left join friendly_alliance.own_session_locations l on l.session_id=s.id and l.tenant_id=s.tenant_id

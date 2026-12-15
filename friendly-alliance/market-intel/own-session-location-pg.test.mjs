@@ -35,25 +35,60 @@ test('own-session location sidecar: owner-only, stale revision, tenant isolation
   await assert.rejects(db.query('select * from friendly_alliance.own_session_locations'),/permission denied/);
  });
  assert.deepEqual((await db.query('select * from public.sessions order by id')).rows,original);
- await db.exec("update public.sessions set venue='場地二' where id='SES-one'");
+ // Ordinary session edits (including same-value updates) must not invalidate.
+ await db.exec("grant select,update on public.sessions to service_role");
+ await role('service_role',async()=>{
+  await db.exec("update public.sessions set private_note='edited',venue=venue,status='開放中' where id='SES-one'");
+  assert.equal((await read()).location.revision,1);assert.ok(await project());
+  await db.exec("update public.sessions set venue='場地二' where id='SES-one'");
+  assert.equal((await read()).location.revision,2);assert.equal(await project(),null);
+  await db.exec("update public.sessions set venue='場地一' where id='SES-one'");
+  assert.equal((await read()).location.revision,3);assert.equal(await project(),null);
+  assert.equal((await call(1)).outcome,'stale');
+  assert.equal((await call(3)).revision,4);assert.ok(await project());
+  await db.exec("update public.sessions set venue='場地二' where id='SES-one'");
+ });
  await role('service_role',async()=>{
   assert.equal((await read()).location.enabled,false);assert.equal(await project(),null);
-  assert.equal((await call(1)).outcome,'missing_requirements');
-  assert.equal((await call(1,'verify',{...input,verified_venue:'場地二'})).revision,2);
+  assert.equal((await call(5)).outcome,'missing_requirements');
+  const current={...input,verified_venue:'場地二'};
+  assert.equal((await call(5,'verify',current)).revision,6);
   assert.equal((await project()).venue,'場地二');
-  assert.equal((await call(1,'pause',{})).outcome,'stale');
-  assert.deepEqual(await call(2,'pause',{}),{outcome:'saved',revision:3,enabled:false});
+  assert.equal((await call(5,'pause',{})).outcome,'stale');
+  assert.deepEqual(await call(6,'pause',{}),{outcome:'saved',revision:7,enabled:false});
   assert.equal(await project(),null);
-  assert.equal((await call(3,'pause',{})).outcome,'invalid_transition');
-  assert.equal((await call(3,'verify',{...input,verified_venue:'場地二'})).revision,4);
- });
- await db.exec("update public.sessions set force_cancel=true where id='SES-one'");
- await role('service_role',async()=>{
+  assert.equal((await call(7,'pause',{})).outcome,'invalid_transition');
+  // Even paused verification forms are stale after a location round-trip.
+  await db.exec("update public.sessions set region='高雄' where id='SES-one'");
+  await db.exec("update public.sessions set region='台中' where id='SES-one'");
+  assert.equal((await call(7,'verify',current)).outcome,'stale');
+  assert.equal((await call(9,'verify',current)).revision,10);
+  await db.exec("update public.sessions set force_cancel=true where id='SES-one'");
+  assert.equal((await read()).location.revision,11);assert.equal(await project(),null);
+  assert.equal((await call(11,'verify',current)).outcome,'missing_requirements');
+  await db.exec("update public.sessions set force_cancel=false where id='SES-one'");
   assert.equal(await project(),null);
-  assert.equal((await call(4,'verify',{...input,verified_venue:'場地二'})).outcome,'missing_requirements');
-  assert.equal((await call(4,'pause',{})).revision,5);
+  assert.equal((await call(11,'verify',current)).revision,12);
+  await db.exec("update public.sessions set status='草稿' where id='SES-one'");
+  assert.equal((await read()).location.revision,13);assert.equal(await project(),null);
+  await db.exec("update public.sessions set status='報名中' where id='SES-one'");
+  assert.equal(await project(),null);
+  assert.equal((await call(13,'verify',current)).revision,14);
+  // Transaction rollback restores both session and sidecar.
+  await db.exec("begin; update public.sessions set venue='暫時修改' where id='SES-one'; rollback;");
+  assert.equal((await read()).location.revision,14);assert.ok(await project());
+  await db.exec("update public.sessions set tenant_id='other' where id='SES-one'");
+  assert.equal(await read(),null);
+  await db.exec("update public.sessions set tenant_id='tuibile' where id='SES-one'");
+  assert.equal((await read()).location.revision,16);assert.equal(await project(),null);
+  assert.equal((await call(14,'verify',current)).outcome,'stale');
+  assert.equal((await call(16,'verify',current)).revision,17);
+  await db.exec("update public.sessions set venue='其他場地' where id='SES-other'");
+  assert.equal((await read()).location.revision,17);
  });
- assert.equal((await db.query('select count(*)::int n from friendly_alliance.own_session_location_log')).rows[0].n,5);
+ const audit=(await db.query('select action,actor_id,revision from friendly_alliance.own_session_location_log order by revision')).rows;
+ assert.deepEqual(audit.map(x=>x.revision),Array.from({length:17},(_,i)=>i+1));
+ assert.ok(audit.every(x=>x.action==='invalidate'?x.actor_id===null:x.actor_id===actor));
  await db.exec("delete from public.sessions where id='SES-one'");
  assert.equal((await db.query('select count(*)::int n from friendly_alliance.own_session_locations')).rows[0].n,0);
 });
