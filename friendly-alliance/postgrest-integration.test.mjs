@@ -119,10 +119,36 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:1})).status,409);
  assert.equal((await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:2},'invalid.token.signature')).status,403);
  assert.equal(sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text"),beforePreview);
+ // Draft save traverses the actual Worker, signed platform token and SQL transaction.
+ const draftPlatformEmail='platform@example.invalid';
+ const draftPlatformToken=jwt({email:draftPlatformEmail,tenant_id:'platform',role:'platform_super_admin',expires_at:Date.now()+600000},adminSecret);
+ const draftManage=(action,payload)=>req(ownerPath,{action,payload,email:draftPlatformEmail,token:draftPlatformToken});
+ assert.equal(preview.json.canSaveDraft,false);
+ assert.match(preview.json.previewFingerprint,/^[a-f0-9]{64}$/);
+ const draftPayload={storeId:shop.id,revision:2,previewFingerprint:preview.json.previewFingerprint};
+ assert.equal((await manage('saveFriendlySocialDraft',draftPayload)).status,403);
+ const platformPreview=await draftManage('previewFriendlySocialDraft',{storeId:shop.id,revision:2});
+ assert.equal(platformPreview.status,200,JSON.stringify(platformPreview.json));
+ assert.equal(platformPreview.json.canSaveDraft,true);
+ assert.equal(platformPreview.json.previewFingerprint,draftPayload.previewFingerprint);
+ assert.equal((await draftManage('saveFriendlySocialDraft',{...draftPayload,previewFingerprint:'0'.repeat(64)})).status,409);
+ assert.equal((await draftManage('saveFriendlySocialDraft',{...draftPayload,body:'client replacement'})).status,400);
+ const stored=await draftManage('saveFriendlySocialDraft',draftPayload);
+ assert.equal(stored.status,200,JSON.stringify(stored.json));assert.equal(stored.json.outcome,'created');
+ const campaignId='FAS_'+shop.id.replace(/-/g,'')+'_2',postId=campaignId+'_1';
+ assert.equal(stored.json.campaignId,campaignId);assert.equal(stored.json.postId,postId);
+ assert.equal(stored.json.postStatus,'draft');
+ assert.match(sql("select count(*) from public.social_posts where id='"+postId+"' and status='draft' and scheduled_at is null and platforms='[]'::jsonb"),/\b1\b/);
+ assert.match(sql("select count(*) from public.social_publish_attempts where post_id='"+postId+"'"),/\b0\b/);
+ const afterDraft=sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text");
+ assert.notEqual(afterDraft,beforePreview);
+ assert.equal((await draftManage('saveFriendlySocialDraft',draftPayload)).json.outcome,'existing');
+ assert.equal(sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text"),afterDraft);
  assert.equal((await storeReview(1,'status',{status:'paused'})).status,409);
  assert.equal((await storeReview(2,'public_consent',{consent:false,note:'Synthetic withdrawal'})).json.storeStatus,'paused');
  assert.equal((await req(shopMap)).status,404);
  assert.equal((await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:3})).status,409);
+ assert.equal((await draftManage('saveFriendlySocialDraft',draftPayload)).status,409);
  const batch={source:'import',rows:[
   {request_id:randomUUID(),shop:{name:'Import Test Shop',city:'臺中市',address:'Import Test Address',phone:'0900000000'}},
   {request_id:randomUUID(),shop:{name:'Invalid Test Shop',city:'Invalid',address:'Invalid Test Address'}},
