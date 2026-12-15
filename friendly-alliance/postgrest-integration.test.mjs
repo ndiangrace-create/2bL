@@ -149,6 +149,57 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await req(shopMap)).status,404);
  assert.equal((await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:3})).status,409);
  assert.equal((await draftManage('saveFriendlySocialDraft',draftPayload)).status,409);
+
+ // Complete the saved-draft -> explicit review -> scheduled transaction with
+ // actual named PostgREST parameters. Only synthetic accounts and a photo
+ // authorization record are used; no provider or real storage is called.
+ const scheduleStore='11111111-1111-4111-8111-111111111111';
+ const coverId='33333333-3333-4333-8333-333333333333';
+ const coverUrl=base+'/friendly-alliance/photo/'+coverId;
+ env.FRIENDLY_PHOTOS_ENABLED='true';
+ sql(`insert into friendly_alliance.offers(store_id,kind) values ('${scheduleStore}','rental');
+ insert into friendly_alliance.photos(id,store_id,object_path,public_consent) values ('${coverId}','${scheduleStore}','tuibile/${scheduleStore}/${coverId}.webp',true);
+ insert into public.social_meta_connections(id,tenant_id,status,encrypted_user_token,available_accounts,created_by)
+ values('fixture-connection','tuibile','connected','SYNTHETIC_PRIVATE_USER','[{"pageId":"123","pageName":"Fixture Page","encryptedPageToken":"SYNTHETIC_PRIVATE_PAGE"}]'::jsonb,'fixture');`);
+ const withCover=await draftManage('previewFriendlySocialDraft',{storeId:scheduleStore,revision:1});
+ assert.equal(withCover.status,200,JSON.stringify(withCover.json));
+ assert.equal(withCover.json.draft.coverUrl,coverUrl);
+ const scheduleDraft=await draftManage('saveFriendlySocialDraft',{storeId:scheduleStore,revision:1,previewFingerprint:withCover.json.previewFingerprint});
+ assert.equal(scheduleDraft.status,200,JSON.stringify(scheduleDraft.json));
+ const scheduleCid=scheduleDraft.json.campaignId,schedulePid=scheduleDraft.json.postId;
+ const scheduleInput={campaignId:scheduleCid,postRevision:1,storeRevision:1,platforms:['facebook'],destinations:{facebookPageId:'123'},scheduledAt:new Date(Date.now()+86400000).toISOString(),hashtags:['#友善店家']};
+ const scheduleState=()=>sql("select jsonb_build_array((select to_jsonb(p) from public.social_posts p where id='"+schedulePid+"'),(select count(*) from friendly_alliance.social_approvals where post_id='"+schedulePid+"'),(select count(*) from public.social_publish_attempts where post_id='"+schedulePid+"'),(select count(*) from public.audit_logs))::text");
+ const untouched=scheduleState();
+ assert.equal((await manage('previewFriendlySocialSchedule',scheduleInput)).status,403);
+ assert.equal((await draftManage('previewFriendlySocialSchedule',{...scheduleInput,destinations:{facebookPageId:'999'}})).status,409);
+ const schedulePreview=await draftManage('previewFriendlySocialSchedule',scheduleInput);
+ assert.equal(schedulePreview.status,200,JSON.stringify(schedulePreview.json));
+ assert.equal(schedulePreview.json.review.coverUrl,coverUrl);
+ assert.equal(schedulePreview.json.review.labels.facebook,'Fixture Page');
+ assert.doesNotMatch(JSON.stringify(schedulePreview.json),/SYNTHETIC_PRIVATE|encrypted|object_path/);
+ assert.equal(scheduleState(),untouched);
+ const confirmInput={...scheduleInput,previewFingerprint:schedulePreview.json.previewFingerprint};
+ assert.equal((await draftManage('scheduleFriendlySocialDraft',{...confirmInput,hashtags:['#changed']})).status,409);
+ sql("update friendly_alliance.photos set public_consent=false where id='"+coverId+"'");
+ assert.equal((await draftManage('scheduleFriendlySocialDraft',confirmInput)).status,409);
+ assert.equal(scheduleState(),untouched);
+ sql("update friendly_alliance.photos set public_consent=true where id='"+coverId+"'");
+ const freshSchedule=await draftManage('previewFriendlySocialSchedule',scheduleInput);
+ assert.equal(freshSchedule.status,200,JSON.stringify(freshSchedule.json));
+ const confirmedSchedule=await draftManage('scheduleFriendlySocialDraft',{...scheduleInput,previewFingerprint:freshSchedule.json.previewFingerprint});
+ assert.equal(confirmedSchedule.status,200,JSON.stringify(confirmedSchedule.json));
+ assert.equal(confirmedSchedule.json.postStatus,'scheduled');assert.equal(confirmedSchedule.json.revision,2);
+ assert.match(sql("select count(*) from public.social_posts where id='"+schedulePid+"' and status='scheduled' and revision=2 and destinations->>'facebookPageId'='123'"),/\b1\b/);
+ assert.match(sql("select count(*) from friendly_alliance.social_approvals where post_id='"+schedulePid+"' and post_revision=2 and store_revision=1 and approval->>'reviewer_id'='87654321-4321-4321-8321-abcdef012345' and reviewed_payload->'targets'->>'facebook'='123'"),/\b1\b/);
+ assert.match(sql("select count(*) from public.social_publish_attempts where post_id='"+schedulePid+"'"),/\b0\b/);
+ const afterSchedule=scheduleState();
+ assert.equal((await draftManage('scheduleFriendlySocialDraft',confirmInput)).status,409);
+ assert.equal(scheduleState(),afterSchedule);
+ for(const role of ['anon','authenticated']){
+  const denied=await direct('/rpc/friendly_schedule_reviewed_post',{p_campaign:scheduleCid,p_item:{},p_expected_revision:2,p_store_revision:1,p_reviewed:{},p_approval:{},p_actor_email:'fixture'},role);
+  assert.ok([401,403,404].includes(denied.status));
+ }
+ assert.ok(seen.includes('/rest/v1/rpc/friendly_schedule_reviewed_post'));
  const batch={source:'import',rows:[
   {request_id:randomUUID(),shop:{name:'Import Test Shop',city:'臺中市',address:'Import Test Address',phone:'0900000000'}},
   {request_id:randomUUID(),shop:{name:'Invalid Test Shop',city:'Invalid',address:'Invalid Test Address'}},
