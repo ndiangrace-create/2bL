@@ -8,7 +8,8 @@ grant anon, authenticated, service_role to authenticator;
 grant usage on schema public to anon, authenticated, service_role;
 create table public.tenants(id text primary key);
 insert into public.tenants values ('tuibile');
-create table public.sessions(id text primary key);
+-- Minimal session columns used by the candidate sidecar; not a production schema dump.
+create table public.sessions(id text primary key,tenant_id text,name text,organizer text,venue text,region text,status text,force_cancel boolean,dates_json text,private_note text);
 create table public.staff(id text primary key, tenant_id text, email text, role text, normalized_role text, scope_type text, is_active boolean);
 insert into public.staff values ('12345678-1234-4234-8234-123456789abc','tuibile','owner@example.invalid','organizer_owner','organizer_owner','all',true);
 grant select on public.staff to service_role;

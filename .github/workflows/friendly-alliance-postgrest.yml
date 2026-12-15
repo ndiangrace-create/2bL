@@ -54,6 +54,8 @@ jobs:
           apply friendly-alliance/releases/venue-photo-link.atomic.sql
           node friendly-alliance/build-shared-sql-candidate.mjs "$RUNNER_TEMP/alliance-additive.sql"
           apply "$RUNNER_TEMP/alliance-additive.sql"
+          # Candidate is deliberately separate from the shared deployable manifest.
+          apply friendly-alliance/market-intel/own-session-location.candidate.sql
       - name: Start loopback-only PostgREST (synthetic credentials, no external database)
         run: |
           docker run -d --name alliance-postgrest --network host \
@@ -65,7 +67,7 @@ jobs:
       - name: Combined Worker over real HTTP and named PostgREST RPC parameters
         env:
           TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
-        run: node --test friendly-alliance/postgrest-integration.test.mjs
+        run: node --test --test-concurrency=1 friendly-alliance/postgrest-integration.test.mjs friendly-alliance/market-intel/own-session-location-postgrest.test.mjs
       - name: PostgREST diagnostics and cleanup
         if: always()
         run: |

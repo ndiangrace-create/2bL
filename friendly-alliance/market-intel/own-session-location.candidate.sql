@@ -141,4 +141,24 @@ begin
 end; $$;
 revoke all on function public.friendly_own_location_read(text,text) from public,anon,authenticated;
 grant execute on function public.friendly_own_location_read(text,text) to service_role;
+-- Bounded server-only keyset page; date filtering remains in the shared JS
+-- projection so non-consecutive session dates are never treated as an interval.
+create function public.friendly_own_location_page(p_tenant text,p_after text,p_limit integer)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $$
+begin
+ if p_tenant is distinct from 'tuibile'
+ or (p_after is not null and p_after !~ '^[A-Za-z0-9_-]{1,120}$')
+ or p_limit is null or p_limit not between 1 and 100
+ then raise exception using errcode='22023',message='invalid location page'; end if;
+ return (select coalesce(jsonb_agg(public.friendly_own_location_read(p_tenant,q.session_id) order by q.session_id collate "C"),'[]'::jsonb)
+ from (select l.session_id
+ from friendly_alliance.own_session_locations l join public.sessions s on s.id=l.session_id and s.tenant_id=l.tenant_id
+ where l.tenant_id=p_tenant and l.enabled and l.verified_venue=s.venue and l.verified_region=s.region
+ and s.status in ('報名中','開放中') and s.force_cancel is not true
+ and l.session_id ~ '^[A-Za-z0-9_-]{1,120}$'
+ and (p_after is null or l.session_id collate "C">p_after collate "C")
+ order by l.session_id collate "C" limit p_limit) q);
+end; $$;
+revoke all on function public.friendly_own_location_page(text,text,integer) from public,anon,authenticated;
+grant execute on function public.friendly_own_location_page(text,text,integer) to service_role;
 commit;
