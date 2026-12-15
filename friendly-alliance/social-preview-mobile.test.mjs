@@ -73,7 +73,7 @@ test('390px packaged owner: choose accounts, review exact material, change input
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
  const origin='https://2b-love.com',worker='https://2bl-v7.ndiangrace.workers.dev',cover=worker+'/friendly-alliance/photo/33333333-3333-4333-8333-333333333333';
  const campaignId='FAS_'+id.replace(/-/g,'')+'_2',postId=campaignId+'_1',body='核准的測試文案',fp='a'.repeat(64);
- const actions=[],errors=[];let writes=0,brokenImage=false;
+ const actions=[],errors=[],coverRequests=[];let writes=0,brokenImage=false;
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url());
@@ -82,7 +82,10 @@ test('390px packaged owner: choose accounts, review exact material, change input
    const bytes=await readFile(join(out,'public',u.pathname.slice(1))).catch(()=>null);
    return bytes?route.fulfill({body:bytes,contentType:({'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css'})[extname(u.pathname)]||'application/octet-stream'}):route.abort();
   }
-  if(u.href===cover)return brokenImage?route.fulfill({status:404,body:''}):route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64')});
+  if(u.origin+u.pathname===cover){
+   assert.ok(!u.search||/^\?review=[a-f0-9]{32}$/.test(u.search));coverRequests.push(u.search);
+   return brokenImage?route.fulfill({status:404,headers:{'cache-control':'no-store'},body:''}):route.fulfill({headers:{'cache-control':'no-store'},contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64')});
+  }
   if(u.origin!==worker||u.pathname!=='/friendly-alliance/admin')return route.abort();
   const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type'};
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
@@ -114,6 +117,7 @@ test('390px packaged owner: choose accounts, review exact material, change input
  await preview.click();
  const confirm=page.getByRole('button',{name:'確認審核並建立排程'});
  await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+ await page.getByText('請確認這張授權封面。',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('正式排程文案').inputValue(),body);
  assert.equal(actions.find(x=>x.action==='previewFriendlySocialSchedule').payload.scheduledAt,'2099-01-01T10:30:00.000Z');
  await tags.fill('#最後核對');assert.equal(await confirm.count(),0);assert.equal(writes,0);
@@ -125,6 +129,8 @@ test('390px packaged owner: choose accounts, review exact material, change input
  brokenImage=false;await preview.click();
  await page.getByText('請確認這張授權封面。',{exact:true}).waitFor();
  await check.check();assert.equal(await confirm.isEnabled(),true);
+ const reviews=coverRequests.filter(Boolean);assert.equal(reviews.length,3);assert.equal(new Set(reviews).size,3,'each review must fetch a fresh image');
+ assert.ok(coverRequests.includes(''),'canonical draft image is retained');
  assert.equal(writes,0);await confirm.click();
  await page.getByText('已建立排程，尚未發布。請至原社群管理核對。',{exact:true}).waitFor();
  assert.equal(writes,1);assert.equal(await confirm.count(),0);assert.deepEqual(errors,[]);

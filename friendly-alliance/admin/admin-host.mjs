@@ -1,4 +1,4 @@
-import {mountStoreAdmin} from './store-admin.mjs?v=20261215-social-review-schedule';
+import {mountStoreAdmin} from './store-admin.mjs?v=20261215-social-review-cover';
 
 const allowedOrigin='https://2b-love.com';
 const tenant='tuibile';

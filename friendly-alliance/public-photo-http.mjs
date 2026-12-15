@@ -54,7 +54,9 @@ async function handleFriendlyPhoto({env,request,url,dbRpc,getSecret}){
   const miss=()=>new Response(null,{status:404,headers});
   if(request.method!=='GET')return new Response(null,{status:405,headers:{...headers,Allow:'GET'}});
   const id=url.pathname.slice(photoPrefix.length);
-  if(!mediaEnabled(env)||url.search||!photoUuid.test(id))return miss();
+  // Only a bounded, opaque browser review nonce may bypass the decoded-image cache.
+  // It is never an authorization token, storage key, or persisted media URL.
+  if(!mediaEnabled(env)||(url.search&&!/^\?review=[a-f0-9]{32}$/.test(url.search))||!photoUuid.test(id))return miss();
   const load=async()=>{
     const p=await dbRpc(env,'friendly_public_photo',{p_photo:id});
     return p?.photo_id===id&&photoKey(p.object_path,p.store_id,photoTenant)===id?p.object_path:null;

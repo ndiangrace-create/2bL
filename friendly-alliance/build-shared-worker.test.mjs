@@ -109,3 +109,33 @@ test('combined Worker market AI preview uses actual helper, rejects revoked owne
  mode='error';aiCalls=0;const failure=await req();assert.equal(failure.status,503);assert.equal(aiCalls,1);assert.doesNotMatch(await failure.text(),/synthetic AI quota/);
  delete env.AI;aiCalls=0;assert.equal((await req()).status,503);assert.equal(aiCalls,0);
 });
+
+
+test('shared photo endpoint accepts only fresh review nonce and rechecks withdrawal on each request',async t=>{
+ const file=new URL('../reviewed-main/.shared-photo-'+randomUUID()+'.mjs',import.meta.url);
+ await writeFile(file,combined,{flag:'wx',mode:0o600});t.after(()=>unlink(file));
+ const {default:worker}=await import(file.href);
+ const photo='33333333-3333-4333-8333-333333333333',store='11111111-1111-4111-8111-111111111111';
+ const key='tuibile/'+store+'/'+photo+'.webp',image=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAoAAAAdQmcK3ov+BiOh/AAA=','base64');
+ const env={SUPABASE_URL:'https://db.example.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic',FRIENDLY_PHOTOS_ENABLED:'true'};
+ let authorized=true,withdrawDuring=false,checks=0,downloads=0;
+ const old=globalThis.fetch;t.after(()=>{globalThis.fetch=old;});
+ globalThis.fetch=async(input,init)=>{
+  const u=new URL(input);assert.equal(u.origin,env.SUPABASE_URL);assert.equal(init.headers.Authorization,'Bearer synthetic');
+  if(u.pathname==='/rest/v1/rpc/friendly_public_photo'){
+   assert.deepEqual(JSON.parse(init.body),{p_photo:photo});checks++;
+   return Response.json(authorized?{photo_id:photo,store_id:store,object_path:key}:null);
+  }
+  assert.equal(u.pathname,'/storage/v1/object/authenticated/friendly-alliance-photos/'+key);assert.equal(u.search,'');
+  downloads++;if(withdrawDuring)authorized=false;
+  return new Response(image,{headers:{'Content-Type':'image/webp'}});
+ };
+ const url='https://2bl-v7.ndiangrace.workers.dev/friendly-alliance/photo/'+photo;
+ const get=(suffix='')=>worker.fetch(new Request(url+suffix),env,{});
+ for(const invalid of ['?x=1','?review=short','?review='+'a'.repeat(32)+'&x=1','?review='+'a'.repeat(32)+'&review='+'b'.repeat(32)])assert.equal((await get(invalid)).status,404);
+ assert.equal(checks,0);assert.equal(downloads,0);
+ const canonical=await get();assert.equal(canonical.status,200);assert.match(canonical.headers.get('cache-control'),/no-store/);assert.deepEqual(Buffer.from(await canonical.arrayBuffer()),image);
+ const fresh=await get('?review='+'a'.repeat(32));assert.equal(fresh.status,200);assert.deepEqual(Buffer.from(await fresh.arrayBuffer()),image);assert.equal(checks,4);assert.equal(downloads,2);
+ authorized=false;assert.equal((await get('?review='+'b'.repeat(32))).status,404);assert.equal(downloads,2);
+ authorized=true;withdrawDuring=true;assert.equal((await get('?review='+'c'.repeat(32))).status,404);assert.equal(downloads,3);assert.equal(checks,7);
+});

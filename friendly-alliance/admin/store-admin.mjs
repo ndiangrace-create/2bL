@@ -86,7 +86,10 @@ async function mountScheduleReview(panel,{request,alive,campaignId,storeRevision
   img.addEventListener('error',()=>{imageReady=false;imageStatus.textContent='封面無法載入，不可建立排程。';refresh();},{once:true});
   const local=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'medium',timeStyle:'short'}).format(new Date(v.scheduledAt));
   review.replaceChildren(field('h4','最後核對'),field('p','台灣時間：'+local),...input.platforms.map(p=>field('p',names[p]+'｜'+String(v.labels?.[p]||input.destinations[keys[p]])+'（'+input.destinations[keys[p]]+'）')),text,field('p',v.hashtags.join(' ')),img,imageStatus,label('我已核對文案、圖片、帳號及時間',check),confirm);
-  img.src=v.coverUrl;
+  // A new exact review must retrieve the current authorized image, not reuse
+  // an already decoded image from the earlier preview of this same URL.
+  const reviewNonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  img.src=v.coverUrl+'?review='+reviewNonce;
  });
  panel.append(form,preview,review);status.textContent='請選擇發布帳號、時間與 Hashtag；預覽不會儲存排程。';
 }
