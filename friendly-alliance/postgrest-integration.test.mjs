@@ -41,10 +41,19 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const dbToken=roleToken('service_role');
  const env={SUPABASE_URL:local,SUPABASE_SERVICE_ROLE_KEY:dbToken,JWT_SECRET:adminSecret,AUTH_SECRET:'isolated-legacy-only'};
  const seen=[];
+ let challengeChecks=0,allowApplication=true,challengeValid=true;
+ Object.assign(env,{FRIENDLY_APPLICATION_ENABLED:'true',FRIENDLY_TURNSTILE_SITE_KEY:'fixture-site-key',FRIENDLY_TURNSTILE_SECRET:'fixture-secret',
+  FRIENDLY_APPLICATION_LIMITER:{limit:async({key})=>{assert.equal(key,'friendly-store-application:192.0.2.1');return {success:allowApplication};}}});
  // Supabase prefixes PostgREST with /rest/v1. Translate only that path on loopback.
  // Response bodies, SQL, HTTP statuses and role enforcement remain real.
  globalThis.fetch=async(input,init)=>{
   const u=new URL(input);
+  // Simulate ONLY the external challenge provider; all store reads/writes use real PostgREST.
+  if(u.href==='https://challenges.cloudflare.com/turnstile/v0/siteverify'){
+   challengeChecks++;
+   assert.deepEqual(JSON.parse(init.body),{secret:'fixture-secret',response:'fixture-challenge',remoteip:'192.0.2.1'});
+   return Response.json({success:challengeValid,hostname:'2b-love.com',action:'friendly_store_application'});
+  }
   assert.equal(u.origin,local);assert.ok(u.pathname.startsWith('/rest/v1/'));
   assert.equal(init.headers.Authorization,'Bearer '+dbToken);
   seen.push(u.pathname);
@@ -53,8 +62,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  t.after(()=>{globalThis.fetch=realFetch;});
  const base='https://2bl-v7.ndiangrace.workers.dev', origin='https://2b-love.com';
  const auth={_tenantId:'tuibile',email:'owner@example.invalid',token:jwt({email:'owner@example.invalid',tenant_id:'tuibile',role:'organizer_owner',expires_at:Date.now()+600000},adminSecret)};
- const req=async(path,body)=>{
-  const response=await worker.fetch(new Request(base+path,body===undefined?{}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)}),env,{waitUntil:()=>{}});
+ const req=async(path,body,headers={})=>{
+  const response=await worker.fetch(new Request(base+path,body===undefined?{headers}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)}),env,{waitUntil:()=>{}});
   return {status:response.status,json:await response.json()};
  };
  const day=taipeiDay(new Date()),offset=n=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
@@ -65,6 +74,64 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const market='/market-intel/public?kind=custom&from='+day+'&to='+end;
  const map='/?action=getFriendlyMap&tenant=tuibile';
  const stores=await req(map);assert.equal(stores.status,200);assert.equal(stores.json.stores[0].name,'Test Store');assert.ok(!JSON.stringify(stores.json).includes('PRIVATE STORE NOTE'));
+ // Exercise the actual combined Worker with deployed intake/venue baseline RPCs.
+ const ownerPath='/friendly-alliance/admin?tenant=tuibile';
+ const manage=(action,payload={},token=auth.token)=>req(ownerPath,{action,payload,email:auth.email,token});
+ const intake='/friendly-shops/apply?tenant=tuibile';
+ const config=await req('/friendly-shops/apply-config?tenant=tuibile',undefined,{Origin:origin});
+ assert.equal(config.status,200);
+ assert.deepEqual(config.json,{ready:true,site_key:'fixture-site-key',action:'friendly_store_application'});
+ const application={request_id:randomUUID(),turnstile_token:'fixture-challenge',application:{
+  name:'Recruitment Test Shop',city:'臺中市',address:'Recruitment Test Address',
+  owner_name:'PRIVATE OWNER',email:'private-store@example.invalid',public_consent:true,
+  kinds:['consignment','popup'],consignment_url:'https://example.invalid/store-form',
+  venue_photo_url:'https://example.invalid/private-venue-photo',private_terms:'PRIVATE TERMS'}};
+ const submit=()=>req(intake,application,{'CF-Connecting-IP':'192.0.2.1'});
+ allowApplication=false;assert.equal((await submit()).status,429);assert.equal(challengeChecks,0);
+ allowApplication=true;challengeValid=false;assert.equal((await submit()).status,422);assert.equal(challengeChecks,1);
+ assert.deepEqual((await manage('readFriendlyStoreAdmin')).json.rows,[]);
+ challengeValid=true;
+ for(let i=0;i<2;i++){const res=await submit();assert.equal(res.status,202,JSON.stringify(res.json));assert.deepEqual(res.json,{accepted:true});}
+ assert.equal(challengeChecks,3);
+ const pending=await manage('readFriendlyStoreAdmin');assert.equal(pending.status,200,JSON.stringify(pending.json));
+ assert.equal(pending.json.rows.length,1);const shop=pending.json.rows[0];
+ assert.equal(shop.name,application.application.name);assert.equal(shop.source,'application');assert.equal(shop.revision,0);
+ assert.doesNotMatch(JSON.stringify(pending.json),/PRIVATE OWNER|private-store@example|private-venue-photo/);
+ const detail=await manage('readFriendlyStoreAdmin',{storeId:shop.id});
+ assert.equal(detail.status,200);assert.equal(detail.json.store.contact.email,application.application.email);
+ assert.equal(detail.json.store.contact.venue_photo_url,application.application.venue_photo_url);
+ const slug=detail.json.store.slug,shopMap=map+'&slug='+encodeURIComponent(slug);
+ assert.equal((await req(shopMap)).status,404);
+ const storeReview=(revision,reviewAction,change)=>manage('reviewFriendlyStore',{storeId:shop.id,revision,reviewAction,change});
+ assert.equal((await storeReview(0,'status',{status:'active',latitude:24.1,longitude:120.6})).json.storeStatus,'active');
+ let card=await req(shopMap);assert.equal(card.status,200);assert.equal(card.json.stores[0].name,shop.name);
+ assert.doesNotMatch(JSON.stringify(card.json),/private-store@example|PRIVATE OWNER|PRIVATE TERMS|private-venue-photo|store-form/);
+ assert.equal((await storeReview(1,'verify_consignment_url',{url:'https://example.invalid/not-current'})).status,409);
+ assert.equal((await storeReview(1,'verify_consignment_url',{url:application.application.consignment_url})).json.revision,2);
+ card=await req(shopMap);assert.ok(card.json.stores[0].offers.some(o=>o.application_url===application.application.consignment_url));
+ assert.equal((await storeReview(1,'status',{status:'paused'})).status,409);
+ assert.equal((await storeReview(2,'public_consent',{consent:false,note:'Synthetic withdrawal'})).json.storeStatus,'paused');
+ assert.equal((await req(shopMap)).status,404);
+ const batch={source:'import',rows:[
+  {request_id:randomUUID(),shop:{name:'Import Test Shop',city:'臺中市',address:'Import Test Address',phone:'0900000000'}},
+  {request_id:randomUUID(),shop:{name:'Invalid Test Shop',city:'Invalid',address:'Invalid Test Address'}},
+  {request_id:randomUUID(),shop:{name:application.application.name,city:application.application.city,address:application.application.address,email:'must-not-overwrite@example.invalid'}}
+ ]};
+ const added=await manage('addFriendlyStoreRows',batch);assert.equal(added.status,200,JSON.stringify(added.json));
+ assert.deepEqual(added.json.rows.map(r=>r.outcome),['added','invalid','duplicate']);
+ const replayed=await manage('addFriendlyStoreRows',batch);assert.deepEqual(replayed.json.rows.map(r=>r.outcome),['replayed','invalid','replayed']);
+ const imported=await manage('readFriendlyStoreAdmin');assert.equal(imported.json.rows.length,1);
+ const importRow=imported.json.rows[0];assert.equal(importRow.name,'Import Test Shop');assert.equal(importRow.consent,false);
+ const importDetail=await manage('readFriendlyStoreAdmin',{storeId:importRow.id});
+ assert.equal(importDetail.json.store.contact.phone,'0900000000');
+ assert.equal((await manage('reviewFriendlyStore',{storeId:importRow.id,revision:0,reviewAction:'status',change:{status:'active',latitude:24,longitude:120}})).status,422);
+ const unchanged=await manage('readFriendlyStoreAdmin',{storeId:shop.id});
+ assert.equal(unchanged.json.store.contact.email,application.application.email);
+ for(const role of ['anon','authenticated']){
+  const denied=await direct('/rpc/friendly_store_admin_read',{p_tenant:'tuibile',p_actor:'12345678-1234-4234-8234-123456789abc',p_status:'pending',p_after:null,p_limit:10,p_id:shop.id},role);
+  assert.ok([401,403,404].includes(denied.status));
+ }
+ assert.equal((await manage('readFriendlyStoreAdmin',{},'invalid.token.signature')).status,403);
  assert.equal((await req('/market-intel/stage',{...stage,token:'invalid'})).status,403);
  const first=await req('/market-intel/stage',stage);assert.equal(first.status,200,JSON.stringify(first.json));const eventId=first.json.rows[0].id;
  assert.equal(first.json.rows[0].outcome,'staged');
@@ -84,10 +151,14 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await review(3,'approve',change)).json.reviewStatus,'active');
  assert.equal((await req(market)).json.rows[0].fee,'500');
  sql("update public.staff set is_active=false; update friendly_alliance.stores set status='paused';");
+ const beforeRevoked=seen.filter(p=>p==='/rest/v1/rpc/friendly_store_admin_read'||p==='/rest/v1/rpc/friendly_review_store').length;
+ assert.equal((await manage('readFriendlyStoreAdmin',{storeId:shop.id})).status,403);
+ assert.equal((await storeReview(3,'public_consent',{consent:true,note:'Must not restore'})).status,403);
+ assert.equal(seen.filter(p=>p==='/rest/v1/rpc/friendly_store_admin_read'||p==='/rest/v1/rpc/friendly_review_store').length,beforeRevoked);
  assert.equal((await req('/market-intel/inbox',{...auth,reviewStatus:'active'})).status,403);
  assert.equal((await review(4,'pause')).status,403);
  assert.deepEqual((await req(map)).json.stores,[]);
  const denied=await direct('/rpc/friendly_market_inbox',{p_tenant:'tuibile',p_status:'active',p_after:null,p_limit:10},'authenticated');
  assert.ok([401,403,404].includes(denied.status));
- assert.ok(seen.includes('/rest/v1/staff')&&seen.includes('/rest/v1/rpc/friendly_market_review')&&seen.includes('/rest/v1/rpc/friendly_map_page'));
+ for(const path of ['staff','rpc/friendly_market_review','rpc/friendly_map_page','rpc/friendly_submit_store_application','rpc/friendly_store_admin_read','rpc/friendly_review_store','rpc/friendly_add_store_rows'])assert.ok(seen.includes('/rest/v1/'+path),path);
 });
