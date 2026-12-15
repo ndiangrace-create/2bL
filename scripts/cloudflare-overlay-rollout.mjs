@@ -12,6 +12,7 @@ const sha=/^[0-9a-f]{40}$/;
 const file=name=>fileURLToPath(new URL(name,import.meta.url));
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
 const cleanSource=bytes=>bytes.toString('utf8').replace(/\n$/,'');
+const reviewedBaseSha='14bfae2cecb7695cc657e1eb0f64b8bc051372abf7847d7e7b77a6b6c7a75f90';
 const immutableConfigKeys=['bindings','cache_options','compatibility_date','compatibility_flags','containers','exports','limits','main_module','package_dependencies','placement','usage_model'];
 const ignoredVersionKeys=new Set(['id','number','author_id','author_email','annotations','env','modules','created_on','modified_on','metadata','source','startup_time_ms','urls','assets','migrations','migration_tag','deploy','status','exports_reconciliation']);
 const settingsFields=['logpush','observability','tail_consumers','has_assets','placement','limits','compatibility_date','compatibility_flags','usage_model'];
@@ -46,7 +47,7 @@ function inspectVersion(v){
 
 function versionInput(current,patched,commit){
  const original=inspectVersion(current);
- const data={deploy:false,annotations:{'workers/message':'2BL approved equipment specification protection '+commit.slice(0,12)}};
+ const data={deploy:false,annotations:{'workers/message':'2BL approved single-session presentation editing '+commit.slice(0,12)}};
  for(const k of immutableConfigKeys)if(current[k]!==undefined)data[k]=current[k];
  if(!Array.isArray(current.bindings)||current.bindings.length===0)throw Error('No baseline binding inventory.');
  data.bindings=current.bindings.map(binding=>{
@@ -80,7 +81,7 @@ async function main(){
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if(mode!=='probe'&&(!uuid.test(expected)||expected!=='2611b09f-0db5-46c7-a30e-efd79a23b5bd'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if(mode!=='probe'&&(!uuid.test(expected)||expected!=='cb95b39f-82cf-4103-af1f-77360848a3a2'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
  if(mode!=='probe'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
  if(mode==='prepare')fs.mkdirSync(privateDir,{mode:0o700});
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
@@ -118,8 +119,7 @@ async function main(){
   const live=await readVersion(last.current);
   if(confirmId(live)!==last.current)throw Error('Version response differs from 100% target.');
   const entry=inspectVersion(live),bytes=moduleBytes(entry);
-  const delta=JSON.parse(fs.readFileSync(file('worker-delta.json'),'utf8'));
-  const matches=digest(cleanSource(bytes))===delta.baselineSha256;
+  const matches=digest(cleanSource(bytes))===reviewedBaseSha;
   console.log(JSON.stringify({worker,activeVersionUuid:last.current,activeDeploymentId:last.id,liveSha256:digest(bytes),matchesReviewedSource:matches,configDigest:await snapshot(),moduleCount:live.modules.length}));
   if(!matches)throw Error('Live executable does not match this rollout baseline.');
   return;
@@ -129,17 +129,26 @@ async function main(){
  if(confirmId(current)!==expected)throw Error('Wrong baseline response version UUID.');
  const main=inspectVersion(current);
  const base=moduleBytes(main);
- if(digest(base)!=='d995772e4674f9fe0d6353b59841078d71920280935d330f76fc3c507f594bef')throw Error('Cloudflare executable SHA-256 differs from separately reviewed public audit.');
- const delta=JSON.parse(fs.readFileSync(file('worker-delta.json'),'utf8'));
- if(digest(cleanSource(base))!==delta.baselineSha256)throw Error('Cloudflare baseline is not the source reviewed for this overlay.');
+ if(digest(cleanSource(base))!==reviewedBaseSha)throw Error('Live Worker source changed; no candidate or upload attempted.');
  const config=await snapshot();
  const currentPath=path.join(privateDir,'current.mjs'),patchedPath=path.join(privateDir,'patched.mjs'),proofPath=path.join(privateDir,'prepared.json');
  if(mode==='prepare'){
   fs.writeFileSync(currentPath,base,{flag:'wx',mode:0o600});
-  const applied=spawnSync(process.execPath,[file('apply-delta.mjs'),currentPath,patchedPath],{stdio:'ignore'});
-  const syntax=spawnSync(process.execPath,['--check',patchedPath],{stdio:'ignore'});
-  if(applied.status!==0||syntax.status!==0)throw Error('Overlay or syntax validation did not pass.');
-  fs.writeFileSync(proofPath,JSON.stringify({commit,priorDeployment:last.id,config,version:expected}),{flag:'wx',mode:0o600});
+  const buildDir=fs.mkdtempSync(path.join(privateDir,'verified-input-'));
+  const buildPath=path.join(buildDir,'worker.js');
+  const patchPath=file('idol-worker-context.patch');
+  if(!fs.readFileSync(patchPath,'utf8').startsWith('--- a/worker.js\n+++ b/worker.js\n'))throw Error('Unexpected patch target.');
+  fs.writeFileSync(buildPath,base,{flag:'wx',mode:0o600});
+  try {
+   for(const args of [['apply','--check','--no-index','--whitespace=nowarn',patchPath],['apply','--no-index','--whitespace=nowarn',patchPath]]){
+    if(spawnSync('git',args,{cwd:buildDir,stdio:'ignore'}).status!==0)throw Error('Reviewed patch context does not match the live Worker; no upload attempted.');
+   }
+   const patched=fs.readFileSync(buildPath);
+   if(base.equals(patched))throw Error('Patch did not produce a new candidate.');
+   fs.writeFileSync(patchedPath,patched,{flag:'wx',mode:0o600});
+   if(spawnSync(process.execPath,['--check',patchedPath],{stdio:'ignore'}).status!==0)throw Error('Candidate syntax validation did not pass.');
+   fs.writeFileSync(proofPath,JSON.stringify({commit,priorDeployment:last.id,config,version:expected,outputSha256:digest(patched),patchSha256:digest(fs.readFileSync(patchPath))}),{flag:'wx',mode:0o600});
+  } finally {fs.rmSync(buildDir,{recursive:true,force:true});}
   console.log('Read-only preflight validated Worker UUID, source, configuration, and rollback target.');
   return;
  }
@@ -149,7 +158,7 @@ async function main(){
  if(strictReport.project_id!=='douhmxipedgpfbvfynbq'||strictReport.deployment_ready!==true||strictReport.blockers.length!==0)throw Error('Strict Supabase/contract check has not passed.');
  const patched=fs.readFileSync(patchedPath);
  const contractWorker=fs.readFileSync(path.join(privateDir,'contract/worker.js'));
- if(!patched.equals(contractWorker)||digest(cleanSource(patched))!==delta.outputSha256)throw Error('Tested source differs from candidate.');
+ if(!patched.equals(contractWorker)||digest(patched)!==prepared.outputSha256||digest(fs.readFileSync(file('idol-worker-context.patch')))!==prepared.patchSha256)throw Error('Tested source differs from candidate.');
  const candidate=await json(versions,'POST',versionInput(current,patched,commit));
  const candidateId=confirmId(candidate);
  if(candidateId===expected)throw Error('Cloudflare did not stage a distinct version.');
@@ -173,7 +182,7 @@ async function main(){
  const still=await deployed();
  if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Worker state drifted before activation; staged version left inactive.');
  console.log(JSON.stringify({stage:'verified before traffic change',rollbackVersion:expected,stagedVersion:candidateId}));
- const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved optional friendly store venue photo '+commit.slice(0,12)}});
+ const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved single-session presentation editing '+commit.slice(0,12)}});
  let verified=false;
  for(let i=0;i<5;i++){
   const after=await deployed();

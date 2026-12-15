@@ -6580,7 +6580,8 @@ function staffCrossScopePicker(st,grant){
   +'<input id="scSessionSearch" type="search" class="staff-pick-search" placeholder="例如：台中、美麗島、日期" oninput="drawStaffScopeSelection()">'
   +'<div class="staff-pick-list sc-sessions" id="scSessions">'+bySession.join('')+'<div id="scNoMatches" class="sub" hidden>找不到符合的場次</div></div></div>'
   +(oldSessions.length?'<details class="sc-history"><summary>既有歷史權限（'+oldSessions.length+'）</summary><div class="sub">只列這個人已獲授權的舊場次。可保留或取消。</div><div class="staff-pick-list">'+oldSessions.join('')+'</div></details>':'')
-  +'</div>';
+  +'<div class="form-field"><label for="scPresentation">可編輯公開文案（僅限一個單場）</label><select id="scPresentation" data-picked="'+attr(grant?.presentation||'')+'" onchange="this.dataset.picked=this.value"></select><div class="sub">預設不開放；只改場次說明，不包含費用、檔期、報名設定或其他場次。</div></div>'
+ +'</div>';
 }
 function drawStaffScopeSelection(){
  const root=$('scScopePicker');if(!root)return;
@@ -6597,6 +6598,14 @@ function drawStaffScopeSelection(){
  }
  if($('scNoMatches'))$('scNoMatches').hidden=visible>0;
  const perSession=Array.from(root.querySelectorAll('.scSessionPick:checked'));
+ const edit=$('scPresentation');
+ if(edit){
+  const options=perSession.filter(cb=>cb.closest('#scSessions'));
+  const chosen=edit.dataset.picked||'';
+  edit.replaceChildren(new Option('不開放編輯', ''),...options.map(cb=>new Option(cb.nextElementSibling?.childNodes[0]?.textContent||cb.value,cb.value)));
+  edit.value=options.some(cb=>cb.value===chosen)?chosen:'';
+  if(!edit.value)edit.dataset.picked='';
+ }
  const labels=series.map(x=>x.nextElementSibling?.textContent?.trim()).filter(Boolean);
  $('scOverview').textContent='已選 '+series.length+' 個系列'+(labels.length?'（'+labels.join('、')+'）':'')+'、'+perSession.length+' 個單場';
 }
@@ -6617,7 +6626,7 @@ async function saveSessionCoordinator(btn){
  const convert=btn.dataset.convert==='true';
  if(convert&&!confirm('儲存會以這裡勾選的協作權限取代原管理方式。協作身分不包含財務、收款設定或場次編輯。確定儲存？'))return;
  btn.disabled=true;
- try{await apiPost({action:btn.dataset.existing==='true'?'sessionCoordinatorSetScope':'sessionCoordinatorCreate',targetEmail:email,targetName:$('scName').value,sessionIds:ids,eventIds,replaceExisting:convert,canReview:$('scLevel').value==='review'});toast('權限已儲存');panelBack();await openStaffSettings(true);}catch(e){toast(e.message,6000);}finally{btn.disabled=false;}
+ try{await apiPost({action:btn.dataset.existing==='true'?'sessionCoordinatorSetScope':'sessionCoordinatorCreate',targetEmail:email,targetName:$('scName').value,sessionIds:ids,eventIds,presentationSessionId:$('scPresentation').value,replaceExisting:convert,canReview:$('scLevel').value==='review'});toast('權限已儲存');panelBack();await openStaffSettings(true);}catch(e){toast(e.message,6000);}finally{btn.disabled=false;}
 }
 async function renderSessionCoordinator(keepId=''){
  const root=$('adminPage');root.innerHTML='<div class="card" style="margin:16px;padding:16px"><div class="card-actions"><b>指定場次協作</b><button id="scLogout" class="btn small">登出</button></div><div id="scSwitcher"></div><div id="scRoster">載入場次中…</div></div>';
@@ -6631,12 +6640,32 @@ async function renderSessionCoordinator(keepId=''){
   const data=await api({action:'sessionCoordinatorRoster',sessionId:current.id}),session=data.session,rows=data.rows||[];
   if(!session)throw new Error('目前沒有可管理的場次');
   board.innerHTML='<h2>'+safe(session.name)+'</h2><p>'+safe(session.location||'')+'</p>'+(rows.length?'':'<p>這場目前沒有報名。</p>');
+  if(allowed.presentationSessionId===current.id)appendCoordinatorPresentation(board,current.id);
   for(const r of rows){const item=document.createElement('article');item.className='card';item.style.cssText='margin:10px 0;padding:12px';item.innerHTML='<b>'+safe(r.brand||r.name||'攤商')+'</b><p>'+safe([r.name,r.category,r.products,r.status].filter(Boolean).join('｜'))+'</p>';board.append(item);
    const button=(label,action,body,ask)=>{const b=document.createElement('button');b.className='btn small';b.textContent=label;b.onclick=async()=>{if(ask&&!confirm(ask))return;b.disabled=true;try{await apiPost({action,sessionId:session.id,regId:r.id,...body});await renderSessionCoordinator(session.id);}catch(e){toast(e.message,6000);b.disabled=false;}};item.append(b);};
    if(allowed.canReview&&['待審核','待審','待審核中','審核中','報名成功'].includes(r.status)){if(!r.grouped){button('錄取','sessionCoordinatorReview',{status:'已錄取'},'確認錄取並通知攤商？');button('不錄取','sessionCoordinatorReview',{status:'不錄取'},'確認不錄取並通知攤商？');}else{const text=document.createElement('p');text.textContent='合併報名由平台總管審核';item.append(text);}}
    if(session.checkinEnabled&&r.status==='已錄取')for(const day of r.days||[]){const done=day.status==='已報到';button(day.date+(done?' 取消報到':' 報到'),'sessionCoordinatorCheckin',{mode:done?'undoCheckin':'checkin',activityDate:day.date});}
   }
  }catch(e){board.textContent=e.message||'無法載入指定場次';}
+}
+function appendCoordinatorPresentation(board,sessionId){
+ const section=document.createElement('section');section.className='card';section.style.cssText='padding:14px;margin:12px 0';board.insertBefore(section,board.querySelector('p:nth-of-type(2)'));
+ const open=document.createElement('button');open.type='button';open.className='btn small';open.textContent='編輯這場公開文案';section.append(open);
+ const say=document.createElement('div');say.className='sub';say.setAttribute('aria-live','polite');section.append(say);
+ open.onclick=async()=>{open.disabled=true;say.textContent='載入中…';try {
+  let model=await api({action:'sessionCoordinatorReadPresentation',sessionId});
+  if(!section.isConnected)return;
+  if(model.error)throw Error(model.error);
+  const label=document.createElement('label');label.textContent='場次說明（會顯示於公開報名頁）';label.htmlFor='scPresentationText';
+  const box=document.createElement('textarea');box.id=label.htmlFor;box.value=model.description;box.maxLength=24000;box.rows=10;box.style.width='100%';
+  const save=document.createElement('button');save.type='button';save.className='btn small';save.textContent='儲存公開文案';
+  section.insertBefore(label,say);section.insertBefore(box,say);section.insertBefore(save,say);open.remove();say.textContent='';
+  save.onclick=async()=>{save.disabled=true;try {
+   const response=await apiPost({action:'sessionCoordinatorSavePresentation',sessionId,description:box.value,revision:model.revision});
+   if(!response.success)throw Error(response.error||'公開文案沒有儲存');
+   model=response;say.textContent='已儲存公開文案';
+  }catch(e){say.textContent=e.message||'儲存未成功，原內容仍在這裡。';}finally{save.disabled=false;}};
+ }catch(e){say.textContent=e.message||'目前無法讀取文案。';open.disabled=false;}};
 }
 function openAddStaffForm(){ const opts=(AdminState.events||[]).map(e=>'<option value="'+attr(e.id)+'">'+safe(e.title||e.name||e.id)+'</option>').join(''); openPanel('新增管理員','主辦管理員必須先指定系列；不會建立平台總管或全租戶權限','<div class="form-grid"><div class="form-field"><label>Email</label><input id="add_email"></div><div class="form-field"><label>名稱</label><input id="add_name"></div><div class="form-field"><label>角色</label><select id="add_role"><option value="organizer_admin">主辦管理員（指定系列）</option><option value="session_admin">場次管理員</option><option value="finance_admin">財務管理員</option><option value="onsite_staff">現場工作人員</option></select></div><div class="form-field"><label>指定活動系列</label><select id="add_event"><option value="">請選擇</option>'+opts+'</select></div></div><div class="notice">主辦管理員建立後只能管理這個系列，不能刪除、不能進平台總管。</div><div class="card-actions"><button class="btn" onclick="addStaff(this)">新增</button></div>'); }
 async function addStaff(btn){ const role=$('add_role').value,eventId=$('add_event').value; if(role==='organizer_admin'&&!eventId){toast('請先指定活動系列');return;} const old=btn.textContent; btn.disabled=true; btn.textContent='新增中…'; try{ await apiPost({action:'addStaff',targetEmail:$('add_email').value.trim(),targetName:$('add_name').value.trim(),role,scopeType:role==='organizer_admin'?'event':'session',scopeEventId:eventId,limitSessions:[]}); toast('已新增管理員'); panelBack(); openStaffSettings(); }catch(e){toast('新增失敗：'+e.message,6000)}finally{btn.disabled=false;btn.textContent=old;} }
