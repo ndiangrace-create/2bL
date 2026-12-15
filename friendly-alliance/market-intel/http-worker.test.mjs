@@ -20,6 +20,9 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('create role anon; create role authenticated; create role service_role;');
  for(const path of ['../schema.candidate.sql','inbox.candidate.sql','review.candidate.sql'])await db.exec(await readFile(new URL(path,import.meta.url),'utf8'));
+ await db.exec(`create table public.sessions(id text primary key,tenant_id text,name text,organizer text,venue text,region text,status text,force_cancel boolean,dates_json text,private_note text);
+ insert into public.sessions values ('SES-own','tuibile','自家場次','兔彼樂','測試場地','台中','報名中',false,'["2027-01-09"]','private'),('SES-other','other','別家場次','其他','測試場地','台中','報名中',false,'["2027-01-09"]','private');`);
+ await db.exec(await readFile(new URL('own-session-location.candidate.sql',import.meta.url),'utf8'));
  const staff={id:randomUUID(),email:'owner@example.invalid',role:'organizer_owner',scope_type:'all',is_active:true};
  const day=taipeiDay(new Date()), offset=n=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
  const e={name:'隔離雲林市集',organizer:'隔離主辦',city:'雲林縣',address:'隔離地址',start_date:offset(3),end_date:offset(4),deadline:offset(2),application_url:'https://example.invalid/apply',comment_url:'https://www.facebook.com/groups/example/posts/123/',fee:'',evidence:'synthetic public event evidence',categories:['手作']};
@@ -28,7 +31,7 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  const token=await issueAdminToken(staff,'tuibile',env);
  const originalFetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=originalFetch;});
- const rpcNames=new Set(['friendly_market_stage','friendly_market_inbox','friendly_market_review','friendly_market_public']);
+ const rpcNames=new Set(['friendly_market_stage','friendly_market_inbox','friendly_market_review','friendly_market_public','friendly_own_location_read','friendly_own_location_review']);
  globalThis.fetch=async(input,init)=>{
   const u=new URL(input);assert.equal(u.origin,env.SUPABASE_URL,'no real network');
   dbCalls++;
@@ -116,4 +119,30 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  assert.equal(audit.prior_record.application_url,e.application_url);
  assert.equal(audit.corrected_record.application_url,correction.application_url);
  assert.equal((await correct(4)).status,409);
+ // New routes reuse fresh tenant-wide owner authorization and never mutate sessions.
+ const original=(await db.query('select * from public.sessions order by id')).rows;
+ const ownRead=(id='SES-own',extra={})=>post('own-location-read',{sessionId:id,...extra});
+ const location={verified:true,verified_venue:'測試場地',verified_region:'台中',city:'臺中市',address:'測試地址',latitude:24.1,longitude:120.6};
+ const ownReview=(revision=0,action='verify',change=location,extra={})=>post('own-location-review',{sessionId:'SES-own',revision,action,change,...extra});
+ assert.equal((await request('/market-intel/own-location-read')).status,405);
+ assert.equal((await ownRead('SES-own',{token:'invalid'})).status,403);
+ assert.equal((await post('own-location-read',{sessionId:'SES-own'},{origin:'https://evil.invalid'})).status,403);
+ assert.equal((await ownRead('SES-other')).status,404);
+ assert.equal((await ownReview(0,'verify',location,{sessionId:'SES-other'})).status,404);
+ assert.equal((await ownRead('../other')).status,400);
+ const empty=await (await ownRead()).json();assert.equal(empty.revision,0);assert.equal(empty.location,null);assert.equal(Object.hasOwn(empty.session,'private_note'),false);
+ assert.equal((await ownReview(0,'verify',{...location,latitude:'24.1'})).status,422);
+ assert.equal((await ownReview(0,'verify',{...location,verified_venue:'wrong'})).status,422);
+ assert.equal((await ownReview(0,'verify',{...location,reviewed_by:'fake'})).status,400);
+ assert.deepEqual(await (await ownReview()).json(),{ok:true,status:200,revision:1,enabled:true});
+ assert.equal((await ownReview()).status,409);
+ const verified=await (await ownRead()).json();assert.equal(verified.location.city,'台中市');assert.equal(verified.location.revision,1);assert.equal(Object.hasOwn(verified.location,'reviewed_by'),false);
+ staff.is_active=false;assert.equal((await ownRead()).status,403);assert.equal((await ownReview(1,'pause',{})).status,403);staff.is_active=true;
+ assert.deepEqual(await (await ownReview(1,'pause',{})).json(),{ok:true,status:200,revision:2,enabled:false});
+ assert.deepEqual((await db.query('select * from public.sessions order by id')).rows,original);
+ await db.exec("update public.sessions set venue='新場地' where id='SES-own'");
+ assert.equal((await ownReview(2)).status,409);
+ const changed=await (await ownRead()).json();assert.equal(changed.session.venue,'新場地');assert.equal(changed.location.enabled,false);assert.equal(changed.revision,3);
+ assert.equal((await ownReview(3)).status,422);
+ assert.equal((await ownReview(3,'verify',{...location,verified_venue:'新場地'})).status,200);
 });

@@ -1,11 +1,12 @@
 import {extractMarketPreview} from './ai-preview.mjs';
 import {stageMarketBatch} from './stage-api.mjs';
+import {readOwnLocation,reviewOwnLocation} from './own-location-api.mjs';
 import {listMarketInbox,reviewMarketEvent,listPublicMarketEvents} from './review-api.mjs';
 
 // Separate namespace, no changes to legacy action dispatch or public registration.
 const prefix='/market-intel/';
 const owners=new Set(['https://2b-love.com']);
-const postRoutes={preview:extractMarketPreview,stage:stageMarketBatch,inbox:listMarketInbox,review:reviewMarketEvent};
+const postRoutes={preview:extractMarketPreview,stage:stageMarketBatch,inbox:listMarketInbox,review:reviewMarketEvent,'own-location-read':readOwnLocation,'own-location-review':reviewOwnLocation};
 const maxBytes=1024*1024;
 const bad=(status,error)=>({ok:false,status,error});
 function headers(origin,publicRoute){
