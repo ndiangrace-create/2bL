@@ -150,6 +150,56 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await review(2,'correct',{fee:'500'})).json.reviewStatus,'pending');
  assert.equal((await review(3,'approve',change)).json.reviewStatus,'active');
  assert.equal((await req(market)).json.rows[0].fee,'500');
+
+ // Reconciliation reads the actual pre-existing scheduler tables via PostgREST.
+ // These are synthetic historical records, never queued for publishing.
+ sql(`insert into public.tenants values ('isolated-other');
+ insert into public.social_campaigns(id,tenant_id,source_type,title,requested_mode,created_by)
+ values ('RECON_CAM','tuibile','manual','Fixture campaign','5','fixture'),('OTHER_CAM','isolated-other','manual','Other campaign','5','fixture');
+ insert into public.social_posts(id,tenant_id,campaign_id,sequence_no,angle,facebook_text,instagram_text,threads_text,image_prompt,status,platforms,revision,scheduled_at)
+ values ('RECON_POST','tuibile','RECON_CAM',1,'fixture','PRIVATE POST TEXT','fixture','fixture','fixture','failed','["facebook","instagram","threads"]',2,now()),
+ ('OTHER_POST','isolated-other','OTHER_CAM',1,'fixture','OTHER TENANT POST','fixture','fixture','fixture','failed','["facebook"]',1,now()),
+ ('RECON_PUBLISHED','tuibile','RECON_CAM',2,'fixture','fixture','fixture','fixture','fixture','published','["facebook"]',1,now());
+ insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status,attempt_count,remote_id,error_message,completed_at)
+ values ('RA1','tuibile','RECON_POST','facebook','recon-1','unknown',1,null,'PRIVATE PROVIDER ERROR',now()),
+ ('RA2','tuibile','RECON_POST','instagram','recon-2','published',1,'IG_123',null,now()),
+ ('RA3','tuibile','RECON_PUBLISHED','facebook','recon-3','published',1,'FB_123',null,now()),
+ ('RA4','isolated-other','OTHER_POST','facebook','recon-4','published',1,'OTHER_REMOTE',null,now());`);
+ const reconcilePath='/friendly-alliance/social-reconcile';
+ const superEmail='platform@example.invalid';
+ const superToken=jwt({email:superEmail,tenant_id:'platform',role:'platform_super_admin',expires_at:Date.now()+600000},adminSecret);
+ const recInput={tenant:'tuibile',email:superEmail,token:superToken,postId:'RECON_POST'};
+ const snapshot=()=>sql("select (select jsonb_agg(to_jsonb(p) order by id) from public.social_posts p), (select jsonb_agg(to_jsonb(a) order by id) from public.social_publish_attempts a), (select count(*) from public.audit_logs);");
+ const beforeSocial=snapshot();
+ const seenSocial=()=>seen.filter(p=>p==='/rest/v1/social_posts'||p==='/rest/v1/social_publish_attempts').length;
+ const initialSocialReads=seenSocial();
+ assert.equal((await req(reconcilePath,{...recInput,email:auth.email,token:auth.token})).status,403);
+ assert.equal((await req(reconcilePath,{...recInput,token:'invalid'})).status,403);
+ assert.equal((await req(reconcilePath,{...recInput,tenant:'isolated-other'})).status,400);
+ assert.equal(seenSocial(),initialSocialReads);
+ const reconciliation=await req(reconcilePath,recInput);
+ assert.equal(reconciliation.status,200,JSON.stringify(reconciliation.json));
+ assert.deepEqual(reconciliation.json.rows.map(a=>[a.platform,a.status,a.remoteId]),[
+  ['facebook','unknown',null],['instagram','published','IG_123'],['threads','not_recorded',null]]);
+ assert.equal(reconciliation.json.requiresManualCheck,true);
+ assert.equal(reconciliation.json.revision,2);
+ assert.doesNotMatch(JSON.stringify(reconciliation.json),/PRIVATE|OTHER|error_message|token/i);
+ const confirmed=await req(reconcilePath,{...recInput,postId:'RECON_PUBLISHED'});
+ assert.equal(confirmed.status,200);assert.equal(confirmed.json.requiresManualCheck,false);
+ assert.equal((await req(reconcilePath,{...recInput,postId:'OTHER_POST'})).status,404);
+ for(const role of ['anon','authenticated']){
+  for(const table of ['social_posts','social_publish_attempts']){
+   const response=await realFetch(local+'/'+table+'?select=id',{headers:{Authorization:'Bearer '+roleToken(role)},signal:AbortSignal.timeout(5000)});
+   assert.ok([401,403,404].includes(response.status),'private social table '+table+' accessible: '+response.status);
+  }
+ }
+ // The endpoint is observational: no post, attempt or audit rows are changed.
+ assert.equal(snapshot(),beforeSocial);
+ sql("update public.platform_staff set is_active=false where email='platform@example.invalid';");
+ const beforeSocialRevoked=seenSocial();
+ assert.equal((await req(reconcilePath,recInput)).status,403);
+ assert.equal(seenSocial(),beforeSocialRevoked);
+ assert.equal(snapshot(),beforeSocial);
  sql("update public.staff set is_active=false; update friendly_alliance.stores set status='paused';");
  const beforeRevoked=seen.filter(p=>p==='/rest/v1/rpc/friendly_store_admin_read'||p==='/rest/v1/rpc/friendly_review_store').length;
  assert.equal((await manage('readFriendlyStoreAdmin',{storeId:shop.id})).status,403);

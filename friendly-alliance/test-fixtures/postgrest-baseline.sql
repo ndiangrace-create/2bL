@@ -14,3 +14,8 @@ grant select on public.staff to service_role;
 create table public.audit_logs(id text primary key,tenant_id text,actor_email text,actor_role text,action text,target_table text,target_id text,before_json jsonb,after_json jsonb,meta_json jsonb,created_at timestamptz);
 create schema storage;
 create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);
+
+-- Minimal live platform authorization table for the isolated reconciliation test.
+create table public.platform_staff(id text primary key,email text not null,name text,is_active boolean,last_login_at timestamptz);
+insert into public.platform_staff values ('87654321-4321-4321-8321-abcdef012345','platform@example.invalid','Fixture platform administrator',true,null);
+grant select on public.platform_staff to service_role;
