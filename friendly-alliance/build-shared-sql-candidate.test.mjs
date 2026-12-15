@@ -52,3 +52,31 @@ test('late SQL conflict rolls back earlier new modules without deleting baseline
  assert.equal(await value(db,"select to_regprocedure('public.friendly_public_photo(uuid)') is null v"),true);
  assert.equal(await value(db,"select count(*)::int v from information_schema.columns where table_schema='public' and table_name='social_campaigns' and column_name='friendly_store_id'"),0);
 });
+
+test('bound store draft transaction creates one unscheduled post, is retry-safe and does not touch legacy data',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);await db.exec(sql);
+ const id='11111111-1111-4111-8111-111111111111';
+ await db.query("insert into friendly_alliance.offers(store_id,kind) values($1,'rental')",[id]);
+ const source=await value(db,"select public.friendly_social_source('"+id+"') v");
+ const actor='22222222-2222-4222-8222-222222222222',title='全台友善店家｜Existing store',body='合作方式：格位出租';
+ const args=[id,1,source,title,body,null,actor,'owner@example.invalid'];
+ const call=async(a=args)=>(await db.query("select public.friendly_create_social_draft($1,$2,$3,$4,$5,$6,$7,$8) v",a)).rows[0].v;
+ const role=async(name,fn)=>{await db.exec('set role '+name);try{return await fn();}finally{await db.exec('reset role');}};
+ await role('anon',()=>assert.rejects(call(),/permission denied/));
+ await role('authenticated',()=>assert.rejects(call(),/permission denied/));
+ assert.equal((await role('service_role',()=>call([id,2,source,title,body,null,actor,args[7]]))).outcome,'stale');
+ const made=await role('service_role',()=>call());assert.equal(made.outcome,'created');
+ assert.equal((await role('service_role',()=>call())).campaignId,made.campaignId);
+ assert.equal((await role('service_role',()=>call())).outcome,'existing');
+ const changed=[...args];changed[4]='changed';
+ assert.equal((await role('service_role',()=>call(changed))).outcome,'conflict');
+ const p=(await db.query("select status,scheduled_at,platforms,revision,facebook_text from public.social_posts where id=$1",[made.postId])).rows[0];
+ assert.deepEqual(p,{status:'draft',scheduled_at:null,platforms:[],revision:1,facebook_text:body});
+ assert.equal(await value(db,"select count(*)::int v from public.social_publish_attempts"),0);
+ assert.equal(await value(db,"select count(*)::int v from public.audit_logs where action='friendly_create_social_draft'"),1);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.social_approvals"),0);
+ assert.equal(await value(db,"select count(*)::int v from public.social_campaigns"),2);
+ await db.query("update friendly_alliance.stores set status='paused' where id=$1",[id]);
+ assert.equal((await role('service_role',()=>call())).outcome,'stale');
+ await retained(db);
+});

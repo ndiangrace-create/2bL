@@ -10,7 +10,8 @@ export const migrations=Object.freeze({
  'social-source-rpc.candidate.sql':'74b46752af63f71af0331b47c4f836d732a804bb',
  'social-binding.candidate.sql':'728383d8e1d02a44eb50402b4c39372f8a4f15c2',
  'social-daily-quota.candidate.sql':'915925b98ccb5f9729d46520ea85cd1557a4f570',
- 'social-publish-authorization.candidate.sql':'a62cd71dcd7517c05eac4a473fb0504cbed0d593'
+ 'social-publish-authorization.candidate.sql':'a62cd71dcd7517c05eac4a473fb0504cbed0d593',
+ 'social-draft-create.candidate.sql':'e90434dfa879aa8b73644030c2944d0abcc05623'
 });
 const blob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 export async function buildSharedSqlCandidate(){
