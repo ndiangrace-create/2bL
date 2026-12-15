@@ -165,6 +165,26 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  for(const k of ['tenant_id','private_note','reviewed_by','revision','verified_region'])assert.equal(Object.hasOwn(ownRow,k),false);
  assert.deepEqual((await (await request(publicOwn+'&after=SES-own')).json()).rows,[]);
  assert.deepEqual((await (await request(publicOwn+'&recruiting=true')).json()).rows,[]);
+ // Existing Worker availability is authoritative. A missing column is unknown;
+ // a present null schedule is the existing unscheduled/open registration behavior.
+ await db.exec('alter table public.sessions add column registration_schedule_json text');
+ const recruitment=async(suffix='')=>(await (await request(publicOwn+suffix)).json()).rows;
+ assert.equal((await recruitment())[0].recruitment_status,'open');
+ assert.equal((await recruitment('&recruiting=true')).length,1);
+ const setSchedule=async windows=>db.query('update public.sessions set registration_schedule_json=$1 where id=$2',[JSON.stringify({enabled:true,windows}),'SES-own']);
+ const t0=Date.now(),iso=hours=>new Date(t0+hours*3600000).toISOString();
+ await setSchedule([{openAt:iso(24),closeAt:iso(48)}]);
+ assert.equal((await recruitment())[0].recruitment_status,'closed');
+ assert.equal((await recruitment('&recruiting=true')).length,0);
+ await setSchedule([{openAt:iso(-48),closeAt:iso(-24)},{openAt:iso(24),closeAt:iso(48)}]);
+ assert.equal((await recruitment())[0].recruitment_status,'closed');
+ await setSchedule([{openAt:iso(-48),closeAt:iso(-24)}]);
+ assert.equal((await recruitment())[0].recruitment_status,'closed');
+ await setSchedule([{openAt:iso(-24),closeAt:iso(24)}]);
+ const active=(await recruitment('&recruiting=true'))[0];
+ assert.equal(active.recruitment_status,'open');
+ assert.equal(Object.hasOwn(active,'registration_schedule_json'),false);
+ assert.equal(Object.hasOwn((await (await ownRead()).json()).session,'registration_schedule_json'),false);
  const gap='/market-intel/own-public?kind=custom&from='+offset(2)+'&to='+offset(2)+'&limit=1';
  const gapPage=await (await request(gap)).json();
  assert.deepEqual(gapPage.rows,[]);assert.equal(gapPage.next,'SES-own');

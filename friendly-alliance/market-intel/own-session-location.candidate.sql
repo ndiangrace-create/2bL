@@ -129,7 +129,8 @@ begin
  if p_tenant is distinct from 'tuibile' or p_session is null or p_session !~ '^[A-Za-z0-9_-]{1,120}$'
  then raise exception using errcode='22023',message='invalid location query'; end if;
  return (select jsonb_build_object(
- 'session',jsonb_build_object('id',s.id,'tenant_id',s.tenant_id,'name',s.name,'organizer',s.organizer,'venue',s.venue,'region',s.region,'status',s.status,'force_cancel',s.force_cancel,'dates_json',s.dates_json),
+ 'session',jsonb_build_object('id',s.id,'tenant_id',s.tenant_id,'name',s.name,'organizer',s.organizer,'venue',s.venue,'region',s.region,'status',s.status,'force_cancel',s.force_cancel,'dates_json',s.dates_json)
+ || case when to_jsonb(s) ? 'registration_schedule_json' then jsonb_build_object('registration_schedule_json',to_jsonb(s)->'registration_schedule_json') else '{}'::jsonb end,
  'location',case when l.session_id is null then null else jsonb_build_object(
  'tenant_id',l.tenant_id,'session_id',l.session_id,'verified',true,
  'enabled',l.enabled and l.verified_venue=s.venue and l.verified_region=s.region

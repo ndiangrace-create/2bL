@@ -13,9 +13,10 @@ export async function patchMarketWorker(source,expectedHash){
  for(const name of ['dbRpc','loadFreshAdminAuthorization','socialWorkersAIJson']){
   if(!source.includes('async function '+name+'('))throw Error('Missing existing Worker helper '+name);
  }
+ if(!source.includes('function registrationAvailability('))throw Error('Missing existing Worker helper registrationAvailability');
  const bundle=await build({entryPoints:[fileURLToPath(new URL('./http.mjs',import.meta.url))],bundle:true,format:'iife',globalName:'MARKET_INTEL_HTTP_BUNDLE',platform:'neutral',target:'es2022',write:false,legalComments:'inline'});
  const inject=marker+'\n'+bundle.outputFiles[0].text+'\n'+start+
-  '    const marketIntelResponse = await MARKET_INTEL_HTTP_BUNDLE.handleMarketIntel({request,env,dbRpc,loadFreshAdminAuthorization,workersAIJson:socialWorkersAIJson});\n'+
+  '    const marketIntelResponse = await MARKET_INTEL_HTTP_BUNDLE.handleMarketIntel({request,env,dbRpc,loadFreshAdminAuthorization,workersAIJson:socialWorkersAIJson,registrationAvailability});\n'+
   '    if (marketIntelResponse !== null) return marketIntelResponse;\n';
  return source.replace(start,()=>inject);
 }

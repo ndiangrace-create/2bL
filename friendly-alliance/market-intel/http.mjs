@@ -45,7 +45,7 @@ function queryParams(url,own=false){
  if((out.from!==undefined||out.to!==undefined)&&out.kind!=='custom')throw 400;
  return out;
 }
-export async function handleMarketIntel({request,env,loadFreshAdminAuthorization,dbRpc,workersAIJson,now}){
+export async function handleMarketIntel({request,env,loadFreshAdminAuthorization,dbRpc,workersAIJson,registrationAvailability,now}){
  const url=new URL(request.url);
  if(url.pathname!=='/market-intel'&&!url.pathname.startsWith(prefix))return null;
  const route=url.pathname.slice(prefix.length), publicRoute=route==='public'||route==='own-public';
@@ -60,7 +60,7 @@ export async function handleMarketIntel({request,env,loadFreshAdminAuthorization
  const method=publicRoute?'GET':'POST';
  if(request.method!==method)return respond(bad(405,'不支援此方法'),{...h,Allow:method+', OPTIONS'});
  try{
-  if(publicRoute){const own=route==='own-public';return respond(await (own?listPublicOwnSessions:listPublicMarketEvents)({env,dbRpc,query:queryParams(url,own),now}),h);}
+  if(publicRoute){const own=route==='own-public';return respond(await (own?listPublicOwnSessions:listPublicMarketEvents)({env,dbRpc,registrationAvailability,query:queryParams(url,own),now}),h);}
   if(url.search)throw 400; // Never accept credentials or actions in the query string.
   const body=await bodyJson(request);
   return respond(await postRoutes[route]({env,body,loadFreshAdminAuthorization,dbRpc,workersAIJson}),h);
