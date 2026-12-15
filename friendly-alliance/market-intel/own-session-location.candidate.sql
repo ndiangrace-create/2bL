@@ -33,7 +33,7 @@ revoke all on friendly_alliance.own_session_location_log from public,anon,authen
 -- row first; the trigger never modifies the source session or booking rows.
 -- An automatic audit event has no human actor; keep last reviewer unchanged.
 create function friendly_alliance.invalidate_own_session_location()
-returns trigger language plpgsql security definer set search_path=pg_catalog as $
+returns trigger language plpgsql security definer set search_path=pg_catalog as $$
 begin
  if old.tenant_id is distinct from 'tuibile' and new.tenant_id is distinct from 'tuibile' then
   return new;
@@ -47,7 +47,7 @@ begin
  insert into friendly_alliance.own_session_location_log(session_id,actor_id,revision,action)
  select session_id,null,revision,'invalidate' from invalidated;
  return new;
-end; $;
+end; $$;
 revoke all on function friendly_alliance.invalidate_own_session_location() from public,anon,authenticated,service_role;
 create trigger friendly_own_location_invalidate
 after update on public.sessions for each row
