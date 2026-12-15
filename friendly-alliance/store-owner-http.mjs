@@ -1,11 +1,12 @@
 import {previewFriendlySocialDraft,saveFriendlySocialDraft} from './social-preview-api.mjs';
+import {previewFriendlySocialSchedule,scheduleFriendlySocialDraft} from './social-review-schedule-api.mjs';
 import {readFriendlyStoreAdmin} from './store-admin-read-api.mjs';
 import {addFriendlyStoreRows} from './store-admin-intake-api.mjs';
 import {reviewFriendlyStore} from './store-review-api.mjs';
 
 const ownerOrigin='https://2b-love.com';
 const tenantId='tuibile';
-const ownerHandlers=Object.freeze({readFriendlyStoreAdmin,addFriendlyStoreRows,reviewFriendlyStore,previewFriendlySocialDraft,saveFriendlySocialDraft});
+const ownerHandlers=Object.freeze({readFriendlyStoreAdmin,addFriendlyStoreRows,reviewFriendlyStore,previewFriendlySocialDraft,saveFriendlySocialDraft,previewFriendlySocialSchedule,scheduleFriendlySocialDraft});
 const bodyLimit=325000;
 
 async function readOwnerRequest(request){
@@ -34,7 +35,7 @@ async function readOwnerRequest(request){
 
 // No CORS reflection or cached admin data; called by the reviewed Worker on a
 // dedicated path. Even syntactically valid requests require existing 2BL auth.
-export async function handleFriendlyOwner({env,request,loadFreshAdminAuthorization,dbRpc,resolvePhoto}){
+export async function handleFriendlyOwner({env,request,loadFreshAdminAuthorization,dbRpc,dbGet,resolvePhoto}){
   const headers={'Cache-Control':'no-store, max-age=0','Content-Type':'application/json;charset=utf-8','Vary':'Origin',
     'X-Content-Type-Options':'nosniff'};
   const reply=(body,status)=>new Response(JSON.stringify(body),{headers,status});
@@ -65,6 +66,6 @@ export async function handleFriendlyOwner({env,request,loadFreshAdminAuthorizati
     return reply({ok:false,error:'請重新確認管理資料'},400);
   if(!token.split('.').every(Boolean)||token.split('.').length!==3)
     return reply({ok:false,error:'請重新登入 2BL 後台'},403);
-  const result=await ownerHandlers[action]({env,body:{...payload,_tenantId:tenantId,email,token},loadFreshAdminAuthorization,dbRpc,resolvePhoto});
+  const result=await ownerHandlers[action]({env,body:{...payload,_tenantId:tenantId,email,token},loadFreshAdminAuthorization,dbRpc,dbGet,resolvePhoto});
   return reply(result,result.status);
 }
