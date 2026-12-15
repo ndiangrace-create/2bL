@@ -243,9 +243,11 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.locator('#eventGo').click();
  await eventHeading.waitFor();
  await page.getByRole('heading',{name:'光盒'}).waitFor();
+ await page.evaluate(()=>{window.__firstCard=document.querySelector('#cards article');window.__firstPin=document.querySelector('.leaflet-marker-icon[title="光盒"]');});
  await page.locator('#more').click();
  await page.getByRole('heading',{name:'小島'}).waitFor();
- await page.evaluate(()=>{window.__idleCards=[...document.querySelectorAll('#cards article,#eventCards article')];});
+ a.equal(await page.evaluate(()=>window.__firstCard===document.querySelector('#cards article')&&!!window.__firstPin&&window.__firstPin===document.querySelector('.leaflet-marker-icon[title="光盒"]')),true,'load-more must reuse the first validated card and marker');
+ await page.evaluate(()=>{window.__idleCards=[...document.querySelectorAll('#cards article,#eventCards article')];window.__survivor=document.querySelector('#shop-10000000-0000-4000-a000-000000000002');window.__fitCount=0;const original=L.Map.prototype.fitBounds;L.Map.prototype.fitBounds=function(...args){window.__fitCount++;return original.apply(this,args);};});
  await page.locator('#query').fill('未套用搜尋');
  await page.locator('#eventTo').fill(offset(5));
  let before=requests.length;
@@ -263,6 +265,8 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal(await page.getByRole('heading',{name:'小島'}).count(),1);
  a.equal(await page.locator('.leaflet-marker-icon').count(),1);
  a.equal(await page.locator('#query').inputValue(),'未套用搜尋');
+ a.equal(await page.evaluate(()=>window.__survivor===document.querySelector('#cards article')&&!window.__firstCard.isConnected&&!window.__firstPin.isConnected),true,'withdrawn card and pin disappear, surviving card is reused');
+ a.equal(await page.evaluate(()=>window.__fitCount),0,'background refresh must not reset user map viewport');
  a.equal(await page.locator('#eventTo').inputValue(),offset(5));
  // Load-more itself must revalidate the first page, rather than append to
  // a stale prefix when the first record is withdrawn before the next timer.
