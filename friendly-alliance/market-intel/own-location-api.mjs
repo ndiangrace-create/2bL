@@ -1,5 +1,7 @@
 // Owner-only location management. Does not edit the source session or its registration.
 import {authorizeFriendlyStoreOwner} from '../store-review-api.mjs';
+import {eventRange} from './event-contract.mjs';
+import {projectOwnSession} from './own-session-map.mjs';
 const sid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v);
 const fail=(status,error)=>({ok:false,status,error});
 const tenant='tuibile';
@@ -39,4 +41,29 @@ export async function reviewOwnLocation({env,body,loadFreshAdminAuthorization,db
   if(r?.outcome==='missing_requirements')return fail(422,'請重新核對公開狀態、場地、地址及座標');
   return fail(503,'暫時無法確認場次定位審核結果');
  }catch{return fail(503,'暫時無法確認場次定位審核結果');}
+}
+
+// Public own-session feed is intentionally separate from the external UUID feed.
+// A cursor advances over the bounded source page, including filtered-out rows.
+// Until the existing registration schedule is connected, never claim recruitment is open.
+export async function listPublicOwnSessions({env,query={},dbRpc,now=new Date()}){
+ const after=query.after??null,limit=query.limit??30,recruiting=query.recruiting??false;
+ if((after!==null&&!sid(after))||!Number.isInteger(limit)||limit<1||limit>100||typeof recruiting!=='boolean')return fail(400,'請確認查詢條件');
+ let range;
+ try{range=eventRange(query.kind??'month',now,query.from,query.to);}catch{return fail(400,'請確認日期區間');}
+ if(recruiting)return {ok:true,status:200,rows:[],next:null};
+ try{
+  const page=await dbRpc(env,'friendly_own_location_page',{p_tenant:tenant,p_after:after,p_limit:limit});
+  if(!Array.isArray(page)||page.length>limit)throw Error('invalid source page');
+  let last=after??'';
+  const rows=[];
+  for(const entry of page){
+   const s=entry?.session,l=entry?.location;
+   if(!object(s)||!object(l)||s.tenant_id!==tenant||l.tenant_id!==tenant||!sid(s.id)||l.session_id!==s.id||s.id<=last)throw Error('invalid source row');
+   last=s.id;
+   const row=projectOwnSession({session:s,location:l,now,range,recruiting});
+   if(row)rows.push(row);
+  }
+  return {ok:true,status:200,rows,next:page.length===limit?last:null};
+ }catch{return fail(503,'暫時無法讀取自家市集活動');}
 }

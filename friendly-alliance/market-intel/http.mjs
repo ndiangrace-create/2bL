@@ -1,6 +1,6 @@
 import {extractMarketPreview} from './ai-preview.mjs';
 import {stageMarketBatch} from './stage-api.mjs';
-import {readOwnLocation,reviewOwnLocation} from './own-location-api.mjs';
+import {readOwnLocation,reviewOwnLocation,listPublicOwnSessions} from './own-location-api.mjs';
 import {listMarketInbox,reviewMarketEvent,listPublicMarketEvents} from './review-api.mjs';
 
 // Separate namespace, no changes to legacy action dispatch or public registration.
@@ -34,10 +34,10 @@ async function bodyJson(request){
   return b;
  }catch(e){throw e===413?413:400;}finally{reader.releaseLock();}
 }
-function queryParams(url){
+function queryParams(url,own=false){
  const out=Object.create(null), allowed=new Set(['kind','from','to','after','limit','recruiting']);
  for(const [k,v] of url.searchParams){
-  if(!allowed.has(k)||Object.hasOwn(out,k)||v.length>100)throw 400;
+  if(!allowed.has(k)||Object.hasOwn(out,k)||v.length>(own&&k==='after'?120:100))throw 400;
   out[k]=v;
  }
  if(Object.hasOwn(out,'limit')){if(!/^\d{1,3}$/.test(out.limit))throw 400;out.limit=Number(out.limit);}
@@ -48,7 +48,7 @@ function queryParams(url){
 export async function handleMarketIntel({request,env,loadFreshAdminAuthorization,dbRpc,workersAIJson,now}){
  const url=new URL(request.url);
  if(url.pathname!=='/market-intel'&&!url.pathname.startsWith(prefix))return null;
- const route=url.pathname.slice(prefix.length), publicRoute=route==='public';
+ const route=url.pathname.slice(prefix.length), publicRoute=route==='public'||route==='own-public';
  const h=headers(request.headers.get('Origin'),publicRoute);
  if(!publicRoute&&!Object.hasOwn(postRoutes,route))return respond(bad(404,'找不到市集情報服務'),h);
  if(!publicRoute&&!owners.has(request.headers.get('Origin')))return respond(bad(403,'不允許此管理來源'),h);
@@ -60,7 +60,7 @@ export async function handleMarketIntel({request,env,loadFreshAdminAuthorization
  const method=publicRoute?'GET':'POST';
  if(request.method!==method)return respond(bad(405,'不支援此方法'),{...h,Allow:method+', OPTIONS'});
  try{
-  if(publicRoute)return respond(await listPublicMarketEvents({env,dbRpc,query:queryParams(url),now}),h);
+  if(publicRoute){const own=route==='own-public';return respond(await (own?listPublicOwnSessions:listPublicMarketEvents)({env,dbRpc,query:queryParams(url,own),now}),h);}
   if(url.search)throw 400; // Never accept credentials or actions in the query string.
   const body=await bodyJson(request);
   return respond(await postRoutes[route]({env,body,loadFreshAdminAuthorization,dbRpc,workersAIJson}),h);

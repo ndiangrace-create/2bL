@@ -31,7 +31,7 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  const token=await issueAdminToken(staff,'tuibile',env);
  const originalFetch=globalThis.fetch;
  t.after(()=>{globalThis.fetch=originalFetch;});
- const rpcNames=new Set(['friendly_market_stage','friendly_market_inbox','friendly_market_review','friendly_market_public','friendly_own_location_read','friendly_own_location_review']);
+ const rpcNames=new Set(['friendly_market_stage','friendly_market_inbox','friendly_market_review','friendly_market_public','friendly_own_location_read','friendly_own_location_review','friendly_own_location_page']);
  globalThis.fetch=async(input,init)=>{
   const u=new URL(input);assert.equal(u.origin,env.SUPABASE_URL,'no real network');
   dbCalls++;
@@ -145,4 +145,34 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  const changed=await (await ownRead()).json();assert.equal(changed.session.venue,'新場地');assert.equal(changed.location.enabled,false);assert.equal(changed.revision,3);
  assert.equal((await ownReview(3)).status,422);
  assert.equal((await ownReview(3,'verify',{...location,verified_venue:'新場地'})).status,200);
+ // Separate public feed: only reviewed own sessions; exact dates, no private columns,
+ // no external UUID collision, and no assumption about registration availability.
+ await db.query('update public.sessions set dates_json=$1 where id=$2',[JSON.stringify([offset(1),offset(3)]),'SES-own']);
+ const publicOwn='/market-intel/own-public?kind=custom&from='+day+'&to='+offset(7);
+ const ownPage=await request(publicOwn+'&limit=1',{origin:'https://anywhere.invalid'});
+ assert.equal(ownPage.status,200);
+ assert.equal(ownPage.headers.get('access-control-allow-origin'),'*');
+ assert.equal(ownPage.headers.get('cache-control'),'no-store');
+ const ownData=await ownPage.json();
+ assert.equal(ownData.rows.length,1);
+ assert.equal(ownData.next,'SES-own');
+ const ownRow=ownData.rows[0];
+ assert.equal(ownRow.resource_type,'own_market_session');
+ assert.equal(ownRow.origin,'2bl');
+ assert.deepEqual(ownRow.dates,[offset(1),offset(3)]);
+ assert.equal(ownRow.application_url,'https://2b-love.com/?page=session&ses=SES-own');
+ assert.equal(ownRow.recruitment_status,'unknown');
+ for(const k of ['tenant_id','private_note','reviewed_by','revision','verified_region'])assert.equal(Object.hasOwn(ownRow,k),false);
+ assert.deepEqual((await (await request(publicOwn+'&after=SES-own')).json()).rows,[]);
+ assert.deepEqual((await (await request(publicOwn+'&recruiting=true')).json()).rows,[]);
+ const gap='/market-intel/own-public?kind=custom&from='+offset(2)+'&to='+offset(2)+'&limit=1';
+ const gapPage=await (await request(gap)).json();
+ assert.deepEqual(gapPage.rows,[]);assert.equal(gapPage.next,'SES-own');
+ assert.equal((await request(publicOwn+'&after=../bad')).status,400);
+ assert.equal((await request(publicOwn+'&limit=0')).status,400);
+ assert.equal((await request(publicOwn+'&token=private')).status,400);
+ assert.equal((await request(publicOwn,{method:'POST',body:{}})).status,405);
+ assert.equal((await ownReview(4,'pause',{})).status,200);
+ assert.deepEqual((await (await request(publicOwn)).json()).rows,[]);
+ assert.equal((await (await request(query)).json()).rows[0].id,id);
 });
