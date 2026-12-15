@@ -38,6 +38,7 @@ export async function buildSharedStaticRelease({mainRoot,destination}){
  const css=await candidate('site/shared.css'),baseCss=inputs.get('alliance/shared.css');
  if(css.length<=baseCss.length||!css.subarray(0,baseCss.length).equals(baseCss))throw Error('Shared CSS is not an additive overlay');
  inputs.set('alliance/shared.css',css);
+ for(const f of ['admin-host.mjs','store-admin.mjs'])inputs.set('alliance/admin/'+f,await candidate('admin/'+f));
  inputs.set('admin.html',Buffer.from(admin));
  inputs.set('social.html',Buffer.from(patchSocialReconciliation(await readFile(join(mainRoot,'social.html'),'utf8'))));
  inputs.set('index.html',Buffer.from(patchFrontNavigation(await readFile(join(mainRoot,'index.html'),'utf8'))));

@@ -18,7 +18,10 @@ test('combined static package retains reviewed venue assets and resolves both ma
  for(const p of Object.keys(preserved)){
   const actual=await readFile(join(out,'public',p)),original=await readFile(join(mainRoot,p));
   if(p.endsWith('/shared.css'))assert.ok(actual.subarray(0,original.length).equals(original));
-  else assert.deepEqual(actual,original,p);
+  else if(p.endsWith('/admin-host.mjs')||p.endsWith('/store-admin.mjs')){
+   assert.deepEqual(actual,await readFile(new URL('admin/'+p.split('/').at(-1),import.meta.url)));
+   assert.match(actual.toString(),/previewFriendlySocialDraft/);
+  }else assert.deepEqual(actual,original,p);
  }
  assert.ok(m.files['public/social.html']);
  assert.match(await readFile(join(out,'public/social.html'),'utf8'),/data-social-reconcile=/);

@@ -91,6 +91,26 @@ export function mountStoreAdmin(root,{call}){
           void save('verify_consignment_url',{url:consignment.application_url});
         }));
     }
+    // Preview only: never generate or schedule a social campaign from this control.
+    if(s.status==='active'&&s.consent){
+      const draftView=field('div');
+      const previewButton=button('預覽社群宣傳素材',async()=>{
+        previewButton.disabled=true;draftView.replaceChildren(field('p','讀取公開素材中…'));
+        const result=await request('previewFriendlySocialDraft',{storeId:id,revision:s.revision});
+        if(seq!==reviewView||!draftView.isConnected)return;
+        previewButton.disabled=false;
+        if(!result?.ok||result.storeId!==id||result.revision!==s.revision||result.requiresReview!==true||typeof result.draft?.body!=='string'){
+          draftView.replaceChildren(field('p',result?.error||'無法預覽社群素材'));return;
+        }
+        const draft=result.draft,body=field('textarea');body.readOnly=true;body.rows=6;body.value=draft.body;body.setAttribute('aria-label','社群宣傳文案預覽');
+        draftView.replaceChildren(field('h4','待審核素材（尚未儲存或排程）'),body,
+          field('p',draft.coverReady?'已找到公開授權封面網址，仍須核對圖片及審核。':'尚無公開授權封面，不可進入發布。'));
+        if(draft.coverReady&&typeof draft.coverUrl==='string'&&/^https:\/\/2bl-v7\.ndiangrace\.workers\.dev\/friendly-alliance\/photo\/[a-f0-9-]{36}$/.test(draft.coverUrl)){
+          const img=field('img');img.alt='已授權封面預覽';img.src=draft.coverUrl;img.referrerPolicy='no-referrer';img.style.cssText='max-width:100%;max-height:240px;object-fit:contain';img.addEventListener('error',()=>img.replaceWith(field('p','封面無法讀取，禁止直接發布。')),{once:true});draftView.append(img);
+        }
+      });
+      control.append(previewButton,draftView);
+    }
     const photo=s.contact?.venue_photo_url;
     const photoInfo=field('p','場地照片連結（僅供審核）：');
     if(typeof photo==='string'&&validStoreUrl(photo)){
