@@ -5,7 +5,7 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const actions = new Set(['status','verify_consignment_url','public_consent']);
 const statuses = new Set(['pending','discussing','active','paused']);
 
-export async function authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization,platformOnly=false}) {
+export async function authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization,platformOnly=false,includePlatformCapability=false}) {
   if(body?._tenantId!==tenant || typeof body.email!=='string' || !body.email ||
     typeof body.token!=='string' || !body.token) return {ok:false,status:403,error:'沒有店家管理權限'};
   let auth;
@@ -18,7 +18,7 @@ export async function authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthor
   if(auth?.tenantId!==tenant || !(platformOwner||(!platformOnly&&tenantOwner)) ||
     auth.allowedSessionIds!==null || typeof auth.staffId!=='string' || !uuid.test(auth.staffId))
     return {ok:false,status:403,error:'沒有店家管理權限'};
-  return {ok:true,staffId:auth.staffId};
+  return {ok:true,staffId:auth.staffId,...(includePlatformCapability?{canSaveDraft:platformOwner}:{})};
 }
 
 export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,dbRpc}) {

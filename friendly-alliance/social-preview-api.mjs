@@ -7,7 +7,7 @@ const canonicalForSlug=slug=>{const u=new URL('https://2b-love.com/alliance/');u
 const fingerprint=async source=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(source)))),b=>b.toString(16).padStart(2,'0')).join('');
 const unavailable={ok:false,status:409,error:'店家尚未公開、合作資料不足或資料已變更，請重新確認'};
 export async function previewFriendlySocialDraft({env,body,loadFreshAdminAuthorization,dbRpc,resolvePhoto=()=>null}){
- const args={env,body,loadFreshAdminAuthorization};
+ const args={env,body,loadFreshAdminAuthorization,includePlatformCapability:true};
  const auth=await authorizeFriendlyStoreOwner(args);
  if(!auth.ok)return auth;
  if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||!Number.isSafeInteger(body.revision)||body.revision<1)return {ok:false,status:400,error:'請重新確認店家資料'};
@@ -21,7 +21,7 @@ export async function previewFriendlySocialDraft({env,body,loadFreshAdminAuthori
   const latest=await load();if(!latest||JSON.stringify(first)!==JSON.stringify(latest))return unavailable;
   const fresh=await authorizeFriendlyStoreOwner(args);if(!fresh.ok)return fresh;
   if(fresh.staffId!==auth.staffId)return {ok:false,status:403,error:'管理身分已變更'};
-  return {ok:true,status:200,storeId:first.store_id,revision:first.review_revision,requiresReview:true,previewFingerprint:await fingerprint(first),
+  return {ok:true,status:200,storeId:first.store_id,revision:first.review_revision,requiresReview:true,canSaveDraft:fresh.canSaveDraft===true,previewFingerprint:await fingerprint(first),
    draft:{title:'全台友善店家｜'+first.name,body:first.body,canonicalUrl:first.canonical_url,coverUrl:first.cover_url,
     coverReady:!!first.cover_url}};
  }catch{return {ok:false,status:503,error:'暫時無法建立社群預覽'};}

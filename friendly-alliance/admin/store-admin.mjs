@@ -91,7 +91,7 @@ export function mountStoreAdmin(root,{call}){
           void save('verify_consignment_url',{url:consignment.application_url});
         }));
     }
-    // Preview only: never generate or schedule a social campaign from this control.
+    // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
       const draftView=field('div');
       const previewButton=button('預覽社群宣傳素材',async()=>{
@@ -107,6 +107,22 @@ export function mountStoreAdmin(root,{call}){
           field('p',draft.coverReady?'已找到公開授權封面網址，仍須核對圖片及審核。':'尚無公開授權封面，不可進入發布。'));
         if(draft.coverReady&&typeof draft.coverUrl==='string'&&/^https:\/\/2bl-v7\.ndiangrace\.workers\.dev\/friendly-alliance\/photo\/[a-f0-9-]{36}$/.test(draft.coverUrl)){
           const img=field('img');img.alt='已授權封面預覽';img.src=draft.coverUrl;img.referrerPolicy='no-referrer';img.style.cssText='max-width:100%;max-height:240px;object-fit:contain';img.addEventListener('error',()=>img.replaceWith(field('p','封面無法讀取，禁止直接發布。')),{once:true});draftView.append(img);
+        }
+        if(result.canSaveDraft===true&&typeof result.previewFingerprint==='string'&&/^[a-f0-9]{64}$/.test(result.previewFingerprint)){
+          const saveStatus=field('p');saveStatus.setAttribute('role','status');
+          const saveDraft=button('儲存待審草稿（不排程）',async()=>{
+            if(saveDraft.disabled)return;
+            saveDraft.disabled=true;previewButton.disabled=true;saveStatus.textContent='儲存待審草稿中…';
+            const saved=await request('saveFriendlySocialDraft',{storeId:id,revision:s.revision,previewFingerprint:result.previewFingerprint});
+            if(seq!==reviewView||!draftView.isConnected)return;
+            previewButton.disabled=false;
+            if(!saved?.ok||!['created','existing'].includes(saved.outcome)||saved.requiresReview!==true||typeof saved.campaignId!=='string'){
+              saveStatus.textContent=saved?.error||'無法確認儲存結果，請重新預覽後重試。';return;
+            }
+            draftView.querySelector('h4').textContent=saved.postStatus==='draft'?'已儲存待審草稿':'已存在社群貼文';
+            saveStatus.textContent=(saved.outcome==='created'?'已建立草稿，尚未排程或發布。':'已有此版本貼文，未重複建立或修改。')+' 請至原社群管理查看：'+saved.campaignId;
+          });
+          draftView.append(field('p','確認後僅儲存素材，未經後續審核不會發布。'),saveDraft,saveStatus);
         }
       });
       control.append(previewButton,draftView);
