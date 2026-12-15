@@ -213,7 +213,18 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.locator('#query').fill('未套用的搜尋');
  await page.locator('#eventTo').fill(offset(5));
  const beforeRestore=requests.length;
- await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+ const restoreReads=await page.evaluate(()=>{
+  const original=window.fetch, calls=[];
+  window.fetch=(url,...args)=>{calls.push(String(url));return original.call(window,url,...args);};
+  try{
+   document.dispatchEvent(new Event('visibilitychange'));
+   window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+   // Count initiated reads, including requests aborted before route interception.
+   return calls;
+  }finally{window.fetch=original;}
+ });
+ a.equal(restoreReads.filter(x=>new URL(x).searchParams.get('action')==='getFriendlyMap').length,1);
+ a.equal(restoreReads.filter(x=>new URL(x).pathname==='/market-intel/public').length,1);
  await page.getByText('此日期區間目前沒有公開市集。').waitFor();
  await page.getByText('顯示 1 間店家',{exact:true}).waitFor();
  a.equal(await page.getByRole('heading',{name:'光盒'}).count(),0);
@@ -223,6 +234,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal(await page.locator('#eventTo').inputValue(),offset(5));
  a.ok(requests.slice(beforeRestore).some(x=>x.action==='getFriendlyMap'&&!x.q&&!x.after));
  a.ok(requests.slice(beforeRestore).some(x=>x.kind==='custom'&&x.to===e.end_date&&!x.after));
+ // A later visibility return must fetch again, not reuse a completed restore.
  // Visibility-based return also fetches the previously applied filters, not drafts.
  await db.exec("update friendly_alliance.stores set status='active' where slug='test-1'");
  a.equal((await review(4,'approve',approve)).reviewStatus,'active');

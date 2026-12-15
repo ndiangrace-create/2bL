@@ -5,6 +5,10 @@ const $=id=>document.getElementById(id), city=$('city'),mode=$('mode'),goods=$('
 let shops=[],after=null,events=[],eventAfter=null,lf=null,shopLayer=null,eventLayer=null;
 let activeRequest,eventRequest,shopFilters,eventFilters,shopPages=0,eventPages=0;
 const shopEntries=new Map(),eventEntries=new Map();
+// Both visibilitychange and persisted pageshow may fire for the same return.
+// Coalesce only in-flight restore reads from the current visibility epoch.
+const restoreRequests=new WeakMap();let visibilityEpoch=0;
+const restoring=request=>request&&restoreRequests.get(request)===visibilityEpoch;
 const REFRESH_INTERVAL_MS=120000,REQUEST_TIMEOUT_MS=20000;
 const motion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const query=$('query'),slug=new URL(location.href).searchParams.get('shop')||'';
@@ -90,9 +94,9 @@ async function readSnapshot(count,readPage,key){
  } while(cursor&&pages<count);
  return {rows,after:cursor,pages};
 }
-async function load(append=false,reuseFilters=false,background=false){
- if(!wantsShops()||(append&&(activeRequest||!after))||(background&&(activeRequest||!shopPages||more.dataset.retry)))return;
- activeRequest?.abort();const request=new AbortController();activeRequest=request;more.disabled=true;
+async function load(append=false,reuseFilters=false,background=false,restore=false){
+ if((restore&&restoring(activeRequest))||!wantsShops()||(append&&(activeRequest||!after))||(background&&(activeRequest||!shopPages||more.dataset.retry)))return;
+ activeRequest?.abort();const request=new AbortController();activeRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);more.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){shops=[];after=null;shopPages=0;more.hidden=true;delete more.dataset.retry;if(!reuseFilters||!shopFilters)shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops');}if(!background)message.textContent='載入聯盟店家…';
  const filters={...shopFilters};
@@ -110,9 +114,9 @@ async function load(append=false,reuseFilters=false,background=false){
   message.textContent='目前無法讀取店家。';more.hidden=false;more.textContent='重新載入';more.dataset.retry='1';
  }finally{clearTimeout(timeout);if(activeRequest===request){activeRequest=null;more.disabled=false;}}
 }
-async function loadEvents(append=false,reuseFilters=false,background=false){
- if(!wantsEvents()||(append&&(eventRequest||!eventAfter))||(background&&(eventRequest||!eventPages||eventMore.dataset.retry)))return;
- eventRequest?.abort();const request=new AbortController();eventRequest=request;eventMore.disabled=true;
+async function loadEvents(append=false,reuseFilters=false,background=false,restore=false){
+ if((restore&&restoring(eventRequest))||!wantsEvents()||(append&&(eventRequest||!eventAfter))||(background&&(eventRequest||!eventPages||eventMore.dataset.retry)))return;
+ eventRequest?.abort();const request=new AbortController();eventRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);eventMore.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){events=[];eventAfter=null;eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events');}if(!background)eventMessage.textContent='載入市集活動…';
  const filters={...eventFilters};
@@ -154,10 +158,13 @@ eventMore.addEventListener('click',()=>{if(eventMore.dataset.retry)loadEvents(fa
 // A restored browser tab or back/forward-cache entry must not keep a stale public snapshot.
 function refreshVisibleSnapshot(){
  if(document.visibilityState!=='visible')return;
- if(wantsShops()&&shopFilters)void load(false,true);
- if(wantsEvents()&&eventFilters)void loadEvents(false,true);
+ if(wantsShops()&&shopFilters)void load(false,true,false,true);
+ if(wantsEvents()&&eventFilters)void loadEvents(false,true,false,true);
 }
-document.addEventListener('visibilitychange',refreshVisibleSnapshot);
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState!=='visible'){visibilityEpoch++;return;}
+ refreshVisibleSnapshot();
+});
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleSnapshot();});
 // Visible idle tabs also revalidate previously loaded pages. Unchanged cards
 // and pins are kept intact; an active user request always takes precedence.
