@@ -75,15 +75,16 @@ function activeVersion(data){
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function main(){
  const mode=process.argv[2];
- if(!['probe','prepare','activate'].includes(mode))throw Error('Choose probe, prepare, or activate.');
+ if(!['probe','prepare','activate','check'].includes(mode))throw Error('Choose probe, check, prepare, or activate.');
  const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
  const expected=process.env.EXPECTED_CLOUDFLARE_VERSION_ID||'',commit=process.env.EXPECTED_COMMIT||'';
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
  if(mode!=='probe'&&(!uuid.test(expected)||expected!=='f088c6d3-e08b-4365-aac9-80c75a5212dc'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
- if(mode!=='probe'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
- if(mode==='prepare')fs.mkdirSync(privateDir,{mode:0o700});
+ if(!['probe','check'].includes(mode)&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
+ if(mode==='check'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_EVENT_NAME!=='pull_request'))throw Error('Read-only PR preflight only.');
+ if(['prepare','check'].includes(mode))fs.mkdirSync(privateDir,{mode:0o700});
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
  const json=async(route,method='GET',body)=>{
    let response;
@@ -132,7 +133,7 @@ async function main(){
  if(digest(base)!==reviewedBaseSha)throw Error('Live Worker source changed; no candidate or upload attempted.');
  const config=await snapshot();
  const currentPath=path.join(privateDir,'current.mjs'),patchedPath=path.join(privateDir,'patched.mjs'),proofPath=path.join(privateDir,'prepared.json');
- if(mode==='prepare'){
+ if(['prepare','check'].includes(mode)){
   fs.writeFileSync(currentPath,base,{flag:'wx',mode:0o600});
   const buildDir=fs.mkdtempSync(path.join(privateDir,'verified-input-'));
   const buildPath=path.join(buildDir,'worker.js');
