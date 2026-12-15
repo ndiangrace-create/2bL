@@ -100,6 +100,12 @@ export function mountMarketAdmin(root,{call}){
    organizer.maxLength=120;application.maxLength=2048;fee.maxLength=120;
    const original=()=>({organizer:r.organizer??'',deadline:r.deadline??null,application_url:r.application_url??'',categories:r.categories??[],fee:r.fee??''});
    const values=()=>({organizer:organizer.value.trim(),deadline:deadline.value||null,application_url:application.value.trim(),categories:[...new Set(categories.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean))],fee:fee.value.trim()});
+   // Approval must refer to the persisted revision, not unsaved correction inputs.
+   const pendingCorrection=()=>JSON.stringify(original())!==JSON.stringify(values());
+   for(const n of [organizer,deadline,application,categories,fee])n.addEventListener('input',()=>{
+    consent.checked=source.checked=location.checked=false;
+    msg.textContent=pendingCorrection()?'有未儲存的修正，請先儲存並重新核對':'已還原原資料，請重新核對';
+   });
    edit.append(el('summary','修正已收件資料'),el('p','只修正下列欄位；保留原文證據。儲存後回到待審，須重新核准。活動名稱、日期與地址暫不可修改。'),label('修正主辦單位',organizer),label('修正招募截止',deadline),label('修正外部報名網址',application),label('修正商品類別',categories),label('修正費用',fee),btn('儲存修正並回待審',()=>{
     const old=original(), next=values(), change=Object.fromEntries(Object.keys(next).filter(k=>JSON.stringify(next[k])!==JSON.stringify(old[k])).map(k=>[k,next[k]]));
     if(!Object.keys(change).length){msg.textContent='欄位未變更';return;}
@@ -108,6 +114,7 @@ export function mountMarketAdmin(root,{call}){
    }));
    controls.append(edit);
    controls.append(label('確認可公開此活動資訊',consent),label('已核對原串文及報名網址',source),label('已核對日期、地址與地圖座標',location),label('緯度',lat),label('經度',lon),label('招募狀態',recruit),btn('核准上架',()=>{
+    if(pendingCorrection()){msg.textContent='有未儲存的修正，請先儲存並重新核對';return;}
     if(!consent.checked||!source.checked||!location.checked||!lat.value||!lon.value||!lat.checkValidity()||!lon.checkValidity()){msg.textContent='請完成三項核對及有效座標';return;}
     void submit('approve',{public_consent:true,source_verified:true,location_verified:true,application_verified_url:r.application_url,source_verified_url:r.source_url,verified_start_date:r.start_date,verified_end_date:r.end_date,verified_address:r.address,verified_city:r.city,latitude:Number(lat.value),longitude:Number(lon.value),recruitment_status:recruit.value});
    }));
