@@ -2686,7 +2686,7 @@ function renderSessionCard(s){
 async function copySessionAction(sid){ if(!await uiConfirm('要複製這個場次嗎？會建立一個「（複製）」的新場次，內容全帶、名額歸零，之後改日期名稱即可。')) return; try{ await apiPost({action:'copySession', id:sid}); toast('已複製，請在列表編輯新場次'); if(typeof refreshSessionsOverview==='function') refreshSessionsOverview(); }catch(e){ toast('複製失敗：'+e.message,6000); } }
 async function setSessionStatus(sid, status){ const label={'報名中':'開放報名','關閉':'關閉報名','封存':'封存（移到過往場次）'}[status]||status; if(!await uiConfirm('確定「'+label+'」？')) return; try{ await apiPost({action:'toggleSessionStatus', sessionId:sid, status}); toast('已'+label); if(typeof refreshSessionsOverview==='function') refreshSessionsOverview(); }catch(e){ toast('失敗：'+e.message,6000); } }
 function syncPanelNav(){ const hasPrev=AdminState.panelStack.length>0; const backBtn=document.querySelector('#panel .panel-bottom button[onclick="panelBack()"]'); if(backBtn)backBtn.textContent=hasPrev?'← 返回上一頁':'← 回場次總覽'; $('panelRootBtn')?.classList.toggle('hidden',!hasPrev); }
-function openPanel(title,sub,html,opts={}){ const p=$('panel'); if(p.classList.contains('show')&&!opts.replace){ AdminState.panelStack.push({title:$('panelTitle').textContent,sub:$('panelSub').textContent,html:$('panelBody').innerHTML,layer:AdminState.currentLayer,sessionId:AdminState.currentSessionId,filter:AdminState.currentFilter}); } $('panelTitle').textContent=title; $('panelSub').textContent=sub||''; $('panelBody').innerHTML=html; p.classList.add('show'); document.body.style.overflow='hidden'; syncPanelNav(); history.pushState({panel:true},''); saveAdminPageState(); }
+function openPanel(title,sub,html,opts={}){ const p=$('panel'); if(p.classList.contains('show')&&!opts.replace){ AdminState.panelStack.push({title:$('panelTitle').textContent,sub:$('panelSub').textContent,html:$('panelBody').innerHTML,layer:AdminState.currentLayer,sessionId:AdminState.currentSessionId,filter:AdminState.currentFilter}); } $('panelTitle').textContent=title; $('panelSub').textContent=sub||''; $('panelBody').innerHTML=html; p.classList.add('show'); document.body.style.overflow='hidden'; syncPanelNav(); if(!opts.skipHistory)history.pushState({panel:true},''); saveAdminPageState(); }
 function panelBack(){ const prev=AdminState.panelStack.pop(); if(prev){ $('panelTitle').textContent=prev.title; $('panelSub').textContent=prev.sub; $('panelBody').innerHTML=prev.html; AdminState.currentLayer=prev.layer; AdminState.currentSessionId=prev.sessionId; AdminState.currentFilter=prev.filter; syncPanelNav(); saveAdminPageState(); return; } closeAllPanels(); }
 function closeAllPanels(){ if(AdminState.currentPage==='groupbuy') clearGroupBuyAdminView(); $('panel').classList.remove('show'); $('panelBody').innerHTML=''; document.body.style.overflow=''; AdminState.panelStack=[]; AdminState.currentSessionId=null; AdminState.currentLayer='root'; AdminState.currentFilter=null; saveAdminPageState(); }
 window.addEventListener('popstate',()=>{ if($('panel').classList.contains('show')) panelBack(); });
@@ -5372,7 +5372,7 @@ function memberEditCard(m){
     +'<div class="sub" style="margin:4px 0 10px">適合協助不熟悉手機操作的會員。總管理員可在此更正會員登入 Email；原有報名與付款紀錄會保留。</div>'
     +'<div class="form-grid">'
       +(canCorrectMemberEmail()
-        ? '<div class="form-field"><label for="me_email">Email</label><input id="me_email" type="email" maxlength="254" value="'+v(email)+'"><button type="button" class="btn small secondary" onclick="saveAdminMemberEmail(this)" data-email="'+v(email)+'">儲存 Email</button></div>'
+        ? '<div class="form-field"><label for="me_email">Email</label><input id="me_email" type="email" maxlength="254" value="'+v(email)+'"></div>'
         : '<div class="form-field"><label>Email（唯讀）</label><input value="'+v(email)+'" disabled></div>')
       +'<div class="form-field"><label>姓名</label><input id="me_name" value="'+v(m.name||m.displayName||'')+'"></div>'
       +'<div class="form-field"><label>手機</label><input id="me_phone" inputmode="tel" value="'+v(m.phone||m.mobile||'')+'" placeholder="09xxxxxxxx"></div>'
@@ -5384,41 +5384,72 @@ function memberEditCard(m){
       +'<div class="form-field full"><label>品牌介紹</label><textarea id="me_intro">'+safe(String(m.intro||m.brandIntro||m.brand_intro||''))+'</textarea></div>'
     +'</div>'
     +'<div class="notice" style="margin-top:10px"><b>手機變更會影響下一次登入。</b><div class="sub">系統會保留修改前後紀錄；歷史報名、付款、退款、活動金與排位不會因修改會員基本資料而被覆寫。</div></div>'
-    +'<div class="card-actions"><button class="btn" onclick="saveAdminMemberProfile(\''+attr(email)+'\')">儲存會員資料</button><button class="btn secondary" onclick="openMemberEditHistory(\''+attr(email)+'\')">查看修改紀錄</button></div>'
+    +'<div class="card-actions"><button id="me_save" type="button" class="btn" data-email="'+v(email)+'" onclick="saveAdminMemberProfile(this)">儲存會員資料</button><button class="btn secondary" onclick="openMemberEditHistory(\''+attr(email)+'\')">查看修改紀錄</button></div>'
   +'</div>';
 }
-async function saveAdminMemberEmail(btn){
-  if(!canCorrectMemberEmail()) return;
-  const input=$('me_email'), email=String(btn.dataset.email||'').trim().toLowerCase();
-  const next=String(input?.value||'').trim().toLowerCase();
-  if(!next || !input.checkValidity()){toast('請輸入有效的 Email');return;}
-  if(next===email){toast('Email 沒有變更');return;}
-  if(!await uiConfirm('確定更正會員登入 Email？\n\n'+email+' → '+next+'\n\n會員下次請用新 Email 登入。原有報名與付款資料保留。'))return;
-  btn.disabled=true;
-  try{
-    const r=await apiPost({action:'adminCorrectMemberEmail',targetEmail:email,newEmail:next});
-    if(!r?.success){toast(r?.error||'無法確認更正結果，請重新載入會員資料',7000);return;}
-    toast('Email 已更正');
-    await loadMembers();
-    openMemberDetail(r.email);
-  }catch(e){toast(e.message||'無法確認更正結果，請重新載入會員資料',7000);}
-  finally{btn.disabled=false;}
-}
-async function saveAdminMemberProfile(email){
+const MEMBER_EDITOR_FIELDS={name:'me_name',phone:'me_phone',brandName:'me_brand',sellCategory:'me_category',fb:'me_fb',ig:'me_ig',collabUrl:'me_web',brandIntro:'me_intro'};
+const normalizeEditedMemberEmail=value=>String(value||'').trim().toLowerCase();
+async function saveAdminMemberProfile(btn){
+  if(!btn || btn.disabled)return;
+  const email=normalizeEditedMemberEmail(btn.dataset.email);
   const pendingEmail=$('me_email');
-  if(pendingEmail && pendingEmail.value.trim().toLowerCase()!==String(email||'').toLowerCase()){
-    toast('Email 已變更，請先按「儲存 Email」');return;
+  const nextEmail=pendingEmail?normalizeEditedMemberEmail(pendingEmail.value):email;
+  const emailChanged=nextEmail!==email;
+  if(emailChanged && (!canCorrectMemberEmail() || !nextEmail || !pendingEmail.checkValidity())){
+    toast('請輸入有效的 Email');return;
   }
-  const m=(AdminState.members||[]).find(x=>String(x.email||'').toLowerCase()===String(email||'').toLowerCase());
-  if(!m){toast('找不到這位會員');return;}
-  const profile={name:String(($('me_name')||{}).value||'').trim(),phone:String(($('me_phone')||{}).value||'').trim(),brandName:String(($('me_brand')||{}).value||'').trim(),sellCategory:String(($('me_category')||{}).value||'').trim(),fb:String(($('me_fb')||{}).value||'').trim(),ig:String(($('me_ig')||{}).value||'').trim(),collabUrl:String(($('me_web')||{}).value||'').trim(),brandIntro:String(($('me_intro')||{}).value||'').trim()};
+  const m=(AdminState.members||[]).find(x=>normalizeEditedMemberEmail(x.email)===email);
+  if(!m){toast('這筆會員資料已更新，請回會員清單重新開啟');return;}
+  const profile=Object.fromEntries(Object.entries(MEMBER_EDITOR_FIELDS).map(([k,id])=>[k,String($(id)?.value||'').trim()]));
   const labels={name:'姓名',phone:'手機',brandName:'品牌',sellCategory:'販售類別',fb:'Facebook',ig:'Instagram',collabUrl:'官網／作品連結',brandIntro:'品牌介紹'};
   const before={name:m.name||m.displayName||'',phone:m.phone||m.mobile||'',brandName:m.brandName||m.brand_name||m.brand||'',sellCategory:m.sellCategory||m.sell_category||m.category||'',fb:m.fb||m.fbUrl||m.fb_url||'',ig:m.ig||m.igUrl||m.ig_url||'',collabUrl:memberOfficialUrl(m),brandIntro:m.intro||m.brandIntro||m.brand_intro||''};
   const changed=Object.keys(profile).filter(k=>String(profile[k]||'')!==String(before[k]||''));
-  if(!changed.length){toast('資料沒有變更');return;}
-  const summary=changed.map(k=>labels[k]+'：'+String(before[k]||'（空白）')+' → '+String(profile[k]||'（空白）')).join('\n');
-  if(!await uiConfirm('確定協助修改這位會員資料？\n\n'+summary+'\n\n修改後會保留紀錄；Email 與歷史報名不會被更動。'))return;
-  try{const r=await apiPost({action:'adminUpdateMemberProfile',targetEmail:email,profile});if(r&&r.error){toast('儲存失敗：'+r.error,7000);return;}toast('✅ 會員資料已更新並留下修改紀錄',6000);await loadMembers();openMemberDetail(email);}catch(e){toast('會員資料更新失敗：'+(e.message||e),8000);}
+  if(!emailChanged && !changed.length){toast('資料沒有變更');return;}
+  const summary=changed.map(k=>labels[k]+'：'+String(before[k]||'（空白）')+' → '+String(profile[k]||'（空白）'));
+  if(emailChanged)summary.unshift('Email：'+email+' → '+nextEmail);
+  btn.disabled=true;
+  let savedEmail=email;
+  function refreshPanel(keepDraft){
+    if(!btn.isConnected || $('me_save')!==btn)return;
+    openMemberDetail(savedEmail,{replace:true,skipHistory:true});
+    if(keepDraft)for(const [key,id] of Object.entries(MEMBER_EDITOR_FIELDS)){
+      const field=$(id);if(field)field.value=profile[key];
+    }
+  }
+  try{
+    if(!await uiConfirm('確定儲存會員資料？\n\n'+summary.join('\n')+(emailChanged?'\n\n會員下次請用新 Email 登入。':'')))return;
+    if(emailChanged){
+      let correctionError;
+      try{
+        const r=await apiPost({action:'adminCorrectMemberEmail',targetEmail:email,newEmail:nextEmail});
+        if(r?.success!==true || normalizeEditedMemberEmail(r.email)!==nextEmail)throw Error(r?.error||'未收到更正確認');
+      }catch(e){
+        correctionError=e;
+        // A lost response or old panel may follow a committed rename. Do not
+        // save against the new address unless the exact audited rename matches.
+        let history;
+        try{history=await api({action:'getMemberEditHistory',memberEmail:nextEmail});}catch(_){}
+        if(!Array.isArray(history)||!history.some(h=>h.action==='admin_member_email_corrected'&&normalizeEditedMemberEmail(h.before?.email)===email&&normalizeEditedMemberEmail(h.after?.email)===nextEmail))throw correctionError;
+      }
+      savedEmail=nextEmail;
+      m.email=savedEmail;
+    }
+    if(changed.length){
+      const r=await apiPost({action:'adminUpdateMemberProfile',targetEmail:savedEmail,profile});
+      if(r?.success!==true)throw Error(r?.error||'未收到會員資料儲存確認');
+      if(r.member)Object.assign(m,r.member,{email:savedEmail});
+      else Object.assign(m,profile,{intro:profile.brandIntro,email:savedEmail});
+    }
+    try{if(AdminState.currentPage==='members')renderMembers();refreshPanel(false);}catch(_){toast('資料已儲存。如果畫面未更新，請重新開啟會員資料。',7000);return;}
+    toast(emailChanged?'會員資料已儲存，Email 已更新':'會員資料已儲存',6000);
+  }catch(e){
+    if(savedEmail!==email){
+      try{if(AdminState.currentPage==='members')renderMembers();refreshPanel(true);}catch(_){}
+      toast('Email 已更新，其他資料尚未儲存：'+(e.message||e)+'。修正後再按「儲存會員資料」即可。',9000);
+    }else{
+      toast('這次未能確認儲存：'+(e.message||e)+'。請保留畫面上的內容，確認後再試。',8500);
+    }
+  }finally{btn.disabled=false;}
 }
 function memberAuditDiff(row){
   const before=row.before||row.beforeJson||row.before_json||{},after=row.after||row.afterJson||row.after_json||{};
@@ -5430,7 +5461,7 @@ async function openMemberEditHistory(email){
   try{const rows=await api({action:'getMemberEditHistory',memberEmail:email,_t:Date.now()});const list=Array.isArray(rows)?rows:[];const box=document.querySelector('.panel.show .panel-body');if(!box)return;if(!list.length){box.innerHTML='<div class="empty">目前沒有會員基本資料修改紀錄</div>';return;}box.innerHTML=list.map(r=>'<div class="report-card" style="margin-bottom:10px"><div class="report-title">'+safe(r.actionLabel||'會員資料修改')+'</div><div class="sub">'+safe(String(r.createdAt||'').replace('T',' ').slice(0,19))+'｜操作：'+safe(r.actorEmail||'系統／會員本人')+'</div><div style="margin-top:8px">'+(memberAuditDiff(r)||'<div class="sub">沒有基本欄位差異</div>')+'</div></div>').join('');}catch(e){const box=document.querySelector('.panel.show .panel-body');if(box)box.innerHTML='<div class="empty">修改紀錄載入失敗：'+safe(e.message||e)+'</div>';}
 }
 
-function openMemberDetail(email){
+function openMemberDetail(email,opts={}){
   const m=(AdminState.members||[]).find(x=>String(x.email||'').toLowerCase()===String(email||'').toLowerCase());
   if(!m){ toast('找不到這位會員'); return; }
   const note=String(m.adminNote||m.admin_note||'');
@@ -5464,7 +5495,7 @@ function openMemberDetail(email){
         +'<button class="btn secondary" onclick="openMemberHistory(\''+attr(memberKey(m))+'\')">歷史報名</button>'
       +'</div>'
     +'</div>';
-  openPanel(memberBrand(m)||'會員詳情','資料與管理者備註',html);
+  openPanel(memberBrand(m)||'會員詳情','資料與管理者備註',html,opts);
 }
 async function adjustMemberCredit(email,btn){
   const direction=String(($('mc_direction')||{}).value||''),amount=Number(($('mc_amount')||{}).value||0),note=String(($('mc_note')||{}).value||'').trim();
