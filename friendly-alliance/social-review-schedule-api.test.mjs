@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {previewFriendlySocialSchedule,scheduleFriendlySocialDraft} from './social-review-schedule-api.mjs';
+import {previewFriendlySocialSchedule,scheduleFriendlySocialDraft,readFriendlySocialScheduleOptions} from './social-review-schedule-api.mjs';
 import {handleFriendlyOwner} from './store-owner-http.mjs';
 import {allianceSource,verifyApproval} from './social-review-gate.mjs';
 
@@ -52,4 +52,18 @@ test('existing owner HTTP route exposes preview and explicit confirmation only',
  const r=await handleFriendlyOwner({...args,request:request('previewFriendlySocialSchedule',payload)});assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
  const prev=await r.json();assert.equal(writes.length,0);
  const s=await handleFriendlyOwner({...args,request:request('scheduleFriendlySocialDraft',{...payload,previewFingerprint:prev.previewFingerprint})});assert.equal(s.status,200);assert.equal(writes.length,1);
+});
+
+test('schedule options return only current revision and unique authorized account IDs and labels',async()=>{
+ const {args,writes}=fixture();
+ const input={_tenantId:'tuibile',email:body.email,token:body.token,campaignId:cid,storeRevision:2};
+ const result=await readFriendlySocialScheduleOptions({...args,body:input});
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.postRevision,1);
+ assert.deepEqual(result.accounts,{facebook:[{id:'123',label:'測試粉專'}],instagram:[{id:'456',label:'ig'}],threads:[{id:'789',label:'threads'}]});
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE|encrypted|object_path/);
+ assert.equal((await readFriendlySocialScheduleOptions({...args,body:{...input,storeRevision:1}})).status,409);
+ assert.equal((await readFriendlySocialScheduleOptions({...args,body:input,resolvePhoto:()=>null})).status,409);
+ assert.equal((await readFriendlySocialScheduleOptions({...args,body:input,loadFreshAdminAuthorization:async()=>({...auth,role:'organizer_owner',scopeType:'all'})})).status,403);
+ const dup=await readFriendlySocialScheduleOptions({...args,body:input,dbGet:async(e,t,q)=>t==='social_meta_connections'?[{...conn,available_accounts:[...conn.available_accounts,...conn.available_accounts]}]:args.dbGet(e,t,q)});
+ assert.deepEqual(dup.accounts.facebook,[]);assert.deepEqual(dup.accounts.instagram,[]);assert.equal(writes.length,0);
 });

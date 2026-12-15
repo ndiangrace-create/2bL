@@ -96,3 +96,41 @@ async function prepare({env,body,loadFreshAdminAuthorization,dbGet,dbRpc,resolve
 }
 export const previewFriendlySocialSchedule=args=>prepare(args,false);
 export const scheduleFriendlySocialDraft=args=>prepare(args,true);
+
+// Read current draft revision and selectable accounts. No provider calls,
+// credentials or default destination selection. Final preview rechecks all.
+export async function readFriendlySocialScheduleOptions({env,body,loadFreshAdminAuthorization,dbGet,dbRpc,resolvePhoto=()=>null}){
+ const args={env,body,loadFreshAdminAuthorization,platformOnly:true};
+ const auth=await authorizeFriendlyStoreOwner(args);if(!auth.ok)return auth;
+ if(Object.keys(body).some(k=>!['_tenantId','email','token','campaignId','storeRevision'].includes(k))||
+  typeof body.campaignId!=='string'||!idPattern.test(body.campaignId)||!positive(body.storeRevision))return invalid();
+ const cid=body.campaignId,pid=cid+'_1',match=cid.match(idPattern);
+ const storeId=match[1].replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');
+ if(Number(match[2])!==body.storeRevision)return stale();
+ try{
+  const c=one(await dbGet(env,'social_campaigns','tenant_id=eq.'+tenant+'&id=eq.'+cid+'&select=id,tenant_id,friendly_store_id,archived_at,source_snapshot&limit=2'));
+  const p=one(await dbGet(env,'social_posts','tenant_id=eq.'+tenant+'&id=eq.'+pid+'&campaign_id=eq.'+cid+'&select=id,tenant_id,campaign_id,status,revision,facebook_text,instagram_text,threads_text,image_url,image_storage_path&limit=2'));
+  if(!c||!p||c.id!==cid||c.tenant_id!==tenant||c.friendly_store_id!==storeId||c.archived_at!=null||
+   json(c.source_snapshot)?.store_revision!==body.storeRevision||p.id!==pid||p.tenant_id!==tenant||p.campaign_id!==cid||!positive(p.revision)||p.status!=='draft')return stale();
+  const loaded=await loadSocialSource({env,tenantId:tenant,storeId,dbRpc,canonicalForSlug});
+  const source=loaded&&allianceSource(loaded.row,loaded.canonicalUrl,resolvePhoto);
+  if(!source?.cover_url||source.review_revision!==body.storeRevision||p.image_url!==source.cover_url||p.image_storage_path||
+   [p.facebook_text,p.instagram_text,p.threads_text].some(v=>v!==source.body))return stale();
+  const conn=one(await dbGet(env,'social_meta_connections','tenant_id=eq.'+tenant+'&select=id,tenant_id,status,available_accounts,threads_status,selected_threads_id,selected_threads_username,encrypted_threads_token&limit=2'));
+  const candidates={facebook:[],instagram:[],threads:[]};
+  const add=(platform,id,label)=>{if(validTarget(id))candidates[platform].push({id,label:String(label||id).slice(0,160)});};
+  if(conn?.tenant_id===tenant){
+   const accounts=json(conn.available_accounts)||[];
+   if(conn.status==='connected'&&Array.isArray(accounts))for(const page of accounts){
+    if(!page?.encryptedPageToken)continue;
+    add('facebook',String(page.pageId??''),page.pageName);
+    if(Array.isArray(page.instagramAccounts))for(const ig of page.instagramAccounts)if(ig)add('instagram',String(ig.id??''),ig.username);
+   }
+   if(conn.threads_status==='connected'&&conn.encrypted_threads_token)add('threads',String(conn.selected_threads_id??''),conn.selected_threads_username);
+  }
+  for(const platform of platforms)candidates[platform]=candidates[platform].filter(a=>candidates[platform].filter(b=>a.id===b.id).length===1).slice(0,100);
+  const fresh=await authorizeFriendlyStoreOwner(args);if(!fresh.ok)return fresh;
+  if(auth.staffId!==fresh.staffId)return error(403,'管理身分已變更');
+  return {ok:true,status:200,campaignId:cid,postId:pid,storeRevision:body.storeRevision,postRevision:p.revision,accounts:candidates};
+ }catch{return error(503,'暫時無法讀取排程帳號');}
+}
