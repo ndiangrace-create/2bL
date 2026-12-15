@@ -58,7 +58,7 @@ jobs:
         run: node scripts/cloudflare-readonly-audit.mjs
 
       - name: 在原正式基準上核對 Email 更正（唯讀）
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.head_ref == 'fix/superadmin-member-email-correction'
         env:
           EXPECTED_CLOUDFLARE_VERSION_ID: f088c6d3-e08b-4365-aac9-80c75a5212dc
         run: |
