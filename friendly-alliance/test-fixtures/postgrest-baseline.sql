@@ -1,7 +1,8 @@
 -- Disposable PostgreSQL CI only. Never run against a deployed database.
 create role anon nologin;
 create role authenticated nologin;
-create role service_role nologin;
+-- Match the server-only Supabase role; never grant BYPASSRLS to browser roles.
+create role service_role nologin bypassrls;
 create role authenticator noinherit login password 'isolated-test-only';
 grant anon, authenticated, service_role to authenticator;
 grant usage on schema public to anon, authenticated, service_role;
