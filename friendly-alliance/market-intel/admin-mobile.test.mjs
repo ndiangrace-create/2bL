@@ -132,3 +132,58 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,4);assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);assert.equal(reviews[3][1].revision,2);assert.equal(reviews[3][1].action,'correct');assert.deepEqual(reviews[3][1].change,{application_url:'https://example.invalid/new-form',fee:'500'});
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
+
+test('own location owner UI: choose session, verify, stale response, pause and changed venue',async t=>{
+ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:320,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(10000);
+ const html=`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/market/admin.css"><main class="market-admin"></main><script type="module">
+ import {mountMarketAdmin} from '/market/admin.mjs';
+ let revision=0,location=null,venue='隔離場地',stale=false;
+ window.calls=[];window.changeVenue=()=>{venue='新場地';revision++;location={...location,revision,enabled:false};};window.makeStale=()=>{stale=true;};
+ const getSessions=async()=>[{id:'OWN-1',name:'隔離場次'}];
+ const call=async(route,p)=>{
+  calls.push([route,structuredClone(p)]);
+  if(route==='inbox')return {ok:true,rows:[],next:null};
+  if(route==='own-location-read')return {ok:true,session:{id:p.sessionId,name:'隔離場次',venue,region:'台中',status:'報名中',force_cancel:false},location,revision};
+  if(route==='own-location-review'){
+   if(stale){stale=false;return {ok:false,status:409,error:'版本衝突'};}
+   revision++;location=p.action==='verify'?{...p.change,revision,enabled:true}:{...location,revision,enabled:false};
+   return {ok:true,revision,enabled:location.enabled};
+  }
+  throw Error('unexpected route');
+ };
+ mountMarketAdmin(document.querySelector('main'),{call,getSessions});
+ </script>`;
+ await page.route('**/*',async route=>{
+  const u=new URL(route.request().url());
+  if(u.origin===origin&&u.pathname==='/market/index.html')return route.fulfill({body:html,contentType:'text/html'});
+  if(u.origin===origin&&['/market/admin.mjs','/market/event-contract.mjs','/market/admin.css'].includes(u.pathname)){
+   const file=u.pathname.split('/').at(-1);return route.fulfill({body:await readFile(new URL(file,import.meta.url)),contentType:file.endsWith('.css')?'text/css':'text/javascript'});
+  }
+  return route.abort();
+ });
+ const click=name=>page.getByRole('button',{name,exact:true}).click();
+ await page.goto(origin+'/market/index.html');
+ await click('載入自家場次清單');await page.getByLabel('自家場次清單').selectOption('OWN-1');
+ await click('讀取自家場次定位');await page.getByText('尚未設定定位',{exact:true}).waitFor();
+ await click('核對並啟用定位');await page.getByText('請核對原場地及完整地址座標').waitFor();
+ await page.getByLabel('自家場次縣市').selectOption('台中市');
+ await page.getByLabel('自家場次公開地址').fill('隔離地址');
+ await page.getByLabel('自家場次緯度').fill('24.1');await page.getByLabel('自家場次經度').fill('120.6');
+ await page.getByLabel('已核對原場地及地址座標，同意公開').check();
+ await page.getByLabel('自家場次公開地址').fill('隔離地址2');
+ assert.equal(await page.getByLabel('已核對原場地及地址座標，同意公開').isChecked(),false);
+ await page.getByLabel('已核對原場地及地址座標，同意公開').check();await click('核對並啟用定位');
+ await page.getByText('定位已啟用（實際顯示仍依日期篩選）').waitFor();
+ assert.deepEqual(await page.evaluate(()=>calls.find(x=>x[0]==='own-location-review')[1]),{sessionId:'OWN-1',revision:0,action:'verify',change:{verified:true,verified_venue:'隔離場地',verified_region:'台中',city:'台中市',address:'隔離地址2',latitude:24.1,longitude:120.6}});
+ await page.evaluate(()=>makeStale());await page.getByLabel('確認暫停自家活動地圖定位').check();await click('暫停自家活動定位');
+ await page.getByText('版本衝突；請重新讀取定位後再操作').waitFor();
+ assert.equal(await page.getByRole('button',{name:'暫停自家活動定位'}).count(),0);
+ await click('讀取自家場次定位');await page.getByLabel('確認暫停自家活動地圖定位').check();await click('暫停自家活動定位');
+ await page.getByText('定位已停用，須重新核對').waitFor();
+ await page.evaluate(()=>changeVenue());await click('讀取自家場次定位');
+ await page.getByText('原場地已變更，舊地址及座標不沿用。').waitFor();
+ assert.equal(await page.getByLabel('自家場次公開地址').inputValue(),'');
+ assert.equal(await page.getByLabel('自家場次緯度').inputValue(),'');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+});

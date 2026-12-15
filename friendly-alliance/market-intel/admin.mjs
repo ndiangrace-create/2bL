@@ -12,7 +12,7 @@ const status=()=>{const p=el('p');p.setAttribute('role','status');return p;};
 function safeLink(value,text){try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password)return el('span','網址無效');const a=el('a',text);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return el('span','網址無效');}}
 // Host injects owner-authenticated transport for market-intel POST routes.
 // This component never stores credentials or writes to the public map directly.
-export function mountMarketAdmin(root,{call}){
+export function mountMarketAdmin(root,{call,getSessions}){
  if(typeof call!=='function')throw Error('Authenticated host transport required');
  const request=async(route,payload)=>{try{return await call(route,payload);}catch{return {ok:false,error:'連線未完成，請重試'};}};
  const section=el('section'),source=el('fieldset'),month=input('month',taipeiDay(new Date()).slice(0,7)),url=input('url'),kind=select({original:'原始串文',ai_summary:'AI 摘要（仍須核對原文）'}),raw=el('textarea'),drafts=el('div'),message=status();
@@ -125,5 +125,84 @@ export function mountMarketAdmin(root,{call}){
   detail.append(controls,msg);
  }
  filter.addEventListener('change',()=>void load());
- root.replaceChildren(section,queue);render();return load();
+ root.replaceChildren(section,queue,mountOwnLocation({request,getSessions}));render();return load();
+}
+
+const ownCities='台北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 台中市 彰化縣 南投縣 嘉義市 嘉義縣 雲林縣 台南市 高雄市 屏東縣 宜蘭縣 花蓮縣 台東縣 澎湖縣 金門縣 連江縣'.split(' ');
+const validOwnId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(id);
+// Uses fresh owner-only location reads; the dashboard list is only a selector,
+// never a source of verified venue or revision. No registration mutation.
+function mountOwnLocation({request,getSessions}){
+ const section=el('section'),chooser=select({'':'請先載入場次清單'}),id=input('text'),msg=status(),detail=el('div');
+ id.maxLength=120;
+ let epoch=0,busy=false,listEpoch=0;
+ const loadList=btn('載入自家場次清單',async()=>{
+  const seq=++listEpoch;loadList.disabled=true;
+  try{
+   const rows=typeof getSessions==='function'?await getSessions():[];
+   if(seq!==listEpoch)return;
+   chooser.replaceChildren();const placeholder=el('option','請選擇場次');placeholder.value='';chooser.append(placeholder);
+   for(const row of Array.isArray(rows)?rows:[]){
+    if(!validOwnId(row?.id)||typeof row.name!=='string')continue;
+    const option=el('option',row.name+'｜'+row.id);option.value=row.id;chooser.append(option);
+   }
+   if(chooser.options.length===1)msg.textContent='清單無資料，可直接輸入場次編號';
+  }catch{if(seq===listEpoch)msg.textContent='場次清單讀取失敗，可直接輸入場次編號';}
+  finally{if(seq===listEpoch)loadList.disabled=false;}
+ });
+ function reset(){epoch++;detail.replaceChildren();msg.textContent='請讀取場次最新定位';}
+ chooser.addEventListener('change',()=>{id.value=chooser.value;reset();});
+ id.addEventListener('input',()=>{chooser.value='';reset();});
+ const read=btn('讀取自家場次定位',()=>void load());
+ async function load(){
+  if(busy)return;
+  const sessionId=id.value.trim(),seq=++epoch;detail.replaceChildren();
+  if(!validOwnId(sessionId)){msg.textContent='請選擇場次或輸入正確場次編號';return;}
+  msg.textContent='讀取最新場次及定位';
+  const r=await request('own-location-read',{sessionId});
+  if(seq!==epoch)return;
+  if(!r?.ok||r.session?.id!==sessionId||!Number.isInteger(r.revision)||r.revision<0||r.revision>=2147483647||
+    (r.location===null?r.revision!==0:!r.location||r.location.revision!==r.revision||typeof r.location.enabled!=='boolean')){
+   msg.textContent=r?.error||'無法確認定位資料';return;
+  }
+  const s=r.session,l=r.location;
+  const currentVenue=typeof s.venue==='string'&&s.venue.trim()&&typeof s.region==='string';
+  const eligible=!!currentVenue&&['報名中','開放中'].includes(s.status)&&(s.force_cancel===false||s.force_cancel==null);
+  const match=!!l&&l.verified_venue===s.venue&&l.verified_region===s.region;
+  const active=!!l&&l.enabled&&match&&eligible;
+  const city=select(Object.fromEntries([['','請選擇縣市'],...ownCities.map(c=>[c,c])]));
+  const address=input('text',match?l.address:'');
+  const lat=input('number',match?l.latitude:''),lon=input('number',match?l.longitude:'');
+  if(match)city.value=l.city;
+  address.maxLength=240;lat.min=20;lat.max=27;lon.min=117;lon.max=125;lat.step=lon.step='any';
+  const verify=input('checkbox'),pause=input('checkbox'),controls=el('fieldset');
+  for(const n of [city,address,lat,lon])n.addEventListener('input',()=>{verify.checked=false;});
+  detail.append(el('h3',s.name||sessionId),el('p','原場次：'+[s.venue||'未填場地',s.region||'未填區域',s.status||'未知狀態'].join('｜')),
+   el('p',active?'定位已啟用（實際顯示仍依日期篩選）':l?'定位已停用，須重新核對':'尚未設定定位'));
+  if(l&&!match)detail.append(el('p','原場地已變更，舊地址及座標不沿用。'));
+  async function save(action,change){
+   if(busy||seq!==epoch)return;busy=true;controls.disabled=true;id.disabled=chooser.disabled=read.disabled=true;
+   const result=await request('own-location-review',{sessionId,revision:r.revision,action,change});
+   busy=false;id.disabled=chooser.disabled=read.disabled=false;
+   // Do not reuse a possibly stale revision after any write, including lost responses.
+   detail.replaceChildren();epoch++;
+   if(result?.ok&&result.revision===r.revision+1&&result.enabled===(action==='verify')){
+    await load();msg.textContent=(action==='verify'?'定位核對已儲存。':'定位已暫停。')+' '+msg.textContent;
+   }else msg.textContent=(result?.error||'無法確認儲存結果')+'；請重新讀取定位後再操作';
+  }
+  if(eligible){
+   controls.append(label('自家場次縣市',city),label('自家場次公開地址',address),label('自家場次緯度',lat),label('自家場次經度',lon),label('已核對原場地及地址座標，同意公開',verify),btn('核對並啟用定位',()=>{
+    if(!verify.checked||!city.value||!address.value.trim()||!lat.value||!lon.value||!lat.checkValidity()||!lon.checkValidity()){
+     msg.textContent='請核對原場地及完整地址座標';return;
+    }
+    void save('verify',{verified:true,verified_venue:s.venue,verified_region:s.region,city:city.value,address:address.value.trim(),latitude:Number(lat.value),longitude:Number(lon.value)});
+   }));
+  }else controls.append(el('p','場次未公開、已取消或缺少場地，不能啟用定位。請回原場次管理修正。'));
+  if(active)controls.append(label('確認暫停自家活動地圖定位',pause),btn('暫停自家活動定位',()=>{
+   if(!pause.checked){msg.textContent='請先確認暫停定位';return;}void save('pause',{});
+  }));
+  detail.append(controls);msg.textContent='已讀取場次最新定位';
+ }
+ section.append(el('h2','3. 兔彼樂自家活動定位'),el('p','只管理地圖定位，不修改原報名、費用或活動資料。請由場次清單選擇，並核對實際地址座標。'),loadList,label('自家場次清單',chooser),label('自家場次編號',id),read,msg,detail);
+ return section;
 }

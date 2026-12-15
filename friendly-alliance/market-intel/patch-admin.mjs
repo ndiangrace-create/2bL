@@ -23,8 +23,8 @@ function installMarketIntelTile(){
   if(!getFriendlyOwnerSession()||marketOwnerOpening||marketOwnerDialog?.isOpen())return;
   marketOwnerOpening=true;
   try{
-   const mod=await import('/alliance/market-intel/admin-host.mjs?v=20261213-market');
-   if(getFriendlyOwnerSession())marketOwnerDialog=await mod.openMarketAdminDialog({getSession:getFriendlyOwnerSession});
+   const mod=await import('/alliance/market-intel/admin-host.mjs?v=20261216-market-location');
+   if(getFriendlyOwnerSession())marketOwnerDialog=await mod.openMarketAdminDialog({getSession:getFriendlyOwnerSession,getSessions:async()=>{if(!getFriendlyOwnerSession())return [];const rows=await api({action:'getSessionDashboard'});if(!getFriendlyOwnerSession())return [];return Array.isArray(rows)?rows.map(s=>({id:String(sessionId(s)),name:String(sessionName(s))})):[];}});
   }catch{toast('暫時無法開啟市集情報管理');}
   finally{marketOwnerOpening=false;}
  });
@@ -34,7 +34,7 @@ function installMarketIntelTile(){
  let next=once(source,hook,extension+hook+'\n  installMarketIntelTile();');
  const login='function showAdminLogin(msg){';
  next=once(next,login,login+'\n  if(marketOwnerDialog)marketOwnerDialog.close();');
- return once(next,"const ADMIN_BUILD = '20261213-friendly-alliance-owner-candidate-2';","const ADMIN_BUILD = '20261213-market-intel-owner-candidate-1';");
+ return once(next,"const ADMIN_BUILD = '20261213-friendly-alliance-owner-candidate-2';","const ADMIN_BUILD = '20261216-market-intel-owner-candidate-2';");
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const [,,input,output]=process.argv;

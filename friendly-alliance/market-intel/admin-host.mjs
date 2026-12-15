@@ -1,8 +1,8 @@
 import {mountMarketAdmin} from './admin.mjs';
 const origin='https://2b-love.com',tenant='tuibile';
 const endpoint='https://2bl-v7.ndiangrace.workers.dev/market-intel/';
-const routes=new Set(['preview','stage','inbox','review']);
-export async function openMarketAdminDialog({getSession}){
+const routes=new Set(['preview','stage','inbox','review','own-location-read','own-location-review']);
+export async function openMarketAdminDialog({getSession,getSessions}){
  const original=getSession();
  if(location.origin!==origin||original?.tenantId!==tenant||!original.email||!original.token)return;
  const dialog=document.createElement('dialog');
@@ -39,6 +39,6 @@ export async function openMarketAdminDialog({getSession}){
   return data;
  };
  root.append(css,close,info,view);dialog.append(host);document.body.append(dialog);dialog.showModal();
- void mountMarketAdmin(view,{call}).catch(()=>{if(!cancellation.signal.aborted)info.textContent='暫時無法載入市集情報管理'});
+ void mountMarketAdmin(view,{call,getSessions:async()=>{if(!current()||cancellation.signal.aborted)return [];const rows=typeof getSessions==='function'?await getSessions():[];if(!current()||cancellation.signal.aborted){retire();return [];}return rows;}}).catch(()=>{if(!cancellation.signal.aborted)info.textContent='暫時無法載入市集情報管理'});
  return {close:retire,isOpen:()=>dialog.open};
 }
