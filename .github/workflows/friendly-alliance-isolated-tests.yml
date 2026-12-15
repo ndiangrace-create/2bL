@@ -50,6 +50,6 @@ jobs:
           SHARED_REVIEWED_MAIN: ${{ github.workspace }}/reviewed-main
       - name: Build and verify unified offline release candidate
         run: node --test build-shared-release.test.mjs
-      - run: node --test front-navigation-mobile.test.mjs venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
+      - run: node --test social-reconcile-mobile.test.mjs front-navigation-mobile.test.mjs venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
         env:
           MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-main/admin.html
