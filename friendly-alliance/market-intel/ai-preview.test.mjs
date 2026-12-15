@@ -21,3 +21,12 @@ test('revocation, staff change, or auth outage between chunks stops AI without p
   assert.equal(aiCalls,1);assert.equal(authCalls,2);assert.equal(r.rows,undefined);
  }
 });
+
+test('mismatched AI comment remains visible to editor without changing normalized source',async()=>{
+ const wrong='https://www.facebook.com/groups/example/posts/999/';
+ const r=await run({workersAIJson:async()=>({data:{events:[{...event,comment_url:wrong}]}})});
+ assert.equal(r.rows[0].candidateCommentUrl,wrong);
+ assert.equal(r.rows[0].record.source_url,body.thread_url);
+ assert.ok(r.rows[0].issues.includes('comment_thread_mismatch'));
+ assert.equal(Object.hasOwn(r.rows[0].record,'candidateCommentUrl'),false);
+});

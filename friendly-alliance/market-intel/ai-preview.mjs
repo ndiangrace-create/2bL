@@ -44,7 +44,11 @@ export async function extractMarketPreview({env,body,loadFreshAdminAuthorization
       // A full array may have been truncated. Never silently claim completeness.
       if(data.events.length===maxEvents)return {ok:false,status:422,error:'單段活動過多，請依留言分成較短段落再整理',chunk:i+1};
       const results=data.events.length?previewBatch({source_kind:body.source_kind,thread_month:body.thread_month,thread_url:body.thread_url,source_text:source,events:data.events},keys):[];
-      for(const result of results){keys.push(result.key);rows.push({...result,chunk:i+1});}
+      for(const [index,result] of results.entries()){
+        // Preserve the original candidate in private preview; normalized record
+        // falls back to the monthly thread. Do not silently erase a mismatch.
+        keys.push(result.key);rows.push({...result,chunk:i+1,candidateCommentUrl:data.events[index].comment_url});
+      }
       chunks.push({chunk:i+1,count:results.length});
     }
   }catch{return unavailable;}

@@ -30,6 +30,11 @@ export function mountMarketAdmin(root,{call}){
  function lock(value){busy=value;for(const n of [...source.querySelectorAll('input,select,textarea,button'),...drafts.querySelectorAll('input,textarea,button')])n.disabled=value;preview.disabled=manual.disabled=value;save.disabled=value||!rows.length;}
  function render(){
   drafts.replaceChildren();
+  const hints=[];
+  function validate(){
+   try{const results=previewBatch({...base,events:rows});hints.forEach((hint,i)=>{hint.textContent=results[i].issues.map(x=>issues[x]||x).join('；')||'欄位初檢通過，仍須人工審核';});}
+   catch{hints.forEach(hint=>{hint.textContent='請確認串文月份、網址與原文';});}
+  }
   rows.forEach((r,i)=>{
    const f=el('fieldset'),hint=el('p');f.append(el('legend','活動 '+(i+1)));
    for(const [k,t] of Object.entries(labels)){
@@ -38,9 +43,9 @@ export function mountMarketAdmin(root,{call}){
     n.addEventListener('input',()=>{r[k]=k==='categories'?n.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean):n.value;validate();});
     f.append(label(t,n));
    }
-   function validate(){try{const result=previewBatch({...base,events:[r]})[0];hint.textContent=result.issues.map(x=>issues[x]||x).join('；')||'欄位初檢通過，仍須人工審核';}catch{hint.textContent='請確認串文月份、網址與原文';}}
-   validate();f.append(hint,btn('移除這筆',()=>{if(!busy){rows.splice(i,1);render();}}));drafts.append(f);
+   hints.push(hint);f.append(hint,btn('移除這筆',()=>{if(!busy){rows.splice(i,1);render();}}));drafts.append(f);
   });
+  if(rows.length)validate();
   save.disabled=busy||!rows.length;
  }
  for(const n of [month,url,kind,...rawInputs])n.addEventListener('input',()=>{generation++;rows=[];base=null;render();message.textContent='來源已變更，請重新整理；尚未儲存';});
@@ -52,7 +57,7 @@ export function mountMarketAdmin(root,{call}){
   const r=await request('preview',{thread_month:b.thread_month,thread_url:b.thread_url,source_kind:b.source_kind,chunks:b.chunks});
   lock(false);if(seq!==generation)return;
   if(!r?.ok||!Array.isArray(r.rows)){message.textContent=r?.error||'整理失敗，可人工新增';return;}
-  base=b;rows=r.rows.map(x=>({...x.record,comment_url:x.record.source_url}));render();
+  base=b;rows=r.rows.map(x=>({...x.record,comment_url:typeof x.candidateCommentUrl==='string'?x.candidateCommentUrl:x.record.source_url}));render();
   message.textContent='已整理 '+rows.length+' 筆；AI 不保證完整，請核對原文及欄位後再送待審。';
  }
  async function stage(){

@@ -14,7 +14,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  window.calls=[];
  async function call(route,p){
  window.calls.push([route,structuredClone(p)]);
- if(route==='preview')return {ok:true,rows:[{record:{...record,address:''}}]};
+ if(route==='preview')return {ok:true,rows:[{record:{...record,address:''},candidateCommentUrl:'https://www.facebook.com/groups/example/posts/999/'}]};
  if(route==='stage'){
   if(lost){lost=false;return {ok:false,error:'隔離斷線'};}
   rows=[{id:'00000000-0000-0000-0000-000000000001',record:{...record,address:p.events[0].address},review_status:'pending',revision:0,issues:[]}];
@@ -50,12 +50,25 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='preview').length),0);
  await extra.fill('第二段公開公告');
  await click('AI 整理');
- await page.getByText('名稱／主辦／地址／縣市缺漏',{exact:true}).waitFor();
+ await page.getByText('名稱／主辦／地址／縣市缺漏；留言來源不同串文',{exact:true}).waitFor();
  assert.equal(await page.locator('img').count(),0);
  await click('送入待審（不上架）');
  await page.getByText('請先修正所有缺漏，尚未送件').waitFor();
  assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='stage').length),0);
  await page.getByLabel('地址',{exact:true}).fill(record.address);
+ await page.getByText('留言來源不同串文',{exact:true}).waitFor();
+ await click('送入待審（不上架）');
+ await page.getByText('請先修正所有缺漏，尚未送件').waitFor();
+ assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='stage').length),0);
+ await page.getByLabel('原串文網址（選填）').fill(thread);
+ await page.getByText('欄位初檢通過，仍須人工審核',{exact:true}).waitFor();
+ await click('人工新增一筆');
+ const second=page.getByRole('group',{name:'活動 2'});
+ for(const [label,value] of [['活動名稱',record.name],['主辦單位',record.organizer],['縣市',record.city],['地址',record.address],['開始日期',record.start_date],['結束日期',record.end_date],['原報名網址',record.application_url],['原文證據',record.evidence]])await second.getByLabel(label,{exact:true}).fill(value);
+ await second.getByText('可能重複',{exact:true}).waitFor();
+ await second.getByLabel('開始日期',{exact:true}).fill('2027-01-17');
+ await second.getByText('欄位初檢通過，仍須人工審核',{exact:true}).waitFor();
+ await second.getByRole('button',{name:'移除這筆'}).click();
  await click('送入待審（不上架）');
  await page.getByText('隔離斷線').waitFor();
  assert.equal(await page.getByLabel('地址',{exact:true}).inputValue(),record.address);
