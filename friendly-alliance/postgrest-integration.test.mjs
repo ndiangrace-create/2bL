@@ -109,9 +109,20 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await storeReview(1,'verify_consignment_url',{url:'https://example.invalid/not-current'})).status,409);
  assert.equal((await storeReview(1,'verify_consignment_url',{url:application.application.consignment_url})).json.revision,2);
  card=await req(shopMap);assert.ok(card.json.stores[0].offers.some(o=>o.application_url===application.application.consignment_url));
+ const beforePreview=sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text");
+ const preview=await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:2});
+ assert.equal(preview.status,200,JSON.stringify(preview.json));
+ assert.equal(preview.json.requiresReview,true);assert.equal(preview.json.draft.coverReady,false);
+ assert.match(preview.json.draft.body,/商品寄賣/);
+ assert.equal(new URL(preview.json.draft.canonicalUrl).origin,'https://2b-love.com');
+ assert.doesNotMatch(JSON.stringify(preview.json),/private-store@example|PRIVATE OWNER|PRIVATE TERMS|private-venue-photo|store-form/);
+ assert.equal((await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:1})).status,409);
+ assert.equal((await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:2},'invalid.token.signature')).status,403);
+ assert.equal(sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text"),beforePreview);
  assert.equal((await storeReview(1,'status',{status:'paused'})).status,409);
  assert.equal((await storeReview(2,'public_consent',{consent:false,note:'Synthetic withdrawal'})).json.storeStatus,'paused');
  assert.equal((await req(shopMap)).status,404);
+ assert.equal((await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:3})).status,409);
  const batch={source:'import',rows:[
   {request_id:randomUUID(),shop:{name:'Import Test Shop',city:'臺中市',address:'Import Test Address',phone:'0900000000'}},
   {request_id:randomUUID(),shop:{name:'Invalid Test Shop',city:'Invalid',address:'Invalid Test Address'}},
