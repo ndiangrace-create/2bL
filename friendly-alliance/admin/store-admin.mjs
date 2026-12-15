@@ -6,6 +6,91 @@ const nextStates={pending:['discussing','active','paused'],discussing:['active',
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
 const button=(name,fn)=>{const el=field('button',name);el.type='button';el.addEventListener('click',fn);return el;};
 
+
+// Only the exact server preview can be confirmed; no default accounts or
+// automatic scheduling. Dates are explicitly Taiwan time on all devices.
+async function mountScheduleReview(panel,{request,alive,campaignId,storeRevision,lockParent}){
+ const status=field('p','讀取可用發布帳號…');status.setAttribute('role','status');
+ panel.replaceChildren(field('h4','審核與排程'),status);
+ const options=await request('readFriendlySocialScheduleOptions',{campaignId,storeRevision});
+ if(!alive())return;
+ if(!options?.ok||options.campaignId!==campaignId||options.storeRevision!==storeRevision||
+    !Number.isSafeInteger(options.postRevision)||options.postRevision<1||!options.accounts){
+  status.textContent=options?.error||'無法確認目前草稿，請重新預覽。';return;
+ }
+ const names={facebook:'Facebook',instagram:'Instagram',threads:'Threads'};
+ const keys={facebook:'facebookPageId',instagram:'instagramId',threads:'threadsId'};
+ const label=(txt,input)=>{const el=field('label',txt);el.append(input);return el;};
+ const selects={};
+ const form=field('div'),review=field('div');
+ for(const p of Object.keys(names)){
+  const select=field('select');select.append(new Option('不發布此平台',''));
+  const rows=options.accounts[p];
+  if(Array.isArray(rows))for(const a of rows){
+   if(typeof a?.id==='string'&&/^[0-9]{1,40}$/.test(a.id)&&typeof a.label==='string')
+    select.append(new Option(a.label+'（'+a.id+'）',a.id));
+  }
+  select.disabled=select.options.length===1;selects[p]=select;form.append(label(names[p]+' 發布帳號',select));
+ }
+ if(Object.values(selects).every(s=>s.disabled)){status.textContent='目前沒有可用的已連結帳號，請先至社群管理確認。';return;}
+ const when=field('input');when.type='datetime-local';when.step='60';
+ const tags=field('input');tags.type='text';tags.maxLength=2500;tags.placeholder='#友善店家 #市集';
+ form.append(label('發布日期時間（台灣時間）',when),label('Hashtag（空格分隔）',tags));
+ const read=()=>{
+  const platforms=Object.keys(names).filter(p=>selects[p].value),destinations=Object.fromEntries(platforms.map(p=>[keys[p],selects[p].value]));
+  const time=/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when.value)?new Date(when.value+':00+08:00'):null;
+  const hashtags=tags.value.trim().split(/\s+/).filter(Boolean);
+  if(!platforms.length||!time||!Number.isFinite(+time)||+time<=Date.now()||!hashtags.length||hashtags.length>30||
+   new Set(hashtags).size!==hashtags.length||hashtags.some(x=>!/^#[\p{L}\p{N}_]{1,80}$/u.test(x)))return null;
+  return {campaignId,storeRevision,postRevision:options.postRevision,platforms,destinations,scheduledAt:time.toISOString(),hashtags};
+ };
+ let generation=0,confirming=false;
+ const invalidate=()=>{if(confirming)return;++generation;review.replaceChildren();status.textContent='設定已變更，請重新預覽。';preview.disabled=false;};
+ form.addEventListener('input',invalidate);form.addEventListener('change',invalidate);
+ const preview=button('預覽正式排程',async()=>{
+  const input=read();if(!input){status.textContent='請確認至少一個發布帳號、未來的台灣時間及 Hashtag。';return;}
+  const seq=++generation;review.replaceChildren();preview.disabled=true;status.textContent='核對當前店家素材與排程…';
+  const r=await request('previewFriendlySocialSchedule',input);
+  if(!alive()||seq!==generation)return;
+  preview.disabled=false;
+  const v=r?.review;
+  if(!r?.ok||r.campaignId!==campaignId||r.postRevision!==input.postRevision||r.storeRevision!==storeRevision||
+    !/^[a-f0-9]{64}$/.test(r.previewFingerprint||'')||typeof v?.body!=='string'||
+    !/^https:\/\/2bl-v7\.ndiangrace\.workers\.dev\/friendly-alliance\/photo\/[a-f0-9-]{36}$/.test(v.coverUrl||'')||
+    v.scheduledAt!==input.scheduledAt||JSON.stringify(v.platforms)!==JSON.stringify(input.platforms)||
+    JSON.stringify(v.hashtags)!==JSON.stringify(input.hashtags)||
+    input.platforms.some(p=>v.destinations?.[keys[p]]!==input.destinations[keys[p]])){
+   status.textContent=r?.error||'排程預覽不符，請重新讀取草稿。';return;
+  }
+  status.textContent='尚未建立排程，請逐項核對。';
+  const text=field('textarea');text.readOnly=true;text.rows=6;text.value=v.body;text.style.cssText='width:100%;max-width:100%;font:inherit';text.setAttribute('aria-label','正式排程文案');
+  const img=field('img');img.alt='正式排程授權封面';img.referrerPolicy='no-referrer';img.style.cssText='max-width:100%;max-height:240px;object-fit:contain';
+  const imageStatus=field('p','載入授權封面…'),check=field('input');check.type='checkbox';check.style.cssText='width:20px;min-height:20px';
+  let imageReady=false;
+  const refresh=()=>{confirm.disabled=confirming||!imageReady||!check.checked;};
+  const confirm=button('確認審核並建立排程',async()=>{
+   if(confirm.disabled||!alive()||seq!==generation||JSON.stringify(read())!==JSON.stringify(input))return;
+   confirming=true;refresh();lockParent(true);preview.disabled=true;
+   for(const el of [...Object.values(selects),when,tags,check])el.disabled=true;
+   status.textContent='正在建立排程…';
+   const result=await request('scheduleFriendlySocialDraft',{...input,previewFingerprint:r.previewFingerprint});
+   if(!alive())return;
+   lockParent(false);
+   review.replaceChildren();
+   if(result?.ok&&result.campaignId===campaignId&&result.postStatus==='scheduled'&&result.revision===input.postRevision+1){
+    status.textContent='已建立排程，尚未發布。請至原社群管理核對。';
+   }else status.textContent=(result?.error||'無法確認排程結果')+'。請重新預覽草稿或至原社群管理核對，不要直接重送。';
+  });
+  confirm.disabled=true;check.addEventListener('change',refresh);
+  img.addEventListener('load',()=>{imageReady=true;imageStatus.textContent='請確認這張授權封面。';refresh();},{once:true});
+  img.addEventListener('error',()=>{imageReady=false;imageStatus.textContent='封面無法載入，不可建立排程。';refresh();},{once:true});
+  const local=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'medium',timeStyle:'short'}).format(new Date(v.scheduledAt));
+  review.replaceChildren(field('h4','最後核對'),field('p','台灣時間：'+local),...input.platforms.map(p=>field('p',names[p]+'｜'+String(v.labels?.[p]||input.destinations[keys[p]])+'（'+input.destinations[keys[p]]+'）')),text,field('p',v.hashtags.join(' ')),img,imageStatus,label('我已核對文案、圖片、帳號及時間',check),confirm);
+  img.src=v.coverUrl;
+ });
+ panel.append(form,preview,review);status.textContent='請選擇發布帳號、時間與 Hashtag；預覽不會儲存排程。';
+}
+
 // Host must inject the authenticated owner transport. No embedded secrets or
 // alternate login. Without the host this isolated page cannot write anything.
 export function mountStoreAdmin(root,{call}){
@@ -121,6 +206,13 @@ export function mountStoreAdmin(root,{call}){
             }
             draftView.querySelector('h4').textContent=saved.postStatus==='draft'?'已儲存待審草稿':'已存在社群貼文';
             saveStatus.textContent=(saved.outcome==='created'?'已建立草稿，尚未排程或發布。':'已有此版本貼文，未重複建立或修改。')+' 請至原社群管理查看：'+saved.campaignId;
+            if(saved.postStatus==='draft'&&draft.coverReady&&/^FAS_[a-f0-9]{32}_[1-9][0-9]{0,9}$/.test(saved.campaignId)){
+              const panel=field('div'),open=button('開啟審核排程',async()=>{
+                open.disabled=true;
+                await mountScheduleReview(panel,{request,alive:()=>seq===reviewView&&panel.isConnected,campaignId:saved.campaignId,storeRevision:s.revision,lockParent:v=>{previewButton.disabled=v;}});
+              });
+              draftView.append(open,panel);
+            }
           });
           draftView.append(field('p','確認後僅儲存素材，未經後續審核不會發布。'),saveDraft,saveStatus);
         }
