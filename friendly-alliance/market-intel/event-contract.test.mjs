@@ -12,3 +12,32 @@ test('Taipei day, Monday week, rollover, leap year, invalid custom',()=>{assert.
 const approved={...row.record,id:'event-1',status:'active',public_consent:true,location_verified:true,source_verified:true,application_verified_url:e.application_url,latitude:24.1,longitude:120.6,recruitment_status:'open'};
 test('public allowlist and approval, cancel, URL mutation, date overlap',()=>{assert.equal(publicEvent(row.record,now),null);const p=publicEvent(approved,now,eventRange('week',now),true);assert.equal(p.recruitment_status,'open');assert.equal(Object.hasOwn(p,'evidence'),false);assert.equal(Object.hasOwn(p,'tenant_id'),false);for(const change of [{application_url:'https://example.net/new'},{public_consent:false},{location_verified:false},{source_verified:false},{status:'cancelled'}])assert.equal(publicEvent({...approved,...change},now),null);assert.equal(publicEvent(approved,now,eventRange('today',now)),null);});
 test('unknown recruitment excluded, closed and expired hidden correctly',()=>{assert.equal(publicEvent({...approved,deadline:null},now,null,true),null);assert.equal(publicEvent(approved,new Date('2027-01-08T00:00:00Z')).recruitment_status,'closed');assert.equal(publicEvent(approved,new Date('2027-01-10T16:00:00Z')),null);});
+
+import {ownSessionDates,projectOwnSession} from './own-session-map.mjs';
+const own={id:'SES-test-1',tenant_id:'tuibile',status:'報名中',force_cancel:false,name:'自家市集',organizer:'兔彼樂',venue:'測試場域',region:'台中',dates_json:JSON.stringify([{date:'2027-01-09'},{value:'2027-01-16'},{key:'2027-01-09'}]),assigned_staff:'private',payment_profile_id:'private'};
+const ownLocation={tenant_id:'tuibile',session_id:own.id,verified:true,enabled:true,verified_venue:own.venue,verified_region:own.region,city:'臺中市',address:'測試地址',latitude:24.1,longitude:120.6,reviewer:'private'};
+const ownProjection=(session=own,location=ownLocation,extra={})=>projectOwnSession({session,location,now,registrationOpen:true,...extra});
+test('own session uses current public record, verified venue and original 2BL detail link',()=>{
+ const p=ownProjection();assert.equal(p.resource_type,'own_market_session');assert.equal(p.origin,'2bl');assert.equal(p.city,'台中市');assert.deepEqual(p.dates,['2027-01-09','2027-01-16']);assert.equal(p.application_url,'https://2b-love.com/?page=session&ses=SES-test-1');
+ for(const k of ['assigned_staff','payment_profile_id','reviewer','tenant_id','verified_venue','source_url'])assert.equal(Object.hasOwn(p,k),false);
+});
+test('own session location invalidates on venue/region change, cancellation or revocation',()=>{
+ for(const change of [{tenant_id:'other'},{id:'other'},{venue:'changed'},{region:'changed'},{status:'關閉'},{force_cancel:true},{force_cancel:'true'},{name:''}])assert.equal(ownProjection({...own,...change}),null);
+ for(const change of [{tenant_id:'other'},{session_id:'other'},{verified:false},{enabled:false},{city:'未知'},{address:''},{latitude:0},{longitude:180}])assert.equal(ownProjection(own,{...ownLocation,...change}),null);
+ assert.equal(ownProjection(own,null),null);
+});
+test('own session uses discrete dates, Taipei cutoff and trusted registration availability',()=>{
+ assert.equal(ownProjection(own,ownLocation,{range:['2027-01-10','2027-01-15']}),null);
+ assert.deepEqual(ownProjection(own,ownLocation,{range:['2027-01-10','2027-01-16']}).dates,['2027-01-16']);
+ assert.deepEqual(ownProjection(own,ownLocation,{now:new Date('2027-01-09T16:00:00Z')}).dates,['2027-01-16']);
+ assert.equal(ownProjection(own,ownLocation,{registrationOpen:false,recruiting:true}),null);
+ assert.equal(ownProjection(own,ownLocation,{registrationOpen:undefined,recruiting:true}),null);
+ assert.equal(ownProjection(own,ownLocation,{registrationOpen:false}).recruitment_status,'closed');
+ assert.equal(ownProjection(own,ownLocation,{registrationOpen:undefined}).recruitment_status,'unknown');
+ assert.equal(ownProjection(own,ownLocation,{now:new Date('2027-01-16T16:00:00Z')}),null);
+});
+test('own session date parser refuses invalid or ambiguous values',()=>{
+ assert.deepEqual(ownSessionDates(['2027-01-16','2027-01-09','2027-01-09']),['2027-01-09','2027-01-16']);
+ for(const invalid of ['bad','{}',[],['2027-02-30'],['2027-01-09T00:00:00Z'],['2027-01-09',{}],Array(367).fill('2027-01-09')])assert.deepEqual(ownSessionDates(invalid),[]);
+ assert.equal(ownProjection({...own,dates_json:'["2027-02-30"]'}),null);
+});
