@@ -5363,14 +5363,17 @@ async function toggleFastPass(email, enable, btn){
     await loadMembers();
   }catch(err){ toast('設定失敗：'+err.message,6000); btn.disabled=false; btn.textContent=old; }
 }
+function canCorrectMemberEmail(){ return isPlatformSuperAdmin() && activeTenant()==='tuibile' && AdminState.authorization?.capabilities?.memberEmailCorrection===true; }
 function memberEditCard(m){
   const email=String(m.email||'').trim();
   const v=(x)=>attr(String(x==null?'':x));
   return '<div class="report-card" style="margin-bottom:12px;background:#f7fbf7">'
     +'<div class="report-title">協助修正會員基本資料</div>'
-    +'<div class="sub" style="margin:4px 0 10px">適合協助不熟悉手機操作的會員。Email 是目前登入與歷史資料的重要識別，不在這裡直接修改；其他資料儲存後會由正式資料庫重新讀取。</div>'
+    +'<div class="sub" style="margin:4px 0 10px">適合協助不熟悉手機操作的會員。總管理員可在此更正會員登入 Email；原有報名與付款紀錄會保留。</div>'
     +'<div class="form-grid">'
-      +'<div class="form-field"><label>Email（唯讀）</label><input value="'+v(email)+'" disabled></div>'
+      +(canCorrectMemberEmail()
+        ? '<div class="form-field"><label for="me_email">Email</label><input id="me_email" type="email" maxlength="254" value="'+v(email)+'"><button type="button" class="btn small secondary" onclick="saveAdminMemberEmail(this)" data-email="'+v(email)+'">儲存 Email</button></div>'
+        : '<div class="form-field"><label>Email（唯讀）</label><input value="'+v(email)+'" disabled></div>')
       +'<div class="form-field"><label>姓名</label><input id="me_name" value="'+v(m.name||m.displayName||'')+'"></div>'
       +'<div class="form-field"><label>手機</label><input id="me_phone" inputmode="tel" value="'+v(m.phone||m.mobile||'')+'" placeholder="09xxxxxxxx"></div>'
       +'<div class="form-field"><label>品牌名稱</label><input id="me_brand" value="'+v(m.brandName||m.brand_name||m.brand||'')+'"></div>'
@@ -5384,7 +5387,28 @@ function memberEditCard(m){
     +'<div class="card-actions"><button class="btn" onclick="saveAdminMemberProfile(\''+attr(email)+'\')">儲存會員資料</button><button class="btn secondary" onclick="openMemberEditHistory(\''+attr(email)+'\')">查看修改紀錄</button></div>'
   +'</div>';
 }
+async function saveAdminMemberEmail(btn){
+  if(!canCorrectMemberEmail()) return;
+  const input=$('me_email'), email=String(btn.dataset.email||'').trim().toLowerCase();
+  const next=String(input?.value||'').trim().toLowerCase();
+  if(!next || !input.checkValidity()){toast('請輸入有效的 Email');return;}
+  if(next===email){toast('Email 沒有變更');return;}
+  if(!await uiConfirm('確定更正會員登入 Email？\n\n'+email+' → '+next+'\n\n會員下次請用新 Email 登入。原有報名與付款資料保留。'))return;
+  btn.disabled=true;
+  try{
+    const r=await apiPost({action:'adminCorrectMemberEmail',targetEmail:email,newEmail:next});
+    if(!r?.success){toast(r?.error||'無法確認更正結果，請重新載入會員資料',7000);return;}
+    toast('Email 已更正');
+    await loadMembers();
+    openMemberDetail(r.email);
+  }catch(e){toast(e.message||'無法確認更正結果，請重新載入會員資料',7000);}
+  finally{btn.disabled=false;}
+}
 async function saveAdminMemberProfile(email){
+  const pendingEmail=$('me_email');
+  if(pendingEmail && pendingEmail.value.trim().toLowerCase()!==String(email||'').toLowerCase()){
+    toast('Email 已變更，請先按「儲存 Email」');return;
+  }
   const m=(AdminState.members||[]).find(x=>String(x.email||'').toLowerCase()===String(email||'').toLowerCase());
   if(!m){toast('找不到這位會員');return;}
   const profile={name:String(($('me_name')||{}).value||'').trim(),phone:String(($('me_phone')||{}).value||'').trim(),brandName:String(($('me_brand')||{}).value||'').trim(),sellCategory:String(($('me_category')||{}).value||'').trim(),fb:String(($('me_fb')||{}).value||'').trim(),ig:String(($('me_ig')||{}).value||'').trim(),collabUrl:String(($('me_web')||{}).value||'').trim(),brandIntro:String(($('me_intro')||{}).value||'').trim()};
@@ -5398,7 +5422,7 @@ async function saveAdminMemberProfile(email){
 }
 function memberAuditDiff(row){
   const before=row.before||row.beforeJson||row.before_json||{},after=row.after||row.afterJson||row.after_json||{};
-  const labels={name:'姓名',phone:'手機',brand_name:'品牌',sell_category:'販售類別',fb_url:'Facebook',ig_url:'Instagram',collab_url:'官網／作品連結',brand_intro:'品牌介紹'};
+  const labels={email:'Email',name:'姓名',phone:'手機',brand_name:'品牌',sell_category:'販售類別',fb_url:'Facebook',ig_url:'Instagram',collab_url:'官網／作品連結',brand_intro:'品牌介紹'};
   return Object.keys(labels).filter(k=>String(before[k]??'')!==String(after[k]??'')).map(k=>'<div class="info-line"><span>'+safe(labels[k])+'</span><span>'+safe(String(before[k]??'（空白）'))+' → '+safe(String(after[k]??'（空白）'))+'</span></div>').join('');
 }
 async function openMemberEditHistory(email){

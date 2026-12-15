@@ -69,7 +69,7 @@ jobs:
           if (req.confirmation !== '確認部署 2bl-v7') throw Error('確認文字不正確');
           const head = git('HEAD');
           if (req.approved_source_commit !== git(manual ? 'HEAD' : 'HEAD^')) throw Error('不是已核准的提交');
-          if (req.expected_cloudflare_version !== 'cb95b39f-82cf-4103-af1f-77360848a3a2') throw Error('缺少本次指定的完整正式版本 UUID');
+          if (req.expected_cloudflare_version !== 'f088c6d3-e08b-4365-aac9-80c75a5212dc') throw Error('缺少本次指定的完整正式版本 UUID');
           fs.appendFileSync(process.env.GITHUB_ENV,[
             'PROTECTED_DEPLOYMENT_APPROVAL=確認部署 2bl-v7',
             'EXPECTED_COMMIT='+head,
@@ -87,6 +87,7 @@ jobs:
           node --check scripts/cloudflare-overlay-rollout.mjs
           node scripts/cloudflare-overlay-rollout.mjs prepare
           TEST_WORKER_PATH="$OVERLAY_PRIVATE_DIR/patched.mjs" node scripts/test-idol-coordinator.mjs
+          TEST_WORKER_PATH="$OVERLAY_PRIVATE_DIR/patched.mjs" node scripts/test-admin-member-email-login.mjs
           EXPECTED_WORKER_SOURCE_PATH="$OVERLAY_PRIVATE_DIR/current.mjs" node scripts/cloudflare-readonly-audit.mjs
           node scripts/cloudflare-deployment-guard.mjs pre
 
@@ -97,7 +98,17 @@ jobs:
           mkdir -p -- "$OVERLAY_PRIVATE_DIR/contract/.automation"
           cp -- index.html admin.html onsite.html social.html "$OVERLAY_PRIVATE_DIR/contract/"
           cp -r -- supabase "$OVERLAY_PRIVATE_DIR/contract/"
-          cp -- .automation/supabase-schema-audit.json "$OVERLAY_PRIVATE_DIR/contract/.automation/"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const audit=JSON.parse(fs.readFileSync('.automation/supabase-schema-audit.json','utf8'));
+          const marker=JSON.parse(fs.readFileSync('.automation/member-email-schema-verified.json','utf8'));
+          if(marker.project_id!==audit.project.id || marker.tenant!=='tuibile' ||
+             marker.migration!=='20261215231500_admin_member_email_correction' ||
+             marker.schema_verified!==true) throw Error('Email schema has not passed production read-back');
+          audit.inventory.tables.push('admin_retired_member_emails');
+          audit.inventory.routines.push('admin_correct_member_email');
+          fs.writeFileSync(process.env.OVERLAY_PRIVATE_DIR+'/contract/.automation/supabase-schema-audit.json',JSON.stringify(audit));
+          NODE
           cp -- "$OVERLAY_PRIVATE_DIR/patched.mjs" "$OVERLAY_PRIVATE_DIR/contract/worker.js"
           rc=0
           DATA_CONTRACT_ROOT="$OVERLAY_PRIVATE_DIR/contract" node scripts/verify-data-contract.mjs --strict || rc=$?

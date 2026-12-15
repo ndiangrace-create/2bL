@@ -57,6 +57,19 @@ jobs:
       - name: Cloudflare 唯讀盤點與漂移核對
         run: node scripts/cloudflare-readonly-audit.mjs
 
+      - name: 在原正式基準上核對 Email 更正（唯讀）
+        if: github.event_name == 'pull_request' && github.head_ref == 'fix/superadmin-member-email-correction'
+        env:
+          EXPECTED_CLOUDFLARE_VERSION_ID: f088c6d3-e08b-4365-aac9-80c75a5212dc
+        run: |
+          set -euo pipefail
+          export EXPECTED_COMMIT="$(git rev-parse HEAD)"
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/2bl-email-check-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'rm -rf -- "$OVERLAY_PRIVATE_DIR"' EXIT
+          node scripts/cloudflare-overlay-rollout.mjs check
+          TEST_WORKER_PATH="$OVERLAY_PRIVATE_DIR/patched.mjs" node scripts/test-admin-member-email-login.mjs
+          TEST_WORKER_PATH="$OVERLAY_PRIVATE_DIR/patched.mjs" node scripts/test-idol-coordinator.mjs
+
       - name: 正式 API 與 Supabase 唯讀連線測試
         shell: bash
         run: |

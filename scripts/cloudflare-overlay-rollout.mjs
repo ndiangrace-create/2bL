@@ -12,7 +12,7 @@ const sha=/^[0-9a-f]{40}$/;
 const file=name=>fileURLToPath(new URL(name,import.meta.url));
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
 const cleanSource=bytes=>bytes.toString('utf8').replace(/\n$/,'');
-const reviewedBaseSha='14bfae2cecb7695cc657e1eb0f64b8bc051372abf7847d7e7b77a6b6c7a75f90';
+const reviewedBaseSha='32a5cfc38ea24e396d39d8056aae8f732cf2d7e7ae71220badf4c6243b03b2bf';
 const immutableConfigKeys=['bindings','cache_options','compatibility_date','compatibility_flags','containers','exports','limits','main_module','package_dependencies','placement','usage_model'];
 const ignoredVersionKeys=new Set(['id','number','author_id','author_email','annotations','env','modules','created_on','modified_on','metadata','source','startup_time_ms','urls','assets','migrations','migration_tag','deploy','status','exports_reconciliation']);
 const settingsFields=['logpush','observability','tail_consumers','has_assets','placement','limits','compatibility_date','compatibility_flags','usage_model'];
@@ -47,7 +47,7 @@ function inspectVersion(v){
 
 function versionInput(current,patched,commit){
  const original=inspectVersion(current);
- const data={deploy:false,annotations:{'workers/message':'2BL approved single-session presentation editing '+commit.slice(0,12)}};
+ const data={deploy:false,annotations:{'workers/message':'2BL approved member email correction '+commit.slice(0,12)}};
  for(const k of immutableConfigKeys)if(current[k]!==undefined)data[k]=current[k];
  if(!Array.isArray(current.bindings)||current.bindings.length===0)throw Error('No baseline binding inventory.');
  data.bindings=current.bindings.map(binding=>{
@@ -75,15 +75,16 @@ function activeVersion(data){
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function main(){
  const mode=process.argv[2];
- if(!['probe','prepare','activate'].includes(mode))throw Error('Choose probe, prepare, or activate.');
+ if(!['probe','prepare','activate','check'].includes(mode))throw Error('Choose probe, check, prepare, or activate.');
  const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
  const expected=process.env.EXPECTED_CLOUDFLARE_VERSION_ID||'',commit=process.env.EXPECTED_COMMIT||'';
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if(mode!=='probe'&&(!uuid.test(expected)||expected!=='cb95b39f-82cf-4103-af1f-77360848a3a2'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
- if(mode!=='probe'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
- if(mode==='prepare')fs.mkdirSync(privateDir,{mode:0o700});
+ if(mode!=='probe'&&(!uuid.test(expected)||expected!=='f088c6d3-e08b-4365-aac9-80c75a5212dc'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if(!['probe','check'].includes(mode)&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main'||!['workflow_dispatch','push'].includes(process.env.GITHUB_EVENT_NAME)||process.env.PROTECTED_DEPLOYMENT_APPROVAL!=='確認部署 2bl-v7'))throw Error('Authorized protected deployment workflow only.');
+ if(mode==='check'&&(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_EVENT_NAME!=='pull_request'))throw Error('Read-only PR preflight only.');
+ if(['prepare','check'].includes(mode))fs.mkdirSync(privateDir,{mode:0o700});
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
  const json=async(route,method='GET',body)=>{
    let response;
@@ -119,7 +120,7 @@ async function main(){
   const live=await readVersion(last.current);
   if(confirmId(live)!==last.current)throw Error('Version response differs from 100% target.');
   const entry=inspectVersion(live),bytes=moduleBytes(entry);
-  const matches=digest(cleanSource(bytes))===reviewedBaseSha;
+  const matches=digest(bytes)===reviewedBaseSha;
   console.log(JSON.stringify({worker,activeVersionUuid:last.current,activeDeploymentId:last.id,liveSha256:digest(bytes),matchesReviewedSource:matches,configDigest:await snapshot(),moduleCount:live.modules.length}));
   if(!matches)throw Error('Live executable does not match this rollout baseline.');
   return;
@@ -129,14 +130,14 @@ async function main(){
  if(confirmId(current)!==expected)throw Error('Wrong baseline response version UUID.');
  const main=inspectVersion(current);
  const base=moduleBytes(main);
- if(digest(cleanSource(base))!==reviewedBaseSha)throw Error('Live Worker source changed; no candidate or upload attempted.');
+ if(digest(base)!==reviewedBaseSha)throw Error('Live Worker source changed; no candidate or upload attempted.');
  const config=await snapshot();
  const currentPath=path.join(privateDir,'current.mjs'),patchedPath=path.join(privateDir,'patched.mjs'),proofPath=path.join(privateDir,'prepared.json');
- if(mode==='prepare'){
+ if(['prepare','check'].includes(mode)){
   fs.writeFileSync(currentPath,base,{flag:'wx',mode:0o600});
   const buildDir=fs.mkdtempSync(path.join(privateDir,'verified-input-'));
   const buildPath=path.join(buildDir,'worker.js');
-  const patchPath=file('idol-worker-context.patch');
+  const patchPath=file('member-email-worker-context.patch');
   if(!fs.readFileSync(patchPath,'utf8').startsWith('--- a/worker.js\n+++ b/worker.js\n'))throw Error('Unexpected patch target.');
   fs.writeFileSync(buildPath,base,{flag:'wx',mode:0o600});
   try {
@@ -158,7 +159,7 @@ async function main(){
  if(strictReport.project_id!=='douhmxipedgpfbvfynbq'||strictReport.deployment_ready!==true||strictReport.blockers.length!==0)throw Error('Strict Supabase/contract check has not passed.');
  const patched=fs.readFileSync(patchedPath);
  const contractWorker=fs.readFileSync(path.join(privateDir,'contract/worker.js'));
- if(!patched.equals(contractWorker)||digest(patched)!==prepared.outputSha256||digest(fs.readFileSync(file('idol-worker-context.patch')))!==prepared.patchSha256)throw Error('Tested source differs from candidate.');
+ if(!patched.equals(contractWorker)||digest(patched)!==prepared.outputSha256||digest(fs.readFileSync(file('member-email-worker-context.patch')))!==prepared.patchSha256)throw Error('Tested source differs from candidate.');
  const candidate=await json(versions,'POST',versionInput(current,patched,commit));
  const candidateId=confirmId(candidate);
  if(candidateId===expected)throw Error('Cloudflare did not stage a distinct version.');
@@ -182,7 +183,7 @@ async function main(){
  const still=await deployed();
  if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Worker state drifted before activation; staged version left inactive.');
  console.log(JSON.stringify({stage:'verified before traffic change',rollbackVersion:expected,stagedVersion:candidateId}));
- const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved single-session presentation editing '+commit.slice(0,12)}});
+ const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved member email correction '+commit.slice(0,12)}});
  let verified=false;
  for(let i=0;i<5;i++){
   const after=await deployed();
