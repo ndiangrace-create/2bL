@@ -1,11 +1,11 @@
-import {previewFriendlySocialDraft} from './social-preview-api.mjs';
+import {previewFriendlySocialDraft,saveFriendlySocialDraft} from './social-preview-api.mjs';
 import {readFriendlyStoreAdmin} from './store-admin-read-api.mjs';
 import {addFriendlyStoreRows} from './store-admin-intake-api.mjs';
 import {reviewFriendlyStore} from './store-review-api.mjs';
 
 const ownerOrigin='https://2b-love.com';
 const tenantId='tuibile';
-const ownerHandlers=Object.freeze({readFriendlyStoreAdmin,addFriendlyStoreRows,reviewFriendlyStore,previewFriendlySocialDraft});
+const ownerHandlers=Object.freeze({readFriendlyStoreAdmin,addFriendlyStoreRows,reviewFriendlyStore,previewFriendlySocialDraft,saveFriendlySocialDraft});
 const bodyLimit=325000;
 
 async function readOwnerRequest(request){
