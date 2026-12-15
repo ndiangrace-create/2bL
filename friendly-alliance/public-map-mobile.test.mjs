@@ -259,6 +259,14 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.locator('#more').click();
  await page.getByRole('heading',{name:'小島'}).waitFor();
  a.equal(await page.evaluate(()=>window.__firstCard===document.querySelector('#cards article')&&!!window.__firstPin&&window.__firstPin===document.querySelector('.leaflet-marker-icon[title="光盒"]')),true,'load-more must reuse the first validated card and marker');
+ // Restore from a hidden tab must keep the loaded prefix, not silently drop page 2.
+ const beforePrefixRestore=requests.length;
+ await page.evaluate(()=>{window.__restoreFitCount=0;const original=L.Map.prototype.fitBounds;L.Map.prototype.fitBounds=function(...args){window.__restoreFitCount++;return original.apply(this,args);};document.dispatchEvent(new Event('visibilitychange'));});
+ await page.getByText('顯示 2 間店家',{exact:true}).waitFor();
+ await eventHeading.waitFor();
+ a.ok(requests.slice(beforePrefixRestore).some(x=>x.action==='getFriendlyMap'&&x.after==='10000000-0000-4000-a000-000000000001'));
+ a.equal(await page.evaluate(()=>window.__restoreFitCount),0,'restore must preserve map viewport');
+ await page.evaluate(()=>{window.__firstCard=document.querySelector('#cards article');window.__firstPin=document.querySelector('.leaflet-marker-icon[title="光盒"]');});
  await page.evaluate(()=>{window.__idleCards=[...document.querySelectorAll('#cards article,#eventCards article')];window.__survivor=document.querySelector('#shop-10000000-0000-4000-a000-000000000002');window.__fitCount=0;const original=L.Map.prototype.fitBounds;L.Map.prototype.fitBounds=function(...args){window.__fitCount++;return original.apply(this,args);};});
  await page.locator('#query').fill('未套用搜尋');
  await page.locator('#eventTo').fill(offset(5));
@@ -306,6 +314,16 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(6,'approve',approve)).reviewStatus,'active');
  eventPageMode='page';
  await page.locator('#eventTo').fill(e.end_date);
+ await page.locator('#eventGo').click();
+ await page.locator('#eventMore').waitFor({state:'visible'});
+ a.equal(await eventCard.count(),1);
+ // Two-page event restore must also re-read the entire loaded prefix.
+ await page.locator('#eventMore').click();
+ await page.getByText('顯示 2 場市集',{exact:true}).waitFor();
+ const beforeEventRestore=requests.length;
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await page.getByText('顯示 2 場市集',{exact:true}).waitFor();
+ a.ok(requests.slice(beforeEventRestore).some(x=>x.kind==='custom'&&x.after));
  await page.locator('#eventGo').click();
  await page.locator('#eventMore').waitFor({state:'visible'});
  a.equal(await eventCard.count(),1);

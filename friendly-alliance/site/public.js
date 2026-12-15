@@ -98,19 +98,19 @@ async function load(append=false,reuseFilters=false,background=false,restore=fal
  if((restore&&restoring(activeRequest))||!wantsShops()||(append&&(activeRequest||!after))||(background&&(activeRequest||!shopPages||more.dataset.retry)))return;
  activeRequest?.abort();const request=new AbortController();activeRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);more.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
- if(!append&&!background){shops=[];after=null;shopPages=0;more.hidden=true;delete more.dataset.retry;if(!reuseFilters||!shopFilters)shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops');}if(!background)message.textContent='載入聯盟店家…';
+ if(!append&&!background){shops=[];after=null;if(!restore)shopPages=0;more.hidden=true;delete more.dataset.retry;if(!reuseFilters||!shopFilters)shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops',!restore);}if(!background)message.textContent='載入聯盟店家…';
  const filters={...shopFilters};
  try{
   const readPage=async cursor=>mapResult(await readData(queryUrl({...filters,after:cursor}),{signal:request.signal}),cursor);
-  const out=await readSnapshot(background?shopPages:append?shopPages+1:1,readPage,'shops');
+  const out=await readSnapshot(background?shopPages:append?shopPages+1:restore?Math.max(1,shopPages):1,readPage,'shops');
   if(activeRequest!==request)return;
   const next=out.rows,changed=JSON.stringify(shops)!==JSON.stringify(next);
   shops=next;after=out.after;shopPages=out.pages;
-  delete more.dataset.retry;more.hidden=!after;more.textContent='載入更多店家';if(!background||changed)render('shops',!background);shopStatus();
+  delete more.dataset.retry;more.hidden=!after;more.textContent='載入更多店家';if(!background||changed)render('shops',!background&&!restore);shopStatus();
  }catch{
   if(activeRequest!==request)return;
   // A failed page cannot certify that previously loaded shops remain public.
-  shops=[];after=null;shopPages=0;render('shops',!background);
+  shops=[];after=null;shopPages=0;render('shops',!background&&!restore);
   message.textContent='目前無法讀取店家。';more.hidden=false;more.textContent='重新載入';more.dataset.retry='1';
  }finally{clearTimeout(timeout);if(activeRequest===request){activeRequest=null;more.disabled=false;}}
 }
@@ -118,22 +118,22 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
  if((restore&&restoring(eventRequest))||!wantsEvents()||(append&&(eventRequest||!eventAfter))||(background&&(eventRequest||!eventPages||eventMore.dataset.retry)))return;
  eventRequest?.abort();const request=new AbortController();eventRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);eventMore.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
- if(!append&&!background){events=[];eventAfter=null;eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events');}if(!background)eventMessage.textContent='載入市集活動…';
+ if(!append&&!background){events=[];eventAfter=null;if(!restore)eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events',!restore);}if(!background)eventMessage.textContent='載入市集活動…';
  const filters={...eventFilters};
  try{marketQuery({...filters,after:''});}
  catch{clearTimeout(timeout);eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
  try{
   const readPage=async cursor=>marketResult(await readData(marketQuery({...filters,after:cursor}),{signal:request.signal}),cursor);
-  const out=await readSnapshot(background?eventPages:append?eventPages+1:1,readPage,'events');
+  const out=await readSnapshot(background?eventPages:append?eventPages+1:restore?Math.max(1,eventPages):1,readPage,'events');
   if(eventRequest!==request)return;
   const next=out.rows,changed=JSON.stringify(events)!==JSON.stringify(next);
   events=next;eventAfter=out.after;eventPages=out.pages;
   delete eventMore.dataset.retry;eventMore.hidden=!eventAfter;eventMore.textContent='載入更多市集';
-  if(!background||changed)render('events',!background);eventMessage.textContent=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):'此日期區間目前沒有公開市集。';
+  if(!background||changed)render('events',!background&&!restore);eventMessage.textContent=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):'此日期區間目前沒有公開市集。';
  }catch{
   if(eventRequest!==request)return;
   // Never retain an old public snapshot after a failed refresh.
-  events=[];eventAfter=null;eventPages=0;render('events',!background);
+  events=[];eventAfter=null;eventPages=0;render('events',!background&&!restore);
   eventMessage.textContent='目前無法讀取市集活動。';eventMore.hidden=false;eventMore.textContent='重新載入市集';eventMore.dataset.retry='1';
  }finally{clearTimeout(timeout);if(eventRequest===request){eventRequest=null;eventMore.disabled=false;}}
 }
@@ -156,6 +156,8 @@ $('toggleMap').addEventListener('click',event=>{const el=event.currentTarget,hid
 more.addEventListener('click',()=>{if(more.dataset.retry)load(false,true);else load(true);});
 eventMore.addEventListener('click',()=>{if(eventMore.dataset.retry)loadEvents(false,true);else loadEvents(true);});
 // A restored browser tab or back/forward-cache entry must not keep a stale public snapshot.
+// Clear old cards immediately, then revalidate the previously loaded prefix
+// with applied filters, without fitting the map to a partial layer.
 function refreshVisibleSnapshot(){
  if(document.visibilityState!=='visible')return;
  if(wantsShops()&&shopFilters)void load(false,true,false,true);
