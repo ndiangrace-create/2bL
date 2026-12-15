@@ -33,7 +33,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(0,'approve',approve)).reviewStatus,'active');
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args,headless:true}:{headless:true}); t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal';
+ const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -47,7 +47,18 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   if(url.hostname!=='2bl-v7.ndiangrace.workers.dev')return route.abort();
   const headers={'access-control-allow-origin':'*'};
   if(url.pathname==='/friendly-shops/apply-config')return route.fulfill({json:{ready:false},headers});
-  const q=Object.fromEntries(url.searchParams);requests.push(q);
+  const q=Object.fromEntries(url.searchParams);
+  if(url.pathname==='/market-intel/own-public'){
+   ownRequests.push(q);
+   if(ownPageMode==='fail')return route.fulfill({status:503,json:{ok:false},headers});
+   if(ownPageMode==='page'){
+    if(!q.after)return route.fulfill({json:{ok:true,rows:[],next:'S_0'},headers});
+    const own={id:'S_1',resource_type:'own_market_session',origin:'2bl',name:'自家非連續活動',city:'台中市',address:'自家測試地址',dates:[offset(1),offset(3)],start_date:offset(1),end_date:offset(3),latitude:24.1,longitude:120.6,application_url:'https://2b-love.com/?page=session&ses=S_1',recruitment_status:'closed'};
+    return route.fulfill({json:{ok:true,rows:[own],next:null},headers});
+   }
+   return route.fulfill({json:{ok:true,rows:[],next:null},headers});
+  }
+  requests.push(q);
   if(url.pathname==='/market-intel/public'){
     const data=await listPublicMarketEvents({env:{},query:{...q,limit:eventPageMode==='page'?1:Number(q.limit),recruiting:q.recruiting==='true'},dbRpc:marketRpc});
     return route.fulfill({json:data,status:data.status||200,headers});
@@ -339,5 +350,23 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.ok(requests.slice(before).some(x=>x.kind==='custom'&&!x.after));
  a.ok(!requests.slice(before).some(x=>x.kind==='custom'&&x.after));
  a.equal(await page.locator('.leaflet-marker-icon').count(),2);
+ // Own feed can return a filtered empty page with a valid continuation.
+ ownPageMode='page';
+ await page.locator('#eventRecruiting').uncheck();
+ await page.locator('#eventGo').click();
+ await page.locator('#eventMore').waitFor({state:'visible'});
+ await page.locator('#eventMore').click();
+ const ownCard=page.locator('#event-own-S_1');
+ await ownCard.waitFor();
+ a.ok(ownRequests.some(x=>x.after==='S_0'&&x.kind==='custom'&&x.recruiting==='false'));
+ a.equal(await ownCard.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),'https://2b-love.com/?page=session&ses=S_1');
+ a.ok((await ownCard.innerText()).includes(offset(1)+'、'+offset(3)));
+ a.equal(await ownCard.getByRole('link',{name:'原始公告'}).count(),0);
+ // A failed own source must remove its stale card but preserve external cards.
+ ownPageMode='fail';
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await page.getByText(/兔彼樂場次暫時無法讀取/).waitFor();
+ a.equal(await ownCard.count(),0);
+ a.equal(await page.locator('#eventCards article').count(),1);
  a.deepEqual(errors,[]);
 });

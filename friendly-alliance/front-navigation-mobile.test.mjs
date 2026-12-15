@@ -28,7 +28,7 @@ test('390px packaged real 2BL homepage navigates to all-map and monthly market a
   if(url.hostname!=='2bl-v7.ndiangrace.workers.dev')return route.abort();
   const action=url.searchParams.get('action');
   requests.push({path:url.pathname,action,kind:url.searchParams.get('kind')});
-  const json=url.pathname==='/market-intel/public'?{ok:true,rows:[],next:null}:
+  const json=['/market-intel/public','/market-intel/own-public'].includes(url.pathname)?{ok:true,rows:[],next:null}:
    url.pathname==='/friendly-shops/apply-config'?{ready:true}:
    action==='getFriendlyMap'?{ok:true,stores:[],next_cursor:null}:
    action==='frontBootstrap'?{events:[],sessions:[],tenant:{name:'隔離測試兔彼樂'}}:

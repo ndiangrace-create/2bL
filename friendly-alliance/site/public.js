@@ -1,6 +1,6 @@
 import {API,CITIES,TENANT,node,readData,safeURL} from './core.js';
 import {KINDS,mapResult,queryUrl} from './public-map-client.mjs';
-import {marketQuery,marketResult} from './market-map-client.mjs';
+import {marketQuery,marketResult,ownMarketQuery,ownMarketResult} from './market-map-client.mjs';
 const $=id=>document.getElementById(id), city=$('city'),mode=$('mode'),goods=$('goods'),cards=$('cards'),message=$('message'),more=$('more'),view=$('mapView'),eventCards=$('eventCards'),eventMessage=$('eventMessage'),eventMore=$('eventMore'),range=$('eventRange');
 let shops=[],after=null,events=[],eventAfter=null,lf=null,shopLayer=null,eventLayer=null;
 let activeRequest,eventRequest,shopFilters,eventFilters,shopPages=0,eventPages=0;
@@ -70,13 +70,14 @@ function render(kind='all',fit=true){
  if(kind!=='shops'){
  reconcile(wantsEvents()?events:[],eventEntries,eventCards,eventLayer,e=>{
   const card=node('article',undefined,'card'),detail=node('div',undefined,'card-content');card.id='event-'+e.id;
-  detail.append(node('p','外部市集活動','eyebrow'),node('h3',e.name),node('p',e.start+(e.end===e.start?'':' ～ '+e.end)),node('p',e.city+'｜'+e.address));
+  detail.append(node('p',e.own?'兔彼樂主辦活動':'外部市集活動','eyebrow'),node('h3',e.name),node('p',e.own?e.dates.join('、'):e.start+(e.end===e.start?'':' ～ '+e.end)),node('p',e.city+'｜'+e.address));
   if(e.organizer)detail.append(node('p','主辦：'+e.organizer));
   detail.append(node('p',({open:'招募中',closed:'招募已關閉',unknown:'招募狀態未確認'})[e.recruitment]));
   if(e.deadline)detail.append(node('p','招募截止：'+e.deadline));
   if(e.fee)detail.append(node('p','費用：'+e.fee));if(e.categories.length)detail.append(node('p',e.categories.join('、')));
-  if(e.recruitment!=='closed')detail.append(link('原主辦報名網址',e.application,'action'));
-  detail.append(link('原始公告',e.source),link('導航',nav(e)));
+  if(e.own)detail.append(link('兔彼樂活動詳情',e.application,'action'));
+  else{if(e.recruitment!=='closed')detail.append(link('原主辦報名網址',e.application,'action'));detail.append(link('原始公告',e.source));}
+  detail.append(link('導航',nav(e)));
   card.append(detail);return {card,pin:marker(e,card,eventCards,'event')};
  });
  }
@@ -123,13 +124,25 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
  try{marketQuery({...filters,after:''});}
  catch{clearTimeout(timeout);eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
  try{
-  const readPage=async cursor=>marketResult(await readData(marketQuery({...filters,after:cursor}),{signal:request.signal}),cursor);
-  const out=await readSnapshot(background?eventPages:append?eventPages+1:restore?Math.max(1,eventPages):1,readPage,'events');
+  const count=background?eventPages:append?eventPages+1:restore?Math.max(1,eventPages):1;
+  const readPage=(query,result)=>async cursor=>result(await readData(query({...filters,after:cursor}),{signal:request.signal}),cursor);
+  // Revalidate each source independently; a failed source must lose its old
+  // cards without hiding a successfully validated source. Both share filters.
+  const results=await Promise.allSettled([
+   readSnapshot(count,readPage(marketQuery,marketResult),'events'),
+   readSnapshot(count,readPage(ownMarketQuery,ownMarketResult),'events')
+  ]);
   if(eventRequest!==request)return;
-  const next=out.rows,changed=JSON.stringify(events)!==JSON.stringify(next);
-  events=next;eventAfter=out.after;eventPages=out.pages;
-  delete eventMore.dataset.retry;eventMore.hidden=!eventAfter;eventMore.textContent='載入更多市集';
-  if(!background||changed)render('events',!background&&!restore);eventMessage.textContent=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):'此日期區間目前沒有公開市集。';
+  if(results.every(x=>x.status==='rejected'))throw Error('市集來源無法讀取');
+  const [external,own]=results.map(x=>x.status==='fulfilled'?x.value:{rows:[],after:null,pages:0});
+  const next=[...own.rows,...external.rows],changed=JSON.stringify(events)!==JSON.stringify(next);
+  events=next;eventAfter=Boolean(external.after||own.after);eventPages=Math.max(external.pages,own.pages);
+  const failed=results.some(x=>x.status==='rejected');
+  delete eventMore.dataset.retry;eventMore.hidden=!eventAfter&&!failed;eventMore.textContent=failed?'重新載入市集':'載入更多市集';
+  if(failed)eventMore.dataset.retry='1';
+  if(!background||changed)render('events',!background&&!restore);
+  const status=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):eventAfter?'本批次沒有符合活動，可載入更多市集。':'此日期區間目前沒有公開市集。';
+  eventMessage.textContent=failed?(results[0].status==='rejected'?'外部市集':'兔彼樂場次')+'暫時無法讀取。'+(events.length?status:'') : status;
  }catch{
   if(eventRequest!==request)return;
   // Never retain an old public snapshot after a failed refresh.

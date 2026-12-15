@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {marketQuery,marketResult} from '../site/market-map-client.mjs';
+import {marketQuery,marketResult,ownMarketQuery,ownMarketResult} from '../site/market-map-client.mjs';
 const id='10000000-0000-4000-a000-000000000001';
 const row={id,resource_type:'market_event',origin:'external_facebook',name:'測試市集',city:'台中市',address:'隔離地址',organizer:'測試主辦',start_date:'2027-01-16',end_date:'2027-01-17',deadline:'2027-01-15',latitude:24.1,longitude:120.6,application_url:'https://example.invalid/form',source_url:'https://www.facebook.com/groups/example/posts/123/',recruitment_status:'open',evidence:'not public',reviewed_by:'secret'};
 test('public query only sends date, recruitment and pagination parameters',()=>{
@@ -24,4 +24,18 @@ test('market client rejects duplicate, overlapping and reversed terminal pages a
  assert.equal(marketResult(page([b,c]),a.id).events.length,2);
  for(const bad of [page([a,b]),page([c,b]),page([b,b]),page([b],c.id),page([],c.id),page([b],a.id),page([b],'')])assert.throws(()=>marketResult(bad,a.id));
  assert.throws(()=>marketResult(page([a]),'bad'));
+});
+
+test('own source accepts filtered empty pages and source cursors, isolates identity and exact booking URL',()=>{
+ const own={id:'S_1',resource_type:'own_market_session',origin:'2bl',name:'自家活動',city:'台中市',address:'測試地址',dates:['2027-01-16','2027-01-19'],start_date:'2027-01-16',end_date:'2027-01-19',latitude:24.1,longitude:120.6,application_url:'https://2b-love.com/?page=session&ses=S_1',registration_schedule_json:'private'};
+ const u=new URL(ownMarketQuery({kind:'custom',from:'2027-01-01',to:'2027-01-31',recruiting:true,after:'A_0'}));
+ assert.equal(u.pathname,'/market-intel/own-public');assert.equal(u.searchParams.get('after'),'A_0');assert.equal(u.searchParams.get('recruiting'),'true');
+ assert.deepEqual(ownMarketResult({ok:true,rows:[],next:'S_0'},'A_0'),{events:[],after:'S_0'});
+ const p=ownMarketResult({ok:true,rows:[own],next:'S_9'},'S_0');
+ assert.equal(p.after,'S_9');assert.equal(p.events[0].id,'own-S_1');assert.deepEqual(p.events[0].dates,own.dates);
+ assert.equal(Object.hasOwn(p.events[0],'registration_schedule_json'),false);
+ for(const bad of [{dates:['2027-01-19','2027-01-16']},{dates:['2027-01-16','2027-01-16']},{end_date:'2027-01-18'},{application_url:'https://example.invalid/'},{application_url:own.application_url+'&redirect=x'},{origin:'external_facebook'},{latitude:0}])assert.throws(()=>ownMarketResult({ok:true,rows:[{...own,...bad}]}));
+ for(const bad of [{rows:[],next:'S_0'},{rows:[own],next:'S_0'},{rows:[own,own]},{rows:[own],next:''}])assert.throws(()=>ownMarketResult({ok:true,...bad},'S_0'));
+ assert.throws(()=>ownMarketQuery({after:'a/b'}));
+ assert.throws(()=>marketResult({ok:true,rows:[own]}));
 });

@@ -30,3 +30,26 @@ export function marketResult(result,after=''){
  }
  return {events,after:result.next||null};
 }
+
+ // Self-operated sessions are a distinct source with case-sensitive session IDs
+ // and a source-page cursor that can advance even when no date matches.
+const sid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v);
+export function ownMarketQuery({after='',...filters}={}){
+ if(typeof after!=='string'||(after&&!sid(after)))throw Error('無效自家場次游標');
+ const u=new URL(marketQuery({...filters,after:''}));u.pathname='/market-intel/own-public';
+ if(after)u.searchParams.set('after',after);return u.href;
+}
+export function ownMarketResult(result,after=''){
+ if(typeof after!=='string'||(after&&!sid(after)))throw Error('無效自家場次游標');
+ if(result?.ok!==true||!Array.isArray(result.rows)||result.rows.length>30)throw Error('自家場次回傳格式不符');
+ let previous=after;const events=[];
+ for(const r of result.rows){
+  if(!r||!sid(r.id)||r.id<=previous||r.resource_type!=='own_market_session'||r.origin!=='2bl'||!str(r.name)||!str(r.city)||!str(r.address)||!Array.isArray(r.dates)||!r.dates.length||r.dates.length>366||!r.dates.every((d,i)=>date(d)&&(!i||d>r.dates[i-1]))||r.start_date!==r.dates[0]||r.end_date!==r.dates.at(-1)||!Number.isFinite(r.latitude)||!Number.isFinite(r.longitude)||r.latitude<20||r.latitude>27||r.longitude<117||r.longitude>125)throw Error('自家場次資料不符');
+  const application='https://2b-love.com/?page=session&ses='+encodeURIComponent(r.id);
+  if(r.application_url!==application)throw Error('自家場次報名網址不符');
+  previous=r.id;
+  events.push({id:'own-'+r.id,own:true,name:str(r.name,160),city:str(r.city,10),address:str(r.address),organizer:str(r.organizer,120),lat:r.latitude,lng:r.longitude,start:r.start_date,end:r.end_date,dates:[...r.dates],recruitment:['open','closed','unknown'].includes(r.recruitment_status)?r.recruitment_status:'unknown',application,categories:[]});
+ }
+ if(result.next!=null&&(!sid(result.next)||result.next<=after||result.next<previous))throw Error('自家場次游標不符');
+ return {events,after:result.next||null};
+}
