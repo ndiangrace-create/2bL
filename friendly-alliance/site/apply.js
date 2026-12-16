@@ -79,10 +79,19 @@ async function start(){
   }finally{starting=false;}
 }
 retry.addEventListener('click',start);
+// A failed reset leaves the widget's state unknown. Revoke its callbacks
+// and offer a full reconnect instead of trapping applicants on this form.
+function resetVerification(){
+  try{window.turnstile.reset(widget);return true;}
+  catch{
+    widgetGeneration++;proof='';resetProof.hidden=true;retry.hidden=false;sync();
+    return false;
+  }
+}
 resetProof.addEventListener('click',()=>{
   if(busy||delivered)return;
   proof='';sync();message('正在重新驗證…');
-  try{window.turnstile.reset(widget);}catch{message('暫時無法重新驗證，請稍後再試。',true,true);}
+  if(!resetVerification())message('暫時無法重新驗證，資料仍保留。請重試連線。',true,true);
 });
 function validate(){
   const fd=new FormData(form);
@@ -143,7 +152,7 @@ form.addEventListener('submit',async e=>{
     submitError=true;proof='';
     const fallback='尚未收到送出確認，資料仍保留在這頁。請驗證後再試。';
     resetProof.hidden=false;
-    try{window.turnstile.reset(widget);}catch{}
+    resetVerification();
     message(error.name==='AbortError'||error.name==='TimeoutError'||error instanceof TypeError?fallback:error.message,true,true);
   }finally{busy=false;fields.disabled=false;sync();}
 });
