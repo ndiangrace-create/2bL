@@ -6,8 +6,14 @@ export const reviewedAdminCommit='a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c';
 export const reviewedAdminBlob='d2407b69555d2f71facd4924fc4d22eb1f600d9a';
 export function gitBlob(source){return createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex');}
 function once(s,a,b){if(s.split(a).length!==2)throw Error('Admin anchor mismatch');return s.replace(a,()=>b);}
-export function patchMarketAdmin(source){
- if(gitBlob(source)!==reviewedAdminBlob)throw Error('Admin source differs from reviewed main');
+// Explicit opt-in for a separately reviewed newer admin host. The unified
+// release builder deliberately remains pinned to reviewedAdminCommit.
+export const reviewedAdminBaselines=Object.freeze({
+ [reviewedAdminCommit]:reviewedAdminBlob,
+ 'f1f9fbcca71b5812254ef78b0d5972f85937ad73':'54bcc55a657b8feabe7cc17a0bb05bc45dab030c'
+});
+export function patchMarketAdmin(source,{reviewedCommit=reviewedAdminCommit}={}){
+ if(!Object.hasOwn(reviewedAdminBaselines,reviewedCommit)||gitBlob(source)!==reviewedAdminBaselines[reviewedCommit])throw Error('Admin source differs from reviewed main');
  const hook='function applyAdminAuthorizationUI(){';
  const extension=`let marketOwnerDialog=null, marketOwnerOpening=false;
 function installMarketIntelTile(){

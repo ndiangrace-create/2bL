@@ -7,9 +7,21 @@ const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
 const email='owner@example.invalid',token='local.synthetic.session';
 test('reviewed Settings host: owner-only entry, real transport, revoked session, no credentials in URL',async t=>{
  const raw=await readFile(process.env.MARKET_REVIEWED_ADMIN,'utf8');
- assert.throws(()=>patchMarketAdmin(raw+'x'),/differs/);
- const app=patchMarketAdmin(raw);
- assert.throws(()=>patchMarketAdmin(app),/differs/);
+ const reviewedCommit=process.env.MARKET_REVIEWED_ADMIN_COMMIT;
+ const options=reviewedCommit?{reviewedCommit}:{};
+ assert.throws(()=>patchMarketAdmin(raw+'x',options),/differs/);
+ assert.throws(()=>patchMarketAdmin(raw,{reviewedCommit:'unreviewed'}),/differs/);
+ const app=patchMarketAdmin(raw,options);
+ assert.throws(()=>patchMarketAdmin(app,options),/differs/);
+ if(reviewedCommit){
+  assert.throws(()=>patchMarketAdmin(raw),/differs/,'unified candidate must not silently switch its baseline');
+  const start="let correctionError;";
+  const end="if(r?.code==='relink_available' && r.registrationId){";
+  const memberBlock=s=>s.slice(s.indexOf(start),s.indexOf(end,s.indexOf(start)));
+  assert.ok(memberBlock(raw).includes("r.reviewStatus==='已接回'"));
+  assert.ok(memberBlock(raw).includes("openMemberDetail(nextEmail,{replace:true,skipHistory:true})"));
+  assert.equal(memberBlock(app),memberBlock(raw),'preserve previously linked member behavior');
+ }
  assert.ok(app.includes('installFriendlyAllianceTile();'));
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:320,height:844},isMobile:true,hasTouch:true});

@@ -53,3 +53,14 @@ jobs:
       - run: node --test social-preview-mobile.test.mjs social-reconcile-mobile.test.mjs front-navigation-mobile.test.mjs venue-photo-mobile.test.mjs market-intel/admin-mobile.test.mjs public-map-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
         env:
           MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-main/admin.html
+
+      - uses: actions/checkout@v4
+        with:
+          ref: f1f9fbcca71b5812254ef78b0d5972f85937ad73
+          path: reviewed-current-admin
+          persist-credentials: false
+      - name: Verify current main member-safe market admin overlay (not release baseline)
+        run: node --test market-intel/admin-host-mobile.test.mjs
+        env:
+          MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-current-admin/admin.html
+          MARKET_REVIEWED_ADMIN_COMMIT: f1f9fbcca71b5812254ef78b0d5972f85937ad73
