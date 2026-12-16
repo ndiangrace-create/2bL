@@ -54,8 +54,7 @@ jobs:
           apply friendly-alliance/releases/venue-photo-link.atomic.sql
           node friendly-alliance/build-shared-sql-candidate.mjs "$RUNNER_TEMP/alliance-additive.sql"
           apply "$RUNNER_TEMP/alliance-additive.sql"
-          # Candidate is deliberately separate from the shared deployable manifest.
-          apply friendly-alliance/market-intel/own-session-location.candidate.sql
+          # All candidate migrations, including own locations, are applied once above.
       - name: Start loopback-only PostgREST (synthetic credentials, no external database)
         run: |
           docker run -d --name alliance-postgrest --network host \

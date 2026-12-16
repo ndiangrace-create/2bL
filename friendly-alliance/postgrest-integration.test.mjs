@@ -239,6 +239,46 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await review(3,'approve',change)).json.reviewStatus,'active');
  assert.equal((await req(market)).json.rows[0].fee,'500');
 
+ // Own-session location management and public feed traverse the same combined
+ // Worker and the atomic package above. Only disposable session rows are used.
+ const ownId='HTTP-own-fixture';
+ sql(`insert into public.sessions(id,tenant_id,name,organizer,venue,region,status,force_cancel,dates_json,private_note)
+ values ('${ownId}','tuibile','自家測試場次','兔彼樂','場地一','台中','報名中',false,'["${offset(1)}","${offset(3)}"]','PRIVATE OWN NOTE');`);
+ const own='/market-intel/own-public?kind=custom&from='+day+'&to='+end;
+ const ownRead=(token=auth.token)=>req('/market-intel/own-location-read',{...auth,token,sessionId:ownId});
+ const locationChange={verified:true,verified_venue:'場地一',verified_region:'台中',city:'台中市',address:'Fixture address',latitude:24.1,longitude:120.6};
+ const ownReview=(revision,action,change,token=auth.token)=>req('/market-intel/own-location-review',{...auth,token,sessionId:ownId,revision,action,change});
+ assert.equal((await ownRead('invalid')).status,403);
+ const initialOwn=await ownRead();assert.equal(initialOwn.status,200,JSON.stringify(initialOwn.json));
+ assert.equal(initialOwn.json.revision,0);assert.equal(initialOwn.json.location,null);
+ assert.doesNotMatch(JSON.stringify(initialOwn.json),/PRIVATE OWN NOTE/);
+ assert.deepEqual((await req(own)).json.rows,[]);
+ const activated=await ownReview(0,'verify',locationChange);
+ assert.equal(activated.status,200,JSON.stringify(activated.json));assert.equal(activated.json.enabled,true);
+ const ownMap=await req(own);assert.equal(ownMap.status,200,JSON.stringify(ownMap.json));
+ assert.deepEqual(ownMap.json.rows.map(r=>r.id),[ownId]);
+ assert.deepEqual(ownMap.json.rows[0].dates,[offset(1),offset(3)]);
+ assert.equal(ownMap.json.rows[0].application_url,'https://2b-love.com/?page=session&ses='+ownId);
+ assert.doesNotMatch(JSON.stringify(ownMap.json),/PRIVATE OWN NOTE|reviewed_by|actor_id/);
+ assert.deepEqual((await req('/market-intel/own-public?kind=custom&from='+offset(2)+'&to='+offset(2))).json.rows,[]);
+ assert.equal((await ownReview(0,'pause',{})).status,409);
+ assert.equal((await ownReview(1,'pause',{})).json.enabled,false);
+ assert.deepEqual((await req(own)).json.rows,[]);
+ assert.equal((await ownReview(2,'verify',locationChange)).json.revision,3);
+ sql(`update public.sessions set venue='場地二' where id='${ownId}'; update public.sessions set venue='場地一' where id='${ownId}';`);
+ assert.equal((await ownRead()).json.location.enabled,false);
+ assert.deepEqual((await req(own)).json.rows,[]);
+ assert.equal((await ownReview(3,'verify',locationChange)).status,409);
+ assert.equal((await ownReview(5,'verify',locationChange)).json.enabled,true);
+ assert.deepEqual((await req(own)).json.rows.map(r=>r.id),[ownId]);
+ sql(`update public.sessions set force_cancel=true where id='${ownId}';`);
+ assert.deepEqual((await req(own)).json.rows,[]);
+ assert.match(sql("select count(*) from public.sessions where id='"+ownId+"' and private_note='PRIVATE OWN NOTE'"),/\\b1\\b/);
+ // Remove only the disposable fixture; the separate RPC test starts with an empty page.
+ sql("delete from public.sessions where id='"+ownId+"'");
+ for(const name of ['friendly_own_location_read','friendly_own_location_review','friendly_own_location_page'])
+  assert.ok(seen.includes('/rest/v1/rpc/'+name),name);
+
  // Reconciliation reads the actual pre-existing scheduler tables via PostgREST.
  // These are synthetic historical records, never queued for publishing.
  sql(`insert into public.tenants values ('isolated-other');

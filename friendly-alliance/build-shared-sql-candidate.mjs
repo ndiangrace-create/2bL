@@ -11,7 +11,8 @@ export const migrations=Object.freeze({
  'social-binding.candidate.sql':'728383d8e1d02a44eb50402b4c39372f8a4f15c2',
  'social-daily-quota.candidate.sql':'915925b98ccb5f9729d46520ea85cd1557a4f570',
  'social-publish-authorization.candidate.sql':'a62cd71dcd7517c05eac4a473fb0504cbed0d593',
- 'social-draft-create.candidate.sql':'e90434dfa879aa8b73644030c2944d0abcc05623'
+ 'social-draft-create.candidate.sql':'e90434dfa879aa8b73644030c2944d0abcc05623',
+ 'market-intel/own-session-location.candidate.sql':'ee7f9bd2d3e71a3bdd42fc33b2d929eabc80dc7c'
 });
 const blob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 export async function buildSharedSqlCandidate(){
@@ -37,7 +38,9 @@ export async function buildSharedSqlCandidate(){
  " or to_regprocedure('public.friendly_map_page(text,text,text,text,text,uuid,integer)') is null",
  " or not exists(select 1 from information_schema.columns where table_schema='friendly_alliance' and table_name='contacts' and column_name='venue_photo_url')",
  " then raise exception 'Required intake/venue/scheduler baseline missing'; end if;",
- " if to_regclass('friendly_alliance.market_event_inbox') is not null or to_regclass('friendly_alliance.social_daily_reservations') is not null",
+ " if (select count(*) from information_schema.columns where table_schema='public' and table_name='sessions' and column_name in ('id','tenant_id','name','organizer','venue','region','status','force_cancel','dates_json'))<>9",
+ " then raise exception 'Required own session baseline missing'; end if;",
+ " if to_regclass('friendly_alliance.market_event_inbox') is not null or to_regclass('friendly_alliance.social_daily_reservations') is not null or to_regclass('friendly_alliance.own_session_locations') is not null or to_regclass('friendly_alliance.own_session_location_log') is not null",
  " then raise exception 'Existing upgrade requires reconciliation'; end if;",
  "end $baseline$;",
  ...pieces,

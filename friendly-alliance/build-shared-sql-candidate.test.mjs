@@ -9,14 +9,14 @@ const init=async db=>{
  await db.exec(`create role anon; create role authenticated; create role service_role;
  create table public.tenants(id text primary key);
  insert into public.tenants values ('tuibile');
- create table public.sessions(id text primary key);
+ create table public.sessions(id text primary key,tenant_id text,name text,organizer text,venue text,region text,status text,force_cancel boolean,dates_json text,private_note text);
  create table public.staff(id text primary key);
  create table public.audit_logs(id text primary key,tenant_id text,actor_email text,actor_role text,action text,target_table text,target_id text,before_json jsonb,after_json jsonb,meta_json jsonb,created_at timestamptz);
  create schema storage;
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);`);
  for(const f of ['ai_social_scheduler.sql','20260819210736_add_threads_social_scheduler.sql','20260820183000_social_scheduler_destinations_references.sql'])await db.exec(await readFile(new URL(f,root),'utf8'));
  for(const f of ['friendly-store-intake.atomic.sql','venue-photo-link.atomic.sql'])await db.exec(await readFile(new URL('releases/'+f,import.meta.url),'utf8'));
- await db.exec(`insert into public.sessions values ('old-booking-session');
+ await db.exec(`insert into public.sessions(id) values ('old-booking-session');
  insert into friendly_alliance.stores(id,tenant_id,source,name,city,address,latitude,longitude,slug,status,public_consent,review_revision) values('11111111-1111-4111-8111-111111111111','tuibile','manual','Existing store','台中市','Address',24,120,'existing','active',true,1);
  insert into friendly_alliance.contacts(store_id,venue_photo_url,internal_notes) values('11111111-1111-4111-8111-111111111111','https://example.org/photo','private note');
  insert into public.social_campaigns(id,tenant_id,source_type,title,requested_mode,created_by) values('old','tuibile','manual','Old campaign','5','owner');`);
@@ -35,7 +35,7 @@ test('atomic additive candidate on exact intake and venue release SQL retains ex
  const result=await value(db,"select public.friendly_social_source('11111111-1111-4111-8111-111111111111') v");
  assert.equal(result.name,'Existing store');assert.ok(!JSON.stringify(result).includes('private note'));
  assert.equal(await value(db,"select to_regclass('friendly_alliance.market_event_inbox') is not null v"),true);
- for(const fn of ['public.friendly_market_public(date,date,boolean,uuid,integer)','public.friendly_public_photo(uuid)','public.friendly_social_source(uuid)','public.authorize_social_publish(text,text,text,text,text,integer,jsonb,text)']){
+ for(const fn of ['public.friendly_market_public(date,date,boolean,uuid,integer)','public.friendly_public_photo(uuid)','public.friendly_social_source(uuid)','public.authorize_social_publish(text,text,text,text,text,integer,jsonb,text)','public.friendly_own_location_read(text,text)','public.friendly_own_location_review(text,uuid,text,integer,text,jsonb)','public.friendly_own_location_page(text,text,integer)']){
   assert.equal(await value(db,"select has_function_privilege('service_role','"+fn+"','EXECUTE') v"),true);
   for(const role of ['anon','authenticated'])assert.equal(await value(db,"select has_function_privilege('"+role+"','"+fn+"','EXECUTE') v"),false);
  }
@@ -79,4 +79,14 @@ test('bound store draft transaction creates one unscheduled post, is retry-safe 
  await db.query("update friendly_alliance.stores set status='paused' where id=$1",[id]);
  assert.equal((await role('service_role',()=>call())).outcome,'stale');
  await retained(db);
+});
+
+test('location migration participates in the same atomic package; final RPC collision rolls all modules back',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);
+ await db.exec("create function public.friendly_own_location_page(text,text,integer) returns jsonb language sql as 'select null::jsonb'");
+ await assert.rejects(db.exec(sql),/already exists/);await db.exec('rollback');await retained(db);
+ for(const table of ['market_event_inbox','social_daily_reservations','own_session_locations','own_session_location_log'])
+  assert.equal(await value(db,"select to_regclass('friendly_alliance."+table+"') is null v"),true,table);
+ assert.equal(await value(db,"select count(*)::int v from pg_trigger where tgname='friendly_own_location_invalidate'"),0);
+ assert.equal(await value(db,"select to_regprocedure('public.friendly_own_location_read(text,text)') is null v"),true);
 });
