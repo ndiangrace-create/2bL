@@ -64,3 +64,9 @@ jobs:
         env:
           MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-current-admin/admin.html
           MARKET_REVIEWED_ADMIN_COMMIT: f1f9fbcca71b5812254ef78b0d5972f85937ad73
+
+      - name: Validate current static-only candidate without changing unified baseline
+        run: node --test build-shared-static-release.test.mjs
+        env:
+          SHARED_REVIEWED_MAIN: ${{ github.workspace }}/reviewed-current-admin
+          SHARED_REVIEWED_STATIC_COMMIT: f1f9fbcca71b5812254ef78b0d5972f85937ad73

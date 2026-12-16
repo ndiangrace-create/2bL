@@ -5,13 +5,30 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {buildSharedStaticRelease,preserved} from './build-shared-static-release.mjs';
+import {reviewedAdminCommit} from './market-intel/patch-admin.mjs';
 
 test('combined static package retains reviewed venue assets and resolves both map and admin dependency graphs',async t=>{
  const root=await mkdtemp(join(tmpdir(),'2bl-shared-static-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const mainRoot=process.env.SHARED_REVIEWED_MAIN;
  assert.ok(mainRoot,'A reviewed main checkout is required');
  const out=join(root,'release');
- const m=await buildSharedStaticRelease({mainRoot,destination:out});
+ const reviewedCommit=process.env.SHARED_REVIEWED_STATIC_COMMIT||reviewedAdminCommit;
+ const m=await buildSharedStaticRelease({mainRoot,destination:out,reviewedCommit});
+ assert.equal(m.reviewedMain,reviewedCommit);
+ const unknown=join(root,'unknown');
+ await assert.rejects(buildSharedStaticRelease({mainRoot,destination:unknown,reviewedCommit:'unreviewed'}),/Unreviewed static baseline/);
+ await assert.rejects(readdir(unknown),{code:'ENOENT'});
+ if(reviewedCommit!==reviewedAdminCommit){
+  const rejectedDefault=join(root,'implicit-old');
+  await assert.rejects(buildSharedStaticRelease({mainRoot,destination:rejectedDefault}),/Admin source differs/);
+  await assert.rejects(readdir(rejectedDefault),{code:'ENOENT'});
+  const raw=await readFile(join(mainRoot,'admin.html'),'utf8');
+  const admin=await readFile(join(out,'public/admin.html'),'utf8');
+  const start='let correctionError;',end="if(r?.code==='relink_available' && r.registrationId){";
+  const memberBlock=x=>x.slice(x.indexOf(start),x.indexOf(end,x.indexOf(start)));
+  assert.match(memberBlock(raw),/已接回/);
+  assert.equal(memberBlock(admin),memberBlock(raw));
+ }
  assert.equal(m.deployable,false);
  assert.equal(m.kind,'shared-static-candidate');
  assert.deepEqual(JSON.parse(await readFile(join(out,'manifest.json'),'utf8')),m);
@@ -55,10 +72,10 @@ test('combined static package retains reviewed venue assets and resolves both ma
  }
  for(const p of ['public/index.html','public/admin.html','public/alliance/index.html','public/alliance/apply.html','public/alliance/admin/index.html'])await visit(p);
  for(const p of ['market-map-client.mjs','public-map-client.mjs','market-intel/admin-host.mjs','market-intel/admin.mjs','market-intel/event-contract.mjs','admin/vendor/roster-xlsx.worker.js'])assert.ok(visited.has('public/alliance/'+p),p);
- await assert.rejects(buildSharedStaticRelease({mainRoot,destination:out}),{code:'EEXIST'});
+ await assert.rejects(buildSharedStaticRelease({mainRoot,destination:out,reviewedCommit}),{code:'EEXIST'});
  const bad=join(root,'bad-main');await mkdir(bad);await cp(join(mainRoot,'alliance'),join(bad,'alliance'),{recursive:true});
  await writeFile(join(bad,'alliance/core.js'),'tampered');
  const rejected=join(root,'rejected');
- await assert.rejects(buildSharedStaticRelease({mainRoot:bad,destination:rejected}),/Reviewed main asset changed/);
+ await assert.rejects(buildSharedStaticRelease({mainRoot:bad,destination:rejected,reviewedCommit}),/Reviewed main asset changed/);
  await assert.rejects(readdir(rejected),{code:'ENOENT'});
 });

@@ -3,7 +3,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join,resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {patchMarketAdmin,reviewedAdminCommit} from './market-intel/patch-admin.mjs';
+import {patchMarketAdmin,reviewedAdminCommit,reviewedAdminBaselines} from './market-intel/patch-admin.mjs';
 import {patchFrontNavigation} from './patch-front-navigation.mjs';
 import {patchSocialReconciliation} from './patch-social-reconciliation.mjs';
 
@@ -25,14 +25,16 @@ export const preserved=Object.freeze({
 const blob=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const candidate=p=>readFile(new URL(p,import.meta.url));
-export async function buildSharedStaticRelease({mainRoot,destination}){
+export async function buildSharedStaticRelease({mainRoot,destination,reviewedCommit=reviewedAdminCommit}){
+ // A newer static-only preview is explicit; the unified builder retains its original default.
+ if(!Object.hasOwn(reviewedAdminBaselines,reviewedCommit))throw Error('Unreviewed static baseline');
  const inputs=new Map();
  for(const [p,expected] of Object.entries(preserved)){
   const bytes=await readFile(join(mainRoot,p));
   if(blob(bytes)!==expected)throw Error('Reviewed main asset changed: '+p);
   inputs.set(p,bytes);
  }
- const admin=patchMarketAdmin(await readFile(join(mainRoot,'admin.html'),'utf8'));
+ const admin=patchMarketAdmin(await readFile(join(mainRoot,'admin.html'),'utf8'),{reviewedCommit});
  const core=await candidate('site/core.js');
  if(!core.equals(inputs.get('alliance/core.js')))throw Error('Shared core differs from reviewed main');
  const css=await candidate('site/shared.css'),baseCss=inputs.get('alliance/shared.css');
@@ -51,7 +53,7 @@ export async function buildSharedStaticRelease({mainRoot,destination}){
  // All inputs verified and read before creating output. Never overwrite an existing directory.
  const out=resolve(destination);
  await mkdir(out,{mode:0o700});
- const manifest={kind:'shared-static-candidate',deployable:false,reviewedMain:reviewedAdminCommit,requires:['reviewed integrated Worker','reviewed ordered SQL','production authorization and end-to-end acceptance'],files:{}};
+ const manifest={kind:'shared-static-candidate',deployable:false,reviewedMain:reviewedCommit,requires:['reviewed integrated Worker','reviewed ordered SQL','production authorization and end-to-end acceptance'],files:{}};
  for(const [p,bytes] of [...inputs].sort(([a],[b])=>a.localeCompare(b))){
   const file=join(out,'public',p);await mkdir(dirname(file),{recursive:true});
   await writeFile(file,bytes,{flag:'wx',mode:0o600});
