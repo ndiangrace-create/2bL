@@ -261,6 +261,31 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal(ownMap.json.rows[0].application_url,'https://2b-love.com/?page=session&ses='+ownId);
  assert.doesNotMatch(JSON.stringify(ownMap.json),/PRIVATE OWN NOTE|reviewed_by|actor_id/);
  assert.deepEqual((await req('/market-intel/own-public?kind=custom&from='+offset(2)+'&to='+offset(2))).json.rows,[]);
+ // Verify the shared release, not just the isolated market Worker, reuses the
+ // registration availability helper and never exposes the private schedule.
+ assert.equal(ownMap.json.rows[0].recruitment_status,'unknown');
+ assert.deepEqual((await req(own+'&recruiting=true')).json.rows,[]);
+ sql('alter table public.sessions add column registration_schedule_json jsonb');
+ const availability=async(recruiting=false)=>{
+  const r=await req(own+(recruiting?'&recruiting=true':''));
+  assert.equal(r.status,200,JSON.stringify(r.json));
+  assert.doesNotMatch(JSON.stringify(r.json),/registration_schedule_json|openAt|closeAt/);
+  return r.json.rows;
+ };
+ assert.equal((await availability())[0].recruitment_status,'open');
+ assert.equal((await availability(true)).length,1);
+ const clock=Date.now(),iso=h=>new Date(clock+h*3600000).toISOString();
+ const window=(a,b)=>({openAt:iso(a),closeAt:iso(b)});
+ const schedule=windows=>sql("update public.sessions set registration_schedule_json=$schedule$"+JSON.stringify({enabled:true,windows})+"$schedule$::jsonb where id='"+ownId+"'");
+ for(const windows of [[window(24,48)],[window(-48,-24),window(24,48)],[window(-48,-24)]]){
+  schedule(windows);
+  assert.equal((await availability())[0].recruitment_status,'closed');
+  assert.deepEqual(await availability(true),[]);
+ }
+ schedule([window(-24,24)]);
+ assert.equal((await availability(true))[0].recruitment_status,'open');
+ assert.equal(Object.hasOwn((await ownRead()).json.session,'registration_schedule_json'),false);
+ assert.equal((await ownRead()).json.revision,1,'registration windows must not invalidate verified location');
  assert.equal((await ownReview(0,'pause',{})).status,409);
  assert.equal((await ownReview(1,'pause',{})).json.enabled,false);
  assert.deepEqual((await req(own)).json.rows,[]);
