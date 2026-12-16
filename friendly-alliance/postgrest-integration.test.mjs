@@ -273,7 +273,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.deepEqual((await req(own)).json.rows.map(r=>r.id),[ownId]);
  sql(`update public.sessions set force_cancel=true where id='${ownId}';`);
  assert.deepEqual((await req(own)).json.rows,[]);
- assert.match(sql("select count(*) from public.sessions where id='"+ownId+"' and private_note='PRIVATE OWN NOTE'"),/\\b1\\b/);
+ assert.match(sql("select count(*) from public.sessions where id='"+ownId+"' and private_note='PRIVATE OWN NOTE'"),/^\s*1\s*$/m);
  // Remove only the disposable fixture; the separate RPC test starts with an empty page.
  sql("delete from public.sessions where id='"+ownId+"'");
  for(const name of ['friendly_own_location_read','friendly_own_location_review','friendly_own_location_page'])
