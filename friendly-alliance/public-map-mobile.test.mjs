@@ -33,7 +33,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(0,'approve',approve)).reviewStatus,'active');
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args,headless:true}:{headless:true}); t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];
+ const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];let holdExternal=null;
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -60,6 +60,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   }
   requests.push(q);
   if(url.pathname==='/market-intel/public'){
+    if(holdExternal)await holdExternal;
     if(eventPageMode==='fail')return route.fulfill({status:503,json:{ok:false},headers});
     const data=await listPublicMarketEvents({env:{},query:{...q,limit:eventPageMode==='page'?1:Number(q.limit),recruiting:q.recruiting==='true'},dbRpc:marketRpc});
     return route.fulfill({json:data,status:data.status||200,headers});
@@ -439,5 +440,20 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.ok(ownRequests.slice(manualRecovery).some(x=>x.after==='S_0'&&x.to===e.end_date));
  a.equal(await page.locator('#eventTo').inputValue(),offset(6));
  a.equal(await page.locator('#eventCards article').count(),1);
+ // A known failed feed must disappear before a slow peer settles.
+ // This is a background refresh: old cards are still present at start.
+ let releaseExternal;
+ holdExternal=new Promise(resolve=>{releaseExternal=resolve;});
+ try{
+  ownPageMode='fail';
+  await page.clock.fastForward(120000);
+  await page.getByText('一個市集來源查核失敗，另一來源查核中…',{exact:true}).waitFor();
+  a.equal(await ownCard.count(),0);
+  a.equal(await page.locator('.market-event-pin').count(),0);
+  a.equal(await page.locator('#eventMore').isDisabled(),true);
+ }finally{holdExternal=null;releaseExternal();}
+ await page.getByText(/兔彼樂場次暫時無法讀取/).waitFor();
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ a.equal(await page.locator('#eventMore').getAttribute('data-retry'),'1');
  a.deepEqual(errors,[]);
 });

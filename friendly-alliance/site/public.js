@@ -131,9 +131,22 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
   const readPage=(query,result)=>async cursor=>result(await readData(query({...filters,after:cursor}),{signal:request.signal}),cursor);
   // Revalidate each source independently; a failed source must lose its old
   // cards without hiding a successfully validated source. Both share filters.
+  const readSource=async(own,query,result)=>{
+   try{return await readSnapshot(count,readPage(query,result),'events');}
+   catch(error){
+    // A known failed source must disappear immediately, even if its peer
+    // is still waiting for the shared timeout. Ignore superseded requests.
+    if(eventRequest===request){
+     const remaining=events.filter(e=>Boolean(e.own)!==own);
+     if(remaining.length!==events.length){events=remaining;render('events',false);}
+     eventMessage.textContent='一個市集來源查核失敗，另一來源查核中…';
+    }
+    throw error;
+   }
+  };
   const results=await Promise.allSettled([
-   readSnapshot(count,readPage(marketQuery,marketResult),'events'),
-   readSnapshot(count,readPage(ownMarketQuery,ownMarketResult),'events')
+   readSource(false,marketQuery,marketResult),
+   readSource(true,ownMarketQuery,ownMarketResult)
   ]);
   if(eventRequest!==request)return;
   if(results.every(x=>x.status==='rejected'))throw Error('市集來源無法讀取');
