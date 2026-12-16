@@ -1,4 +1,8 @@
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {buildSharedStaticRelease} from './build-shared-static-release.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -9,6 +13,17 @@ const files={'apply.html':'text/html','apply.js':'text/javascript','core.js':'te
 const widget=`globalThis.fixtureWidgetOptions=[];globalThis.turnstile={render(el,o){globalThis.fixtureWidgetOptions.push(o);const b=document.createElement('button');b.type='button';b.textContent='測試驗證';b.onclick=()=>{b.disabled=true;o.callback('fixture-proof')};el.append(b);this.reset=()=>{if(globalThis.fixtureResetFails)throw new Error('fixture reset failure');b.disabled=false};this.remove=()=>b.remove();return 'fixture-widget'}};window.twoBlFriendlyProofReady();`;
 for(const [width,link] of [[320,photo],[390,'']]){
  test(`mobile ${width}px no fee promise, optional photo, invalid URL and lost acknowledgment`,async t=>{
+  // The narrow-screen case must exercise the same bytes as the offline
+  // release package, not just the source files in site/.
+  let fixtureRoot=new URL('site/',import.meta.url);
+  if(width===320){
+   const dir=await mkdtemp(join(tmpdir(),'2bl-apply-package-'));
+   t.after(()=>rm(dir,{recursive:true,force:true}));
+   const destination=join(dir,'static');
+   const manifest=await buildSharedStaticRelease({mainRoot:fileURLToPath(new URL('../reviewed-main/',import.meta.url)),destination});
+   assert.equal(manifest.deployable,false);
+   fixtureRoot=pathToFileURL(join(destination,'public','alliance')+'/');
+  }
   const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});
@@ -20,7 +35,7 @@ for(const [width,link] of [[320,photo],[390,'']]){
    const req=r.request(),u=new URL(req.url());
    if(u.origin===origin&&u.pathname.startsWith('/alliance/')){
     const f=u.pathname.split('/').pop();
-    if(Object.hasOwn(files,f))return r.fulfill({body:await readFile(new URL('site/'+f,import.meta.url)),contentType:files[f]});
+    if(Object.hasOwn(files,f))return r.fulfill({body:await readFile(new URL(f,fixtureRoot)),contentType:files[f]});
    }
    if(u.origin==='https://challenges.cloudflare.com'&&u.pathname==='/turnstile/v0/api.js'&&u.searchParams.get('onload')==='twoBlFriendlyProofReady')
     return r.fulfill({body:widget,contentType:'text/javascript'});

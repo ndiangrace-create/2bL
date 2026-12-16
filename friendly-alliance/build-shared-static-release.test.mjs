@@ -34,7 +34,15 @@ test('combined static package retains reviewed venue assets and resolves both ma
  assert.deepEqual(JSON.parse(await readFile(join(out,'manifest.json'),'utf8')),m);
  for(const p of Object.keys(preserved)){
   const actual=await readFile(join(out,'public',p)),original=await readFile(join(mainRoot,p));
-  if(p.endsWith('/shared.css'))assert.ok(actual.subarray(0,original.length).equals(original));
+  if(p==='alliance/apply.js'){
+   assert.deepEqual(actual,await readFile(new URL('site/apply.js',import.meta.url)));
+   assert.notDeepEqual(actual,original,'must not package old recruitment code');
+  }else if(p==='alliance/apply.html'){
+   const js=await readFile(new URL('site/apply.js',import.meta.url));
+   const expected=(await readFile(new URL('site/apply.html',import.meta.url),'utf8')).replace(/src="apply\.js\?v=[a-zA-Z0-9-]+"/g,'src="apply.js?v='+createHash('sha256').update(js).digest('hex')+'"');
+   assert.equal(actual.toString(),expected);
+   assert.notDeepEqual(actual,original);
+  }else if(p.endsWith('/shared.css'))assert.ok(actual.subarray(0,original.length).equals(original));
   else if(p.endsWith('/admin-host.mjs')||p.endsWith('/store-admin.mjs')){
    assert.deepEqual(actual,await readFile(new URL('admin/'+p.split('/').at(-1),import.meta.url)));
    assert.match(actual.toString(),/previewFriendlySocialDraft/);

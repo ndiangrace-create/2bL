@@ -40,6 +40,14 @@ export async function buildSharedStaticRelease({mainRoot,destination,reviewedCom
  const css=await candidate('site/shared.css'),baseCss=inputs.get('alliance/shared.css');
  if(css.length<=baseCss.length||!css.subarray(0,baseCss.length).equals(baseCss))throw Error('Shared CSS is not an additive overlay');
  inputs.set('alliance/shared.css',css);
+ // Preserve the reviewed live inputs above, but ship the tested recruitment
+ // candidate, not the old live copy. Bind its module URL to its actual bytes.
+ const application=await candidate('site/apply.js');
+ const applicationHtml=(await candidate('site/apply.html')).toString('utf8');
+ const script=/src="apply\.js\?v=[a-zA-Z0-9-]+"/g;
+ if([...applicationHtml.matchAll(script)].length!==1)throw Error('Recruitment script anchor changed');
+ inputs.set('alliance/apply.js',application);
+ inputs.set('alliance/apply.html',Buffer.from(applicationHtml.replace(script,'src="apply.js?v='+digest(application)+'"')));
  for(const f of ['admin-host.mjs','store-admin.mjs'])inputs.set('alliance/admin/'+f,await candidate('admin/'+f));
  inputs.set('admin.html',Buffer.from(admin));
  inputs.set('social.html',Buffer.from(patchSocialReconciliation(await readFile(join(mainRoot,'social.html'),'utf8'))));
