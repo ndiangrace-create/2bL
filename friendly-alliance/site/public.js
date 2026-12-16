@@ -132,7 +132,18 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
   // Revalidate each source independently; a failed source must lose its old
   // cards without hiding a successfully validated source. Both share filters.
   const readSource=async(own,query,result)=>{
-   try{return await readSnapshot(count,readPage(query,result),'events');}
+   try{
+    const snapshot=await readSnapshot(count,readPage(query,result),'events');
+    // A validated source can revoke or change existing public entries before
+    // its peer settles. Keep only unchanged entries; additions and updates
+    // are applied in the final ordered merge, without refitting the map.
+    if(eventRequest===request){
+     const verified=new Map(snapshot.rows.map(e=>[e.id,JSON.stringify(e)]));
+     const remaining=events.filter(e=>Boolean(e.own)!==own||verified.get(e.id)===JSON.stringify(e));
+     if(remaining.length!==events.length){events=remaining;render('events',false);}
+    }
+    return snapshot;
+   }
    catch(error){
     // A known failed source must disappear immediately, even if its peer
     // is still waiting for the shared timeout. Ignore superseded requests.

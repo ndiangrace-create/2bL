@@ -455,5 +455,22 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.getByText(/兔彼樂場次暫時無法讀取/).waitFor();
  await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
  a.equal(await page.locator('#eventMore').getAttribute('data-retry'),'1');
+ // Successful empty response is also a revocation: do not wait for
+ // another slow feed to remove a formerly public card.
+ ownPageMode='page';
+ await page.locator('#eventMore').click();
+ await ownCard.waitFor();
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ holdExternal=new Promise(resolve=>{releaseExternal=resolve;});
+ try{
+  ownPageMode='empty';
+  await page.clock.fastForward(120000);
+  await ownCard.waitFor({state:'detached'});
+  a.equal(await page.locator('.market-event-pin').count(),0);
+  a.equal(await page.locator('#eventMore').isDisabled(),true);
+ }finally{holdExternal=null;releaseExternal();}
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ a.equal(await page.locator('#eventCards article').count(),0);
+ a.equal(await page.locator('#eventMore').getAttribute('data-retry'),null);
  a.deepEqual(errors,[]);
 });
