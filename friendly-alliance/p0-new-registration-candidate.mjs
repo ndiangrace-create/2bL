@@ -204,6 +204,86 @@ export function verifyHistoricalBundleSnapshot(){
   return cases.length+2;
 }
 
+// Separate ownership-only candidate; do not ship the legacy merge accounting path.
+// The ordinary all-new registration path is unchanged; existing rows require the
+// same row ownership rule as other member mutations, plus current member phone.
+export function buildBundleOwnershipCandidate(worker){
+  const handler=section(worker,'async function hRegisterBundle(','async function hRegister(');
+  let patched=replaceOnce(handler,
+    "    const existing = await findActiveRegForSession(env, T, sid, b.email);",
+    "    let existing;\n    try {\n      existing = await findActiveRegForBundleCandidate(env, T, sid, b.email);\n    } catch (_) { return jsonErr('無法確認既有報名，請稍後再試或聯繫主辦。'); }");
+  patched=replaceOnce(patched,"    if (existing) {\n      if (String(existing.bundle_group_id",
+    "    if (existing) {\n      if (!isRegistrationOwner(existing,b.email,b.phone)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (!await verifyBundleMemberPhoneCandidate(env,T,b.email,b.phone)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (String(existing.bundle_group_id");
+  const helpers=[
+    "async function findActiveRegForBundleCandidate(env,T,sid,email){",
+    "  const exclude=encodeURIComponent('不錄取')+','+encodeURIComponent('已取消');",
+    "  const qs='tenant_id=eq.'+encodeURIComponent(T)+'&session_id=eq.'+encodeURIComponent(sid)+'&email=ilike.'+encodeURIComponent(email)+'&review_status=not.in.('+exclude+')&select=*';",
+    "  const rows=await dbGet(env,'registrations',qs);",
+    "  if(!Array.isArray(rows))throw Error('Registration lookup unavailable');",
+    "  const live=rows.filter(r=>!['已退費','已退款'].includes(String(r.transfer_status||'').trim()));",
+    "  if(live.some(r=>r.tenant_id!==T||r.session_id!==sid||normEmail(r.email)!==email)||live.length>1)throw Error('Ambiguous registration lookup');",
+    "  return live[0]||null;",
+    "}",
+    "async function verifyBundleMemberPhoneCandidate(env,T,email,phone){",
+    "  try {",
+    "    const rows=await dbGet(env,'members','tenant_id=eq.'+encodeURIComponent(T)+'&email=ilike.'+encodeURIComponent(email)+'&select=tenant_id,email,phone');",
+    "    if(!Array.isArray(rows)||rows.length>1)return false;",
+    "    if(!rows.length)return true; // verified historical registration, no member row",
+    "    const m=rows[0];",
+    "    return m.tenant_id===T&&normEmail(m.email)===email&&phoneMatches(m.phone,phone);",
+    "  } catch (_) { return false; }",
+    "}",
+    ""
+  ].join('\n');
+  return replaceOnce(worker,handler,helpers+patched);
+}
+
+export async function verifyBundleOwnershipCandidate(worker){
+  const patched=buildBundleOwnershipCandidate(worker);
+  const identity=section(worker,'function normEmail(','// PROFILE_COMPLETE_FIX_20260726');
+  const ownership=section(worker,'function isRegistrationOwner(','// 所有「會改動正式資料」');
+  const handler=section(patched,'async function findActiveRegForBundleCandidate(','async function hRegister(');
+  const factory=new Function('deps','const {dbGet,getSessionRow,safeNum,safeJson,genId,calcEquipTotal,prepareRegistration,dbRpc,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+identity+'\n'+ownership+'\n'+handler+'\nreturn hRegisterBundle;');
+  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed'];
+  for(const scenario of scenarios){
+    const writes=[],reads=[];
+    const T='test-tenant',email='synthetic@example.invalid',phone='0912345678';
+    const run=factory({
+      dbGet:async(_env,table,qs)=>{
+        reads.push(table);assert.ok(qs.includes('tenant_id=eq.'+T));
+        if(table==='session_bundles')return [{session_ids:scenario.startsWith('mixed')?'A,B':'A',bundle_price:650}];
+        if(table==='registrations'){
+          const sid=qs.includes('session_id=eq.B')?'B':'A';
+          if(scenario==='registration-read-failed'||scenario==='mixed-second-read-failed'&&sid==='B')throw Error('read failed');
+          if(scenario==='all-new'||scenario.startsWith('mixed')&&sid==='A')return [];
+          const row={id:'OLD-'+sid,tenant_id:scenario==='wrong-tenant'?'other':T,session_id:scenario==='wrong-session'?'OTHER':sid,email:scenario==='wrong-email'?'other@example.invalid':email,phone:scenario==='missing-reg-phone'?'':scenario==='wrong-phone'||scenario==='mixed-second-denied'?'0987654321':'+886 912345678',deposit:500,paid_amount:100,addon_amount:0};
+          return scenario==='duplicate-reg'?[row,{...row,id:'OTHER'}]:[row];
+        }
+        if(table==='members'){
+          if(scenario==='member-read-failed')throw Error('read failed');
+          if(scenario==='legacy-no-member')return [];
+          const m={tenant_id:T,email:scenario==='member-wrong-email'?'other@example.invalid':email,phone:scenario==='changed-member-phone'?'0987654321':phone};
+          return scenario==='duplicate-member'?[m,{...m}]:[m];
+        }
+        throw Error('unexpected lookup');
+      },
+      getSessionRow:async()=>({}),safeNum:v=>Number(v)||0,safeJson:(v,d)=>v||d,genId:()=> 'TEST-GROUP',calcEquipTotal:()=>0,
+      prepareRegistration:async(_env,b)=>({row:{id:'NEW',session_id:b.sessionId},id:'NEW',meta:{total:1150},ses:{}}),
+      dbRpc:async(_env,_name,p)=>{writes.push(['rpc',p]);return {ok:true}},
+      finalizeRegistrationSafely:async()=>{writes.push(['finalize'])},
+      jsonErr:error=>({error}),jsonOk:v=>v,logError:()=>{},console:{error:()=>{}}
+    });
+    const result=await run({}, {_tenantId:T,email,phone,bundleId:'BUNDLE',sessionId:'A'});
+    if(['valid','legacy-no-member','all-new'].includes(scenario)){
+      assert.equal(result.success,true);assert.equal(writes[0][0],'rpc');
+      assert.equal(writes[0][1].p_merges.length,scenario==='all-new'?0:1);
+      if(scenario==='all-new')assert.ok(!reads.includes('members'));
+      else assert.ok(!Object.hasOwn(writes[0][1].p_merges[0],'paid_amount'));
+    }else{assert.ok(result.error,scenario);assert.deepEqual(writes,[],scenario);}
+  }
+  return scenarios.length;
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [,,front,worker]=process.argv;
   if(!front||!worker)throw Error('Provide reviewed main index.html and worker.js');
@@ -211,4 +291,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   console.log(await verifyNewRegistrationCandidate(input),'new registration pricing cases passed; existing bundle and manual paths unchanged');
   console.log(await verifyBundleHandlerCandidate(input),'bundle handler scenarios passed with synthetic RPC; historical pricing not approved');
   console.log(verifyHistoricalBundleSnapshot(),'read-only historical finance audit scenarios passed; no merge authorized');
+  console.log(await verifyBundleOwnershipCandidate(input.worker),'bundle ownership scenarios passed; candidate not released');
 }
