@@ -213,7 +213,7 @@ export function buildBundleOwnershipCandidate(worker){
     "    const existing = await findActiveRegForSession(env, T, sid, b.email);",
     "    let existing;\n    try {\n      existing = await findActiveRegForBundleCandidate(env, T, sid, b.email);\n    } catch (_) { return jsonErr('無法確認既有報名，請稍後再試或聯繫主辦。'); }");
   patched=replaceOnce(patched,"    if (existing) {\n      if (String(existing.bundle_group_id",
-    "    if (existing) {\n      if (!isRegistrationOwner(existing,b.email,b.phone)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (!await verifyBundleMemberPhoneCandidate(env,T,b.email,b.phone)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (String(existing.bundle_group_id");
+    "    if (existing) {\n      if (!isRegistrationOwner(existing,b.email,b.phone)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (!await verifyBundleMemberPhoneCandidate(env,T,b.email,b.phone,existing)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (String(existing.bundle_group_id");
   const helpers=[
     "async function findActiveRegForBundleCandidate(env,T,sid,email){",
     "  const exclude=encodeURIComponent('不錄取')+','+encodeURIComponent('已取消');",
@@ -224,12 +224,15 @@ export function buildBundleOwnershipCandidate(worker){
     "  if(live.some(r=>r.tenant_id!==T||r.session_id!==sid||normEmail(r.email)!==email)||live.length>1)throw Error('Ambiguous registration lookup');",
     "  return live[0]||null;",
     "}",
-    "async function verifyBundleMemberPhoneCandidate(env,T,email,phone){",
+    "async function verifyBundleMemberPhoneCandidate(env,T,email,phone,reg){",
     "  try {",
-    "    const rows=await dbGet(env,'members','tenant_id=eq.'+encodeURIComponent(T)+'&email=ilike.'+encodeURIComponent(email)+'&select=tenant_id,email,phone');",
+    "    const rows=await dbGet(env,'members','tenant_id=eq.'+encodeURIComponent(T)+'&email=ilike.'+encodeURIComponent(email)+'&select=tenant_id,email,phone,member_id');",
+    "    const binding=String(reg.member_id??'').trim();",
+    "    const legacy=!binding||normEmail(binding)===email;",
     "    if(!Array.isArray(rows)||rows.length>1)return false;",
-    "    if(!rows.length)return true; // verified historical registration, no member row",
+    "    if(!rows.length)return legacy; // an explicit stable binding must still resolve",
     "    const m=rows[0];",
+    "    if(!legacy&&String(m.member_id??'').trim()!==binding)return false;",
     "    return m.tenant_id===T&&normEmail(m.email)===email&&phoneMatches(m.phone,phone);",
     "  } catch (_) { return false; }",
     "}",
@@ -244,7 +247,7 @@ export async function verifyBundleOwnershipCandidate(worker){
   const ownership=section(worker,'function isRegistrationOwner(','// 所有「會改動正式資料」');
   const handler=section(patched,'async function findActiveRegForBundleCandidate(','async function hRegister(');
   const factory=new Function('deps','const {dbGet,getSessionRow,safeNum,safeJson,genId,calcEquipTotal,prepareRegistration,dbRpc,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+identity+'\n'+ownership+'\n'+handler+'\nreturn hRegisterBundle;');
-  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed'];
+  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed','stable-binding','legacy-email-binding','stable-mismatch','stable-no-member','stable-member-id-missing','old-email-binding'];
   for(const scenario of scenarios){
     const writes=[],reads=[];
     const T='test-tenant',email='synthetic@example.invalid',phone='0912345678';
@@ -257,12 +260,17 @@ export async function verifyBundleOwnershipCandidate(worker){
           if(scenario==='registration-read-failed'||scenario==='mixed-second-read-failed'&&sid==='B')throw Error('read failed');
           if(scenario==='all-new'||scenario.startsWith('mixed')&&sid==='A')return [];
           const row={id:'OLD-'+sid,tenant_id:scenario==='wrong-tenant'?'other':T,session_id:scenario==='wrong-session'?'OTHER':sid,email:scenario==='wrong-email'?'other@example.invalid':email,phone:scenario==='missing-reg-phone'?'':scenario==='wrong-phone'||scenario==='mixed-second-denied'?'0987654321':'+886 912345678',deposit:500,paid_amount:100,addon_amount:0};
+          if(scenario.startsWith('stable-'))row.member_id='MEM-1';
+          if(scenario==='legacy-email-binding')row.member_id=email;
+          if(scenario==='old-email-binding')row.member_id='old@example.invalid';
           return scenario==='duplicate-reg'?[row,{...row,id:'OTHER'}]:[row];
         }
         if(table==='members'){
           if(scenario==='member-read-failed')throw Error('read failed');
-          if(scenario==='legacy-no-member')return [];
+          if(scenario==='legacy-no-member'||scenario==='stable-no-member')return [];
           const m={tenant_id:T,email:scenario==='member-wrong-email'?'other@example.invalid':email,phone:scenario==='changed-member-phone'?'0987654321':phone};
+          assert.ok(qs.includes('select=tenant_id,email,phone,member_id'));
+          if(scenario!=='stable-member-id-missing')m.member_id=scenario==='stable-mismatch'?'MEM-2':'MEM-1';
           return scenario==='duplicate-member'?[m,{...m}]:[m];
         }
         throw Error('unexpected lookup');
@@ -274,7 +282,7 @@ export async function verifyBundleOwnershipCandidate(worker){
       jsonErr:error=>({error}),jsonOk:v=>v,logError:()=>{},console:{error:()=>{}}
     });
     const result=await run({}, {_tenantId:T,email,phone,bundleId:'BUNDLE',sessionId:'A'});
-    if(['valid','legacy-no-member','all-new'].includes(scenario)){
+    if(['valid','legacy-no-member','all-new','stable-binding','legacy-email-binding'].includes(scenario)){
       assert.equal(result.success,true);assert.equal(writes[0][0],'rpc');
       assert.equal(writes[0][1].p_merges.length,scenario==='all-new'?0:1);
       if(scenario==='all-new')assert.ok(!reads.includes('members'));
