@@ -5422,6 +5422,21 @@ async function saveAdminMemberProfile(btn){
       let correctionError;
       try{
         const r=await apiPost({action:'adminCorrectMemberEmail',targetEmail:email,newEmail:nextEmail,prepareRelink:true});
+        if(r?.code==='relink_available' && r.reviewStatus==='已接回' && r.registrationId){
+          // A previous, verified move is already saved. Open the destination without writing again.
+          if(!(AdminState.members||[]).some(x=>normalizeEditedMemberEmail(x.email)===nextEmail)){
+            const rows=await api({action:'getMembers'});
+            const destination=Array.isArray(rows)?rows.find(x=>normalizeEditedMemberEmail(x.email)===nextEmail):null;
+            if(!destination)throw Error('報名已接回，但未能載入正確會員，請依正確 Email 搜尋');
+            AdminState.members=[...(AdminState.members||[]),destination];
+          }
+          if(!btn.isConnected||$('me_save')!==btn)return;
+          openMemberDetail(nextEmail,{replace:true,skipHistory:true});
+          // Leave only deliberate edits as an unsaved draft on the correct profile.
+          if(changed.length)for(const key of changed){const target=$(MEMBER_EDITOR_FIELDS[key]);if(target)target.value=profile[key];}
+          toast(changed.length?'原報名已在正確帳號。其他欄位的修改已帶過來，請確認後儲存。':'原報名已在正確 Email，已開啟正確會員，不必再更正。',8000);
+          return;
+        }
         if(r?.code==='relink_available' && r.registrationId){
           if(!await uiConfirm('這個 Email 已有同手機的會員帳號。確認兩個帳號都是同一人，才接回這一筆原報名。\n\n報名編號：'+String(r.registrationId)+'\n狀態：待審核、未繳費\n\n接回後，原報名及付款狀態不變，兩個帳號都不會刪除。'+(changed.length?'\n這一步只接回報名，不儲存其他會員欄位；目前輸入會保留。':'')))return;
           const moved=await apiPost({action:'adminCorrectMemberEmail',targetEmail:email,newEmail:nextEmail,relink:true,registrationId:r.registrationId});
