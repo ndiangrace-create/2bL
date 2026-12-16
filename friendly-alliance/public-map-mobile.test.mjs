@@ -368,5 +368,24 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.getByText(/兔彼樂場次暫時無法讀取/).waitFor();
  a.equal(await ownCard.count(),0);
  a.equal(await page.locator('#eventCards article').count(),1);
+ // Do not leave a surviving feed frozen just because the other feed failed.
+ // Withdraw the remaining external event while the own endpoint is still down.
+ if(first==='event-'+eventId)a.equal((await review2(1,'pause')).reviewStatus,'paused');
+ else a.equal((await review(7,'pause')).reviewStatus,'paused');
+ const partialBefore=requests.length, ownBefore=ownRequests.length;
+ await page.clock.fastForward(120000);
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled&&document.querySelector('#eventCards').children.length===0);
+ a.ok(requests.slice(partialBefore).some(x=>x.kind==='custom'&&!x.after));
+ a.ok(ownRequests.length>ownBefore);
+ a.equal(await page.locator('#eventCards article').count(),0);
+ // Recovery needs to revisit the previously loaded second own page, without
+ // requiring a click on retry or using unapplied date filters.
+ ownPageMode='page';
+ const recoveryBefore=ownRequests.length;
+ await page.clock.fastForward(120000);
+ await ownCard.waitFor();
+ a.ok(ownRequests.slice(recoveryBefore).some(x=>x.after==='S_0'));
+ a.equal(await page.locator('#eventCards article').count(),1);
+ a.equal(await page.locator('#eventMore').getAttribute('data-retry'),null);
  a.deepEqual(errors,[]);
 });

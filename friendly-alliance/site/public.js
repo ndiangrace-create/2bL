@@ -116,7 +116,7 @@ async function load(append=false,reuseFilters=false,background=false,restore=fal
  }finally{clearTimeout(timeout);if(activeRequest===request){activeRequest=null;more.disabled=false;}}
 }
 async function loadEvents(append=false,reuseFilters=false,background=false,restore=false){
- if((restore&&restoring(eventRequest))||!wantsEvents()||(append&&(eventRequest||!eventAfter))||(background&&(eventRequest||!eventPages||eventMore.dataset.retry)))return;
+ if((restore&&restoring(eventRequest))||!wantsEvents()||(append&&(eventRequest||!eventAfter))||(background&&(eventRequest||!eventPages)))return;
  eventRequest?.abort();const request=new AbortController();eventRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);eventMore.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){events=[];eventAfter=null;if(!restore)eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events',!restore);}if(!background)eventMessage.textContent='載入市集活動…';
@@ -136,8 +136,11 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
   if(results.every(x=>x.status==='rejected'))throw Error('市集來源無法讀取');
   const [external,own]=results.map(x=>x.status==='fulfilled'?x.value:{rows:[],after:null,pages:0});
   const next=[...own.rows,...external.rows],changed=JSON.stringify(events)!==JSON.stringify(next);
-  events=next;eventAfter=Boolean(external.after||own.after);eventPages=Math.max(external.pages,own.pages);
   const failed=results.some(x=>x.status==='rejected');
+  // A partial outage must not stop periodic validation of the healthy feed.
+  // Retain the requested prefix depth until the failed feed can recover.
+  events=next;eventAfter=Boolean(external.after||own.after);
+  eventPages=Math.max(external.pages,own.pages,failed?count:0);
   delete eventMore.dataset.retry;eventMore.hidden=!eventAfter&&!failed;eventMore.textContent=failed?'重新載入市集':'載入更多市集';
   if(failed)eventMore.dataset.retry='1';
   if(!background||changed)render('events',!background&&!restore);
