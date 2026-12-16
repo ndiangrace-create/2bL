@@ -21,6 +21,7 @@ function consignment(){
 }
 id('kinds').addEventListener('change',consignment);
 function loadWidget(){
+  if(typeof window.turnstile?.render==='function')return Promise.resolve();
   return new Promise((resolve,reject)=>{
     const script=document.createElement('script');
     const finish=(error)=>{
@@ -42,17 +43,23 @@ function onProofError(text){
   // An in-flight request already holds its proof. Keep its visible result intact.
   if(!busy&&!delivered)message(text,true);
 }
+function validConfig(cfg){
+  return cfg?.ready===true&&cfg.action==='friendly_store_application'&&typeof cfg.site_key==='string'&&/^[a-z0-9_-]{8,150}$/i.test(cfg.site_key);
+}
+let widgetSiteKey;
 async function start(){
-  if(starting)return;
-  starting=true;retry.hidden=true;form.hidden=true;
+  if(starting||busy||delivered)return;
+  starting=true;retry.hidden=true;form.hidden=true;proof='';sync();
   notice.hidden=false;notice.textContent='正在確認是否開放申請…';
   try{
     const cfg=await readData(API+'/apply-config?'+key(),{signal:AbortSignal.timeout(12000)});
-    if(cfg.ready!==true){notice.textContent='店家申請暫未開放。';return;}
-    if(!cfg.site_key||cfg.action!=='friendly_store_application')throw new Error('invalid config');
+    if(cfg.ready!==true){notice.textContent='店家申請暫未開放。';retry.hidden=false;return;}
+    if(!validConfig(cfg))throw new Error('invalid config');
     form.hidden=false;
     notice.textContent='正在載入送出驗證…';
     await loadWidget();
+    if(widget!==undefined){window.turnstile.remove(widget);widget=undefined;}
+    widgetSiteKey=cfg.site_key;
     widget=window.turnstile.render(verification,{
             sitekey:cfg.site_key,action:cfg.action,size:'compact','response-field':false,
             callback:token=>{proof=token;resetProof.hidden=true;sync();if(!busy&&!delivered&&!submitError)message('驗證完成，可以送出。');},
@@ -112,6 +119,16 @@ form.addEventListener('submit',async e=>{
   const turnstile_token=proof;
   submitError=false;busy=true;fields.disabled=true;sync();message('送出中…');
   try{
+    // Recheck readiness for long-lived direct form visits before sending any
+    // personal fields. The Worker still enforces readiness at POST time.
+    let cfg;
+    try{cfg=await readData(API+'/apply-config?'+key(),{signal:AbortSignal.timeout(12000)});}
+    catch{message('暫時無法確認申請是否開放，資料仍保留。請稍後再試。',true,true);return;}
+    if(cfg.ready!==true){message('店家申請暫未開放，資料仍保留。開放後可再試。',true,true);return;}
+    if(!validConfig(cfg)||cfg.site_key!==widgetSiteKey){
+      proof='';retry.hidden=false;message('申請驗證設定已變更，資料仍保留。請重試連線。',true,true);return;
+    }
+    if(proof!==turnstile_token){message('驗證已變更，請重新確認後送出。',true,true);return;}
     const data=await readData(API+'/apply?'+key(),{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({request_id:attempt.id,turnstile_token,application}),signal:AbortSignal.timeout(18000)});
     if(data.accepted!==true)throw new Error('沒有收到送出確認，請稍後再試。');

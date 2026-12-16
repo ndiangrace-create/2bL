@@ -13,8 +13,8 @@ const allowedStatic=/^(?:vendor\/)?[A-Za-z0-9_.-]+\.(?:css|html|m?js)$/;
 const fakeWidget=`globalThis.turnstile={ready(f){f()},render(el,options){
   const b=document.createElement('button');b.type='button';b.textContent='完成測試驗證';
   b.onclick=()=>{b.disabled=true;options.callback('fixture-challenge');};el.append(b);
-  this.reset=()=>{b.disabled=false};return 'fixture-widget';
- }};`;
+  this.reset=()=>{b.disabled=false};this.remove=()=>b.remove();return 'fixture-widget';
+ }};window.twoBlFriendlyProofReady();`;
 test('390px store application from real map, natural retry and private review queue',async t=>{
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('create role anon;create role authenticated;create role service_role;');
@@ -41,7 +41,7 @@ test('390px store application from real map, natural retry and private review qu
      const content=await readFile(new URL('site/'+f,import.meta.url)).catch(()=>null);
      return content?route.fulfill({body:content,contentType:staticType[f.slice(f.lastIndexOf('.'))]}):route.abort();
    }
-   if(u.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
+   if(u.hostname==='challenges.cloudflare.com'&&u.pathname==='/turnstile/v0/api.js'&&u.searchParams.get('onload')==='twoBlFriendlyProofReady')
      return route.fulfill({body:fakeWidget,contentType:'text/javascript'});
    if(u.hostname==='tile.openstreetmap.org')return route.fulfill({body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64'),contentType:'image/png'});
    if(u.hostname!=='2bl-v7.ndiangrace.workers.dev')return route.abort();
@@ -64,6 +64,8 @@ test('390px store application from real map, natural retry and private review qu
  await page.getByText('店家申請暫未開放。').waitFor({timeout:6000});
  a.equal(await page.locator('#applyForm').isVisible(),false);
  env.FRIENDLY_APPLICATION_ENABLED='true';
+ await page.getByRole('button',{name:'重試連線'}).click();
+ await page.getByRole('button',{name:'完成測試驗證'}).waitFor();
  await page.goto('https://2b-love.com/alliance/');
  await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();
  await page.getByRole('button',{name:'完成測試驗證'}).waitFor();
@@ -81,6 +83,12 @@ test('390px store application from real map, natural retry and private review qu
  await page.getByLabel(/^店家自有的寄賣報名表連結/).fill('https://shop.example.invalid/form');
  await page.getByLabel('同意審核後刊登店家資訊').check();
  await page.getByRole('button',{name:'完成測試驗證'}).click();
+ env.FRIENDLY_APPLICATION_ENABLED='false';
+ await page.getByRole('button',{name:'送出加入申請'}).click();
+ await page.getByText('店家申請暫未開放，資料仍保留。開放後可再試。').waitFor();
+ a.equal(seen.length,0);
+ a.equal(await page.getByLabel('店家名稱（必填）').inputValue(),'手機合成店');
+ env.FRIENDLY_APPLICATION_ENABLED='true';
  await page.getByRole('button',{name:'送出加入申請'}).click();
  await page.getByText('尚未收到送出確認，資料仍保留在這頁。請驗證後再試。').waitFor();
  a.equal(await page.getByLabel('店家名稱（必填）').inputValue(),'手機合成店');
@@ -89,7 +97,7 @@ test('390px store application from real map, natural retry and private review qu
  await page.getByRole('heading',{name:'已收到店家加入申請'}).waitFor();
  a.equal(seen.length,2);a.equal(seen[0].request_id,seen[1].request_id);
  a.deepEqual((await db.query("select name,status from friendly_alliance.stores")).rows,[{name:'手機合成店',status:'pending'}]);
- await page.getByRole('link',{name:'回友善店家地圖',exact:true}).click();
+ await page.goto('https://2b-love.com/alliance/');
  await page.getByText('目前尚無公開店家。').waitFor();
  a.equal(await page.getByRole('heading',{name:'手機合成店'}).count(),0);
  a.deepEqual(errors,[]);
