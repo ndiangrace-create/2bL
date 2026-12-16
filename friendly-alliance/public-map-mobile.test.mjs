@@ -65,7 +65,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
     return route.fulfill({json:data,status:data.status||200,headers});
   }
   a.equal(q.action,'getFriendlyMap');
-  if(shopPageMode==='fail'&&q.after)return route.fulfill({status:503,json:{ok:false},headers});
+  if(shopPageMode==='outage'||(shopPageMode==='fail'&&q.after))return route.fulfill({status:503,json:{ok:false},headers});
   if(shopPageMode==='repeat'&&q.after)return route.fulfill({json:{ok:true,stores:[],next_cursor:q.after},headers});
   if(shopPageMode==='overlap'&&q.after){
    const stale={id:q.after,name:'撤權舊店家',slug:'stale',city:'台中市',address:'舊地址',latitude:24.1,longitude:120.6};
@@ -288,6 +288,33 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.ok(requests.slice(before).some(x=>x.after==='10000000-0000-4000-a000-000000000001'&&!x.q));
  a.ok(requests.slice(before).some(x=>x.kind==='custom'&&x.to===e.end_date));
  a.equal(await page.evaluate(()=>window.__idleCards.every((card,i)=>card===document.querySelectorAll('#cards article,#eventCards article')[i])),true);
+ // A complete shop outage must clear unverified cards and pins, recover
+ // both pages automatically, and retain the applied rather than draft search.
+ shopPageMode='outage';
+ await page.clock.fastForward(120000);
+ await page.getByText('目前無法讀取店家。').waitFor();
+ a.equal(await page.locator('#cards article').count(),0);
+ a.equal(await page.locator('.leaflet-marker-icon[title="光盒"],.leaflet-marker-icon[title="小島"]').count(),0);
+ await eventHeading.waitFor();
+ shopPageMode='page';
+ let shopRecovery=requests.length;
+ await page.clock.fastForward(120000);
+ await page.getByText('顯示 2 間店家',{exact:true}).waitFor();
+ a.ok(requests.slice(shopRecovery).some(x=>x.action==='getFriendlyMap'&&x.after==='10000000-0000-4000-a000-000000000001'&&!x.q));
+ a.equal(await page.locator('#query').inputValue(),'未套用搜尋');
+ // Failure on the second page also preserves depth for an explicit retry.
+ shopPageMode='fail';
+ await page.clock.fastForward(120000);
+ await page.getByText('目前無法讀取店家。').waitFor();
+ a.equal(await page.locator('#cards article').count(),0);
+ shopPageMode='page';
+ shopRecovery=requests.length;
+ await page.locator('#more').click();
+ await page.getByText('顯示 2 間店家',{exact:true}).waitFor();
+ a.ok(requests.slice(shopRecovery).some(x=>x.action==='getFriendlyMap'&&x.after==='10000000-0000-4000-a000-000000000001'&&!x.q));
+ a.equal(await page.locator('#more').getAttribute('data-retry'),null);
+ // Refresh identity assertions below refer to the recovered nodes.
+ await page.evaluate(()=>{window.__firstCard=document.querySelector('#cards article');window.__firstPin=document.querySelector('.leaflet-marker-icon[title="光盒"]');window.__survivor=document.querySelector('#shop-10000000-0000-4000-a000-000000000002');window.__fitCount=0;});
  await db.exec("update friendly_alliance.stores set status='paused' where slug='test-1'");
  a.equal((await review(5,'pause')).reviewStatus,'paused');
  await page.clock.fastForward(120000);

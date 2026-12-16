@@ -96,14 +96,15 @@ async function readSnapshot(count,readPage,key){
  return {rows,after:cursor,pages};
 }
 async function load(append=false,reuseFilters=false,background=false,restore=false){
- if((restore&&restoring(activeRequest))||!wantsShops()||(append&&(activeRequest||!after))||(background&&(activeRequest||!shopPages||more.dataset.retry)))return;
+ if((restore&&restoring(activeRequest))||!wantsShops()||(append&&(activeRequest||!after))||(background&&(activeRequest||!shopPages)))return;
  activeRequest?.abort();const request=new AbortController();activeRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);more.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){shops=[];after=null;if(!restore)shopPages=0;more.hidden=true;delete more.dataset.retry;if(!reuseFilters||!shopFilters)shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops',!restore);}if(!background)message.textContent='載入聯盟店家…';
  const filters={...shopFilters};
+ const count=background?shopPages:append?shopPages+1:restore?Math.max(1,shopPages):1;
  try{
   const readPage=async cursor=>mapResult(await readData(queryUrl({...filters,after:cursor}),{signal:request.signal}),cursor);
-  const out=await readSnapshot(background?shopPages:append?shopPages+1:restore?Math.max(1,shopPages):1,readPage,'shops');
+  const out=await readSnapshot(count,readPage,'shops');
   if(activeRequest!==request)return;
   const next=out.rows,changed=JSON.stringify(shops)!==JSON.stringify(next);
   shops=next;after=out.after;shopPages=out.pages;
@@ -111,7 +112,9 @@ async function load(append=false,reuseFilters=false,background=false,restore=fal
  }catch{
   if(activeRequest!==request)return;
   // A failed page cannot certify that previously loaded shops remain public.
-  shops=[];after=null;shopPages=0;render('shops',!background&&!restore);
+  // Retain only the requested depth so the next visible refresh or retry
+  // can recover the prefix without retaining unverified public data.
+  shops=[];after=null;shopPages=count;render('shops',!background&&!restore);
   message.textContent='目前無法讀取店家。';more.hidden=false;more.textContent='重新載入';more.dataset.retry='1';
  }finally{clearTimeout(timeout);if(activeRequest===request){activeRequest=null;more.disabled=false;}}
 }
@@ -171,7 +174,7 @@ range.addEventListener('change',()=>{$('eventFromLabel').hidden=$('eventToLabel'
 $('eventRecruiting').addEventListener('change',()=>loadEvents());
 $('eventGo').addEventListener('click',()=>loadEvents());
 $('toggleMap').addEventListener('click',event=>{const el=event.currentTarget,hide=!$('map').hidden;$('map').hidden=hide;el.textContent=hide?'顯示地圖':wantsEvents()?'只看列表':'只看店家列表';el.setAttribute('aria-pressed',String(hide));if(!hide)lf?.invalidateSize();});
-more.addEventListener('click',()=>{if(more.dataset.retry)load(false,true);else load(true);});
+more.addEventListener('click',()=>{if(more.dataset.retry)load(false,true,false,true);else load(true);});
 eventMore.addEventListener('click',()=>{if(eventMore.dataset.retry)loadEvents(false,true,false,true);else loadEvents(true);});
 // A restored browser tab or back/forward-cache entry must not keep a stale public snapshot.
 // Clear old cards immediately, then revalidate the previously loaded prefix
