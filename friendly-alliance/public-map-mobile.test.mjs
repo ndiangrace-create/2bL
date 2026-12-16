@@ -33,7 +33,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(0,'approve',approve)).reviewStatus,'active');
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args,headless:true}:{headless:true}); t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];let holdExternal=null,cancelledHold=null;
+ const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];let holdExternal=null,cancelledHold=null;let applyMode='closed',applyRequests=0;
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -46,7 +46,12 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   if(url.hostname==='tile.openstreetmap.org')return route.fulfill({body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64'),contentType:'image/png'});
   if(url.hostname!=='2bl-v7.ndiangrace.workers.dev')return route.abort();
   const headers={'access-control-allow-origin':'*'};
-  if(url.pathname==='/friendly-shops/apply-config')return route.fulfill({json:{ready:false},headers});
+  if(url.pathname==='/friendly-shops/apply-config'){
+   applyRequests++;
+   if(applyMode==='fail')return route.fulfill({status:503,json:{ok:false},headers});
+   const json=applyMode==='open'?{ready:true,site_key:'fixture-public-key',action:'friendly_store_application'}:applyMode==='invalid'?{ready:true}:{ready:false};
+   return route.fulfill({json,headers});
+  }
   const q=Object.fromEntries(url.searchParams);
   if(url.pathname==='/market-intel/own-public'){
    ownRequests.push(q);
@@ -501,5 +506,38 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await ownCard.waitFor();
  await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
  a.ok(ownRequests.slice(hiddenOwn).some(x=>x.after==='S_0'),'visible restore revalidates second own page');
+ // Public recruitment configuration follows the backend independently of
+ // the data feeds and never advertises an unverified or disabled form.
+ const applyLink=page.locator('#applyLink');
+ a.equal(await applyLink.isVisible(),false);
+ applyMode='open';
+ await page.clock.fastForward(120000);
+ await applyLink.waitFor({state:'visible'});
+ a.equal(await applyLink.getAttribute('href'),'/alliance/apply.html');
+ applyMode='closed';
+ await page.clock.fastForward(120000);
+ await applyLink.waitFor({state:'hidden'});
+ applyMode='open';
+ await page.clock.fastForward(120000);
+ await applyLink.waitFor({state:'visible'});
+ applyMode='fail';
+ await page.clock.fastForward(120000);
+ await applyLink.waitFor({state:'hidden'});
+ applyMode='invalid';
+ const invalidResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/friendly-shops/apply-config');
+ await page.clock.fastForward(120000);
+ await invalidResponse;
+ a.equal(await applyLink.isVisible(),false);
+ applyMode='open';
+ await page.clock.fastForward(120000);
+ await applyLink.waitFor({state:'visible'});
+ await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
+ const configHiddenCount=applyRequests;
+ await page.clock.fastForward(240000);
+ a.equal(applyRequests,configHiddenCount,'hidden tab must not poll recruitment config');
+ applyMode='closed';
+ await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+ await applyLink.waitFor({state:'hidden'});
+ a.equal(await page.evaluate(()=>document.querySelector('#applyLink').hidden),true);
  a.deepEqual(errors,[]);
 });

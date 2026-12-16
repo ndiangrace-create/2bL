@@ -3,7 +3,7 @@ import {KINDS,mapResult,queryUrl} from './public-map-client.mjs';
 import {marketQuery,marketResult,ownMarketQuery,ownMarketResult} from './market-map-client.mjs';
 const $=id=>document.getElementById(id), city=$('city'),mode=$('mode'),goods=$('goods'),cards=$('cards'),message=$('message'),more=$('more'),view=$('mapView'),eventCards=$('eventCards'),eventMessage=$('eventMessage'),eventMore=$('eventMore'),range=$('eventRange');
 let shops=[],after=null,events=[],eventAfter=null,lf=null,shopLayer=null,eventLayer=null;
-let activeRequest,eventRequest,shopFilters,eventFilters,shopPages=0,eventPages=0;
+let activeRequest,eventRequest,applyRequest,shopFilters,eventFilters,shopPages=0,eventPages=0;
 const shopEntries=new Map(),eventEntries=new Map();
 // Both visibilitychange and persisted pageshow may fire for the same return.
 // Coalesce only in-flight restore reads from the current visibility epoch.
@@ -206,14 +206,37 @@ eventMore.addEventListener('click',()=>{if(eventMore.dataset.retry)loadEvents(fa
 // A restored browser tab or back/forward-cache entry must not keep a stale public snapshot.
 // Clear old cards immediately, then revalidate the previously loaded prefix
 // with applied filters, without fitting the map to a partial layer.
+// Recruitment readiness is a public, fail-closed setting, independent of
+// the map feeds. Recheck while visible and on restore; never keep a confirmed
+// closed or failed setting visible, or accept a superseded response.
+async function refreshApplyLink(restore=false){
+ const el=$('applyLink');
+ if(document.visibilityState!=='visible')return;
+ if(applyRequest){
+  if(!restore||restoring(applyRequest))return;
+  applyRequest.abort();
+ }
+ if(restore)el.hidden=true;
+ const request=new AbortController();applyRequest=request;
+ if(restore)restoreRequests.set(request,visibilityEpoch);
+ const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
+ try{
+  const cfg=await readData(API+'/apply-config?'+new URLSearchParams({tenant:TENANT}),{signal:request.signal});
+  if(applyRequest!==request||request.signal.aborted)return;
+  el.hidden=!(cfg.ready===true&&cfg.action==='friendly_store_application'&&typeof cfg.site_key==='string'&&/^[a-z0-9_-]{8,150}$/i.test(cfg.site_key));
+ }catch{if(applyRequest===request)el.hidden=true;}
+ finally{clearTimeout(timeout);if(applyRequest===request){if(request.signal.aborted)el.hidden=true;applyRequest=null;}}
+}
 function refreshVisibleSnapshot(){
  if(document.visibilityState!=='visible')return;
+ void refreshApplyLink(true);
  if(wantsShops()&&shopFilters)void load(false,true,false,true);
  if(wantsEvents()&&eventFilters)void loadEvents(false,true,false,true);
 }
 document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState!=='visible'){
   visibilityEpoch++;
+  if(applyRequest){const stale=applyRequest;applyRequest=null;stale.abort();}
   // Stop idle polling already in flight when the tab becomes hidden. Keep
   // applied filters and loaded depth; the visible restore clears and reads
   // the prefix again. Explicit foreground actions are not interrupted.
@@ -232,6 +255,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleSnap
 // and pins are kept intact; an active user request always takes precedence.
 setInterval(()=>{
  if(document.visibilityState!=='visible')return;
+ void refreshApplyLink();
  if(wantsShops()&&shopFilters)void load(false,true,true);
  if(wantsEvents()&&eventFilters)void loadEvents(false,true,true);
 },REFRESH_INTERVAL_MS);
@@ -240,4 +264,4 @@ setInterval(()=>{
 const requestedView=new URL(location.href).searchParams.getAll('view');
 if(!slug&&requestedView.length===1&&['all','events','shops'].includes(requestedView[0]))view.value=requestedView[0];
 mapInit();syncView();
-readData(API+'/apply-config?'+new URLSearchParams({tenant:TENANT})).then(o=>{if(o.ready===true)$('applyLink').hidden=false;}).catch(()=>{});
+void refreshApplyLink();
