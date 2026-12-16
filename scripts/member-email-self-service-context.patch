@@ -1,0 +1,25 @@
+--- a/worker.js
++++ b/worker.js
+@@ -10047,8 +10047,21 @@
+   if (!oldEmail || newEmail.length>254 || !/^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(newEmail) || oldEmail===newEmail)
+     return jsonErr('請輸入不同且有效的 Email');
+   try {
+-    const result=await dbRpc(env,'admin_correct_member_email',{p_tenant:tenant,p_old:oldEmail,p_new:newEmail,p_actor:normEmail(b.email),p_audit:genId('AUD')});
++    const input={p_tenant:tenant,p_old:oldEmail,p_new:newEmail,p_actor:normEmail(b.email),p_audit:genId('AUD')};
++    if(b.relink===true){
++      const id=String(b.registrationId||'');
++      if(!/^[a-z0-9_-]{1,128}$/i.test(id))return jsonErr('請重新核對原報名');
++      const moved=await dbRpc(env,'admin_relink_one_registration',{...input,p_expected:id});
++      if(moved?.code==='ok' && moved.registrationId===id)return jsonOk({success:true,relinked:true,registrationId:id,email:newEmail});
++      return jsonErr('報名狀態或帳號歸屬已有變動，這次沒有接回。請重新開啟會員資料。');
++    }
++    const result=await dbRpc(env,'admin_correct_member_email',input);
+     if (result?.code==='ok') return jsonOk({success:true,email:result.email});
++    if (result?.code==='conflict' && b.prepareRelink===true){
++      const check=await dbRpc(env,'admin_relink_one_registration',{...input,p_expected:null});
++      if(check?.code==='relink_available')return jsonOk({success:false,code:check.code,registrationId:check.registrationId,reviewStatus:check.reviewStatus,paymentStatus:check.paymentStatus});
++      return jsonErr('新 Email 有其他帳號或歷史紀錄，無法安全接回。既有資料沒有變動。');
++    }
+     return jsonErr(({stale:'會員資料已有變動，請重新開啟後再試',conflict:'新 Email 已有帳號或紀錄，未修改',ambiguous:'舊報名資料的身分不一致，未修改',invalid:'請輸入有效的 Email'})[result?.code]||'未確認更正結果，請重新載入會員資料');
+   } catch (_) {
+     return jsonErr('無法確認更正結果，請重新載入會員資料後再確認');
