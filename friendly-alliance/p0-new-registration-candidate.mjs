@@ -134,10 +134,81 @@ export async function verifyBundleHandlerCandidate(input){
   return scenarios.length;
 }
 
+// Read-only historical snapshot audit. A proposal is NOT authority to merge: the
+// transaction must lock/recheck the source rows and update financial detail consistently.
+// Do not infer historical equipment costs from today's session configuration.
+export function auditHistoricalBundleSnapshot(reg,items,invoices,share){
+  const fail=reason=>({ok:false,reason});
+  const money=v=>{
+    if(typeof v!=='number'&&typeof v!=='string')return null;
+    if(typeof v==='string'&&!/^\d+(?:\.0+)?$/.test(v))return null;
+    const n=Number(v);
+    return Number.isSafeInteger(n)&&n>=0?n:null;
+  };
+  if(!reg?.id||!reg.tenant_id)return fail('identity-missing');
+  if(!Array.isArray(items)||!Array.isArray(invoices))return fail('snapshot-unavailable');
+  // Invoices, seat fees, discounts, and corrections require explicit financial review.
+  if(invoices.length)return fail('invoice-review');
+  const nextFee=money(share),total=money(reg.total_amount),amount=money(reg.amount),
+    paid=money(reg.paid_amount),deposit=money(reg.deposit),addon=money(reg.addon_amount);
+  if([nextFee,total,amount,paid,deposit,addon].includes(null)||total!==amount)return fail('registration-amount-ambiguous');
+  const amounts={stall_fee:0,deposit:0,equipment:0,addon:0};
+  const seen=new Set();
+  for(const row of items){
+    if(row?.tenant_id!==reg.tenant_id||row?.registration_id!==reg.id)return fail('identity-mismatch');
+    const key=row.item_type,n=money(row.amount);
+    if(!Object.hasOwn(amounts,key)||seen.has(key)||n===null)return fail('item-review');
+    seen.add(key);amounts[key]=n;
+  }
+  if(!seen.has('stall_fee'))return fail('missing-stall-fee');
+  const oldSum=Object.values(amounts).reduce((a,b)=>a+b,0);
+  if(!Number.isSafeInteger(oldSum)||oldSum!==total||amounts.deposit!==deposit||amounts.addon!==addon)return fail('snapshot-mismatch');
+  const nextTotal=nextFee+amounts.deposit+amounts.equipment+amounts.addon;
+  if(!Number.isSafeInteger(nextTotal))return fail('amount-overflow');
+  // This object is diagnostic only and must never be passed directly to a write RPC.
+  return {ok:true,oldTotal:total,oldStallFee:amounts.stall_fee,equipment:amounts.equipment,
+    deposit,addon,proposedStallFee:nextFee,proposedTotal:nextTotal,paid,
+    proposedDue:Math.max(0,nextTotal-paid),requiresAtomicReview:true};
+}
+
+export function verifyHistoricalBundleSnapshot(){
+  const reg={id:'OLD',tenant_id:'tenant-test',amount:1370,total_amount:'1370',deposit:500,addon_amount:70,paid_amount:1300};
+  const items=Object.entries({stall_fee:800,deposit:500,addon:70}).map(([item_type,amount])=>({tenant_id:reg.tenant_id,registration_id:reg.id,item_type,amount}));
+  const snapshot=JSON.stringify({reg,items});
+  const good=auditHistoricalBundleSnapshot(reg,items,[],651);
+  assert.deepEqual(good,{ok:true,oldTotal:1370,oldStallFee:800,equipment:0,deposit:500,addon:70,proposedStallFee:651,proposedTotal:1221,paid:1300,proposedDue:0,requiresAtomicReview:true});
+  const equipment={tenant_id:reg.tenant_id,registration_id:reg.id,item_type:'equipment',amount:'50'};
+  const withEquipment=auditHistoricalBundleSnapshot({...reg,amount:1420,total_amount:1420,paid_amount:100},[...items,equipment],[],651);
+  assert.equal(withEquipment.proposedTotal,1271);assert.equal(withEquipment.proposedDue,1171);
+  const cases=[
+    [reg,[],[],651,'missing-stall-fee'],
+    [reg,null,[],651,'snapshot-unavailable'],
+    [reg,items,null,651,'snapshot-unavailable'],
+    [reg,items,[{}],651,'invoice-review'],
+    [{...reg,amount:1371},items,[],651,'registration-amount-ambiguous'],
+    [{...reg,paid_amount:null},items,[],651,'registration-amount-ambiguous'],
+    [reg,items,[],-1,'registration-amount-ambiguous'],
+    [reg,[...items,equipment],[],651,'snapshot-mismatch'],
+    [reg,items.map(x=>({...x,tenant_id:'other'})),[],651,'identity-mismatch'],
+    [reg,items.map(x=>({...x,registration_id:'OTHER'})),[],651,'identity-mismatch'],
+    [reg,[...items,items[0]],[],651,'item-review'],
+    [reg,[...items,{...equipment,item_type:'seat_fee'}],[],651,'item-review'],
+    [reg,[...items,{...equipment,item_type:'discount',amount:-50}],[],651,'item-review'],
+    [reg,[...items,{...equipment,amount:'50oops'}],[],651,'item-review'],
+    [{...reg,deposit:499,addon_amount:71},items,[],651,'snapshot-mismatch'],
+    [reg,items,[],Number.MAX_SAFE_INTEGER,'amount-overflow'],
+    [reg,items,[],0.5,'registration-amount-ambiguous']
+  ];
+  for(const [r,it,inv,share,reason] of cases)assert.deepEqual(auditHistoricalBundleSnapshot(r,it,inv,share),{ok:false,reason});
+  assert.equal(JSON.stringify({reg,items}),snapshot,'audit mutated source');
+  return cases.length+2;
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [,,front,worker]=process.argv;
   if(!front||!worker)throw Error('Provide reviewed main index.html and worker.js');
   const input={front:await readFile(front,'utf8'),worker:await readFile(worker,'utf8')};
   console.log(await verifyNewRegistrationCandidate(input),'new registration pricing cases passed; existing bundle and manual paths unchanged');
   console.log(await verifyBundleHandlerCandidate(input),'bundle handler scenarios passed with synthetic RPC; historical pricing not approved');
+  console.log(verifyHistoricalBundleSnapshot(),'read-only historical finance audit scenarios passed; no merge authorized');
 }
