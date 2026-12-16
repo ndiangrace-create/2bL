@@ -59,6 +59,49 @@ jobs:
           ref: f1f9fbcca71b5812254ef78b0d5972f85937ad73
           path: reviewed-current-admin
           persist-credentials: false
+      - name: Verify isolated P0 fee and module candidates against reviewed current main
+        run: |
+          node p0-fee-flag-candidate.mjs ../reviewed-current-admin/index.html ../reviewed-current-admin/worker.js
+          node p0-module-gate-candidate.mjs ../reviewed-current-admin/index.html ../reviewed-current-admin/worker.js
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {spawnSync} from 'node:child_process';
+          import {buildFeeFlagCandidate} from './p0-fee-flag-candidate.mjs';
+          import {buildModuleGateCandidate} from './p0-module-gate-candidate.mjs';
+          const front=await readFile('../reviewed-current-admin/index.html','utf8');
+          const worker=await readFile('../reviewed-current-admin/worker.js','utf8');
+          for(const build of [buildFeeFlagCandidate,buildModuleGateCandidate]){
+            const candidate=build({front,worker});
+            assert.throws(()=>build({front:front+' ',worker}),/Unreviewed/);
+            assert.throws(()=>build({front,worker:worker+' '}),/Unreviewed/);
+            const syntax=spawnSync(process.execPath,['--input-type=module','--check'],{input:candidate.worker,encoding:'utf8'});
+            assert.equal(syntax.status,0,syntax.stderr||String(syntax.error||''));
+          }
+          const candidate=buildModuleGateCandidate({front,worker});
+          function section(s,a,b){
+            const start=s.indexOf(a),end=s.indexOf(b,start+a.length);
+            assert.ok(start>=0&&end>start,'Missing reviewed source anchor: '+a);
+            return s.slice(start,end);
+          }
+          const helpers=section(candidate.front,'function moduleAllows(','function renderDynFormFull(');
+          const quote=section(candidate.front,'  let equipTotal=0;\n  Object.entries(visibleEquip(s))','  let _bfee=');
+          const calculate=new Function('s','ST','frontEquipFreeTotal','stalls',helpers+'\n'+quote+'\nreturn [equipTotal,addonTotal];');
+          const equip={desk:{open:true,incl:1,price:50}},addons=[{open:true,price:20}],ST={equipQty:{desk:3},addonQty:{0:2}};
+          for(const asJson of [false,true]){
+            for(const [equipment,add,expected] of [[false,false,[0,0]],[false,true,[0,40]],[true,false,[50,0]],[true,true,[50,40]],['false','false',[0,0]]]){
+              const flags={equipment,addons:add};
+              assert.deepEqual(calculate({modules:asJson?JSON.stringify(flags):flags,equip,addons},ST,(_k,d,_s,n)=>d.incl*n,2),expected);
+            }
+          }
+          assert.deepEqual(calculate({equip,addons},ST,(_k,d,_s,n)=>d.incl*n,2),[50,40]);
+          // Boundary check only: not financial acceptance of manual or bundle paths.
+          for(const [a,b] of [['async function _adminManualPreview(','async function hAdminPreviewRegistration('],['async function hRegisterBundle(','async function hRegister(']]){
+            assert.equal(section(candidate.worker,a,b),section(worker,a,b));
+          }
+          console.log('P0 isolated source checks passed; no release output generated');
+          NODE
+
       - name: Verify current main member-safe market admin overlay (not release baseline)
         run: node --test market-intel/admin-host-mobile.test.mjs
         env:
