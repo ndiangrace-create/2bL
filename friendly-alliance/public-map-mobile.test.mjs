@@ -60,6 +60,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   }
   requests.push(q);
   if(url.pathname==='/market-intel/public'){
+    if(eventPageMode==='fail')return route.fulfill({status:503,json:{ok:false},headers});
     const data=await listPublicMarketEvents({env:{},query:{...q,limit:eventPageMode==='page'?1:Number(q.limit),recruiting:q.recruiting==='true'},dbRpc:marketRpc});
     return route.fulfill({json:data,status:data.status||200,headers});
   }
@@ -387,5 +388,29 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.ok(ownRequests.slice(recoveryBefore).some(x=>x.after==='S_0'));
  a.equal(await page.locator('#eventCards article').count(),1);
  a.equal(await page.locator('#eventMore').getAttribute('data-retry'),null);
+ // A total outage clears all data but preserves the applied filters and prefix.
+ eventPageMode='fail';ownPageMode='fail';
+ await page.clock.fastForward(120000);
+ await page.getByText('目前無法讀取市集活動。',{exact:true}).waitFor();
+ a.equal(await ownCard.count(),0);
+ a.equal(await page.locator('.market-event-pin').count(),0);
+ a.equal(await page.locator('#eventCards article').count(),0);
+ eventPageMode='page';ownPageMode='page';
+ await page.locator('#eventTo').fill(offset(6));
+ const totalRecovery=ownRequests.length;
+ await page.clock.fastForward(120000);
+ await ownCard.waitFor();
+ a.ok(ownRequests.slice(totalRecovery).some(x=>x.after==='S_0'&&x.to===e.end_date));
+ // Explicit retry during a partial outage must restore the same second page.
+ ownPageMode='fail';
+ await page.clock.fastForward(120000);
+ await page.getByText(/兔彼樂場次暫時無法讀取/).waitFor();
+ ownPageMode='page';
+ const manualRecovery=ownRequests.length;
+ await page.locator('#eventMore').click();
+ await ownCard.waitFor();
+ a.ok(ownRequests.slice(manualRecovery).some(x=>x.after==='S_0'&&x.to===e.end_date));
+ a.equal(await page.locator('#eventTo').inputValue(),offset(6));
+ a.equal(await page.locator('#eventCards article').count(),1);
  a.deepEqual(errors,[]);
 });

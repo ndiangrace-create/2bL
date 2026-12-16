@@ -123,8 +123,8 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
  const filters={...eventFilters};
  try{marketQuery({...filters,after:''});}
  catch{clearTimeout(timeout);eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
+ const count=background?eventPages:append?eventPages+1:restore?Math.max(1,eventPages):1;
  try{
-  const count=background?eventPages:append?eventPages+1:restore?Math.max(1,eventPages):1;
   const readPage=(query,result)=>async cursor=>result(await readData(query({...filters,after:cursor}),{signal:request.signal}),cursor);
   // Revalidate each source independently; a failed source must lose its old
   // cards without hiding a successfully validated source. Both share filters.
@@ -149,7 +149,9 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
  }catch{
   if(eventRequest!==request)return;
   // Never retain an old public snapshot after a failed refresh.
-  events=[];eventAfter=null;eventPages=0;render('events',!background&&!restore);
+  // Keep only the requested depth (not data), so a total outage can recover
+  // on the next visible refresh or explicit retry without losing loaded pages.
+  events=[];eventAfter=null;eventPages=count;render('events',!background&&!restore);
   eventMessage.textContent='目前無法讀取市集活動。';eventMore.hidden=false;eventMore.textContent='重新載入市集';eventMore.dataset.retry='1';
  }finally{clearTimeout(timeout);if(eventRequest===request){eventRequest=null;eventMore.disabled=false;}}
 }
@@ -170,7 +172,7 @@ $('eventRecruiting').addEventListener('change',()=>loadEvents());
 $('eventGo').addEventListener('click',()=>loadEvents());
 $('toggleMap').addEventListener('click',event=>{const el=event.currentTarget,hide=!$('map').hidden;$('map').hidden=hide;el.textContent=hide?'顯示地圖':wantsEvents()?'只看列表':'只看店家列表';el.setAttribute('aria-pressed',String(hide));if(!hide)lf?.invalidateSize();});
 more.addEventListener('click',()=>{if(more.dataset.retry)load(false,true);else load(true);});
-eventMore.addEventListener('click',()=>{if(eventMore.dataset.retry)loadEvents(false,true);else loadEvents(true);});
+eventMore.addEventListener('click',()=>{if(eventMore.dataset.retry)loadEvents(false,true,false,true);else loadEvents(true);});
 // A restored browser tab or back/forward-cache entry must not keep a stale public snapshot.
 // Clear old cards immediately, then revalidate the previously loaded prefix
 // with applied filters, without fitting the map to a partial layer.
