@@ -7,7 +7,7 @@ let activeRequest,eventRequest,shopFilters,eventFilters,shopPages=0,eventPages=0
 const shopEntries=new Map(),eventEntries=new Map();
 // Both visibilitychange and persisted pageshow may fire for the same return.
 // Coalesce only in-flight restore reads from the current visibility epoch.
-const restoreRequests=new WeakMap();let visibilityEpoch=0;
+const restoreRequests=new WeakMap(),backgroundRequests=new WeakSet();let visibilityEpoch=0;
 const restoring=request=>request&&restoreRequests.get(request)===visibilityEpoch;
 const REFRESH_INTERVAL_MS=120000,REQUEST_TIMEOUT_MS=20000;
 const motion=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -88,23 +88,26 @@ function render(kind='all',fit=true){
 function shopStatus(){message.textContent=shops.length?'顯示 '+shops.length+' 間店家'+(after?'（還有更多）':''):((shopFilters?.city||shopFilters?.kind||shopFilters?.category||shopFilters?.q)&&!slug)?'目前篩選條件沒有符合的店家。':'目前尚無公開店家。';}
 // Revalidate the loaded prefix from the first cursor, including one extra
 // page on load-more. Never append to a potentially withdrawn public snapshot.
-async function readSnapshot(count,readPage,key){
+async function readSnapshot(count,readPage,key,signal){
  let cursor='',rows=[],pages=0;
  do {
-  const page=await readPage(cursor);rows.push(...page[key]);cursor=page.after;pages++;
+  if(signal.aborted)throw Error('Public snapshot cancelled');
+  const page=await readPage(cursor);
+  if(signal.aborted)throw Error('Public snapshot cancelled');
+  rows.push(...page[key]);cursor=page.after;pages++;
  } while(cursor&&pages<count);
  return {rows,after:cursor,pages};
 }
 async function load(append=false,reuseFilters=false,background=false,restore=false){
  if((restore&&restoring(activeRequest))||!wantsShops()||(append&&(activeRequest||!after))||(background&&(activeRequest||!shopPages)))return;
- activeRequest?.abort();const request=new AbortController();activeRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);more.disabled=true;
+ activeRequest?.abort();const request=new AbortController();activeRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);if(background)backgroundRequests.add(request);more.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){shops=[];after=null;if(!restore)shopPages=0;more.hidden=true;delete more.dataset.retry;if(!reuseFilters||!shopFilters)shopFilters=slug?{slug}:{city:city.value,kind:mode.value,category:goods.value,q:query.value};render('shops',!restore);}if(!background)message.textContent='載入聯盟店家…';
  const filters={...shopFilters};
  const count=background?shopPages:append?shopPages+1:restore?Math.max(1,shopPages):1;
  try{
   const readPage=async cursor=>mapResult(await readData(queryUrl({...filters,after:cursor}),{signal:request.signal}),cursor);
-  const out=await readSnapshot(count,readPage,'shops');
+  const out=await readSnapshot(count,readPage,'shops',request.signal);
   if(activeRequest!==request)return;
   const next=out.rows,changed=JSON.stringify(shops)!==JSON.stringify(next);
   shops=next;after=out.after;shopPages=out.pages;
@@ -120,7 +123,7 @@ async function load(append=false,reuseFilters=false,background=false,restore=fal
 }
 async function loadEvents(append=false,reuseFilters=false,background=false,restore=false){
  if((restore&&restoring(eventRequest))||!wantsEvents()||(append&&(eventRequest||!eventAfter))||(background&&(eventRequest||!eventPages)))return;
- eventRequest?.abort();const request=new AbortController();eventRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);eventMore.disabled=true;
+ eventRequest?.abort();const request=new AbortController();eventRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);if(background)backgroundRequests.add(request);eventMore.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
  if(!append&&!background){events=[];eventAfter=null;if(!restore)eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events',!restore);}if(!background)eventMessage.textContent='載入市集活動…';
  const filters={...eventFilters};
@@ -133,7 +136,7 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
   // cards without hiding a successfully validated source. Both share filters.
   const readSource=async(own,query,result)=>{
    try{
-    const snapshot=await readSnapshot(count,readPage(query,result),'events');
+    const snapshot=await readSnapshot(count,readPage(query,result),'events',request.signal);
     // A validated source can revoke or change existing public entries before
     // its peer settles. Keep only unchanged entries; additions and updates
     // are applied in the final ordered merge, without refitting the map.
@@ -209,7 +212,19 @@ function refreshVisibleSnapshot(){
  if(wantsEvents()&&eventFilters)void loadEvents(false,true,false,true);
 }
 document.addEventListener('visibilitychange',()=>{
- if(document.visibilityState!=='visible'){visibilityEpoch++;return;}
+ if(document.visibilityState!=='visible'){
+  visibilityEpoch++;
+  // Stop idle polling already in flight when the tab becomes hidden. Keep
+  // applied filters and loaded depth; the visible restore clears and reads
+  // the prefix again. Explicit foreground actions are not interrupted.
+  if(activeRequest&&backgroundRequests.has(activeRequest)){
+   const stale=activeRequest;activeRequest=null;stale.abort();more.disabled=false;
+  }
+  if(eventRequest&&backgroundRequests.has(eventRequest)){
+   const stale=eventRequest;eventRequest=null;stale.abort();eventMore.disabled=false;
+  }
+  return;
+ }
  refreshVisibleSnapshot();
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleSnapshot();});

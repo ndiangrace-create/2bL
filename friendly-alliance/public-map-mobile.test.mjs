@@ -33,7 +33,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(0,'approve',approve)).reviewStatus,'active');
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args,headless:true}:{headless:true}); t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];let holdExternal=null;
+ const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];let holdExternal=null,cancelledHold=null;
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -60,7 +60,9 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   }
   requests.push(q);
   if(url.pathname==='/market-intel/public'){
-    if(holdExternal)await holdExternal;
+    const held=holdExternal;
+    if(held)await held;
+    if(held&&held===cancelledHold)return route.abort().catch(()=>{});
     if(eventPageMode==='fail')return route.fulfill({status:503,json:{ok:false},headers});
     const data=await listPublicMarketEvents({env:{},query:{...q,limit:eventPageMode==='page'?1:Number(q.limit),recruiting:q.recruiting==='true'},dbRpc:marketRpc});
     return route.fulfill({json:data,status:data.status||200,headers});
@@ -472,5 +474,32 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
  a.equal(await page.locator('#eventCards article').count(),0);
  a.equal(await page.locator('#eventMore').getAttribute('data-retry'),null);
+ // A hidden tab must cancel an already-running idle refresh, not merely
+ // skip the next timer. Restore still revalidates the entire loaded prefix.
+ ownPageMode='page';
+ await page.locator('#eventGo').click();
+ await page.locator('#eventMore').waitFor({state:'visible'});
+ await page.locator('#eventMore').click();
+ await ownCard.waitFor();
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ holdExternal=new Promise(resolve=>{releaseExternal=resolve;});
+ const idleRequest=page.waitForRequest(r=>new URL(r.url()).pathname==='/market-intel/public');
+ try{
+  await page.clock.fastForward(120000);
+  const pending=await idleRequest;
+  const cancelled=page.waitForEvent('requestfailed',{predicate:r=>r===pending});
+  await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
+  await cancelled;
+  a.equal(await page.locator('#eventMore').isDisabled(),false);
+  cancelledHold=holdExternal;
+ }finally{holdExternal=null;releaseExternal();}
+ const hiddenCount=requests.length,hiddenOwn=ownRequests.length;
+ await page.clock.fastForward(240000);
+ a.equal(requests.length,hiddenCount,'hidden tab must not poll shops or external events');
+ a.equal(ownRequests.length,hiddenOwn,'hidden tab must not poll own events');
+ await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+ await ownCard.waitFor();
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ a.ok(ownRequests.slice(hiddenOwn).some(x=>x.after==='S_0'),'visible restore revalidates second own page');
  a.deepEqual(errors,[]);
 });
