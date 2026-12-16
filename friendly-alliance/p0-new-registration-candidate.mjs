@@ -80,9 +80,64 @@ export async function verifyNewRegistrationCandidate(input){
   return count;
 }
 
+export async function verifyBundleHandlerCandidate(input){
+  const built=buildNewRegistrationCandidate(input);
+  const legacy=section(built.worker,'function effectiveEquipIncl(','// ── SECTION 9:');
+  const helpers=section(built.worker,'function moduleAllows(','// 交易成功之後才跑。');
+  const handler=section(built.worker,'async function hRegisterBundle(','async function hRegister(');
+  const factory=new Function('deps','const {getSessionRow,dbGet,normEmail,normPhone,registrationAvailability,agreementRequiredOn,safeJson,safeNum,calcFee,genId,cleanEventId,nowIso,findActiveRegForSession,dbRpc,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+legacy+'\n'+helpers+'\n'+handler+'\nreturn hRegisterBundle;');
+  const scenarios=['all-new','mixed','closed-second','already-bundled','rpc-rejected','rpc-throws','all-existing'];
+  for(const scenario of scenarios){
+    const events=[],calls=[],finals=[];
+    const sessions={
+      A:{type:'市集場次',deposit:500,dates_json:[{date:'2027-01-16'}],modules_json:{equipment:true,addons:true},equip_json:{desk:{open:'false',price:50,incl:1}},addons_json:[{open:'true',price:20}]},
+      B:{type:'市集場次',deposit:300,dates_json:[{date:'2027-02-13'},{date:'2027-02-14'}],modules_json:{equipment:scenario!=='closed-second',addons:true},equip_json:{desk:{open:'true',price:80,incl:1}},addons_json:[{open:true,price:30}]}
+    };
+    const old={id:'OLD-A',deposit:500,equipment_json:{desk:2},stall_count:1,addon_amount:70,paid_amount:1300,bundle_group_id:scenario==='already-bundled'?'OTHER':''};
+    const oldB={id:'OLD-B',deposit:300,equipment_json:{desk:1},stall_count:1,addon_amount:0,paid_amount:100,bundle_group_id:''};
+    const oldSnapshot=JSON.stringify([old,oldB]);
+    let seq=0;
+    const run=factory({
+      getSessionRow:async(_e,id,t)=>{assert.equal(t,'tenant-test');return sessions[id]},
+      dbGet:async(_e,table)=>table==='session_bundles'?[{session_ids:'A,B',bundle_price:1301}]:[],
+      normEmail:v=>v,normPhone:v=>v,registrationAvailability:()=>({open:true}),agreementRequiredOn:()=>false,
+      safeJson:(v,d)=>v==null?d:typeof v==='string'?JSON.parse(v):v,safeNum:v=>Number(v)||0,
+      calcFee:()=>{throw Error('bundle must use allocated fee')},genId:prefix=>prefix+'-'+(++seq),cleanEventId:()=>null,nowIso:()=> '2027-01-01',
+      findActiveRegForSession:async(_e,t,id)=>{assert.equal(t,'tenant-test');return id==='A'&&['mixed','already-bundled','all-existing'].includes(scenario)?old:id==='B'&&scenario==='all-existing'?oldB:null},
+      dbRpc:async(_e,name,p)=>{events.push('rpc');assert.equal(name,'create_bundle_registrations_atomic');calls.push(p);if(scenario==='rpc-throws')throw Error('synthetic rollback');return {ok:scenario!=='rpc-rejected'}},
+      finalizeRegistrationSafely:async(_e,t,b,_s,id,meta)=>{assert.equal(t,'tenant-test');events.push('finalize');finals.push({id,sessionId:b.sessionId,total:meta.total})},
+      jsonErr:error=>({error}),jsonOk:value=>value,logError:()=>{},console:{error:()=>{}}
+    });
+    const result=await run({}, {_tenantId:'tenant-test',bundleId:'BUNDLE',sessionId:'A',email:'bundle@example.invalid',phone:'000',stallCount:1,selectedDates:['2027-01-16'],equip:{desk:2},addonQty:{0:1}});
+    assert.equal(JSON.stringify([old,oldB]),oldSnapshot,'legacy fixture mutated');
+    if(['closed-second','already-bundled'].includes(scenario)){
+      assert.ok(result.error);assert.deepEqual(events,[]);continue;
+    }
+    assert.equal(calls.length,1);const p=calls[0];assert.equal(p.p_tenant_id,'tenant-test');
+    if(['rpc-rejected','rpc-throws'].includes(scenario)){
+      assert.ok(result.error);assert.deepEqual(events,['rpc']);continue;
+    }
+    assert.equal(result.success,true);
+    if(scenario==='all-new'){
+      assert.deepEqual(p.p_rows.map(r=>[r.session_id,r.amount,r.selected_dates_json]),[['A',1171,['2027-01-16']],['B',1060,['2027-02-13','2027-02-14']]]);
+      assert.deepEqual(p.p_merges,[]);assert.equal(result.dueTotal,2231);assert.deepEqual(events,['rpc','finalize','finalize']);
+    }else{
+      // This is a characterization of the unchanged legacy calculation, NOT approval
+      // to reprice historic fees. 'false' remains truthy in that legacy calculator.
+      assert.equal(p.p_merges[0].amount,1271);assert.equal(p.p_merges[0].payment_status,'已繳費');
+      assert.ok(!Object.hasOwn(p.p_merges[0],'paid_amount'));
+      if(scenario==='mixed'){assert.equal(p.p_rows[0].amount,1060);assert.equal(result.dueTotal,1060);assert.deepEqual(events,['rpc','finalize']);}
+      else {assert.equal(p.p_rows.length,0);assert.equal(p.p_merges[1].amount,950);assert.equal(result.dueTotal,850);assert.deepEqual(events,['rpc']);}
+    }
+    assert.equal(finals.length,p.p_rows.length);
+  }
+  return scenarios.length;
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [,,front,worker]=process.argv;
   if(!front||!worker)throw Error('Provide reviewed main index.html and worker.js');
   const input={front:await readFile(front,'utf8'),worker:await readFile(worker,'utf8')};
   console.log(await verifyNewRegistrationCandidate(input),'new registration pricing cases passed; existing bundle and manual paths unchanged');
+  console.log(await verifyBundleHandlerCandidate(input),'bundle handler scenarios passed with synthetic RPC; historical pricing not approved');
 }
