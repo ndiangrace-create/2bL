@@ -46,10 +46,11 @@ function onProofError(text){
 function validConfig(cfg){
   return cfg?.ready===true&&cfg.action==='friendly_store_application'&&typeof cfg.site_key==='string'&&/^[a-z0-9_-]{8,150}$/i.test(cfg.site_key);
 }
-let widgetSiteKey;
+let widgetSiteKey,widgetGeneration=0;
 async function start(){
   if(starting||busy||delivered)return;
-  starting=true;retry.hidden=true;form.hidden=true;proof='';sync();
+  const generation=++widgetGeneration;
+  starting=true;retry.hidden=true;resetProof.hidden=true;form.hidden=true;proof='';sync();
   notice.hidden=false;notice.textContent='正在確認是否開放申請…';
   try{
     const cfg=await readData(API+'/apply-config?'+key(),{signal:AbortSignal.timeout(12000)});
@@ -60,16 +61,20 @@ async function start(){
     await loadWidget();
     if(widget!==undefined){window.turnstile.remove(widget);widget=undefined;}
     widgetSiteKey=cfg.site_key;
+    // A removed widget can still deliver a queued callback. Never let it
+    // restore a proof or overwrite the current widget's state after rotation.
+    const current=()=>generation===widgetGeneration&&!delivered;
     widget=window.turnstile.render(verification,{
             sitekey:cfg.site_key,action:cfg.action,size:'compact','response-field':false,
-            callback:token=>{proof=token;resetProof.hidden=true;sync();if(!busy&&!delivered&&!submitError)message('驗證完成，可以送出。');},
-            'expired-callback':()=>onProofError('驗證逾時，請重新驗證。'),
-            'error-callback':()=>{onProofError('暫時無法驗證，請稍後再試。');return true;},
-            'timeout-callback':()=>onProofError('驗證逾時，請重新驗證。'),
-            'unsupported-callback':()=>{onProofError('此瀏覽器無法驗證，請換瀏覽器再試。');retry.hidden=false;}
+            callback:token=>{if(!current())return;proof=token;resetProof.hidden=true;sync();if(!busy&&!delivered&&!submitError)message('驗證完成，可以送出。');},
+            'expired-callback':()=>{if(current())onProofError('驗證逾時，請重新驗證。');},
+            'error-callback':()=>{if(current())onProofError('暫時無法驗證，請稍後再試。');return true;},
+            'timeout-callback':()=>{if(current())onProofError('驗證逾時，請重新驗證。');},
+            'unsupported-callback':()=>{if(!current())return;onProofError('此瀏覽器無法驗證，請換瀏覽器再試。');retry.hidden=false;}
     });
     notice.hidden=true;
   }catch{
+    widgetGeneration++;proof='';sync();
     notice.textContent=form.hidden?'暫時無法載入申請表。請稍後再試。':'暫時無法載入送出驗證。你可以先填資料，再重試驗證。';retry.hidden=false;
   }finally{starting=false;}
 }
@@ -126,7 +131,7 @@ form.addEventListener('submit',async e=>{
     catch{message('暫時無法確認申請是否開放，資料仍保留。請稍後再試。',true,true);return;}
     if(cfg.ready!==true){message('店家申請暫未開放，資料仍保留。開放後可再試。',true,true);return;}
     if(!validConfig(cfg)||cfg.site_key!==widgetSiteKey){
-      proof='';retry.hidden=false;message('申請驗證設定已變更，資料仍保留。請重試連線。',true,true);return;
+      widgetGeneration++;proof='';resetProof.hidden=true;retry.hidden=false;message('申請驗證設定已變更，資料仍保留。請重試連線。',true,true);return;
     }
     if(proof!==turnstile_token){message('驗證已變更，請重新確認後送出。',true,true);return;}
     const data=await readData(API+'/apply?'+key(),{method:'POST',headers:{'Content-Type':'application/json'},

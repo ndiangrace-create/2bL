@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 const origin='https://2b-love.com', api='2bl-v7.ndiangrace.workers.dev';
 const photo='https://photos.example.invalid/album?id=1';
 const files={'apply.html':'text/html','apply.js':'text/javascript','core.js':'text/javascript','shared.css':'text/css','apply.css':'text/css'};
-const widget=`globalThis.turnstile={render(el,o){const b=document.createElement('button');b.type='button';b.textContent='測試驗證';b.onclick=()=>{b.disabled=true;o.callback('fixture-proof')};el.append(b);this.reset=()=>{b.disabled=false};this.remove=()=>b.remove();return 'fixture-widget'}};window.twoBlFriendlyProofReady();`;
+const widget=`globalThis.fixtureWidgetOptions=[];globalThis.turnstile={render(el,o){globalThis.fixtureWidgetOptions.push(o);const b=document.createElement('button');b.type='button';b.textContent='測試驗證';b.onclick=()=>{b.disabled=true;o.callback('fixture-proof')};el.append(b);this.reset=()=>{b.disabled=false};this.remove=()=>b.remove();return 'fixture-widget'}};window.twoBlFriendlyProofReady();`;
 for(const [width,link] of [[320,photo],[390,'']]){
  test(`mobile ${width}px no fee promise, optional photo, invalid URL and lost acknowledgment`,async t=>{
   const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
@@ -69,8 +69,17 @@ for(const [width,link] of [[320,photo],[390,'']]){
   await page.getByText('申請驗證設定已變更，資料仍保留。請重試連線。').waitFor();
   assert.equal(sent.length,0);
   assert.equal(await page.locator('#send').isEnabled(),false);
+  // Delayed callbacks from a revoked site key must not re-enable submit.
+  await page.evaluate(()=>globalThis.fixtureWidgetOptions[0].callback('stale-proof'));
+  assert.equal(await page.locator('#send').isEnabled(),false);
   await page.getByRole('button',{name:'重試連線'}).click();
+  await page.getByRole('button',{name:'測試驗證'}).waitFor();
+  await page.evaluate(()=>globalThis.fixtureWidgetOptions[0].callback('stale-proof'));
+  assert.equal(await page.locator('#send').isEnabled(),false);
   await page.getByRole('button',{name:'測試驗證'}).click();
+  await page.evaluate(()=>{const old=globalThis.fixtureWidgetOptions[0];old['expired-callback']();old['error-callback']();old['timeout-callback']();old['unsupported-callback']();old.callback('stale-proof');});
+  assert.equal(await page.locator('#send').isEnabled(),true);
+  assert.equal(await page.getByRole('button',{name:'重試連線'}).isVisible(),false);
   assert.equal(await page.locator('[name=venue_photo_url]').inputValue(),link);
   assert.equal(await page.locator('[name=name]').inputValue(),'合成測試店');
   await page.locator('#send').click();
@@ -80,6 +89,8 @@ for(const [width,link] of [[320,photo],[390,'']]){
   await page.locator('#send').click();
   await page.getByRole('heading',{name:'已收到店家加入申請'}).waitFor();
   assert.equal(sent.length,2);
+  assert.equal(sent[0].turnstile_token,'fixture-proof');
+  assert.equal(sent[1].turnstile_token,'fixture-proof');
   assert.equal(sent[0].request_id,sent[1].request_id);
   assert.deepEqual(sent[0].application,sent[1].application);
   assert.equal(sent[0].application.venue_photo_url??'',link);
