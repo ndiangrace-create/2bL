@@ -16,7 +16,7 @@ async function tag(secret,domain,value){
 }
 // Adapter for an isolated candidate PostgREST; calls the native Worker's dbRpc, not a live target here.
 // The host must own a private service binding that gives no participant the service key or arbitrary lookup.
-export function candidateRpcBindings(env,{dbRpc,privateMedia,duoService}){
+export function candidateRpcBindings(env,{dbRpc,privateMedia,duoService,linkMode=false}){
  if(typeof dbRpc!=='function')throw Error('native Worker RPC binding is missing');
  const call=(name,s,p={})=>{
   if(!scope(s))throw Error('Unrecognized tenant/session');
@@ -30,16 +30,17 @@ export function candidateRpcBindings(env,{dbRpc,privateMedia,duoService}){
  };
  const hasSecret=typeof env.COSER_FIXTURE_HMAC_KEY==='string'&&env.COSER_FIXTURE_HMAC_KEY.length>=32;
  const photos=hasSecret&&['uploadPhoto','verifyAssets','stageProtected'].every(k=>required(privateMedia,k));
+ const photoLinks=linkMode===true&&hasSecret&&required(privateMedia,'stageProtected');
  const duo=photos&&['proof','confirmation','submission','stageTeam'].every(k=>required(duoService,k));
  const notRegistered=()=>{throw Error('This is a public staging binding; no admin here');};
  return {
-  readiness:{enabled:photos,identity:true,photoUploads:photos,protectedProofs:duo,receive:photos},
+  readiness:{enabled:photos||photoLinks,identity:true,photoUploads:photos&&!linkMode,photoLinks,protectedProofs:duo,receive:photos||photoLinks},
   ...(duo?{duo:duoService}:{}),
   readPublicSettings:s=>call('coser_wire_public_settings',s,args(s)),
   readMine:s=>who(s.memberId)?call('coser_wire_read_mine',s,{...args(s),m:s.memberId}):notRegistered(),
   authorizeStaff:notRegistered,readRoster:notRegistered,writeOptions:notRegistered,review:notRegistered,
   uploadPhoto:photos?s=>scope(s)&&who(s.memberId)?privateMedia.uploadPhoto(s):notRegistered():undefined,
-  stageProtected:photos?s=>scope(s)&&who(s.memberId)?privateMedia.stageProtected(s):notRegistered():notRegistered,
+  stageProtected:(photos||photoLinks)?s=>scope(s)&&who(s.memberId)?privateMedia.stageProtected(s):notRegistered():notRegistered,
   verifyAssets:photos?s=>scope(s)&&who(s.memberId)?privateMedia.verifyAssets(s):notRegistered():notRegistered,
   receive:s=>accept(s,[]),
   receiveWithDuoProofs:duo?s=>accept(s,s.initialRefs):undefined,

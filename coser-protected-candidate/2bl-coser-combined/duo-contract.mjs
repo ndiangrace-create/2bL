@@ -33,7 +33,8 @@ function asset(verified,slot) {
  if(typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id))throw Error('缺少已驗證附件：'+slot);
  return id;
 }
-export function parseContestApplication(body,{sessionId,verifiedAssets={},today,onsiteOnly=false}={}) {
+import {photoLink} from './photo-link.mjs';
+export function parseContestApplication(body,{sessionId,verifiedAssets={},today,onsiteOnly=false,linkMode=false}={}) {
  if(sessionId!==CONTEST_SESSION) throw Error('不適用此場次');
  if(!Array.isArray(body?.players)||body.players.length!==2)throw Error('每隊必須填寫兩位選手');
  const day=iso(today,'驗證日期');
@@ -61,9 +62,9 @@ export function parseContestApplication(body,{sessionId,verifiedAssets={},today,
  const times={setup:number(body.times?.setup,0,240,'布置秒數'),show:number(body.times?.show,1,240,'演出秒數'),clear:number(body.times?.clear,0,240,'撤收秒數')};
  if(times.setup+times.show+times.clear>240)throw Error('整段表演不得超過 240 秒');
  if(!['none','yes'].includes(body.props)||!['none','mp3'].includes(body.audio))throw Error('請確認道具及音檔需求');
- const photo=body.photoMode==='now'?{mode:'now',attachment:asset(verifiedAssets,'costumePhoto')}:
+ const photo=body.photoMode==='now'?{mode:'now',...(onsiteOnly&&linkMode?{url:photoLink(body.photoUrl)}:{attachment:asset(verifiedAssets,'costumePhoto')})}:
  body.photoMode==='later'?{mode:'later',expected:iso(body.photoExpected,'補件日期')}:null;
- if(!photo||photo.mode==='later'&&photo.expected<day)throw Error('請附定裝照或填寫預計補交日期');
+ if(!photo||(onsiteOnly&&linkMode&&photo.mode==='now'&&!photo.url)||photo.mode==='later'&&photo.expected<day)throw Error('請附定裝照或填寫預計補交日期');
  return {team: text(body.team)?requireText(body.team,'隊名',160):players.map(p=>p.alias).join(' ＋ '),
   primary,performance:requireText(body.performance,'演出名稱',180),intro:requireText(body.intro,'演出簡介',2500),
   workType:body.workType,times,props:body.props,propsDetail:body.props==='yes'?requireText(body.propsDetail,'道具尺寸、數量與協助事項',1500):'',

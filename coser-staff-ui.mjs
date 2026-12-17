@@ -1,4 +1,4 @@
-import {downloadCoserWorkbook} from './coser-export.mjs';
+import {downloadCoserWorkbook,httpsPhotoLink} from './coser-export.mjs';
 export const COSER_WORKSPACE='SES_46f5567c897d42a181d6';
 const names={duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀'};
 const statuses={pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
@@ -27,7 +27,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
  let rows=[],busy=false,closed=false;
  const identityDetails=new Map();
  const photoViews=new Map();
- function revokePhotos(){for(const url of photoViews.values()) URL.revokeObjectURL(url);photoViews.clear();}
+ function revokePhotos(){for(const {blob} of photoViews.values())if(blob)URL.revokeObjectURL(blob);photoViews.clear();}
  function notice(text,error=false){msg.textContent=text;msg.dataset.error=String(error);}
  async function call(action,p={}){
   if(!safe())throw Error('目前登入沒有這個場次的權限');
@@ -49,31 +49,33 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
  pane.append(settingsPanel);
  function settingsInputs(config){
   const box=node('article');
-  box.append(node('h3','三項報名設定'),node('p','時間以台灣時間為準。各項名額與規則可分開改；正式收件未啟用前，儲存不會對外開放。'));
+  box.append(node('h3','三項報名設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白；正式收件未啟用前，儲存不會對外開放。'));
   const row=(label,input)=>{const l=node('label',label,'co-flow');l.append(input);return l;};
   const accept=node('input');accept.type='checkbox';accept.checked=config.accepting===true;
   const taipei=v=>v?new Date(Date.parse(v)+8*3600000).toISOString().slice(0,16):'';
   const start=node('input'),end=node('input');
   start.type=end.type='datetime-local';start.value=taipei(config.startAt);end.value=taipei(config.endAt);
-  box.append(row('依排程收件',accept),row('開始收件',start),row('截止收件',end));
+  box.append(row('允許對外收件',accept),row('開始收件',start),row('截止收件',end));
   const fields={};
   for(const k of ['debut','talent','duo']){
    const section=node('fieldset'),legend=node('legend',names[k]);
-   const option=config.options?.[k]??{}, on=node('input'),capacity=node('input'),rule=node('textarea','','co-notes');
+   const option=config.options?.[k]??{}, on=node('input'),displayName=node('input'),capacity=node('input'),rule=node('textarea','','co-notes');
    on.type='checkbox';on.checked=option.accepting===true;capacity.type='number';capacity.min='1';capacity.max='10000';capacity.step='1';capacity.value=option.capacity??'';
+   displayName.type='text';displayName.maxLength=120;displayName.placeholder=names[k];displayName.value=option.displayName??'';
+   capacity.placeholder='留白不限';
    rule.maxLength=50000;rule.value=option.rule??'';rule.rows=5;
-   section.append(legend,row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row('此項報名規則',rule));
-   box.append(section);fields[k]={on,capacity,rule};
+   section.append(legend,row('公開名稱（留白使用原名稱）',displayName),row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row('此項報名規則',rule));
+   box.append(section);fields[k]={on,displayName,capacity,rule};
   }
   box.append(button('儲存三項設定',()=>task(async()=>{
    if(!configure())throw Error('目前登入沒有修改報名設定的權限');
    const options={};
    for(const [k,f] of Object.entries(fields)){
     const capacity=f.capacity.value===''?null:Number(f.capacity.value),rule=f.rule.value.trim()||null;
-    if(capacity!==null&&(!Number.isSafeInteger(capacity)||capacity<1||capacity>10000)||f.on.checked&&(!capacity||!rule))throw Error(names[k]+'請填正確的名額與規則。');
-    options[k]={accepting:f.on.checked,capacity,rule};
+    if(capacity!==null&&(!Number.isSafeInteger(capacity)||capacity<1||capacity>10000)||f.on.checked&&!rule)throw Error(names[k]+'：如有設定名額，請填正整數；開放前請填報名規則。');
+    options[k]={accepting:f.on.checked,capacity,rule,displayName:f.displayName.value.trim()||null};
    }
-   if(Boolean(start.value)!==Boolean(end.value)||start.value&&start.value>=end.value||accept.checked&&!start.value)throw Error('請填有效的起訖時間。');
+   if(start.value&&end.value&&start.value>=end.value)throw Error('請填有效的起訖時間。');
    const toIso=x=>x?x+':00+08:00':null;
    const g=await call('coserOrganizerSaveSettings',{revision:config.revision,accepting:accept.checked,startAt:toIso(start.value),endAt:toIso(end.value),options});
    settingsInputs(g);notice('報名設定已儲存。');
@@ -91,9 +93,15 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   const auth=session(),u=new URL(endpoint);u.searchParams.set('action','coserReviewPhoto');
   const res=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,...target}),cache:'no-store',redirect:'error'});
   if(!res.ok){const result=await res.json().catch(()=>null);throw Error(result?.error||'暫時無法讀取照片');}
+  if(res.headers.get('content-type')?.startsWith('application/json')){
+   const data=await res.json(), url=data?.ok===true?httpsPhotoLink(data.externalPhotoUrl):'';
+   if(!url)throw Error('照片連結格式不正確');
+   if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{external:url});}
+   return;
+  }
   const img=await res.blob();
   if(!['image/jpeg','image/png'].includes(img.type)||img.size>2097152)throw Error('照片格式不正確');
-  if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,URL.createObjectURL(img));}
+  if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{blob:URL.createObjectURL(img)});}
  }
  async function download(kind){await task(async()=>{
   const x=await call(onsite?'coserOnsiteExport':'coserExport',{kind});
@@ -167,7 +175,8 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
      if(photo){revokePhotos();notice('');return;}
      await openPhoto(target);notice('');
     })));
-    if(photo){const img=node('img');img.src=photo;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
+    if(photo?.external){const a=node('a','開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
+    if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
     const edit=select('更新此項審核狀態',Object.entries(statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
     edit.value=row.status;note.maxLength=300;note.placeholder='審核備註（勿填個資）';note.setAttribute('aria-label','審核備註');
     controls.append(edit,button('儲存此項審核',()=>task(async()=>{

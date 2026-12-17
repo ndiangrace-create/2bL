@@ -7,6 +7,7 @@ import {nativeTeamOnceBindings} from './native-bindings.mjs';
 import {makeNativePhotoStorage} from './photo-storage.mjs';
 import {makeJpegSanitizer} from './photo-normalize.mjs';
 import jpeg from 'jpeg-js';
+import {photoLink} from '../2bl-coser-combined/photo-link.mjs';
 const sanitize=makeJpegSanitizer(jpeg);
 const auth={dbRpc,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession};
 // The launch scope is the single team form. Never expose the abandoned separate
@@ -26,6 +27,7 @@ async function resolveReviewPhoto({env,tenant,sessionId,receipt,kind,actorId}){
  if(!validMode(env)||tenant!=='tuibile'||sessionId!==CONTEST_SESSION)return null;
  const metadata=await dbRpc(env,'coser_review_open_photo',{t:tenant,s:sessionId,r:receipt,k:kind,a:actorId});
  if(!metadata)return null;
+ if(metadata.externalPhotoUrl){const url=photoLink(metadata.externalPhotoUrl);return url?{externalPhotoUrl:url}:null;}
  const photo=await makeNativePhotoStorage(env,{dbRpc,sessionId,validateImage:sanitize,evaluateExpiry:async()=>0});
  return photo.readForReviewer(metadata);
 }
@@ -33,8 +35,14 @@ const wrapped=wireCoserStaffStaging(wireCoserStaging(nativeBase,auth,async e=>{
  if(!validMode(e))throw Error('2BL experience disabled for this worker');
  const retentionUntil=Date.parse(e.COSER_PRIVATE_UNTIL);
  const keyBytes=key(e);
- return nativeTeamOnceBindings(e,{dbRpc,sessionId:CONTEST_SESSION,validateImage:sanitize,
-  evaluateExpiry:async()=>retentionUntil,keyBytes,keyId:e.COSER_PROFILE_KEY_ID,retentionUntil});
+ if(!keyBytes||!Number.isFinite(retentionUntil)||retentionUntil<=Date.now())throw Error('Protected 2BL registration configuration required');
+ const bindings=Object.create(e);
+ // Domain-separated receipt/pair signing even when no legacy staging HMAC binding was provisioned.
+ const hk=await crypto.subtle.importKey('raw',keyBytes,'HMAC',{hash:'SHA-256'},false,['sign']);
+ const derived=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',hk,new TextEncoder().encode('2BL Coser receipt and pair v1'))),x=>x.toString(16).padStart(2,'0')).join('');
+ Object.defineProperty(bindings,'COSER_FIXTURE_HMAC_KEY',{value:e.COSER_FIXTURE_HMAC_KEY||derived});
+ return nativeTeamOnceBindings(bindings,{dbRpc,sessionId:CONTEST_SESSION,validateImage:sanitize,
+  evaluateExpiry:async()=>retentionUntil,keyBytes,keyId:e.COSER_PROFILE_KEY_ID,retentionUntil,linkMode:true});
 }),auth,dbRpc,{resolveDuoDoorDetails,resolveReviewPhoto});
 export default {...nativeBase,scheduled(ev,env,ctx){
  if(validMode(env)&&env.COSER_RETENTION_ENABLED==='true'&&ev.cron!=='* * * * *'&&new Date(ev.scheduledTime).getUTCHours()===2){

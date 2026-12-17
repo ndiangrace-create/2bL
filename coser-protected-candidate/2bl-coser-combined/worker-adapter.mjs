@@ -1,21 +1,24 @@
 // Integration candidate. Deliberately not registered in the production Worker.
 // Service dependencies must derive identities from existing 2BL sessions; do not read them from payload.
 import {CONTEST_SESSION,parseContestApplication} from './duo-contract.mjs';
+import {photoLink} from './photo-link.mjs';
 const T='tuibile', kinds=['duo','talent','debut'];
 const err=(status,error,kind)=>({status,body:{ok:false,error,...(kind?{kind}:{})}});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const clean=(x,n)=>typeof x==='string'&&x.trim().length<=n?x.trim():'';
 const failMessages={proofs:'雙人賽附件尚未確認，請先核對附件',used_stage_order:'這個上台順序已有人使用',scope:'找不到活動',closed:'這一項尚未開放或已截止',rules:'規則已更新，請重新閱讀',duplicate:'這一項已有報名，請查看原紀錄',capacity:'名額已滿，請調整後再送',retry_mismatch:'送出內容已變更，請以新編號重試',stale:'審核狀態已更改，請重新讀取',missing:'找不到這項報名',invalid:'請核對資料'};
 const project=(r)=>r?.ok?{status:200,body:{ok:true,...(r.receipt?{receipt:r.receipt}:{}),...(r.replayed?{replayed:true}:{})}}:err(409,failMessages[r?.code]??'沒有確認成功，請先查看紀錄',r?.kind);
-const normalizeShow=(e,duoSelected,k)=>{
+const normalizeShow=(e,duoSelected,k,linkMode)=>{
  const performer=e?.performer;
  const character=clean(e?.character,160),social=clean(e?.social,450);
- if((performer!=='applicant'&&!(duoSelected&&performer==='partner'))||!character||!social||!uuid(e?.photoRef))return null;
+ const externalPhotoUrl=linkMode?photoLink(e?.photoUrl):'';
+ if((performer!=='applicant'&&!(duoSelected&&performer==='partner'))||!character||!social||(linkMode?!externalPhotoUrl||'photoRef' in e:!uuid(e?.photoRef)))return null;
+ const evidence=linkMode?{externalPhotoUrl}:{photoRef:e.photoRef};
  if(!/^@[a-z0-9_.]{1,60}$/i.test(social)&&!/^https:\/\/(?:www\.)?(?:facebook\.com|fb\.com|instagram\.com|fb\.me)\//i.test(social))return null;
- if(k==='debut')return {performer,character,social,photoRef:e.photoRef};
+ if(k==='debut')return {performer,character,social,...evidence};
  const title=clean(e.title,180),description=clean(e.description,2500),duration=Number(e.duration);
  if(!title||!description||!Number.isSafeInteger(duration)||duration<1)return null;
- return {performer,character,social,photoRef:e.photoRef,title,description,duration,needs:clean(e.needs,1000)};
+ return {performer,character,social,...evidence,title,description,duration,needs:clean(e.needs,1000)};
 };
 export function makeCoserAdapter(deps){
  const requires=['applicant','authorizeStaff','readPublicSettings','readMine','readRoster','writeOptions','verifyAssets','stageProtected','receive','review','receiptTag','pairTag','today'];
@@ -29,7 +32,7 @@ export function makeCoserAdapter(deps){
     // Only season settings, never staff/member details. An owner-only receipt is a separate action.
     return {status:200,body:Object.fromEntries(kinds.map(k=>{
      const c=config?.[k]??{};
-     return [k,{open:c.open===true,limit:c.limit??null,used:c.used??0,rule:clean(c.rule,50000),version:clean(c.version,100)}];
+     return [k,{open:c.open===true,limit:c.limit??null,used:c.used??0,rule:clean(c.rule,50000),version:clean(c.version,100),displayName:clean(c.displayName,120)}];
     }))};
    }
    if(action==='duo-audit'||action==='duo-proof'){
@@ -125,11 +128,13 @@ export function makeCoserAdapter(deps){
      if(!teamOnce&&(!Array.isArray(duoInitialRefs)||duoInitialRefs.length!==6||duoInitialRefs.some(r=>!uuid(r))||new Set(duoInitialRefs).size!==6))return err(400,'請核對雙人賽各自的六份附件',k);
      set[k]={rule_version:version,summary:clean(reviewed[k].team+'｜'+reviewed[k].performance,1000),duo_pair_hmac:await deps.pairTag(scope,signedPlayers)};
     }else{
-     reviewed[k]=normalizeShow(p.entries[k],keys.includes('duo'),k);
+     reviewed[k]=normalizeShow(p.entries[k],keys.includes('duo'),k,deps.readiness?.photoLinks===true);
      if(!reviewed[k])return err(400,'請核對表演者、角色、照片與社群資料',k);
-     const checked=await deps.verifyAssets({...scope,kind:k,requestId:p.requestId,refs:{photo:reviewed[k].photoRef}});
-     if(!uuid(checked?.refs?.photo))return err(400,'尚未驗證出角照片',k);
-     reviewed[k].photoRef=checked.refs.photo;
+     if(deps.readiness?.photoLinks!==true){
+      const checked=await deps.verifyAssets({...scope,kind:k,requestId:p.requestId,refs:{photo:reviewed[k].photoRef}});
+      if(!uuid(checked?.refs?.photo))return err(400,'尚未驗證出角照片',k);
+      reviewed[k].photoRef=checked.refs.photo;
+     }
      const stagePerson=reviewed[k].performer==='partner'?duoPerformers[1]:duoPerformers[0];
      if(reviewed[k].performer==='partner'&&!stagePerson)return err(400,'搭檔尚未確認，請由本人登入自己的帳號報名',k);
      const stageName=clean(stagePerson?.displayName,180)||clean(p.contact?.nickname,180);

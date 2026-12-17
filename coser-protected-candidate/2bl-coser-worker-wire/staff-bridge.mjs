@@ -10,13 +10,41 @@ const kinds=['duo','talent','debut'], statuses=['pending','supplement','accepted
 const origins=['https://2b-love.com','https://www.2b-love.com'];
 const limited=(x,n)=>typeof x==='string'&&x.length<=n?x:'';
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
+export function normalizeOrganizerOptions(p){
+ const date=v=>v===null||typeof v==='string'&&v.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)&&Number.isFinite(Date.parse(v));
+ const input=p?.options;
+ if(!uuid(p?.revision)||typeof p.accepting!=='boolean'||!date(p.startAt)||!date(p.endAt)||
+    (p.startAt!==null&&p.endAt!==null&&Date.parse(p.startAt)>=Date.parse(p.endAt))||
+    !input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==kinds.length)return null;
+ const out={};
+ for(const k of kinds){
+  const o=input[k];
+  if(!o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).some(v=>!['accepting','capacity','rule','displayName'].includes(v))||
+    typeof o.accepting!=='boolean'||!(o.capacity===null||Number.isSafeInteger(o.capacity)&&o.capacity>=1&&o.capacity<=10000)||
+    !(o.rule===null||typeof o.rule==='string'&&o.rule.length<=50000))return null;
+  const rule=o.rule?.trim()||null;
+  if(o.accepting&&!rule)return null;
+  out[k]={accepting:o.accepting,capacity:o.capacity,rule};
+  if(Object.hasOwn(o,'displayName')){
+   const name=o.displayName;
+   if(!(name===null||typeof name==='string'&&name.trim().length<=120))return null;
+   out[k].displayName=name?.trim()||null;
+  }
+ }
+ return out;
+}
+function httpsPhotoLink(value){
+ if(typeof value!=='string'||value.length>2048||!/^https:\/\//i.test(value)||/[\x00-\x20\x7f\\]/.test(value))return '';
+ try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&url.hostname?url.href:'';}catch{return '';}
+}
 const err=(status,error)=>({status,body:{ok:false,error}});
 const noScope=()=>err(403,'沒有這個場次的權限');
 const bad=()=>err(400,'請核對活動資料');
-const safeRows=(rows,{kind='all',onsite=false}={})=>{
+const safeRows=(rows,{kind='all',onsite=false,reviewLinks=false}={})=>{
  if(!Array.isArray(rows))throw Error('fixture projection not available');
  return rows.filter(e=>uuid(e?.receipt)&&kinds.includes(e.kind)&&statuses.includes(e.status)
  &&(!onsite||e.status==='accepted')&&(kind==='all'||e.kind===kind)).map(e=>({
+  ...(reviewLinks&&httpsPhotoLink(e.externalPhotoUrl)?{externalPhotoUrl:httpsPhotoLink(e.externalPhotoUrl)}:{}),
   receipt:e.receipt,registeredAt:limited(e.registeredAt,40),kind:e.kind,status:e.status,summary:limited(e.summary,1000),
   sequence:Number.isSafeInteger(e.sequence)&&e.sequence>0?e.sequence:null,
   stageOrder:Number.isSafeInteger(e.stageOrder)&&e.stageOrder>0?e.stageOrder:null,checkedInAt:limited(e.checkedInAt,40)||null
@@ -58,13 +86,8 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
     let result;
     if(key==='coserOrganizerSettings')result=await dbRpc(env,'coser_organizer_settings_read',scope);
     else {
-     const opts=p.options;
-     const isTime=v=>v===null||typeof v==='string'&&v.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)&&Number.isFinite(Date.parse(v));
-     if(!uuid(p.revision)||typeof p.accepting!=='boolean'||!isTime(p.startAt)||!isTime(p.endAt)||!opts||
-      typeof opts!=='object'||Array.isArray(opts)||Object.keys(opts).length!==kinds.length||
-      kinds.some(k=>{const o=opts[k];return !o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).length!==3||
-       typeof o.accepting!=='boolean'||!(o.capacity===null||Number.isSafeInteger(o.capacity)&&o.capacity>=1&&o.capacity<=10000)||
-       !(o.rule===null||typeof o.rule==='string'&&o.rule.length<=50000);}))return response(bad(),origin);
+     const opts=normalizeOrganizerOptions(p);
+     if(!opts)return response(bad(),origin);
      result=await dbRpc(env,'coser_organizer_settings_save',{...scope,p_revision:p.revision,p_accepting:p.accepting,
       p_start:p.startAt,p_end:p.endAt,p_options:opts});
     }
@@ -77,7 +100,7 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
     const onsite=key==='coserOnsite'||key==='coserOnsiteExport', kind=p.kind??'all';
     if(kind!=='all'&&!kinds.includes(kind))return response(bad(),origin);
     const result=await dbRpc(env,'coser_wire_staff_roster',{p_t:TENANT,p_s:CONTEST_SESSION,p_onsite:onsite});
-    const entries=safeRows(result?.entries,{kind,onsite});
+    const entries=safeRows(result?.entries,{kind,onsite,reviewLinks:key==='coserExport'});
     if(key==='coserOnsite'&&entries.some(e=>e.kind==='duo')){
      const door=await dbRpc(env,'coser_duo_door_roster',{p_t:TENANT,p_s:CONTEST_SESSION});
      if(!door?.duoDoors||typeof door.duoDoors!=='object')throw Error('door roster unavailable');
@@ -93,6 +116,11 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
    if(key==='coserReviewPhoto'){
     if(typeof resolveReviewPhoto!=='function')return response(err(503,'照片審閱尚未開放'),origin);
     const img=await resolveReviewPhoto({env,tenant:TENANT,sessionId:CONTEST_SESSION,receipt:p.receipt,kind:p.kind,actorId:staff.actorId});
+    if(img?.externalPhotoUrl!=null){
+     const externalPhotoUrl=httpsPhotoLink(img.externalPhotoUrl);
+     if(!externalPhotoUrl)return response(err(404,'出角照片連結無法使用'),origin);
+     return response({status:200,body:{ok:true,externalPhotoUrl}},origin);
+    }
     if(!(img?.bytes instanceof Uint8Array)||!['image/jpeg','image/png'].includes(img.mime))return response(err(404,'未提供照片或已逾保存期限'),origin);
     const h=new Headers({'Content-Type':img.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'});
     if(origins.includes(origin))h.set('Access-Control-Allow-Origin',origin);
