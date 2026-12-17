@@ -1,0 +1,72 @@
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const worker = '2bl-v7';
+const repo = 'ndiangrace-create/2bL';
+const version = '76c2d8cb-591b-4a4e-b11d-d6888da01410';
+const digest = '97659d25cce6c703505d5e399c46da66433dfa0aa99946edc8d3f6dc206d233a';
+const origin = 'https://api.cloudflare.com/client/v4';
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const check = (value, message) => { if (!value) throw new Error(message); };
+
+export async function getVerifiedSource({ get, account, expectedVersion = version, expectedDigest = digest }) {
+  check(/^[a-f0-9]{32}$/.test(account) && UUID.test(expectedVersion) && /^[a-f0-9]{64}$/.test(expectedDigest), 'Invalid reviewed baseline inputs');
+  const base = '/accounts/' + account + '/workers';
+  async function active() {
+    const response = await get(base + '/scripts/' + worker + '/deployments');
+    const latest = response.deployments?.[0];
+    const activeVersions = latest?.versions;
+    check(latest?.id && activeVersions?.length === 1 && Number(activeVersions[0].percentage) === 100, 'No single active deployment');
+    check(activeVersions[0].version_id === expectedVersion, 'Active version changed; review the actual baseline before continuing');
+    return latest.id;
+  }
+  const deployment = await active();
+  const record = await get(base + '/workers/' + worker);
+  check(record.name === worker && /^[A-Za-z0-9_-]{1,90}$/.test(record.id || ''), 'Wrong Worker');
+  const v = await get(base + '/workers/' + encodeURIComponent(record.id) + '/versions/' + expectedVersion + '?include=modules');
+  check(v.id === expectedVersion && typeof v.main_module === 'string' && Array.isArray(v.modules), 'Invalid version response');
+  const matches = v.modules.filter(m => m.name === v.main_module);
+  check(matches.length === 1 && matches[0].content_type === 'application/javascript+module', 'Invalid entry module');
+  const encoded = matches[0].content_base64;
+  check(typeof encoded === 'string' && encoded.length > 0 && encoded.length <= 16 * 1024 * 1024, 'Missing or oversized module');
+  const bytes = Buffer.from(encoded, 'base64');
+  check(bytes.toString('base64') === encoded, 'Invalid module encoding');
+  const exact = createHash('sha256').update(bytes).digest('hex');
+  check(exact === expectedDigest, 'Active module digest mismatch');
+  check(await active() === deployment, 'Deployment changed while reading');
+  return {bytes, publicReport: {worker, version: expectedVersion, sha256: exact, moduleCount: v.modules.length}};
+}
+
+async function main() {
+  const { GITHUB_REPOSITORY, GITHUB_REF, GITHUB_EVENT_NAME, GITHUB_ACTIONS, RUNNER_TEMP, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN } = process.env;
+  check(GITHUB_ACTIONS === 'true' && GITHUB_REPOSITORY === repo && GITHUB_REF === 'refs/heads/main' && GITHUB_EVENT_NAME === 'workflow_dispatch' && RUNNER_TEMP, 'Use the protected manual workflow');
+  check(CLOUDFLARE_API_TOKEN, 'Cloudflare credential not available in protected environment');
+  const get = async (route) => {
+    const res = await fetch(origin + route, {method:'GET', redirect:'error', headers:{authorization:'Bearer ' + CLOUDFLARE_API_TOKEN},signal:AbortSignal.timeout(30_000)});
+    if (!res.ok) throw new Error('Cloudflare read rejected (HTTP ' + res.status + ')');
+    const body = await res.json();
+    check(body.success === true && body.result, 'Cloudflare did not verify a result');
+    return body.result;
+  };
+  const { bytes, publicReport } = await getVerifiedSource({get, account: CLOUDFLARE_ACCOUNT_ID});
+  const dir = await mkdtemp(join(RUNNER_TEMP, '2bl-coser-get-'));
+  try {
+    const source = join(dir, 'entry.mjs');
+    await writeFile(source, bytes, {mode:0o600, flag:'wx'});
+    check(spawnSync(process.execPath, ['--check', source], {stdio:'ignore'}).status === 0, 'Module syntax check failed');
+    const symbols = ['dbRpc','verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession'];
+    const text = bytes.toString('utf8');
+    for (const fn of symbols) {
+      check((text.match(new RegExp('\\bfunction ' + fn + '\\s*\\(', 'g')) || []).length === 1, 'Native integration contract differs: ' + fn);
+    }
+    const issuer = text.match(/async function issueMemberToken\b[^]*?return signAdminJwt\(payload, env\);/g);
+    check(issuer?.length === 1 && /\bmember_id\s*:/.test(issuer[0]), 'Existing member login does not provide the reviewed identity');
+    console.log(JSON.stringify({...publicReport, syntaxValid:true, expectedNativeSymbols:symbols.length, stableMemberIdentity:true, writes:0}));
+  } finally {
+    await rm(dir, {recursive:true, force:true});
+  }
+}
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch(e => { console.error(e.message); process.exitCode=1; });
