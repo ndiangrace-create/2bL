@@ -26,7 +26,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
  const payload=()=>{const chunks=rawInputs.map(n=>n.value).filter(s=>s.trim());return {thread_month:month.value,thread_url:url.value.trim(),source_kind:kind.value,source_text:chunks.join('\n\n'),chunks};};
  const validateSource=b=>{previewBatch({...b,events:[{}]});if(!b.chunks.length||b.chunks.length>4||b.chunks.some(s=>byteLength(s)>12000)||byteLength(b.source_text)>40000)throw Error('source limit');};
  const same=()=>base&&JSON.stringify(payload())===JSON.stringify(base);
- const preview=btn('AI 整理',()=>void runPreview()),manual=btn('人工新增一筆',()=>{if(busy)return;if(!same()){rows=[];base=payload();}rows.push({});render();}),save=btn('送入待審（不上架）',()=>void stage());
+ const preview=btn('AI 整理',()=>void runPreview()),manual=btn('人工新增一筆',()=>{if(busy)return;if(rows.length>=100){message.textContent='每批最多 100 筆，請先送入待審。';return;}if(!same()){const b=payload();try{validateSource(b);}catch{message.textContent='請先確認月串網址與文字';return;}rows=[];base=b;}rows.push({});render();}),save=btn('送入待審（不上架）',()=>void stage());
  const fallback=btn('依段落建立人工草稿',()=>{
   if(busy)return;
   const b=payload();
@@ -35,12 +35,56 @@ export function mountMarketAdmin(root,{call,getSessions}){
   base=b;rows=b.chunks.map(chunk=>({evidence:chunk.trim().length<=4000?chunk.trim():''}));
   render();message.textContent='已依段落建立 '+rows.length+' 筆空白草稿；請依原文填寫活動資料，一段不一定只有一場。長段原文請選取逐字證據。尚未儲存。';
  });
+ // Explicit local backup only; no shared browser storage, credentials, or network write.
+ const backupLimit=2*1024*1024;
+ const backupHint=el('p','草稿備份只儲存在您下載的檔案，不會上傳。僅限公開活動資料；請勿含私人聯絡資訊，使用後自行刪除備份。');
+ const backupFile=input('file');backupFile.accept='.json,application/json';
+ const projectRows=list=>list.map(r=>Object.fromEntries(Object.keys(labels).map(k=>{
+  const v=r[k];if(k==='categories'){
+   if(v==null)return [k,[]];
+   if(!Array.isArray(v)||v.length>100||v.some(x=>typeof x!=='string'))throw Error('invalid categories');
+   return [k,v];
+  }
+  if(v!=null&&typeof v!=='string')throw Error('invalid field');
+  return [k,v??''];
+ })));
+ const exportDraft=btn('下載未送件草稿',()=>{
+  if(busy||!rows.length||!same())return;
+  try{
+   validateSource(base);
+   if(rows.length>100)throw Error('too many');
+   const data=JSON.stringify({version:1,source:{thread_month:base.thread_month,thread_url:base.thread_url,source_kind:base.source_kind,chunks:base.chunks},rows:projectRows(rows)});
+   if(byteLength(data)>backupLimit)throw Error('too large');
+   const href=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=el('a');
+   a.href=href;a.download='2bl-market-draft-'+base.thread_month+'.json';document.body.append(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(href),1000);
+   message.textContent='已建立草稿下載；尚未送入待審。';
+  }catch{message.textContent='無法建立備份，請確認來源、筆數及檔案大小。';}
+ });
+ backupFile.addEventListener('change',async()=>{
+  const f=backupFile.files?.[0];backupFile.value='';
+  if(!f||busy||rows.length)return;
+  if(rawInputs.some(n=>n.value.trim())||url.value.trim()){message.textContent='請先清空目前來源，再匯入草稿，避免覆寫。';return;}
+  lock(true);
+  try{
+   if(!f.size||f.size>backupLimit)throw Error('size');
+   const data=JSON.parse(await f.text()),s=data?.source;
+   if(data?.version!==1||!s||!Array.isArray(s.chunks)||!s.chunks.length||s.chunks.length>4||s.chunks.some(x=>typeof x!=='string'||!x.trim())||!Array.isArray(data.rows)||!data.rows.length||data.rows.length>100||data.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('shape');
+   const b={thread_month:s.thread_month,thread_url:s.thread_url,source_kind:s.source_kind,source_text:s.chunks.join('\n\n'),chunks:s.chunks};
+   const restored=projectRows(data.rows);validateSource(b);previewBatch({...b,events:restored});
+   month.value=b.thread_month;url.value=b.thread_url;kind.value=b.source_kind;
+   rawInputs.forEach((n,i)=>{n.value=b.chunks[i]??'';});extra.open=b.chunks.length>1;
+   base=payload();rows=restored;generation++;render();
+   message.textContent='已復原 '+rows.length+' 筆未送件草稿；請重新核對，尚未送入待審。';
+  }catch{message.textContent='草稿檔格式、來源或大小無效，未匯入。';}
+  finally{lock(false);}
+ });
  const sourceHint=el('p');
  function syncControls(){
   const hasDrafts=rows.length>0;
   for(const n of source.querySelectorAll('input,select,textarea,button'))n.disabled=busy||hasDrafts;
   for(const n of drafts.querySelectorAll('input,textarea,button'))n.disabled=busy;
-  preview.disabled=busy||hasDrafts;manual.disabled=fallback.disabled=busy;save.disabled=busy||!hasDrafts;
+  preview.disabled=busy||hasDrafts;manual.disabled=fallback.disabled=busy;save.disabled=busy||!hasDrafts;exportDraft.disabled=busy||!hasDrafts;backupFile.disabled=busy||hasDrafts;
   sourceHint.textContent=hasDrafts?'草稿尚未送件；為避免覆寫，來源與 AI 重新整理已暫時鎖定。送入待審或移除所有草稿後即可修改來源。':'';
  }
  function lock(value){busy=value;syncControls();}
@@ -84,7 +128,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
   message.textContent='已新增 '+result.rows.filter(x=>x.outcome==='staged').length+' 筆待審；重複 '+result.rows.filter(x=>x.outcome==='duplicate').length+' 筆不覆寫。尚未上架。';
   rows=[];render();filter.value='pending';await load();
  }
- section.append(source,sourceHint,preview,fallback,manual,drafts,save,message);
+ section.append(source,sourceHint,preview,fallback,manual,drafts,save,backupHint,exportDraft,label('匯入未送件草稿 JSON',backupFile),message);
  const queue=el('section'),filter=select(statuses),list=el('div'),detail=el('div'),qmsg=status(),more=btn('下一頁',()=>void load(true));more.hidden=true;
  let cursor=null,version=0,detailVersion=0;
  const refresh=btn('重新整理',()=>void load());

@@ -257,6 +257,29 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
      assert.equal(await f.getByLabel('活動名稱').inputValue(),events[i].name);
      assert.equal(await f.getByLabel('原報名網址').inputValue(),events[i].application_url);
     }
+    // Explicit backup and page reload recovery: no DB write before review.
+    if(manualFallback){
+     const downloadPromise=page.waitForEvent('download');
+     await d.getByRole('button',{name:'下載未送件草稿'}).click();
+     const download=await downloadPromise,backupPath=await download.path();
+     assert.ok(backupPath);
+     d=await openAdmin();
+     const file=d.getByLabel('匯入未送件草稿 JSON');
+     await file.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{"version":2}')});
+     await d.getByText('草稿檔格式、來源或大小無效，未匯入。').waitFor();
+     assert.equal(await d.getByLabel('公開活動原文').inputValue(),'');
+     await file.setInputFiles(backupPath);
+     await d.getByText('已復原 2 筆未送件草稿；請重新核對，尚未送入待審。').waitFor();
+     assert.equal(await file.isDisabled(),true);
+     assert.equal(await d.getByLabel('公開活動原文').inputValue(),events[0].evidence);
+     assert.equal(await d.getByLabel('第 2 段文字（選填）').inputValue(),events[1].evidence);
+     for(let i=0;i<events.length;i++){
+      const group=d.getByRole('group',{name:'活動 '+(i+1),exact:true});
+      assert.equal(await group.getByLabel('活動名稱').inputValue(),events[i].name);
+      assert.equal(await group.getByLabel('原報名網址').inputValue(),events[i].application_url);
+      assert.equal(await group.getByLabel('原文證據').inputValue(),events[i].evidence);
+     }
+    }
     await checkPending(false);
     await d.getByRole('button',{name:'送入待審（不上架）'}).click();
     await d.getByText(/已新增 2 筆待審/).waitFor();
