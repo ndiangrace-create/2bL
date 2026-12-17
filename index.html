@@ -8533,7 +8533,7 @@ function createCoserClient(api,{readToken,onLogin,encode=readCoserPhoto}={}){
       const ready=on?.enabled===true&&on.identity===true&&on.receive===true&&on.photoUploads===true;
       const opts=Object.fromEntries(kinds.map(k=>{
         const s=cfg?.[k]??{};
-        return [k,{...s,open:ready&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true)&&s.open===true&&Number.isSafeInteger(s.limit)&&s.limit>0&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
+        return [k,{...s,open:ready&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true)&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
       }));
       let mine=null;
       const memberToken=readToken();
@@ -8562,7 +8562,7 @@ function createCoserClient(api,{readToken,onLogin,encode=readCoserPhoto}={}){
       }
       for(const k of keys){
         const item=latest[k];
-        if(item?.open!==true||item.used>=item.limit)return {ok:false,error:'所選項目尚未開放或已額滿'};
+        if(item?.open!==true)return {ok:false,error:'所選項目尚未開放或已額滿'};
         if(item.version!==input.agreements[k])return {ok:false,error:'報名規範已更新，請先重新閱讀'};
       }
       const entries=structuredClone(input.entries);
@@ -8639,8 +8639,7 @@ function renderDuoTeamOnce(){
 }
 
 
-const ITEMS={duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，兩人各自確認與簽名。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。']};
-const PERSON=[['name','姓名'],['alias','暱稱'],['publicAs','公開稱呼'],['birth','出生日期','date'],['age','年齡','number'],['idNumber','身分證字號'],['postal','郵遞區號'],['address','通訊地址'],['mobile','手機','tel'],['landline','市話（選填）','tel'],['email','電子信箱','email'],['work','作品名稱'],['character','角色名稱']];
+const ITEMS={duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，活動當天本人親簽。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。']};
 const SAVE='送出我勾選的項目';
 const escape=(x)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const input=(n,l,t='text',more='required')=>`<label>${l}<input name="${n}" type="${t}" ${more}></label>`;
@@ -8657,13 +8656,14 @@ const show=(k)=>`<fieldset data-performer hidden disabled><legend>誰實際上�
 const BANNER="";
 const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function settingsRow(k,s,old){
- const available=s.open&&!full(s)&&!old;
- if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>幻日祭 Coser 全國賽</strong><p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
+ const available=s.open===true&&!old;
+ if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>'+escape(itemLabel(k,s))+'</strong><p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
  const count=old?'已報名':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
- return `<label class="choice"><input type="checkbox" name="pick_${k}" ${available?'':'disabled'}><span><b>${ITEMS[k][0]}</b><small>${ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
+ return `<label class="choice"><input type="checkbox" name="pick_${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b><small>${ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
 }
-const full=(s)=>s.limit!=null && (s.used??0)>=s.limit;
-const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${ITEMS[k][0]}</legend><p class="rules">${escape(s.rule)}</p>${k==='duo'?renderDuoTeamOnce():show(k)}</fieldset>`;
+const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
+const itemLabel=(k,s)=>typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,120):ITEMS[k][0];
+const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${k==='duo'?renderDuoTeamOnce():show(k)}</fieldset>`;
 async function mountPublic(root,api){
  root.innerHTML=BANNER+'<p role="status">載入報名項目…</p>';
  let config;
@@ -8675,14 +8675,14 @@ async function mountPublic(root,api){
  const existing=config?.existing??{},lastContact=config?.contact??null;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>2027/03/13–14｜豐樂公園捷運站外廣場</p><form autocomplete="off">
- <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,{...config[k],open:authenticated&&config[k].open},existing[k])).join('')}${!authenticated?'<button type="button" data-signin>登入 2BL 後報名</button>':!canRegister?'<p role="status">目前尚未開放報名。</p>':''}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details><summary>'+ITEMS[k][0]+'｜規範</summary><p class="rules">'+escape(published[k].rule)+'</p></details>').join('')}
+ <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,{...config[k],open:authenticated&&config[k].open},existing[k])).join('')}${!authenticated?'<button type="button" data-signin>登入 2BL 後報名</button>':!canRegister?'<p role="status">目前尚未開放報名。</p>':''}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><p class="rules">'+escape(published[k].rule)+'</p></details>').join('')}
  </section>
  <fieldset data-contact hidden disabled><legend>共同聯絡資料</legend><p>填一次就可以。若參加雙人賽，你是選手 1。</p>
   ${input('name','姓名')}${input('nickname','暱稱')}${input('phone','手機','tel')}${input('email','電子信箱','email')}
  </fieldset>
  ${keys.filter(k=>k!=='duo'||authenticated&&published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  <fieldset data-agreements hidden disabled><legend>確認各項規範</legend>
- ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${ITEMS[k][0]}</legend><p class="rules">${escape(config[k].rule)}</p>${check('agree_'+k,'我已閱讀並同意這一項的規範。')}</fieldset>`).join('')}
+ ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${escape(itemLabel(k,config[k]))}</legend><p class="rules">${escape(config[k].rule)}</p>${check('agree_'+k,'我已閱讀並同意這一項的規範。')}</fieldset>`).join('')}
  </fieldset>
  <div class="submit-row"><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
  </form>`;
@@ -8696,7 +8696,7 @@ async function mountPublic(root,api){
    if(!header)continue;
    const block=document.createElement('section');block.className='coser-item-block';block.dataset.item=k;
    header.before(block);block.append(header);
-   const rules=publicRules.find(x=>x.querySelector('summary')?.textContent===ITEMS[k][0]+'｜規範');
+   const rules=publicRules.find(x=>x.dataset.optionRules===k);
    if(rules){rules.querySelector('summary').textContent='查看本項規範';block.append(rules);}
    if(fields){fields.querySelector('legend')?.remove();fields.querySelector('p.rules')?.remove();block.append(fields);}
    if(agreement){agreement.querySelector('legend')?.remove();agreement.querySelector('p.rules')?.remove();block.append(agreement);}
@@ -8745,7 +8745,7 @@ async function mountPublic(root,api){
   const contact=Object.fromEntries(['name','nickname','phone','email'].map(k=>[k,val(k).trim()]));
   const entries={},agreements={},files={};
   for(const k of selected()){
-   if(!marked('agree_'+k)){status.textContent='請閱讀並勾選：'+ITEMS[k][0]+'的規範。';el('agree_'+k)?.focus();return;}
+   if(!marked('agree_'+k)){status.textContent='請閱讀並勾選：'+itemLabel(k,config[k])+'的規範。';el('agree_'+k)?.focus();return;}
    agreements[k]=config[k].version;
    if(k==='duo'){
     const d=Object.fromEntries(['team','primary','workType','performance','intro','props','propsDetail','audio','audioDetail','photoMode','photoExpected'].map(n=>[n,val(n)]));
@@ -8765,7 +8765,7 @@ async function mountPublic(root,api){
   busy=true;refresh();status.textContent='正在送出報名…';
   try{
    const r=await api.submit({requestId,contact,entries,agreements},files);
-   if(r?.ok&&r.receipt){sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k!=='duo').map(k=>ITEMS[k][0]+'上台者：'+contact.nickname+'。').join('');}
+   if(r?.ok&&r.receipt){sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k!=='duo').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
    else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留，可調整勾選後再送。';}
   }catch{status.textContent='沒有收到確認。資料仍在本頁；如要重試請保留原選項。';}
   finally{busy=false;refresh();}

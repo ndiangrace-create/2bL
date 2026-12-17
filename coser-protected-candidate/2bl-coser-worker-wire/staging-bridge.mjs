@@ -106,7 +106,7 @@ export function wireCoserStaging(base,auth,bind){
     if(!member)return response({status:401,body:{ok:false,error:'請先登入原 2BL 會員'}},origin);
     if(!uuid(p.requestId)||!KINDS.includes(p.kind)||p.kind==='duo'&&!canDuo)return response(failure(400),origin);
     const item=(await core.readPublicSettings({tenant:TENANT,sessionId:CONTEST_SESSION}))?.[p.kind];
-    if(item?.open!==true||!item.rule||!item.version||!Number.isSafeInteger(item.limit)||item.limit<=pn(item.used))return response(failure(503),origin);
+    if(item?.open!==true||!item.rule||!item.version||(item.limit!=null&&(!Number.isSafeInteger(item.limit)||item.limit<=pn(item.used))))return response(failure(503),origin);
     const image=decodePhoto(p.dataUrl);if(!image)return response(failure(400),origin);
     let saved;
     if(p.kind==='duo'&&legacyDuo){
@@ -127,7 +127,7 @@ export function wireCoserStaging(base,auth,bind){
    const result=await adapter(action,{memberToken:p.memberToken},p);
    if(action==='settings'&&result.status===200){
     result.body={...result.body,readiness:{enabled:true,identity:true,photoUploads:canPhoto,protectedProofs:canDuo,duoBrowserFlow:legacyDuo,teamOnce,receive:true}};
-    for(const k of KINDS){const x=result.body[k];x.open=(k==='duo'?canDuo:canPhoto)&&x.open===true&&Number.isSafeInteger(x.limit)&&x.limit>pn(x.used)&&Boolean(x.rule&&x.version);}
+    for(const k of KINDS){const x=result.body[k];x.open=(k==='duo'?canDuo:canPhoto)&&x.open===true&&(x.limit==null||(Number.isSafeInteger(x.limit)&&x.limit>pn(x.used)))&&Boolean(x.rule&&x.version);}
    }
    return response(result,origin);
   }catch{return response(action==='settings'?{status:200,body:closed()}:failure(503),origin);}

@@ -49,31 +49,33 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
  pane.append(settingsPanel);
  function settingsInputs(config){
   const box=node('article');
-  box.append(node('h3','三項報名設定'),node('p','時間以台灣時間為準。各項名額與規則可分開改；正式收件未啟用前，儲存不會對外開放。'));
+  box.append(node('h3','三項報名設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白；正式收件未啟用前，儲存不會對外開放。'));
   const row=(label,input)=>{const l=node('label',label,'co-flow');l.append(input);return l;};
   const accept=node('input');accept.type='checkbox';accept.checked=config.accepting===true;
   const taipei=v=>v?new Date(Date.parse(v)+8*3600000).toISOString().slice(0,16):'';
   const start=node('input'),end=node('input');
   start.type=end.type='datetime-local';start.value=taipei(config.startAt);end.value=taipei(config.endAt);
-  box.append(row('依排程收件',accept),row('開始收件',start),row('截止收件',end));
+  box.append(row('允許對外收件',accept),row('開始收件',start),row('截止收件',end));
   const fields={};
   for(const k of ['debut','talent','duo']){
    const section=node('fieldset'),legend=node('legend',names[k]);
-   const option=config.options?.[k]??{}, on=node('input'),capacity=node('input'),rule=node('textarea','','co-notes');
+   const option=config.options?.[k]??{}, on=node('input'),displayName=node('input'),capacity=node('input'),rule=node('textarea','','co-notes');
    on.type='checkbox';on.checked=option.accepting===true;capacity.type='number';capacity.min='1';capacity.max='10000';capacity.step='1';capacity.value=option.capacity??'';
+   displayName.type='text';displayName.maxLength=120;displayName.placeholder=names[k];displayName.value=option.displayName??'';
+   capacity.placeholder='留白不限';
    rule.maxLength=50000;rule.value=option.rule??'';rule.rows=5;
-   section.append(legend,row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row('此項報名規則',rule));
-   box.append(section);fields[k]={on,capacity,rule};
+   section.append(legend,row('公開名稱（留白使用原名稱）',displayName),row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row('此項報名規則',rule));
+   box.append(section);fields[k]={on,displayName,capacity,rule};
   }
   box.append(button('儲存三項設定',()=>task(async()=>{
    if(!configure())throw Error('目前登入沒有修改報名設定的權限');
    const options={};
    for(const [k,f] of Object.entries(fields)){
     const capacity=f.capacity.value===''?null:Number(f.capacity.value),rule=f.rule.value.trim()||null;
-    if(capacity!==null&&(!Number.isSafeInteger(capacity)||capacity<1||capacity>10000)||f.on.checked&&(!capacity||!rule))throw Error(names[k]+'請填正確的名額與規則。');
-    options[k]={accepting:f.on.checked,capacity,rule};
+    if(capacity!==null&&(!Number.isSafeInteger(capacity)||capacity<1||capacity>10000)||f.on.checked&&!rule)throw Error(names[k]+'：如有設定名額，請填正整數；開放前請填報名規則。');
+    options[k]={accepting:f.on.checked,capacity,rule,displayName:f.displayName.value.trim()||null};
    }
-   if(Boolean(start.value)!==Boolean(end.value)||start.value&&start.value>=end.value||accept.checked&&!start.value)throw Error('請填有效的起訖時間。');
+   if(start.value&&end.value&&start.value>=end.value)throw Error('請填有效的起訖時間。');
    const toIso=x=>x?x+':00+08:00':null;
    const g=await call('coserOrganizerSaveSettings',{revision:config.revision,accepting:accept.checked,startAt:toIso(start.value),endAt:toIso(end.value),options});
    settingsInputs(g);notice('報名設定已儲存。');
