@@ -109,7 +109,38 @@ begin
     if exists(select 1 from jsonb_array_elements(s.dates_json) d
       where jsonb_typeof(d) is distinct from 'object'
          or nullif(btrim(d->>'date'),'') is null
-         or coalesce(d->>'limit','0') !~ '^[0-9]+ and lower(btrim(q.email))=v_email
+         or coalesce(d->>'limit','0') !~ '^[0-9]+$')
+       or (select count(*) from jsonb_array_elements(s.dates_json)) <>
+          (select count(distinct d->>'date') from jsonb_array_elements(s.dates_json) d) then
+      return jsonb_build_object('ok',false,'code','day-config-invalid');
+    end if;
+    if exists(select 1 from jsonb_array_elements(v_selected) x
+      where jsonb_typeof(x) is distinct from 'string'
+         or not exists(select 1 from jsonb_array_elements(s.dates_json) d where d->>'date'=(x#>>'{}')))
+       or (select count(*) from jsonb_array_elements(v_selected)) <>
+          (select count(distinct x) from jsonb_array_elements(v_selected) x) then
+      return jsonb_build_object('ok',false,'code','day-selection-invalid');
+    end if;
+    for v_day in select value from jsonb_array_elements(s.dates_json) loop
+      if jsonb_array_length(v_selected)>0 and not (v_selected ? (v_day->>'date')) then continue; end if;
+      v_day_limit:=coalesce(v_day->>'limit','0')::bigint;
+      if v_day_limit=0 then continue; end if;
+      select coalesce(sum(greatest(coalesce(q.stall_count,1),1)::bigint),0) into v_day_used
+        from public.registrations q where q.tenant_id=p_tenant_id and q.session_id=s.id
+        and btrim(coalesce(q.review_status,'')) not in ('已取消','不錄取','未錄取')
+        and btrim(coalesce(q.transfer_status,'')) not in ('已退費','已退款','refunded')
+        and (case when jsonb_typeof(q.selected_dates_json)='array'
+           then jsonb_array_length(q.selected_dates_json)=0 or q.selected_dates_json ? (v_day->>'date')
+             or exists(select 1 from jsonb_array_elements(q.selected_dates_json) x
+                where jsonb_typeof(x) is distinct from 'string'
+                   or not exists(select 1 from jsonb_array_elements(s.dates_json) d where d->>'date'=(x#>>'{}')))
+           else true end);
+      if v_day_used+v_qty>v_day_limit then
+        return jsonb_build_object('ok',false,'code','day-capacity-exceeded');
+      end if;
+    end loop;
+    if exists(select 1 from public.registrations q where q.tenant_id=p_tenant_id
+       and q.session_id=s.id and lower(btrim(q.email))=v_email
        and btrim(coalesce(q.review_status,'')) not in ('已取消','不錄取')
        and btrim(coalesce(q.transfer_status,'')) not in ('已退費','已退款')) then
       return jsonb_build_object('ok',false,'code','duplicate-registration');
