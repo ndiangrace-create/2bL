@@ -5098,7 +5098,8 @@ function renderDynFormFull(s, isNew=false){
     dates.forEach((d,i)=>{
       html+=`<label style="display:flex;align-items:center;gap:12px;margin:10px 0;cursor:pointer;font-size:17px;font-weight:600">
         <input type="checkbox" id="dp_${i}" onchange="updateFee()" style="width:24px;height:24px;accent-color:var(--c-green);flex-shrink:0">
-        <span>${(hasRangeDates||hasNamedDateOptions)?esc(frontSessionDateText(d,true,true)):((d.date||'')+' '+(d.start||'')+(d.end?'～'+d.end:''))} <strong style="color:#2a6a10">${d.fee&&!s.registrationFenglePrices?'NT$'+d.fee:''}</strong></span>
+        <span style="min-width:0;overflow-wrap:anywhere">${(hasRangeDates||hasNamedDateOptions)?esc(frontSessionDateText(d,true,true)):((d.date||'')+' '+(d.start||'')+(d.end?'～'+d.end:''))}</span>
+        <span data-registration-date-price="${i}" style="margin-left:auto;text-align:right;flex:0 0 auto;max-width:53%;font-size:.88em;line-height:1.5;color:#235a35"></span>
       </label>`;
     });
     const multiDayTiers=Array.isArray(s.multiDayTiers)?s.multiDayTiers:(Array.isArray(dates[0]&&dates[0].multiDayTiers)?dates[0].multiDayTiers:[]);
@@ -5110,10 +5111,11 @@ function renderDynFormFull(s, isNew=false){
     if(!s.registrationFenglePrices&&!hasRangeDates&&multiDayTiers.length){
       html+=`<div style="background:#fff7e7;border:1px solid #e6c77a;border-radius:10px;padding:10px 14px;margin-top:8px;font-size:15px;line-height:1.6"><b>🎉 多日報名優惠</b><br>${multiDayTiers.map(t=>Number(t.maxDays)>0?`選 ${Number(t.minDays)||0}～${Number(t.maxDays)} 天：每攤每日 NT$${Number(t.dailyFee||0).toLocaleString()}`:`選 ${Number(t.minDays)||0} 天以上：每攤每日 NT$${Number(t.dailyFee||0).toLocaleString()}`).join('<br>')}</div>`;
     }
-    html+=`</div>`;
+    html+='<section id="fengleExactQuote" style="margin-top:14px;padding:12px;border-radius:10px;background:#f1f7f2" aria-label="費用明細" aria-live="polite"></section>';
+    html+='</div>';
+  } else {
+    html+='<section class="form-card-new" id="fengleExactQuote" aria-label="費用明細" aria-live="polite"></section>';
   }
-
-  if(s.registrationFenglePrices&&!isCollab)html+='<section class="form-card-new" id="fengleExactQuote" aria-label="攤費與應付金額" aria-live="polite"></section>';
 
   // ── ② 攤位數量與設備 ──
   if(!isCollab){
@@ -5122,6 +5124,12 @@ function renderDynFormFull(s, isNew=false){
     const hasIncluded=!!s.registrationFenglePrices||!!basicEquip||includedDefs.length>0;
     html+=`<div class="form-card-new card-yellow" id="registrationEquipmentCard">
       <div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-yellow)">+</span>${hasIncluded||equipDefs.length||addons.length?(isMkt?'攤位數量與設備':'報名數量與設備'):(isMkt?'攤位數量':'報名數量')}</div>`;
+
+    if(s.registrationFenglePrices){
+      const isFengleSmallBoss=s.id==='SES_5c1f464a6844423b9bc3';
+      const bringCopy=isFengleSmallBoss?'桌攤請自備桌椅、米色桌布及照明燈。':'桌攤請自備桌椅。';
+      html+=`<p id="registrationBringEquipment" style="margin:8px 0 12px;padding:10px 12px;background:#fff8e7;border-radius:8px;font-size:14px"><strong>${bringCopy}</strong> 有開放的租借項目及價格列在下方，其他設備請先向主辦確認。</p>`;
+    }
 
     // 報名數量
     html+=`<div class="qty-row" style="display:grid;grid-template-columns:1fr;gap:8px;align-items:stretch">
@@ -5147,9 +5155,6 @@ function renderDynFormFull(s, isNew=false){
           return `<div>${escHtml(k)}${namedInBasic?'':`：每${isMkt?'攤':'份'}含 ${frontEffectiveEquipIncl(k,v,basicEquip)} ${frontEquipUnit(k)}`}${frontEquipSpecHtml(v)}</div>`;
         }).join('')}
       </section>`;
-    }
-    if(s.registrationFenglePrices){
-      html+=`<p id="registrationBringEquipment" style="margin:8px 0;font-size:14px">桌攤請自備桌椅。如需租借未列出的設備，請先向主辦確認。</p>`;
     }
 
     // 選項只顯示額外數量；既有計價及提交格式仍保留總量（已含＋額外）。
@@ -6368,34 +6373,95 @@ function frontEarlyBirdBreakdown(s,dates,stalls,regular){
   return {fee,discount:fee<regular,stage};
 }
 
-function renderFengleExactQuote(s,dates,stalls,{early,rate,days,total,extra}) {
+function renderFengleExactQuote(s,dates,stalls,{early,rate,days,total,deposit,equipment,addons}) {
   const el=$('fengleExactQuote');
   if(!el||!s.registrationFenglePrices||ST.bundleAddon)return;
   const rates=s.registrationFenglePrices,draft=stallCategoryDraftFor(s);
   const category=draft.choices[s.id],truck=/(?:餐車|攤車|餐飲車|food[ -]?truck)/i;
   const configured=stallCategorySelections(s).find(f=>String(f.id)===String(s.id))?.options||[];
   const selected=Number.isFinite(rate)&&(category&&truck.test(category)?'truck':draft.details[s.id]?.shelter);
-  const numeric=v=>Number.isFinite(v)&&v>=0;
   const options=(selected?[selected]:category?(truck.test(category)?['truck']:['organizer_tent','own_light_umbrella']):[
     ...(configured.some(v=>!truck.test(v))?['organizer_tent','own_light_umbrella']:[]),
     ...(configured.some(v=>truck.test(v))?['truck']:[])
-  ]).filter(k=>Object.hasOwn(FENGLE_PUBLIC_LABELS,k)&&numeric(rates[k]));
+  ]).filter(k=>Object.hasOwn(FENGLE_PUBLIC_LABELS,k)&&Number.isFinite(rates[k])&&rates[k]>=0);
   const picked=dates.length<=1?dates:dates.filter((_,i)=>$('dp_'+i)?.checked);
   const single=picked.filter(d=>!frontSessionDateIsRange(d)).length;
-  const singleRate=n=>early.stage==='active'?Math.max(0,n-rates.earlyDiscount):n;
+  const discount=Number(rates.earlyDiscount)||0;
   const currency=n=>'NT$'+Number(n).toLocaleString('zh-TW');
-  const safe=v=>escHtml(String(v));
-  const title=selected&&days?'這次報名的費用':'各分區單日攤費';
-  const info=selected&&days?('已選 '+days+' 日・'+stalls+' 攤'):(days?('已選 '+days+' 日・'+stalls+' 攤，看各分區實付金額後再選。'):'先看各分區單日費用，選日期與分區後會顯示總計。');
-  const markup='<div class="form-card-title-new">'+title+'</div><p style="margin:.35rem 0 .7rem">'+info+'</p>'
-    +options.map(k=>{
-      const n=rates[k],daily=singleRate(n);
-      const discounted=early.stage==='active'&&single>0?Math.max(0,n*days*stalls-rates.earlyDiscount*single*stalls):n*days*stalls;
-      return '<div style="border-top:1px solid #dce6e1;padding:.5rem 0;overflow-wrap:anywhere"><strong>'+safe(FENGLE_PUBLIC_LABELS[k])+'</strong>'
-        +'<div>'+ (daily<n?'早鳥 ':'')+'<strong>'+currency(daily)+'</strong>／攤／日'+(daily<n?'（原價 '+currency(n)+'）':'')+'</div>'
-        +(days?'<div>應付總計 <strong>'+currency(selected?total:discounted+extra)+'</strong></div>':'')+'</div>';
-    }).join('')
-    +(days&&options.length?'<p style="margin:.5rem 0 0;font-size:.92em;color:#38433f">總計含每筆押金，並計入已選的付費設備及加購。</p>':'');
+  const zone=k=>escHtml(String(FENGLE_PUBLIC_LABELS[k]));
+  const rateLine=(k,d)=>{
+    const n=rates[k],range=frontSessionDateIsRange(d);
+    const price=early.stage==='active'&&!range?Math.max(0,n-discount):n;
+    const label=k==='own_light_umbrella'?'自備陽傘區':zone(k);
+    return '<div>'+label+' <strong style="white-space:nowrap">'+currency(price)+'</strong></div>';
+  };
+  el.parentElement.querySelectorAll('[data-registration-date-price]').forEach(price=>{
+    const d=dates[Number(price.dataset.registrationDatePrice)];
+    const markup=options.map(k=>rateLine(k,d)).join('');
+    if(price.dataset.lastQuote!==markup){price.innerHTML=markup;price.dataset.lastQuote=markup;}
+  });
+  let markup=dates.length>1&&options.length?'<div style="font-size:.9em;color:#38433f">上方為每攤單日攤費'+(early.stage==='active'?'，已扣早鳥優惠':'')+'；押金與租借另列。</div>':'';
+  if(dates.length===1)markup+=options.map(k=>rateLine(k,dates[0])).join('');
+  if(days&&options.length){
+    const row=(label,value)=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:2px 0"><span>'+label+'</span><span style="white-space:nowrap">'+value+'</span></div>';
+    markup+='<div style="font-weight:700;margin-top:4px">'+(selected?'本次費用明細':'依分區試算（'+days+' 日・'+stalls+' 攤）')+'</div>';
+    markup+=options.map(k=>{
+      const raw=rates[k]*days*stalls;
+      const saving=early.stage==='active'?Math.min(raw,discount*single*stalls):0;
+      if(!selected)return row(zone(k),'<strong>'+currency(raw-saving+deposit+equipment+addons)+'</strong>');
+      return '<div style="border-top:1px solid #dce6e1;padding:.4rem 0">'
+        +row(zone(k)+'｜'+days+' 日 × '+stalls+' 攤','')
+        +row(saving?'攤位原價':'攤位小計',currency(raw))
+        +(saving?row('早鳥優惠','−'+currency(saving)):'')
+        +(deposit?row('保證金（每筆）','+'+currency(deposit)):'')
+        +(equipment?row('付費租借','+'+currency(equipment)):'')
+        +(addons?row('其他加購','+'+currency(addons)):'')
+        +row('<strong>應付總計</strong>','<strong>'+currency(selected?total:raw-saving+deposit+equipment+addons)+'</strong>')+'</div>';
+    }).join('');
+    if(!selected)markup+='<div style="font-size:.9em;color:#38433f">各區試算已含保證金 '+currency(deposit)+(equipment||addons?' 與已選加購 '+currency(equipment+addons):'')+'。</div>';
+  }else if(dates.length>1)markup+='<div style="margin-top:4px">勾選日期，即可看到應付金額明細。</div>';
+  if(el.dataset.lastQuote!==markup){el.innerHTML=markup;el.dataset.lastQuote=markup;}
+}
+
+function renderStandardRegistrationQuote(s,dates,{early,original,discount,subtotal,deposit,equipment,addons,total}){
+  const el=$('fengleExactQuote');
+  if(!el||s.registrationFenglePrices&&!ST.bundleAddon)return;
+  const money=n=>'NT$'+Number(n).toLocaleString('zh-TW');
+  const bundle=!!ST.bundleAddon;
+  const isMarket=!s.type||s.type==='市集場次';
+  const unit=isMarket?'攤':'份';
+  const selected=dates.length<=1||dates.some((_,i)=>$('dp_'+i)?.checked);
+  const tiers=Array.isArray(s.multiDayTiers)?s.multiDayTiers:(dates[0]?.multiDayTiers||[]);
+  const hasPackage=!dates.some(frontSessionDateIsRange)&&(Number(s.fee)>0||tiers.some(t=>t&&t.enabled!==false&&Number(t.minDays)>0));
+  const row=(label,value)=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:2px 0"><span>'+label+'</span><span style="white-space:nowrap">'+value+'</span></div>';
+  const showPrice=(d)=>{
+    if(bundle)return '套組內含';
+    const range=frontSessionDateIsRange(d);
+    const raw=dates.length===1?(Number(d.fee)>0?Number(d.fee):Number(s.fee)||0):Number(d.fee)||0;
+    const adjusted=!range&&early.stage==='active'&&s.registrationEarlyBird?Math.min(raw,Number(s.registrationEarlyBird.dailyFee)):raw;
+    const n=Number.isFinite(adjusted)?adjusted:raw;
+    const label=range?'整檔':(n<raw?'早鳥單日':'單日');
+    return '<span style="display:block;font-size:.85em">'+label+'</span><strong style="white-space:nowrap">'+(n>0?money(n)+'／'+unit:'NT$0')+'</strong>';
+  };
+  el.parentElement.querySelectorAll('[data-registration-date-price]').forEach(price=>{
+    const d=dates[Number(price.dataset.registrationDatePrice)];
+    if(!d)return;
+    const markup=showPrice(d);
+    if(price.dataset.lastQuote!==markup){price.innerHTML=markup;price.dataset.lastQuote=markup;}
+  });
+  let markup=dates.length===1?row(escHtml(frontSessionDateText(dates[0],true,true)),showPrice(dates[0])):'';
+  markup+='<div style="font-weight:700;margin:4px 0">本次費用明細</div>';
+  if(!selected){
+    markup+='<div>請勾選日期或區段，系統會列出實際應付總計。</div>';
+  }else{
+    markup+=row(bundle?'套組費用':(discount?'原價（早鳥前）':'報名小計'),money(discount?original:subtotal))
+      +(discount?row('早鳥優惠','−'+money(discount)):'')
+      +(deposit?row('保證金','+'+money(deposit)):'')
+      +(equipment?row('付費租借','+'+money(equipment)):'')
+      +(addons?row('其他加購','+'+money(addons)):'')
+      +row('<strong>應付總計</strong>','<strong>'+money(total)+'</strong>');
+  }
+  if(!bundle&&dates.length>1&&hasPackage)markup+='<div style="font-size:.9em;color:#38433f">上方為各日單選價；多日優惠依實際勾選計入應付總計。</div>';
   if(el.dataset.lastQuote!==markup){el.innerHTML=markup;el.dataset.lastQuote=markup;}
 }
 
@@ -6537,7 +6603,8 @@ function updateFee(){
     feeMessage.textContent=message;
     feeMessage.hidden=!message;
   }
-  renderFengleExactQuote(s,dates,stalls,{early,rate:fengleRate,days:fengleDays,total,extra:_bdep+equipTotal+addonTotal});
+  renderFengleExactQuote(s,dates,stalls,{early,rate:fengleRate,days:fengleDays,total,deposit:_bdep,equipment:equipTotal,addons:addonTotal});
+  renderStandardRegistrationQuote(s,dates,{early,original:beforeEarlyBirdFee,discount:discountForDisplay,subtotal:_bfee,deposit:_bdep,equipment:equipTotal,addons:addonTotal,total});
   // feeBox 在卡片內時永遠顯示（不需要切換）
   const feeBoxEl=$('feeBox');
   if(feeBoxEl && !feeBoxEl.closest('#dynForm')) feeBoxEl.style.display=total>0?'block':'none';
