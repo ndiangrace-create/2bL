@@ -39,16 +39,20 @@ function zip(files){
   return join([...local,...central,e]);
 }
 const styles=prefix+`<styleSheet xmlns="${ss}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF302A64"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+export function httpsPhotoLink(value){
+ if(typeof value!=='string'||value.length>2048||!/^https:\/\//i.test(value)||/[\x00-\x20\x7f\\]/.test(value))return '';
+ try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&url.hostname?url.href:'';}catch{return '';}
+}
 const headers=['序號','報名編號','公開／參賽名稱','報名項目','審核狀態','報名時間（台灣）','上台順序','報到狀態','演出摘要'];
 const widths=[8,20,25,24,15,25,12,16,43];
 function worksheet(entries, onsite, withCounts=false) {
   const rows=entries.map((e,i)=>{
     const display=scalar(e.displayName??e.participantDisplay??e.publicName??e.publicDisplayName)||scalar(e.contact?.nickname)||(onsite?'':scalar(e.contact?.name));
     const when=timestamp(e.registeredAt??e.submittedAt??e.createdAt??e.registrationTimestamp??e.timestamp);
-    return [numberOrBlank(e.sequence) || i+1,scalar(e.receipt),display,TYPES[e.kind],STATUS[e.status]??'未設定',when,numberOrBlank(e.stageOrder??e.stage_order),checkIn(e),scalar(onsite?(e.onsiteSummary??e.summary):e.summary)];
+    return [numberOrBlank(e.sequence) || i+1,scalar(e.receipt),display,TYPES[e.kind],STATUS[e.status]??'未設定',when,numberOrBlank(e.stageOrder??e.stage_order),checkIn(e),scalar(onsite?(e.onsiteSummary??e.summary):e.summary),...(!onsite?[httpsPhotoLink(e.externalPhotoUrl)]:[])];
   });
   const summary=withCounts?[[],['送件份數',new Set(entries.map(e=>scalar(e.receipt)).filter(Boolean)).size],['申請項數',entries.length],['錄取項數',entries.filter(e=>e.status==='accepted').length]]:[];
-  return rawWorksheet(headers,widths,rows,summary);
+  return rawWorksheet(onsite?headers:[...headers,'出角照片連結'],onsite?widths:[...widths,52],rows,summary);
 }
 function rawWorksheet(headers,widths,rows,summary=[]){
   const end=String.fromCharCode(64+headers.length)+(rows.length+1);

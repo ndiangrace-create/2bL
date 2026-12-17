@@ -10,7 +10,7 @@ const isoDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'n
 const plain=p=>p&&typeof p==='object'&&!Array.isArray(p);
 const text=(x,max)=>typeof x==='string'&&x.length<=max?x:'';
 const pn=x=>Number.isSafeInteger(x)&&x>=0?x:0;
-const closed=(readiness={})=>({readiness:{enabled:false,identity:false,photoUploads:false,protectedProofs:false,receive:false,...readiness},...Object.fromEntries(KINDS.map(k=>[k,{open:false,limit:null,used:0,rule:'',version:''}]))});
+const closed=(readiness={})=>({readiness:{enabled:false,identity:false,photoUploads:false,photoLinks:false,protectedProofs:false,receive:false,...readiness},...Object.fromEntries(KINDS.map(k=>[k,{open:false,limit:null,used:0,rule:'',version:''}]))});
 const scopeMatches=p=>p.sessionId===CONTEST_SESSION&&['tenant','tenantId','_tenantId','tenant_id'].every(k=>p[k]===undefined||p[k]===TENANT);
 const statusText={'400':'請核對報名資料','403':'沒有這個場次的權限','404':'找不到活動','405':'此操作必須使用 POST','413':'資料太大，請不要直接上傳檔案到報名欄位','503':'報名尚未開放'};
 const failure=(status)=>({status,body:{ok:false,error:statusText[status]??'無法確認，請稍後再試'}});
@@ -78,6 +78,7 @@ export function wireCoserStaging(base,auth,bind){
    const ready=core?.readiness;
    const isReady=ready?.enabled===true&&ready.identity===true&&ready.receive===true;
    const canPhoto=isReady&&ready.photoUploads===true&&typeof core.uploadPhoto==='function';
+   const canLink=isReady&&ready.photoLinks===true;
    const teamOnce=isReady&&ready.teamOnce===true&&['compileTeamOnce','receiveTeamOnce'].every(k=>typeof core?.[k]==='function');
    const legacyDuo=!teamOnce&&isReady&&ready.protectedProofs===true&&typeof core.receiveWithDuoProofs==='function'&&['proof','confirmation','submission','stageTeam'].every(k=>typeof core.duo?.[k]==='function');
    const canDuo=teamOnce||legacyDuo;
@@ -121,13 +122,13 @@ export function wireCoserStaging(base,auth,bind){
    if(action==='submit'){
     if(!isReady||!plain(p.entries))return response(failure(isReady?400:503),origin);
     const keys=Object.keys(p.entries);
-    if(keys.includes('duo')&&!canDuo||keys.some(k=>k!=='duo')&&!canPhoto)return response(failure(503),origin);
+    if(keys.includes('duo')&&!canDuo||keys.some(k=>k!=='duo')&&!(canPhoto||canLink))return response(failure(503),origin);
    }
    const adapter=makeCoserAdapter({...core,...wiredIdentity,today:isoDay,...(legacyDuo?{compileDuo:x=>core.duo.submission(x),stageProtected:x=>x.kind==='duo'?core.duo.stageTeam(x):core.stageProtected(x)}:{}),readMine:async s=>ownMine(await core.readMine(s))});
    const result=await adapter(action,{memberToken:p.memberToken},p);
    if(action==='settings'&&result.status===200){
-    result.body={...result.body,readiness:{enabled:true,identity:true,photoUploads:canPhoto,protectedProofs:canDuo,duoBrowserFlow:legacyDuo,teamOnce,receive:true}};
-    for(const k of KINDS){const x=result.body[k];x.open=(k==='duo'?canDuo:canPhoto)&&x.open===true&&(x.limit==null||(Number.isSafeInteger(x.limit)&&x.limit>pn(x.used)))&&Boolean(x.rule&&x.version);}
+    result.body={...result.body,readiness:{enabled:true,identity:true,photoUploads:canPhoto,photoLinks:canLink,protectedProofs:canDuo,duoBrowserFlow:legacyDuo,teamOnce,receive:true}};
+    for(const k of KINDS){const x=result.body[k];x.open=(k==='duo'?canDuo:(canPhoto||canLink))&&x.open===true&&(x.limit==null||(Number.isSafeInteger(x.limit)&&x.limit>pn(x.used)))&&Boolean(x.rule&&x.version);}
    }
    return response(result,origin);
   }catch{return response(action==='settings'?{status:200,body:closed()}:failure(503),origin);}

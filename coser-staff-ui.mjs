@@ -1,4 +1,4 @@
-import {downloadCoserWorkbook} from './coser-export.mjs';
+import {downloadCoserWorkbook,httpsPhotoLink} from './coser-export.mjs';
 export const COSER_WORKSPACE='SES_46f5567c897d42a181d6';
 const names={duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀'};
 const statuses={pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
@@ -27,7 +27,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
  let rows=[],busy=false,closed=false;
  const identityDetails=new Map();
  const photoViews=new Map();
- function revokePhotos(){for(const url of photoViews.values()) URL.revokeObjectURL(url);photoViews.clear();}
+ function revokePhotos(){for(const {blob} of photoViews.values())if(blob)URL.revokeObjectURL(blob);photoViews.clear();}
  function notice(text,error=false){msg.textContent=text;msg.dataset.error=String(error);}
  async function call(action,p={}){
   if(!safe())throw Error('目前登入沒有這個場次的權限');
@@ -93,9 +93,15 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   const auth=session(),u=new URL(endpoint);u.searchParams.set('action','coserReviewPhoto');
   const res=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,...target}),cache:'no-store',redirect:'error'});
   if(!res.ok){const result=await res.json().catch(()=>null);throw Error(result?.error||'暫時無法讀取照片');}
+  if(res.headers.get('content-type')?.startsWith('application/json')){
+   const data=await res.json(), url=data?.ok===true?httpsPhotoLink(data.externalPhotoUrl):'';
+   if(!url)throw Error('照片連結格式不正確');
+   if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{external:url});}
+   return;
+  }
   const img=await res.blob();
   if(!['image/jpeg','image/png'].includes(img.type)||img.size>2097152)throw Error('照片格式不正確');
-  if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,URL.createObjectURL(img));}
+  if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{blob:URL.createObjectURL(img)});}
  }
  async function download(kind){await task(async()=>{
   const x=await call(onsite?'coserOnsiteExport':'coserExport',{kind});
@@ -169,7 +175,8 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
      if(photo){revokePhotos();notice('');return;}
      await openPhoto(target);notice('');
     })));
-    if(photo){const img=node('img');img.src=photo;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
+    if(photo?.external){const a=node('a','開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
+    if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
     const edit=select('更新此項審核狀態',Object.entries(statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
     edit.value=row.status;note.maxLength=300;note.placeholder='審核備註（勿填個資）';note.setAttribute('aria-label','審核備註');
     controls.append(edit,button('儲存此項審核',()=>task(async()=>{

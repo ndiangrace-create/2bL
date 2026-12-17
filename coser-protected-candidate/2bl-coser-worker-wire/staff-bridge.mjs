@@ -33,13 +33,18 @@ export function normalizeOrganizerOptions(p){
  }
  return out;
 }
+function httpsPhotoLink(value){
+ if(typeof value!=='string'||value.length>2048||!/^https:\/\//i.test(value)||/[\x00-\x20\x7f\\]/.test(value))return '';
+ try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&url.hostname?url.href:'';}catch{return '';}
+}
 const err=(status,error)=>({status,body:{ok:false,error}});
 const noScope=()=>err(403,'沒有這個場次的權限');
 const bad=()=>err(400,'請核對活動資料');
-const safeRows=(rows,{kind='all',onsite=false}={})=>{
+const safeRows=(rows,{kind='all',onsite=false,reviewLinks=false}={})=>{
  if(!Array.isArray(rows))throw Error('fixture projection not available');
  return rows.filter(e=>uuid(e?.receipt)&&kinds.includes(e.kind)&&statuses.includes(e.status)
  &&(!onsite||e.status==='accepted')&&(kind==='all'||e.kind===kind)).map(e=>({
+  ...(reviewLinks&&httpsPhotoLink(e.externalPhotoUrl)?{externalPhotoUrl:httpsPhotoLink(e.externalPhotoUrl)}:{}),
   receipt:e.receipt,registeredAt:limited(e.registeredAt,40),kind:e.kind,status:e.status,summary:limited(e.summary,1000),
   sequence:Number.isSafeInteger(e.sequence)&&e.sequence>0?e.sequence:null,
   stageOrder:Number.isSafeInteger(e.stageOrder)&&e.stageOrder>0?e.stageOrder:null,checkedInAt:limited(e.checkedInAt,40)||null
@@ -95,7 +100,7 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
     const onsite=key==='coserOnsite'||key==='coserOnsiteExport', kind=p.kind??'all';
     if(kind!=='all'&&!kinds.includes(kind))return response(bad(),origin);
     const result=await dbRpc(env,'coser_wire_staff_roster',{p_t:TENANT,p_s:CONTEST_SESSION,p_onsite:onsite});
-    const entries=safeRows(result?.entries,{kind,onsite});
+    const entries=safeRows(result?.entries,{kind,onsite,reviewLinks:key==='coserExport'});
     if(key==='coserOnsite'&&entries.some(e=>e.kind==='duo')){
      const door=await dbRpc(env,'coser_duo_door_roster',{p_t:TENANT,p_s:CONTEST_SESSION});
      if(!door?.duoDoors||typeof door.duoDoors!=='object')throw Error('door roster unavailable');
@@ -111,6 +116,11 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
    if(key==='coserReviewPhoto'){
     if(typeof resolveReviewPhoto!=='function')return response(err(503,'照片審閱尚未開放'),origin);
     const img=await resolveReviewPhoto({env,tenant:TENANT,sessionId:CONTEST_SESSION,receipt:p.receipt,kind:p.kind,actorId:staff.actorId});
+    if(img?.externalPhotoUrl!=null){
+     const externalPhotoUrl=httpsPhotoLink(img.externalPhotoUrl);
+     if(!externalPhotoUrl)return response(err(404,'出角照片連結無法使用'),origin);
+     return response({status:200,body:{ok:true,externalPhotoUrl}},origin);
+    }
     if(!(img?.bytes instanceof Uint8Array)||!['image/jpeg','image/png'].includes(img.mime))return response(err(404,'未提供照片或已逾保存期限'),origin);
     const h=new Headers({'Content-Type':img.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'});
     if(origins.includes(origin))h.set('Access-Control-Allow-Origin',origin);
