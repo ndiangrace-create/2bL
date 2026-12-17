@@ -58,6 +58,28 @@ begin
      jsonb_build_array(a||'{"id":"R3","bundle_group_id":"G2"}',b||'{"id":"R4","bundle_group_id":"G2"}'),'[]');
   if result->>'code' is distinct from 'duplicate-registration' or (select count(*) from public.registrations)<>2
      or (select sum(current_count) from public.sessions)<>2 then raise exception 'Duplicate retry changed data: %',result;end if;n:=n+1;
+  -- Different email, different bundle, disjoint sessions: group reuse must still fail.
+  insert into public.sessions(id,tenant_id,max_stalls) values ('D','fixture',2),('E','fixture',2);
+  insert into public.session_bundles values ('OTHERPAIR','fixture','D,E',true);
+  variant:=jsonb_build_array(a||'{"id":"R5","session_id":"D","bundle_id":"OTHERPAIR","email":"other@example.invalid","member_id":"other@example.invalid"}'::jsonb,
+    b||'{"id":"R6","session_id":"E","bundle_id":"OTHERPAIR","email":"other@example.invalid","member_id":"other@example.invalid"}'::jsonb);
+  result:=public.create_bundle_registrations_atomic_v2_candidate('fixture','G1',variant,'[]');
+  if result->>'code' is distinct from 'bundle-group-already-used' or (select count(*) from public.registrations)<>2
+     or (select sum(current_count) from public.sessions)<>2 then raise exception 'Disjoint group reuse: %',result;end if;n:=n+1;
+  update public.registrations set review_status='已取消',transfer_status='已退款',bundle_group_id=' G1 ' where tenant_id='fixture';
+  result:=public.create_bundle_registrations_atomic_v2_candidate('fixture','G1',variant,'[]');
+  if result->>'code' is distinct from 'bundle-group-already-used' or (select count(*) from public.registrations)<>2
+     or (select sum(current_count) from public.sessions)<>2 then raise exception 'Historical group reuse: %',result;end if;n:=n+1;
+  result:=public.create_bundle_registrations_atomic_v2_candidate('fixture',' G1 ',variant,'[]');
+  if result->>'code' is distinct from 'identity-required' then raise exception 'Uncanonical group accepted: %',result;end if;n:=n+1;
+  -- A separate tenant with the same group key must not be blocked.
+  insert into public.sessions(id,tenant_id,max_stalls) values ('F','other',2);
+  insert into public.session_bundles values ('OTHER_TENANT','other','C,F',true);
+  result:=public.create_bundle_registrations_atomic_v2_candidate('other','G1',
+    jsonb_build_array(a||'{"id":"R7","tenant_id":"other","session_id":"C","bundle_id":"OTHER_TENANT"}'::jsonb,
+                     b||'{"id":"R8","tenant_id":"other","session_id":"F","bundle_id":"OTHER_TENANT"}'::jsonb),'[]');
+  if result->>'ok' is distinct from 'true' or (select count(*) from public.registrations where tenant_id='other')<>2
+     or (select count(*) from public.registrations where tenant_id='fixture')<>2 then raise exception 'Tenant isolation failed: %',result;end if;n:=n+1;
   if has_function_privilege('anon','public.create_bundle_registrations_atomic_v2_candidate(text,text,jsonb,jsonb)','execute')
      or has_function_privilege('authenticated','public.create_bundle_registrations_atomic_v2_candidate(text,text,jsonb,jsonb)','execute')
      or not has_function_privilege('service_role','public.create_bundle_registrations_atomic_v2_candidate(text,text,jsonb,jsonb)','execute') then

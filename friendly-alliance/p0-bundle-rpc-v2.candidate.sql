@@ -26,6 +26,9 @@ begin
   if nullif(btrim(p_tenant_id),'') is null or nullif(btrim(p_bundle_group_id),'') is null then
     return jsonb_build_object('ok',false,'code','identity-required');
   end if;
+  if p_tenant_id <> btrim(p_tenant_id) or p_bundle_group_id <> btrim(p_bundle_group_id) then
+    return jsonb_build_object('ok',false,'code','identity-required');
+  end if;
   if p_merges is distinct from '[]'::jsonb then
     return jsonb_build_object('ok',false,'code','merge-review-required');
   end if;
@@ -59,6 +62,14 @@ begin
     into v_actual,v_ids from jsonb_array_elements(p_rows) x;
   if v_actual[1]=v_actual[2] or v_ids[1]=v_ids[2] then
     return jsonb_build_object('ok',false,'code','duplicate-input');
+  end if;
+  -- Payment and refund lookups use the tenant + group ID, not the bundle ID.
+  -- Serialize this key even when the incoming rows refer to disjoint bundles.
+  -- Never reuse a historical group, including canceled or refunded rows.
+  perform pg_advisory_xact_lock(hashtextextended(jsonb_build_array('2bl-bundle-group-v2',p_tenant_id,p_bundle_group_id)::text,0));
+  if exists(select 1 from public.registrations q where q.tenant_id=p_tenant_id
+      and btrim(q.bundle_group_id)=p_bundle_group_id) then
+    return jsonb_build_object('ok',false,'code','bundle-group-already-used');
   end if;
   select * into strict v_bundle from public.session_bundles
     where tenant_id=p_tenant_id and id=v_bundle_id for update;
