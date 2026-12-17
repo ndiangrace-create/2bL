@@ -45,13 +45,19 @@ export function httpsPhotoLink(value){
 }
 const headers=['序號','報名編號','公開／參賽名稱','報名項目','審核狀態','報名時間（台灣）','上台順序','報到狀態','演出摘要'];
 const widths=[8,20,25,24,15,25,12,16,43];
-function worksheet(entries, onsite, withCounts=false) {
+function worksheet(entries, onsite, withCounts=false, kind=null) {
   const rows=entries.map((e,i)=>{
     const display=scalar(e.displayName??e.participantDisplay??e.publicName??e.publicDisplayName)||scalar(e.contact?.nickname)||(onsite?'':scalar(e.contact?.name));
     const when=timestamp(e.registeredAt??e.submittedAt??e.createdAt??e.registrationTimestamp??e.timestamp);
     return [numberOrBlank(e.sequence) || i+1,scalar(e.receipt),display,TYPES[e.kind],STATUS[e.status]??'未設定',when,numberOrBlank(e.stageOrder??e.stage_order),checkIn(e),scalar(onsite?(e.onsiteSummary??e.summary):e.summary),...(!onsite?[httpsPhotoLink(e.externalPhotoUrl),e.kind==='photographer'&&Array.isArray(e.availability)?e.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)).join('、'):'',e.kind==='photographer'?scalar(e.experience):'']:[])];
   });
   const summary=withCounts?[[],['送件份數',new Set(entries.map(e=>scalar(e.receipt)).filter(Boolean)).size],['申請項數',entries.length],['錄取項數',entries.filter(e=>e.status==='accepted').length]]:[];
+  if(!onsite&&kind==='photographer')return rawWorksheet(
+    [headers[0],headers[1],headers[2],headers[4],headers[5],'可出勤日期','攝影經歷','攝影作品集連結'],
+    [8,34,23,13,23,28,44,44],rows.map(r=>[r[0],r[1],r[2],r[4],r[5],r[10],r[11],r[9]]));
+  if(!onsite&&kind)return rawWorksheet(
+    [headers[0],headers[1],headers[2],headers[4],headers[5],headers[6],headers[7],headers[8],'出角照片連結'],
+    [8,34,23,13,23,12,14,43,43],rows.map(r=>[...r.slice(0,3),...r.slice(4,10)]));
   return rawWorksheet(onsite?headers:[...headers,'出角照片／攝影作品集連結','可出勤日期','攝影經歷'],onsite?widths:[...widths,52,27,45],rows,summary);
 }
 function rawWorksheet(headers,widths,rows,summary=[]){
@@ -77,8 +83,19 @@ export function buildCoserWorkbook(entries, {kind='all', onsite=false}={}){
   if(kind!=='all'&&!Object.hasOwn(TYPES,kind))throw new TypeError('未支援的項目');
   const clean=(Array.isArray(entries)?entries:[]).filter(e=>e&&Object.hasOwn(TYPES,e.kind)&&(!onsite||e.kind!=='photographer'&&e.status==='accepted'));
   const scoped=kind==='all'?clean:clean.filter(e=>e.kind===kind);
+  if(kind==='all'&&!onsite){
+    const count=rows=>Object.keys(STATUS).map(status=>rows.filter(e=>e.status===status).length);
+    const overview=TYPES_CN.map(([k,title])=>{
+      const matches=scoped.filter(e=>e.kind===k);
+      return [title,matches.length,...count(matches)];
+    });
+    const totals=['合計（報名項數）',scoped.length,...count(scoped)];
+    const distinct=new Set(scoped.map(e=>scalar(e.receipt)).filter(Boolean)).size;
+    return pack([['總覽',rawWorksheet(['項目','報名項數',...Object.values(STATUS)],[28,13,13,13,13,13,13],[...overview,totals],[[],['不重複收件份數',distinct]])],
+      ...TYPES_CN.map(([k,title])=>[title,worksheet(scoped.filter(e=>e.kind===k).sort(byRegistration),false,false,k)])]);
+  }
   const sheets=kind==='all'?[['總表',scoped],...TYPES_CN.filter(([k])=>!onsite||k!=='photographer').map(([k,title])=>[title,scoped.filter(e=>e.kind===k)])]:[[TYPES[kind],scoped]];
-  return pack(sheets.map(([title,list])=>[title,worksheet(onsite?[...list].sort(byStage):list,onsite,title==='總表')]));
+  return pack(sheets.map(([title,list])=>[title,worksheet(onsite?[...list].sort(byStage):list,onsite,title==='總表',kind)]));
 }
 function pack(sheets){
   const files=[
@@ -99,4 +116,5 @@ export function downloadCoserWorkbook(entries, options={}){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
   return filename;
 }
+
 
