@@ -4996,6 +4996,12 @@ async function createSession(btn){ const old=btn.textContent; btn.disabled=true;
 
 async function downloadSessionExcel(sid){
   try{
+    if(activeTenant()==='tuibile'&&sid==='SES_46f5567c897d42a181d6'){
+      const m=await import('./coser-staff-ui.mjs');
+      await m.downloadCoserStaffWorkbook({mode:'admin',endpoint:API,session:coserAdminSession});
+      toast('已下載幻日祭 Excel｜總覽與四項分頁',8000);
+      return;
+    }
     const data=await api({action:'downloadSession',sessionId:sid});
     const base=((data.session&&data.session.name)||sessionName(sessionById(sid))||sid)+'_全場完整資料';
     const cell=v=>{v=(v==null?'':String(v));return /[",\n]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v;};

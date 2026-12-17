@@ -16,6 +16,15 @@ export function authForMode({mode,tenant,authorization:auth,nativeRole,token,ema
  return mode==='onsite'?auth.capabilities?.canManageOnsite===true||auth.role==='session_coordinator':
  auth.capabilities?.canManageRegistrations===true;
 }
+export async function downloadCoserStaffWorkbook({mode='admin',endpoint,session,kind='all'}){
+ const auth=session(),onsite=mode==='onsite';
+ if(!authForMode({...auth,mode}))throw Error('目前登入沒有這個場次的 Excel 下載權限');
+ const u=new URL(endpoint);u.searchParams.set('action',onsite?'coserOnsiteExport':'coserExport');
+ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,kind}),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
+ const x=await r.json().catch(()=>null);
+ if(!r.ok||x?.ok!==true||!Array.isArray(x.entries))throw Error(x?.error||'無法確認名單，不下載舊資料。');
+ return downloadCoserWorkbook(x.entries,{kind,onsite});
+}
 export async function mountStaffWorkspace({root,mode,endpoint,session}){
  const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
  if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
@@ -124,10 +133,8 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{blob:URL.createObjectURL(img)});}
  }
  async function download(kind){await task(async()=>{
-  const x=await call(onsite?'coserOnsiteExport':'coserExport',{kind});
-  if(!Array.isArray(x.entries))throw Error('無法確認名單，不下載舊資料。');
-  downloadCoserWorkbook(x.entries,{kind,onsite});
-  notice(kind==='all'?'已產出總表及項目分頁。':'已產出此項目 Excel。');
+  await downloadCoserStaffWorkbook({mode,endpoint,session,kind});
+  notice(kind==='all'?'已下載含總覽與各項分頁的 Excel。':'已產出此項目 Excel。');
  });}
  header.append(refresh,button('下載完整 Excel',()=>download('all')),button('下載所選項目 Excel',()=>{
   if(kinds.value==='all'){notice('先選一個項目再下載。',true);return;}
