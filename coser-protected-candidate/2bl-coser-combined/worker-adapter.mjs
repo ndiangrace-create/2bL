@@ -29,7 +29,7 @@ export function makeCoserAdapter(deps){
     // Only season settings, never staff/member details. An owner-only receipt is a separate action.
     return {status:200,body:Object.fromEntries(kinds.map(k=>{
      const c=config?.[k]??{};
-     return [k,{open:c.open===true,limit:c.limit??null,used:c.used??0,rule:clean(c.rule,50000),version:clean(c.version,100),displayName:clean(c.displayName,120)}];
+     return [k,{open:c.open===true,limit:c.limit??null,used:c.used??0,rule:clean(c.rule,50000),version:clean(c.version,100),displayName:clean(c.displayName,100)}];
     }))};
    }
    if(action==='duo-audit'||action==='duo-proof'){
