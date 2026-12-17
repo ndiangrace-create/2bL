@@ -3783,11 +3783,11 @@ async function memberEmailPhoneLogin(){
     memberSavePhone(ST.member.phone||phone,email);
     memberShowArea('regs');
     fillMemberCard(ST.member);
+    if(window.resumeCoserGuestDraft?.())return;
     const regs=await safeGetMyRegs(email);
     navTo('member',{noPush:true});
     // 只有成功查得零筆才顯示查無紀錄；保留查詢失敗及重試畫面。
     if(Array.isArray(regs)&&regs.length===0) showNoRecordHelp(email, phone);
-    const pendingExperience=sessionStorage.getItem('2bl_coser_native_return');if(pendingExperience){sessionStorage.removeItem('2bl_coser_native_return');void openSession(pendingExperience,{retry:true});}
   }catch(e){
     console.warn('[memberEmailPhoneLogin failed]', e);
     if(err){err.style.display='block';err.textContent='查詢失敗：'+((e&&e.message)?e.message:'請檢查網路後再試一次');}
@@ -6986,6 +6986,7 @@ async function submitReg(ev){
 
 // ── 會員登出 ──
 function memberLogout(){
+  window.clearCoserGuestDraft?.();
   ST._memberAuthGeneration=(ST._memberAuthGeneration||0)+1;
   ST._verifiedMemberPhone='';
   invalidateMemberRecordRequests();
@@ -8556,10 +8557,10 @@ function createCoserClient(api,{readToken,onLogin}={}){
         if(Array.isArray(m?.entries)&&native?.member&&!native.error){
           const rows=m.entries.filter(x=>kinds.includes(x.kind)&&['pending','supplement','accepted'].includes(x.status)&&uuid(x.receipt));
           const p=native.member;
-          mine={contact:{name:p.name??p.real_name??p.display_name??'',nickname:p.nickname??p.display_name??p.brand_name??'',phone:p.phone??'',email:p.email??''},existing:Object.fromEntries(rows.map(x=>[x.kind,x]))};
+          mine={accountKey:String(p.id??p.member_id??p.email??'').trim().toLowerCase(),contact:{name:p.name??p.real_name??p.display_name??'',nickname:p.nickname??p.display_name??p.brand_name??'',phone:p.phone??'',email:p.email??''},existing:Object.fromEntries(rows.map(x=>[x.kind,x]))};
         }}catch{}
       }
-      return {...opts,authReady:!ready||!!mine,duoReady:ready&&on.protectedProofs===true&&on.teamOnce===true,contact:mine?.contact??null,existing:mine?.existing??{}};
+      return {...opts,authReady:!ready||!!mine,duoReady:ready&&on.protectedProofs===true&&on.teamOnce===true,contact:mine?.contact??null,accountKey:mine?.accountKey??'',existing:mine?.existing??{}};
     },
     async submit(input){
       const memberToken=readToken();
@@ -8654,8 +8655,8 @@ function renderCoserClosed(root,config){
 const BANNER="";
 const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function settingsRow(k,s,old){
- const available=s.open===true&&!old;
- if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>'+escape(itemLabel(k,s))+'</strong><p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
+ const available=s.open===true&&!old&&!full(s);
+ if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>'+escape(itemLabel(k,s))+'</strong><p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':s.open===true&&full(s)?'已額滿':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
  const count=old?'已報名':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
  return `<label class="choice"><input type="checkbox" name="pick_${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b><small>${ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
 }
@@ -8670,20 +8671,21 @@ async function mountPublic(root,api){
  if(!keys.some(k=>config?.[k]?.open===true)){renderCoserClosed(root,config);return;}
  const published=config;
  const authenticated=config?.authReady===true;
- const canRegister=authenticated&&keys.some(k=>config[k]?.open===true);
+ const canRegister=keys.some(k=>config[k]?.open===true);
  const existing=config?.existing??{},lastContact=config?.contact??null;
+ const owner=authenticated?String(config?.accountKey||lastContact?.email||'').trim().toLowerCase():'';
+ if(coserGuestDraft?.owner&&coserGuestDraft.owner!==owner&&owner)clearCoserGuestDraft();
+ const draft=coserGuestDraft&&(!coserGuestDraft.owner||coserGuestDraft.owner===owner)?coserGuestDraft:null;
+ if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>2027/03/13–14｜豐樂公園捷運站外廣場</p><form autocomplete="off">
- <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,{...config[k],open:authenticated&&config[k].open},existing[k])).join('')}${!authenticated?'<button type="button" data-signin>登入 2BL 後報名</button>':!canRegister?'<p role="status">目前尚未開放報名。</p>':''}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><p class="rules">'+escape(published[k].rule)+'</p></details>').join('')}
+ <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(published[k].rule)+'</div></details>').join('')}
  </section>
- <fieldset data-contact hidden disabled><legend>共同聯絡資料</legend><p>填一次就可以。若參加雙人賽，你是選手 1。</p>
-  ${input('name','姓名')}${input('nickname','暱稱')}${input('phone','手機','tel')}${input('email','電子信箱','email')}
- </fieldset>
- ${keys.filter(k=>k!=='duo'||authenticated&&published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
+ ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  <fieldset data-agreements hidden disabled><legend>確認各項規範</legend>
  ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${escape(itemLabel(k,config[k]))}</legend><p class="rules">${escape(config[k].rule)}</p>${check('agree_'+k,'我已閱讀並同意這一項的規範。')}</fieldset>`).join('')}
  </fieldset>
- <div class="submit-row"><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
+ <div class="submit-row"><p data-coser-submit-note>${authenticated?'沒有報名雙人賽時，聯絡方式會沿用目前會員資料。':'填好再按送出，屆時才需要登入。登入後會回到本表確認，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
  </form>`;
  const headings=root.querySelector('form > section');
  const out=root.querySelector('form');
@@ -8703,9 +8705,16 @@ async function mountPublic(root,api){
   const div=out.querySelector('[data-agreements]');if(div&&!div.querySelector('input'))div.remove();
  }
  const form=root.querySelector('form'), submit=form.querySelector('[type=submit]'), status=form.querySelector('.submit-row [role=status]');
- form.querySelector("[data-signin]")?.addEventListener("click",api.onLogin);
  const el=n=>form.elements.namedItem(n), val=n=>el(n)?.value??'', marked=n=>!!el(n)?.checked;
- for(const n of ['name','nickname','phone','email'])if(typeof lastContact?.[n]==='string')el(n).value=lastContact[n];
+ if(draft){
+  for(const [n,data] of Object.entries(draft.fields)){
+   const field=el(n);if(!field)continue;
+   if(n.startsWith('pick_')&&field.disabled)continue;
+   if(n.startsWith('agree_')&&draft.versions[n.slice(6)]!==config[n.slice(6)]?.version)continue;
+   if(field.type==='checkbox')field.checked=data===true;else if(typeof data==='string')field.value=data;
+  }
+  status.textContent=authenticated?'已回到報名表，請核對內容後再按一次送出。':'資料已保留，可以繼續修改。';
+ }
  const selected=()=>keys.filter(k=>marked('pick_'+k));
  const set=(t,visible)=>{if(!t)return;t.hidden=!visible;t.disabled=!visible;};
  form.querySelector('[data-reopen-rules]')?.addEventListener('click',()=>{
@@ -8719,7 +8728,6 @@ async function mountPublic(root,api){
  let busy=false, requestId=crypto.randomUUID(), sent=false, prior='';
  function refresh(){
   const picked=selected(), has=k=>picked.includes(k);
-  set(form.querySelector('[data-contact]'),picked.length>0);
   set(form.querySelector('[data-agreements]'),picked.length>0);
   for(const k of keys){
    set(form.querySelector('[data-entry='+k+']'),has(k));set(form.querySelector('[data-agree='+k+']'),has(k));
@@ -8730,8 +8738,11 @@ async function mountPublic(root,api){
   for(const t of form.querySelectorAll('[data-when]')){
    const [n,v]=t.dataset.when.split('|');set(t,val(n)===v);
   }
+  const note=form.querySelector('[data-coser-submit-note]');
+  if(authenticated&&note)note.textContent=has('duo')?'本次聯絡方式以雙人隊伍內選定的主要聯絡人為準。':'本次聯絡方式沿用已登入的 2BL 會員資料。';
   for(const t of form.querySelectorAll('[data-performer]'))set(t,false);
   for(const t of form.querySelectorAll('[data-self-only]'))set(t,!has('duo')&&!!existing.duo);
+  if(teamBtn&&has('duo')){teamBtn.textContent='取消這次的雙人隊伍';teamBtn.setAttribute('aria-expanded','true');}
   if(has('duo'))for(const i of [1,2]){const b=val('team'+i+'_birth'), note=form.querySelector('[data-minor="'+i+'"]');if(note)note.hidden=!(b&&b>'2009-03-13');}
   const seconds=['setup','show','clear'].reduce((s,n)=>s+Number(val(n)||0),0);
   const clockLabel=form.querySelector('[data-time]');if(clockLabel)clockLabel.textContent='合計 '+seconds+'／240 秒';
@@ -8744,7 +8755,6 @@ async function mountPublic(root,api){
  form.addEventListener('input',refresh);form.addEventListener('change',refresh);refresh();
  form.addEventListener('submit',async ev=>{
   ev.preventDefault();if(busy||sent||!selected().length||!form.reportValidity())return;
-  const contact=Object.fromEntries(['name','nickname','phone','email'].map(k=>[k,val(k).trim()]));
   const entries={},agreements={};
   for(const k of selected()){
    if(!marked('agree_'+k)){status.textContent='請閱讀並勾選：'+itemLabel(k,config[k])+'的規範。';el('agree_'+k)?.focus();return;}
@@ -8765,12 +8775,21 @@ async function mountPublic(root,api){
     };
    }
   }
+  if(!authenticated){
+   const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&!x.matches(':disabled')).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
+   coserGuestDraft={fields,versions:agreements,owner:''};api.onLogin?.();return;
+  }
+  const p=entries.duo?.players?.[Number(entries.duo?.primary)-1];
+  const source=p?{name:p.name,nickname:p.alias,phone:p.mobile,email:p.email}:lastContact;
+  const contact=Object.fromEntries(['name','nickname','phone','email'].map(k=>[k,String(source?.[k]??'').trim()]));
+  if(!contact.nickname)contact.nickname=contact.name;
+  if(!contact.name||!contact.phone||!contact.email){status.textContent='會員聯絡資料不完整。請到會員資料補上姓名、手機與電子信箱，再回到本表報名。';return;}
   const fingerprint=JSON.stringify([contact,entries,agreements]);
   if(prior&&prior!==fingerprint)requestId=crypto.randomUUID(); prior=fingerprint;
   busy=true;refresh();status.textContent='正在送出報名…';
   try{
    const r=await api.submit({requestId,contact,entries,agreements});
-   if(r?.ok&&r.receipt){sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k==='talent'||k==='debut').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
+   if(r?.ok&&r.receipt){clearCoserGuestDraft();sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k==='talent'||k==='debut').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
    else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留，可調整勾選後再送。';}
   }catch{status.textContent='沒有收到確認。資料仍在本頁；如要重試請保留原選項。';}
   finally{busy=false;refresh();}
@@ -8779,6 +8798,30 @@ async function mountPublic(root,api){
 }
 
  const coserSessionId='SES_46f5567c897d42a181d6';
+ let coserGuestDraft=null,coserWaitingForLogin=false;
+ function formatCoserRule(value){
+  const lines=String(value??'').trim().split(/\n\s*\n/).filter(Boolean);
+  return lines.map(line=>'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escape(line)+'</p>').join('');
+ }
+ function hideCoserLoginGuide(){document.getElementById('coserGuestLoginGuide')?.remove();}
+ function clearCoserGuestDraft(){coserGuestDraft=null;coserWaitingForLogin=false;hideCoserLoginGuide();}
+ window.clearCoserGuestDraft=clearCoserGuestDraft;
+ function returnToCoserDraft(){
+  if(!coserWaitingForLogin||!coserGuestDraft)return false;
+  coserWaitingForLogin=false;hideCoserLoginGuide();void openSession(coserSessionId,{retry:true});return true;
+ }
+ window.resumeCoserGuestDraft=returnToCoserDraft;
+ function askCoserMemberLogin(){
+  coserWaitingForLogin=true;
+  closeRegFormModal({force:true});navTo('member');memberShowLogin();
+  hideCoserLoginGuide();
+  const login=document.getElementById('memberLoginArea');
+  if(!login)return;
+  const guide=document.createElement('div');guide.id='coserGuestLoginGuide';guide.className='mcard';
+  const note=document.createElement('p');note.textContent='請用 2BL 會員的 Email 與手機登入。登入後會回到幻日祭報名表。資料只保留在本次開啟的頁面，請勿重新整理。';
+  const back=document.createElement('button');back.type='button';back.textContent='先不登入，返回報名表';
+  back.addEventListener('click',returnToCoserDraft);guide.append(note,back);login.prepend(guide);
+ }
  window.mountCoserExperienceInSession=async function(s,root,flow){
   if(TENANT_ID!=='tuibile'||String(s?.id)!==coserSessionId||!root||!flow||!activeSessionDetailsFlow(flow))return false;
   if(!['活動報名','體驗活動'].includes(s.type))return false;
@@ -8796,10 +8839,7 @@ async function mountPublic(root,api){
   const legacySubmit=document.getElementById('submitBtn');if(legacySubmit)legacySubmit.style.display='none';
   if(!opened){renderCoserClosed(root,header);return true;}
   const node=document.createElement('section');node.dataset.coserNative='';root.replaceChildren(node);
-  const client=createCoserClient(request,{readToken:memberSafeToken,onLogin:()=>{
-   sessionStorage.setItem('2bl_coser_native_return',coserSessionId);
-   closeRegFormModal({force:true});navTo('member');memberShowLogin();
-  }});
+  const client=createCoserClient(request,{readToken:memberSafeToken,onLogin:askCoserMemberLogin});
   await mountPublic(node,client);
   return true;
  };
