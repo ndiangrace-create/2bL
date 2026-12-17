@@ -8679,7 +8679,7 @@ async function mountPublic(root,api){
  if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>2027/03/13–14｜豐樂公園捷運站外廣場</p><form autocomplete="off">
- <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(published[k].rule)+'</div></details>').join('')}
+ <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,published[k].rule)+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  <fieldset data-agreements hidden disabled><legend>確認各項規範</legend>
@@ -8799,9 +8799,39 @@ async function mountPublic(root,api){
 
  const coserSessionId='SES_46f5567c897d42a181d6';
  let coserGuestDraft=null,coserWaitingForLogin=false;
- function formatCoserRule(value){
-  const lines=String(value??'').trim().split(/\n\s*\n/).filter(Boolean);
-  return lines.map(line=>'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escape(line)+'</p>').join('');
+ function formatCoserRule(kind,value){
+  const text=String(value??'').trim();
+  const title=[['接受動畫','作品與報名資料'],['全隊限 4 分鐘','上台與計時'],['先書審','審核與當天報到']];
+  const chunks = (value)=>value.split(/\n\s*\n/).filter(Boolean);
+  const p=(line)=>'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escape(line)+'</p>';
+  if(kind==='duo'&&text.startsWith('每隊兩人，先組隊')){
+   const anchors=title.map(([word])=>text.indexOf(word));
+   if(anchors[0]>0&&anchors[1]>anchors[0]&&anchors[2]>anchors[1]){
+    const slices=[0,...anchors,text.length];
+    return ['怎麼組隊',...title.map(([,label])=>label)].map((label,index)=>{
+     let part=text.slice(slices[index],slices[index+1]).trim();
+     if(index===1){
+      const setup=text.indexOf('使用 MP3');
+      const photo=text.indexOf('請提供定裝照片連結');
+      if(setup>anchors[1]&&photo>setup&&photo<anchors[2]){
+       part+=' '+text.slice(setup,anchors[2]).trim();
+      }
+     }
+     if(index===2){
+      const setup=text.indexOf('使用 MP3');
+      const photo=text.indexOf('請提供定裝照片連結');
+      if(setup>anchors[1]&&photo>setup&&photo<anchors[2])part=text.slice(anchors[1],setup).trim();
+     }
+     return '<h4 style="margin:0.75em 0 0">'+escape(label)+'</h4>'+p(part);
+    }).join('');
+   }
+  }
+  return chunks(text).flatMap(line=>{
+   if(line.includes('\n')||line.length<90)return [line];
+   const sentences=line.match(/[^。！？]+[。！？]+|[^。！？]+$/g)||[line];
+   const pairs=[];for(let i=0;i<sentences.length;i+=2)pairs.push(sentences.slice(i,i+2).join('').trim());
+   return pairs.filter(Boolean);
+  }).map(p).join('');
  }
  function hideCoserLoginGuide(){document.getElementById('coserGuestLoginGuide')?.remove();}
  function clearCoserGuestDraft(){coserGuestDraft=null;coserWaitingForLogin=false;hideCoserLoginGuide();}
