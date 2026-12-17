@@ -172,7 +172,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const scheduleDraft=await draftManage('saveFriendlySocialDraft',{storeId:scheduleStore,revision:1,previewFingerprint:withCover.json.previewFingerprint});
  assert.equal(scheduleDraft.status,200,JSON.stringify(scheduleDraft.json));
  const scheduleCid=scheduleDraft.json.campaignId,schedulePid=scheduleDraft.json.postId;
- const scheduleInput={campaignId:scheduleCid,postRevision:1,storeRevision:1,platforms:['facebook'],destinations:{facebookPageId:'123'},scheduledAt:new Date(Date.now()+86400000).toISOString(),hashtags:['#友善店家']};
+ const scheduleInput={campaignId:scheduleCid,postRevision:1,storeRevision:1,platforms:['facebook'],destinations:{facebookPageId:'123'},scheduledAt:new Date(Math.floor((Date.now()+86400000)/60000)*60000).toISOString(),hashtags:['#友善店家']};
  const scheduleState=()=>sql("select jsonb_build_array((select to_jsonb(p) from public.social_posts p where id='"+schedulePid+"'),(select count(*) from friendly_alliance.social_approvals where post_id='"+schedulePid+"'),(select count(*) from public.social_publish_attempts where post_id='"+schedulePid+"'),(select count(*) from public.audit_logs))::text");
  const untouched=scheduleState();
  assert.equal((await manage('previewFriendlySocialSchedule',scheduleInput)).status,403);
@@ -191,9 +191,15 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  sql("update friendly_alliance.photos set public_consent=true where id='"+coverId+"'");
  const freshSchedule=await draftManage('previewFriendlySocialSchedule',scheduleInput);
  assert.equal(freshSchedule.status,200,JSON.stringify(freshSchedule.json));
- const confirmedSchedule=await draftManage('scheduleFriendlySocialDraft',{...scheduleInput,previewFingerprint:freshSchedule.json.previewFingerprint});
- assert.equal(confirmedSchedule.status,200,JSON.stringify(confirmedSchedule.json));
- assert.equal(confirmedSchedule.json.postStatus,'scheduled');assert.equal(confirmedSchedule.json.revision,2);
+ if(mapBrowser){
+  await mapBrowser.socialSchedule({auth:{email:draftPlatformEmail,token:draftPlatformToken},scheduledAt:scheduleInput.scheduledAt,
+   checkUntouched:()=>assert.equal(scheduleState(),untouched),
+   checkScheduled:()=>assert.match(sql("select count(*) from public.social_posts where id='"+schedulePid+"' and status='scheduled' and revision=2"),/\b1\b/)});
+ }else{
+  const confirmedSchedule=await draftManage('scheduleFriendlySocialDraft',{...scheduleInput,previewFingerprint:freshSchedule.json.previewFingerprint});
+  assert.equal(confirmedSchedule.status,200,JSON.stringify(confirmedSchedule.json));
+  assert.equal(confirmedSchedule.json.postStatus,'scheduled');assert.equal(confirmedSchedule.json.revision,2);
+ }
  assert.match(sql("select count(*) from public.social_posts where id='"+schedulePid+"' and status='scheduled' and revision=2 and destinations->>'facebookPageId'='123'"),/\b1\b/);
  assert.match(sql("select count(*) from friendly_alliance.social_approvals where post_id='"+schedulePid+"' and post_revision=2 and store_revision=1 and approval->>'reviewer_id'='87654321-4321-4321-8321-abcdef012345' and reviewed_payload->'targets'->>'facebook'='123'"),/\b1\b/);
  assert.match(sql("select count(*) from public.social_publish_attempts where post_id='"+schedulePid+"'"),/\b0\b/);

@@ -36,6 +36,8 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
    }
    if(url.hostname==='tile.openstreetmap.org')return route.fulfill({body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64'),contentType:'image/png'});
    if(url.origin!==api)return route.abort();
+   // Only the synthetic cover bytes are substituted; schedule RPCs remain real.
+   if(url.pathname==='/friendly-alliance/photo/33333333-3333-4333-8333-333333333333'&&req.method()==='GET'&&(!url.search||/^\?review=[a-f0-9]{32}$/.test(url.search)))return route.fulfill({headers:{'cache-control':'no-store'},contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64')});
    if(['/friendly-alliance/admin','/friendly-shops/apply'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
     assert.equal(url.searchParams.get('tenant'),'tuibile');
     const headers=new Headers(req.headers());
@@ -138,6 +140,48 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
      await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).waitFor();
      await checkImport(f.shop,true);
     }
+    assert.deepEqual(errors,[]);
+    await d.getByRole('button',{name:'返回系統設定'}).click();
+   },
+   async socialSchedule({auth,scheduledAt,checkUntouched,checkScheduled}){
+    await page.goto(origin+'/alliance/ci-admin.html');
+    await page.evaluate(async auth=>{
+     const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
+     await openStoreAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+    },auth);
+    const d=page.getByRole('dialog',{name:'友善店家管理'});
+    await d.getByLabel('顯示狀態').selectOption('active');
+    await d.getByRole('button',{name:/^Test Store｜/}).click();
+    await d.getByRole('button',{name:'預覽社群宣傳素材'}).click();
+    const body=d.getByLabel('社群宣傳文案預覽');
+    await body.waitFor();
+    assert.doesNotMatch(await body.inputValue(),/PRIVATE STORE NOTE/);
+    await d.getByRole('button',{name:'儲存待審草稿（不排程）'}).click();
+    await d.getByRole('button',{name:'開啟審核排程'}).click();
+    const fb=d.getByLabel('Facebook 發布帳號');
+    await fb.waitFor();assert.equal(await fb.inputValue(),'');
+    await fb.selectOption('123');
+    assert.equal(await d.getByLabel('Instagram 發布帳號').isDisabled(),true);
+    await d.getByLabel('發布日期時間（台灣時間）').fill(new Date(Date.parse(scheduledAt)+8*3600000).toISOString().slice(0,16));
+    const tags=d.getByLabel('Hashtag（空格分隔）');
+    await tags.fill('#暫存');
+    const preview=d.getByRole('button',{name:'預覽正式排程'});
+    await preview.click();
+    const confirm=d.getByRole('button',{name:'確認審核並建立排程'});
+    await confirm.waitFor();assert.equal(await confirm.isDisabled(),true);
+    await checkUntouched();
+    await tags.fill('#友善店家');
+    assert.equal(await confirm.count(),0);
+    await preview.click();
+    await d.getByText('請確認這張授權封面。',{exact:true}).waitFor();
+    assert.equal(await d.getByLabel('正式排程文案').inputValue(),await body.inputValue());
+    await d.getByLabel('我已核對文案、圖片、帳號及時間').check();
+    assert.equal(await confirm.isEnabled(),true);
+    await checkUntouched();
+    await confirm.click();
+    await d.getByText('已建立排程，尚未發布。請至原社群管理核對。',{exact:true}).waitFor();
+    await checkScheduled();
+    assert.equal(await confirm.count(),0);
     assert.deepEqual(errors,[]);
     await d.getByRole('button',{name:'返回系統設定'}).click();
    },
