@@ -2426,6 +2426,7 @@ function renderSessions(){
   const sorted=sortOperationalSessions(list);let out='';
   for(const s of sorted)out+=renderSessionCard(s);
   box.innerHTML=out;
+  void refreshCoserOverview();
   queueOpsForSessions(sorted);queueShortLinkStats();
 }
 // ── 場次短網址 ──────────────────────────────────────────────
@@ -2642,7 +2643,7 @@ function renderSessionCard(s){
         +'<div class="session3-title">'+safe(sessionName(s))+'</div>'
         +'<div class="meta"><span class="pill green">'+safe(s.venue||s.location||'未填地點')+'</span><span class="pill '+(isClosed(s)?'pink':'green')+'">'+safe(s.status||'報名中')+'</span></div>'
         +(sessionBool(sessionRegistrationSchedule(s).enabled,false)?'<div class="sub" style="margin-top:5px;font-weight:800;color:'+(s.registrationOpen===false?'#8b5a00':'#276451')+'">⏱ '+safe(s.registrationMessage||'三階段排程已啟用')+'</div>':'')
-        +'<div class="session-date-equip-list">'+dateEquip+'</div>'
+        +(sid===coserOpsSid&&activeTenant()==='tuibile'?coserOverviewCardHtml(s):'<div class="session-date-equip-list">'+dateEquip+'</div>')
         +sessionDaySyncHtml(s)
       +'</div>'
       +'<div class="session3-content">'
@@ -4830,6 +4831,10 @@ function collectRegistrationStallCategorySettings() {
 }
 function registrationFormSettingsHtml(session) {
   AdminState.registrationFormSession=session;
+  if(activeTenant()==='tuibile'&&sessionId(session)===coserOpsSid){
+    const body=currentUserCanEditCoserSettings()?'<div id="coserSessionSettingsPanel"><div class="loading">正在讀取四項報名設定…</div></div>':'<div class="sub">這四項報名規則需由主辦或總管理員調整。</div>';
+    return '<div class="report-card" id="coser-native-form-settings"><div class="report-title">報名表設定｜幻日祭四項</div><p class="sub">對外活動日期、地點、封面與場次說明沿用這一頁上方的場次基本設定。這裡只調整四項收件規則；攝影師出勤日期不會改變活動日期。</p>'+body+'</div>';
+  }
   const form=registrationFormSettings(session),active=!!form?.enabled;
   const fields=registrationFormFieldDefinitions(session);
   const checkbox=(id,label,checked)=>'<label class="tight-check"><input type="checkbox" id="'+id+'" '+(checked?'checked ':'')+(active?'':'disabled ')+'> '+safe(label)+'</label>';
@@ -4916,7 +4921,6 @@ function sessionSettingsForm(s, agreementTemplates=[]){
   const agreementBody = '<div class="form-grid"><div class="form-field"><label>選擇合約</label><select id="set_agreementTemplate" onchange="syncAgreementTemplateSelection()">'+agreementTemplateOptionsHtml(agreementTemplates,s)+'</select><div class="sub">目前版本：<span id="agreementVersionPreview">'+safe(currentAgreementVersion || '請選擇版本')+'</span></div></div><div class="form-field"><label>合約同意</label><label class="tight-check"><input type="checkbox" id="set_agreementRequired" '+(sessionBool(agreementRequired,true)?'checked':'')+'> 報名時要求同意合約</label></div><input type="hidden" id="set_agreementTitle" value="'+attr(s.agreementTitle||s.agreement_title||'報名合約／活動細則與攤商規範')+'"><input type="hidden" id="set_agreementVersion" value="'+attr(currentAgreementVersion)+'"></div><div class="compact-actions"><button type="button" class="btn secondary small" onclick="openInlineAgreementCreate()">＋ 新增本場次合約</button></div><div class="notice">合約正文在「後台設定 → 合約管理」新增或修改；場次設定只選套用版本。</div>';
   const seatsBody = '<div class="notice"><b>正式排位只在「排位營運」操作。</b><br>系統依付款順序與實際租用攤位數建立排號；請在排位營運上傳場地底圖，再依序點圖放位。桌椅、帳篷、電力及其他設備不會增加位置數。</div><button type="button" class="btn" onclick="openSeatOps(\''+attr(sid)+'\')">開啟排位營運</button>';
   return '<div class="readable-detail tight-session-settings">'
-  + (sid===coserOpsSid&&currentUserCanEditCoserSettings()?'<div class="report-card" id="coserSessionSettingsPanel"><div class="loading">正在讀取四項報名設定…</div></div>':'')
   +'<div class="report-card"><div class="report-title">基本資料</div><div class="session-basic-grid">'
   +'<div class="form-field manual-field"><label>場次名稱</label><input id="set_name" value="'+attr(sessionName(s))+'"></div>'
   +'<div class="form-field manual-field"><label>地區</label><input id="set_region" value="'+attr(s.region||'')+'"></div>'
@@ -4969,7 +4973,7 @@ async function saveSessionSettings(sid,btn){
     syncAgreementTemplateSelection();
     btn.textContent='儲存中…';
     const modules={...sessionModules(AdminState.registrationFormSession||sessionById(sid)),equipment:!!$('mod_equipment')?.checked,addons:!!$('mod_addons')?.checked,agreement:!!$('mod_agreement')?.checked,seats:!!$('mod_seats')?.checked,invoice:!!$('mod_invoice')?.checked};
-    modules.registrationForm=collectRegistrationFormSettings();
+    if($('set_form_enabled'))modules.registrationForm=collectRegistrationFormSettings();
     if($('set_stall_category_on')){const cfg=collectRegistrationStallCategorySettings();if(cfg.enabled||Object.hasOwn(modules,'registrationStallCategory'))modules.registrationStallCategory=cfg;}
     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
     if(modules.stallDisplayPhoto==='category_rules'&&!modules.registrationStallCategory?.enabled)throw Error('請先啟用攤位類別，再依攤位類別設定陳列照');
@@ -4982,7 +4986,7 @@ async function saveSessionSettings(sid,btn){
     if(modules.agreement && $('set_agreementRequired')?.checked && !agreementVersion) throw new Error('請先選擇合約版本，或按「＋ 新增本場次合約」建立後再選用');
     const registrationSchedule=collectRegistrationSchedule(dates,true);
     const body={action:'updateSession',id:sid,sessionId:sid,eventId:($('set_eventId')?.value||'').trim(),name,type:mappedType,region:$('set_region').value.trim(),venue:$('set_venue').value.trim(),organizer:$('set_organizer').value.trim(),coorg:collectCoorgValues().join('，'),theme:'',fee:$('set_fee').value,deposit:$('set_deposit').value,limit:$('set_limit').value,maxStalls:$('set_maxStalls').value,status:$('set_status').value,needReview:$('set_reviewMode').value==='review',desc:$('set_desc').value,cover:$('set_cover').value.trim(),portals:[entry],dates,multiDayTiers:collectMultiDayTiers(),registrationSchedule,modules,basicEquip:$('set_basicEquip')?.value||'',agreementRequired:modules.agreement ? !!$('set_agreementRequired')?.checked : false,agreementTitle:$('set_agreementTitle')?.value.trim()||'',agreementVersion:agreementVersion,paymentProfileId:($('set_paymentProfileId')?.value||'').trim()};
-    if(modules.registrationForm.enabled) body.customFields=registrationFormFieldDefinitions(AdminState.registrationFormSession).map((f,i)=>({...f,enabled:!!$('set_custom_'+i)?.checked,required:!!$('set_custom_'+i)?.checked}));
+    if($('set_form_enabled')&&modules.registrationForm?.enabled) body.customFields=registrationFormFieldDefinitions(AdminState.registrationFormSession).map((f,i)=>({...f,enabled:!!$('set_custom_'+i)?.checked,required:!!$('set_custom_'+i)?.checked}));
     if(modules.equipment) body.equip=collectSessionEquip();
     if(modules.addons) body.addons=collectSessionAddons();
     if(modules.invoice) body.invoiceTax=collectSessionInvoiceTax();
@@ -7935,6 +7939,30 @@ function makeCoserOpsButton(label,fn){
 
 const coserOpsSid='SES_46f5567c897d42a181d6';
 const coserAdminSession=()=>({tenant:activeTenant(),authorization:AdminState.authorization,nativeRole:AdminState.role,token:AdminState.token,email:AdminState.email});
+function coserOverviewCardHtml(s){
+  const d=sessionDateRows(s), id=attr(coserOpsSid);
+  const dates=d.length?'活動日期｜'+d.map(weekdayLabelFromDate).join('、'):'已公告活動日｜2027/03/13–14（場次日期欄尚未另設）';
+  return '<div class="sub" style="margin-top:6px"><strong>'+safe(dates)+'</strong></div>'
+    +'<div id="coser-native-overview-status" class="sub"></div>'
+    +'<button type="button" class="btn secondary small" onclick="openCoserFormSettings(\''+id+'\')">報名表設定</button>';
+}
+async function openCoserFormSettings(sid){
+  await openSessionSettings(sid);
+  if(AdminState.currentSessionId===sid)$('coser-native-form-settings')?.scrollIntoView({block:'start'});
+}
+async function refreshCoserOverview(){
+  const host=$('coser-native-overview-status');
+  if(!host||!currentUserCanEditCoserSettings())return;
+  try{
+    const m=await import('./coser-staff-ui.mjs');
+    const g=await m.readCoserOrganizerSettings({endpoint:API,session:coserAdminSession});
+    if(!host.isConnected||!currentUserCanEditCoserSettings())return;
+    const fmt=v=>v?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
+    const now=Date.now(), global=g.accepting!==true?'收件已暫停':g.startAt&&Date.parse(g.startAt)>now?'收件尚未開始':g.endAt&&Date.parse(g.endAt)<=now?'收件已截止':'已設定開放收件';
+    const enabled=Object.values(g.options??{}).filter(o=>o?.accepting===true).length;
+    host.textContent=global+'｜四項中 '+enabled+' 項已開啟'+(g.startAt||g.endAt?'｜'+(fmt(g.startAt)||'不限開始')+' ～ '+(fmt(g.endAt)||'不限截止'):'');
+  }catch(e){if(host.isConnected)host.textContent='暫時無法讀取收件設定，可由「報名表設定」重新載入。';}
+}
 function currentUserCanEditCoserSettings(){
   const a=coserAdminSession(),scope=a.authorization;
   return a.tenant==='tuibile'&&!!a.token&&scope?.role===a.nativeRole&&['platform_super_admin','organizer_owner'].includes(scope.role)&&scope.capabilities?.canManageTenantSettings===true&&scope.capabilities?.canManageRegistrations===true&&(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(coserOpsSid));
@@ -7945,7 +7973,7 @@ async function mountCoserSettingsInSession(sid){
   try{
     const m=await import('./coser-staff-ui.mjs');
     if(!host.isConnected||AdminState.currentSessionId!==sid||AdminState.currentLayer!=='sessionSettings'||!currentUserCanEditCoserSettings())return;
-    await m.mountStaffWorkspace({root:host,mode:'settings',endpoint:API,session:coserAdminSession});
+    await m.mountStaffWorkspace({root:host,mode:'settings',endpoint:API,session:coserAdminSession,onSettingsSaved:refreshCoserOverview});
   }catch(e){
     if(!host.isConnected)return;
     host.textContent='四項報名設定無法載入。請關閉場次設定後再開，既有資料不受影響。';

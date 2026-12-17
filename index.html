@@ -8678,7 +8678,7 @@ async function mountPublic(root,api){
  const draft=coserGuestDraft&&(!coserGuestDraft.owner||coserGuestDraft.owner===owner)?coserGuestDraft:null;
  if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
- root.innerHTML=BANNER+`<p>2027/03/13–14｜豐樂公園捷運站外廣場</p><form autocomplete="off">
+ root.innerHTML=BANNER+`<p>${escape(api.activityLine||'')}</p><form autocomplete="off">
  <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,published[k].rule)+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
@@ -8870,7 +8870,9 @@ async function mountPublic(root,api){
   if(!opened){renderCoserClosed(root,header);return true;}
   const node=document.createElement('section');node.dataset.coserNative='';root.replaceChildren(node);
   const client=createCoserClient(request,{readToken:memberSafeToken,onLogin:askCoserMemberLogin});
-  await mountPublic(node,client);
+  const dateLine=(Array.isArray(s.dates)?s.dates:[]).map(d=>frontSessionDateText(d,true,true)).filter(Boolean).join('、')||'2027/03/13–14';
+  const where=String(s.venue||s.location||'豐樂公園捷運站外廣場');
+  await mountPublic(node,{...client,activityLine:dateLine+'｜'+where});
   return true;
  };
 
