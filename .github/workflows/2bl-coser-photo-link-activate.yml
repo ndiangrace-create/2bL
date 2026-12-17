@@ -1,0 +1,34 @@
+name: 2BL 幻日祭照片連結版切換（收件維持關閉）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 選 closed-photo-links，僅切換已驗後端，不開收件
+        required: true
+        type: choice
+        options: [closed-photo-links]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: 2bl-production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: node scripts/coser-photo-release/activate.test.mjs
+      - name: 確認現役、切換已校驗候選並讀回
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COSER_DEPLOY_CONFIRMATION: ${{ inputs.mode }}
+          COSER_OPERATOR_VERSION: cef4e240-b23f-4ac1-826a-16bf0dd8306f
+          COSER_OPERATOR_SHA: 0672eef19a1dc4a08f5f96b63d7fb7c309b0ffedc52db099d917d661bc8321d6
+        run: node scripts/coser-photo-release/activate.mjs
