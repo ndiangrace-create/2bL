@@ -221,8 +221,15 @@ export function buildBundleOwnershipCandidate(worker){
     "  if (!sids.length||new Set(sids).size!==sids.length) return jsonErr('套組場次設定異常，請聯繫主辦。');");
   patched=replaceOnce(patched,"  const _btot = Number(bundle.bundle_price) || 0;",
     "  const rawPrice=bundle.bundle_price;\n  const _btot=Number(rawPrice);\n  if ((typeof rawPrice!=='number'&&typeof rawPrice!=='string')||(typeof rawPrice==='string'&&!/^[0-9]+(?:[.]0+)?$/.test(rawPrice))||!Number.isSafeInteger(_btot)||_btot<0) return jsonErr('套組費用設定異常，請聯繫主辦。');");
-  // Treat malformed RPC responses as failure; do not run nontransactional side effects.
-  patched=replaceOnce(patched,"  if (!res || res.ok === false) {","  if (!res || res.ok !== true) {");
+  // An exception or malformed response is not proof of rollback. Never tell a
+  // customer to retry immediately, and do not expose raw database errors.
+  const unknownMessage='無法確認套組報名結果，請先至我的報名查看紀錄或聯繫主辦，勿重複報名或付款。查詢編號：';
+  patched=replaceOnce(patched,
+    "    console.error('bundle atomic RPC failed:', e && e.message); logError(env, {source:'hRegisterBundle', message:'bundle atomic RPC failed:', error:e && e.message});\n    return jsonErr('套組報名失敗，未建立任何報名：' + ((e && e.message) || '資料庫交易失敗'));",
+    "    logError(env,{tenantId:T,source:'hRegisterBundle',message:'Bundle RPC outcome unknown',detail:{bundleGroupId:groupId}});\n    return jsonErr("+JSON.stringify(unknownMessage)+"+groupId);");
+  patched=replaceOnce(patched,
+    "  if (!res || res.ok === false) {\n    return jsonErr('套組報名失敗，未建立任何報名：' + ((res && res.error) || '名額不足'));\n  }",
+    "  if (!res || Array.isArray(res) || res.ok !== true) {\n    logError(env,{tenantId:T,source:'hRegisterBundle',message:'Bundle RPC success not confirmed',detail:{bundleGroupId:groupId}});\n    return jsonErr("+JSON.stringify(unknownMessage)+"+groupId);\n  }");
   const helpers=[
     "async function findActiveRegForBundleCandidate(env,T,sid,email){",
     // SQL NOT IN excludes NULL review_status, which can hide historical registrations.
@@ -258,9 +265,9 @@ export async function verifyBundleOwnershipCandidate(worker){
   const ownership=section(worker,'function isRegistrationOwner(','// 所有「會改動正式資料」');
   const handler=section(patched,'async function findActiveRegForBundleCandidate(','async function hRegister(');
   const factory=new Function('deps','const {dbGet,getSessionRow,safeNum,safeJson,genId,calcEquipTotal,prepareRegistration,dbRpc,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+identity+'\n'+ownership+'\n'+handler+'\nreturn hRegisterBundle;');
-  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed','stable-binding','legacy-email-binding','stable-mismatch','stable-no-member','stable-member-id-missing','old-email-binding','null-review','cancelled-only','rejected-only','refunded-only','null-plus-active','cancelled-plus-active','wrong-identity-cancelled','duplicate-bundle','duplicate-session','negative-price','null-price','blank-price','fractional-price','overflow-price','malformed-price','zero-price','string-price','rpc-no-ok','rpc-string-ok'];
+  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed','stable-binding','legacy-email-binding','stable-mismatch','stable-no-member','stable-member-id-missing','old-email-binding','null-review','cancelled-only','rejected-only','refunded-only','null-plus-active','cancelled-plus-active','wrong-identity-cancelled','duplicate-bundle','duplicate-session','negative-price','null-price','blank-price','fractional-price','overflow-price','malformed-price','zero-price','string-price','rpc-no-ok','rpc-string-ok','rpc-null','rpc-array','rpc-false','rpc-exception'];
   for(const scenario of scenarios){
-    const writes=[],reads=[];
+    const writes=[],reads=[],logs=[];
     const T='test-tenant',email='synthetic@example.invalid',phone='0912345678';
     const run=factory({
       dbGet:async(_env,table,qs)=>{
@@ -300,9 +307,9 @@ export async function verifyBundleOwnershipCandidate(worker){
       },
       getSessionRow:async()=>({}),safeNum:v=>Number(v)||0,safeJson:(v,d)=>v||d,genId:()=> 'TEST-GROUP',calcEquipTotal:()=>0,
       prepareRegistration:async(_env,b)=>({row:{id:'NEW',session_id:b.sessionId},id:'NEW',meta:{total:1150},ses:{}}),
-      dbRpc:async(_env,_name,p)=>{writes.push(['rpc',p]);return scenario==='rpc-no-ok'?{}:scenario==='rpc-string-ok'?{ok:'true'}:{ok:true}},
+      dbRpc:async(_env,_name,p)=>{writes.push(['rpc',p]);if(scenario==='rpc-exception')throw Error('PRIVATE DB DETAIL');return scenario==='rpc-no-ok'?{}:scenario==='rpc-string-ok'?{ok:'true'}:scenario==='rpc-null'?null:scenario==='rpc-array'?[{ok:true}]:scenario==='rpc-false'?{ok:false,error:'PRIVATE DB DETAIL'}:{ok:true}},
       finalizeRegistrationSafely:async()=>{writes.push(['finalize'])},
-      jsonErr:error=>({error}),jsonOk:v=>v,logError:()=>{},console:{error:()=>{}}
+      jsonErr:error=>({error}),jsonOk:v=>v,logError:(_env,event)=>{logs.push(event)},console:{error:()=>{}}
     });
     const result=await run({}, {_tenantId:T,email,phone,bundleId:'BUNDLE',sessionId:'A'});
     const allNew=['all-new','cancelled-only','rejected-only','refunded-only'].includes(scenario);
@@ -311,7 +318,7 @@ export async function verifyBundleOwnershipCandidate(worker){
       assert.equal(writes[0][1].p_merges.length,allNew?0:1);
       if(allNew)assert.ok(!reads.includes('members'));
       else assert.ok(!Object.hasOwn(writes[0][1].p_merges[0],'paid_amount'));
-    }else{assert.ok(result.error,scenario);if(scenario.startsWith('rpc-'))assert.deepEqual(writes.map(x=>x[0]),['rpc'],scenario);else assert.deepEqual(writes,[],scenario);}
+    }else{assert.ok(result.error,scenario);if(scenario.startsWith('rpc-')){assert.deepEqual(writes.map(x=>x[0]),['rpc'],scenario);assert.ok(result.error.includes('勿重複報名或付款'));assert.ok(result.error.includes('TEST-GROUP'));assert.ok(!result.error.includes('未建立任何報名'));assert.ok(!result.error.includes('PRIVATE DB DETAIL'));assert.equal(logs.length,1);assert.equal(logs[0].detail.bundleGroupId,'TEST-GROUP');assert.ok(!JSON.stringify(logs).includes('PRIVATE DB DETAIL'));}else assert.deepEqual(writes,[],scenario);}
   }
   return scenarios.length;
 }
