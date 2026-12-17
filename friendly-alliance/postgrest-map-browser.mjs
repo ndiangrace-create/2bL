@@ -16,7 +16,8 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
   const out=join(dir,'static');
   await buildSharedStaticRelease({mainRoot,destination:out,reviewedCommit:reviewedIntegratedMain});
   browser=await chromium.launch({headless:process.env.POSTGREST_REVIEW_MODE!=='1'});
-  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  const page=await context.newPage();
   const errors=[];
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
