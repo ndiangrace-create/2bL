@@ -323,6 +323,75 @@ export async function verifyBundleOwnershipCandidate(worker){
   return scenarios.length;
 }
 
+
+/** Isolated pricing trust boundary. Public JSON is not a source of bundle prices or group IDs. */
+export function buildBundlePricingBoundaryCandidate(worker){
+  let patched=replaceOnce(worker,'async function prepareRegistration(env, b) {','async function prepareRegistration(env, b, trustedBundle = null) {');
+  patched=replaceOnce(patched,'  const fee = b.bundleGroupId ? (Number(b.bundleFee)||0) : calcFee(ses, selectedDates, stallCount);',
+    "  if (trustedBundle !== null && (!trustedBundle.id || !trustedBundle.groupId || !Number.isSafeInteger(trustedBundle.fee) || trustedBundle.fee < 0)) return {error:'套組費用設定異常，請聯繫主辦。'};\n  const fee = trustedBundle === null ? calcFee(ses, selectedDates, stallCount) : trustedBundle.fee;");
+  patched=replaceOnce(patched,"    id, tenant_id:TENANT, bundle_id:b.bundleId||'', bundle_group_id:b.bundleGroupId||'',",
+    "    id, tenant_id:TENANT, bundle_id:trustedBundle?.id||'', bundle_group_id:trustedBundle?.groupId||'',");
+  patched=replaceOnce(patched,'    const prep = await prepareRegistration(env, bb);',
+    '    const prep = await prepareRegistration(env, bb, {id:bundleId,groupId,fee:shareOf(i)});');
+  patched=replaceOnce(patched,'async function hRegister(env, b, ctx) {',
+    "async function hRegister(env, b, ctx) {\n  if (['bundleId','bundleGroupId','bundleFee','bundle_id','bundle_group_id','bundle_fee'].some(k=>Object.hasOwn(b,k)&&b[k]!==null&&b[k]!=='')) return jsonErr('套組請從正式套組報名入口送出。');");
+  return patched;
+}
+
+export async function verifyBundlePricingBoundaryCandidate(worker){
+  const patched=buildBundlePricingBoundaryCandidate(worker);
+  const prep=section(patched,'async function prepareRegistration(','// 交易成功之後才跑。');
+  const handlers=section(patched,'async function hRegisterBundle(','async function createRegistrationFinanceRecords(');
+  const factory=new Function('deps','const {getSessionRow,dbGet,normEmail,normPhone,registrationAvailability,agreementRequiredOn,safeJson,safeNum,calcFee,calcEquipTotal,genId,cleanEventId,nowIso,findActiveRegForSession,dbRpc,dbInsert,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+prep+'\n'+handlers+'\nreturn {prepareRegistration,hRegister,hRegisterBundle};');
+  let seq=0,count=0;
+  const payload={_tenantId:'synthetic',sessionId:'A',email:'test@example.invalid',phone:'0912345678',stallCount:1};
+  const scenarios=[
+    [{},true], [{bundleId:'',bundleGroupId:null},true],
+    [{bundleFee:0},false],[{bundleFee:-500},false],[{bundleFee:1},false],
+    [{bundleGroupId:'SPOOF'},false],[{bundleId:'SPOOF'},false],
+    [{bundle_id:'SPOOF'},false],[{bundle_group_id:'SPOOF'},false],[{bundle_fee:0},false],
+    [{bundleGroupId:'SPOOF',bundleFee:0,bundleId:'SPOOF'},false],
+    [{bundleGroupId:{}},false],[{bundleFee:false},false]
+  ];
+  const writes=[];
+  const make=price=>factory({
+    getSessionRow:async()=>({type:'市集場次',deposit:500}),dbGet:async(_e,t)=>t==='session_bundles'?[{session_ids:'A,B',bundle_price:price}]:[],
+    normEmail:v=>v,normPhone:v=>v,registrationAvailability:()=>({open:true}),agreementRequiredOn:()=>false,
+    safeJson:(v,d)=>v==null?d:typeof v==='string'?JSON.parse(v):v,safeNum:v=>Number(v)||0,
+    calcFee:()=>750,calcEquipTotal:()=>0,genId:p=>p+'-'+(++seq),cleanEventId:()=>null,nowIso:()=> '2027-01-01',
+    findActiveRegForSession:async()=>null,
+    dbRpc:async(_e,n,p)=>{writes.push([n,p]);return {ok:true}},
+    dbInsert:async(_e,t,row)=>writes.push([t,row]),finalizeRegistrationSafely:async()=>writes.push(['finalize']),
+    jsonErr:error=>({error}),jsonOk:v=>v,logError:()=>{},console:{error:()=>{}}
+  });
+  for(const [extra,allowed] of scenarios){
+    writes.length=0;
+    const result=await make(1301).hRegister({}, {...payload,...extra});
+    if(allowed){
+      assert.equal(result.total,1250);
+      assert.deepEqual(writes.map(x=>x[0]),['claim_session_slot','registrations','finalize']);
+      assert.equal(writes[1][1].bundle_id,'');assert.equal(writes[1][1].bundle_group_id,'');
+    }else{assert.ok(result.error);assert.deepEqual(writes,[]);}
+    count++;
+  }
+  // The price boundary is in the actual calculator too, not just the route guard.
+  const direct=await make(1301).prepareRegistration({}, {...payload,bundleId:'SPOOF',bundleGroupId:'SPOOF',bundleFee:0});
+  assert.equal(direct.meta.total,1250);assert.equal(direct.row.bundle_group_id,'');count++;
+  for(const fee of [-1,0.5,NaN,Infinity,'650',Number.MAX_SAFE_INTEGER+1]){
+    assert.ok((await make(1301).prepareRegistration({}, {...payload},{id:'PAIR',groupId:'GROUP',fee})).error);count++;
+  }
+  for(const price of [1301,0]){
+    writes.length=0;
+    const result=await make(price).hRegisterBundle({}, {...payload,bundleId:'PAIR',bundleGroupId:'SPOOF',bundleFee:-999});
+    assert.equal(result.success,true);assert.deepEqual(writes.map(x=>x[0]),['create_bundle_registrations_atomic','finalize','finalize']);
+    const rpc=writes[0][1],rows=rpc.p_rows;
+    assert.deepEqual(rows.map(x=>x.amount),[Math.ceil(price/2)+500,Math.floor(price/2)+500]);
+    assert.ok(rows.every(x=>x.bundle_id==='PAIR'&&x.bundle_group_id===rpc.p_bundle_group_id&&x.bundle_group_id!=='SPOOF'));
+    count++;
+  }
+  return count;
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [,,front,worker]=process.argv;
   if(!front||!worker)throw Error('Provide reviewed main index.html and worker.js');
@@ -331,4 +400,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   console.log(await verifyBundleHandlerCandidate(input),'bundle handler scenarios passed with synthetic RPC; historical pricing not approved');
   console.log(verifyHistoricalBundleSnapshot(),'read-only historical finance audit scenarios passed; no merge authorized');
   console.log(await verifyBundleOwnershipCandidate(input.worker),'bundle ownership scenarios passed; candidate not released');
+  console.log(await verifyBundlePricingBoundaryCandidate(input.worker),'bundle pricing trust-boundary scenarios passed; candidate not released');
 }
