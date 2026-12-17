@@ -26,7 +26,7 @@ const blob=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest(
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const candidate=p=>readFile(new URL(p,import.meta.url));
 export async function buildSharedStaticRelease({mainRoot,destination,reviewedCommit=reviewedAdminCommit}){
- // A newer static-only preview is explicit; the unified builder retains its original default.
+ // Newer reviewed candidates must be selected explicitly.
  if(!Object.hasOwn(reviewedAdminBaselines,reviewedCommit))throw Error('Unreviewed static baseline');
  const inputs=new Map();
  for(const [p,expected] of Object.entries(preserved)){
@@ -51,7 +51,7 @@ export async function buildSharedStaticRelease({mainRoot,destination,reviewedCom
  for(const f of ['admin-host.mjs','store-admin.mjs'])inputs.set('alliance/admin/'+f,await candidate('admin/'+f));
  inputs.set('admin.html',Buffer.from(admin));
  inputs.set('social.html',Buffer.from(patchSocialReconciliation(await readFile(join(mainRoot,'social.html'),'utf8'))));
- inputs.set('index.html',Buffer.from(patchFrontNavigation(await readFile(join(mainRoot,'index.html'),'utf8'))));
+ inputs.set('index.html',Buffer.from(patchFrontNavigation(await readFile(join(mainRoot,'index.html'),'utf8'),{reviewedCommit})));
  for(const f of ['index.html','public.js','public-map-client.mjs','market-map-client.mjs'])
   inputs.set('alliance/'+f,await candidate('site/'+f));
  for(const f of ['admin-host.mjs','admin.mjs','admin.css','event-contract.mjs'])

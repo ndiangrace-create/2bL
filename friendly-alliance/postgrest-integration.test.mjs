@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {buildSharedWorker} from './build-shared-worker.mjs';
 import {taipeiDay} from './market-intel/event-contract.mjs';
+import {openPostgrestMapBrowser} from './postgrest-map-browser.mjs';
 
 // No production credentials or URL inputs. All network I/O is to the disposable runner.
 const local='http://127.0.0.1:53000', dbContainer=process.env.TEST_DB_CONTAINER;
@@ -109,6 +110,10 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await storeReview(1,'verify_consignment_url',{url:'https://example.invalid/not-current'})).status,409);
  assert.equal((await storeReview(1,'verify_consignment_url',{url:application.application.consignment_url})).json.revision,2);
  card=await req(shopMap);assert.ok(card.json.stores[0].offers.some(o=>o.application_url===application.application.consignment_url));
+ // The current-main packaged UI consumes the same real database rows.
+ // Only the mapping tiles are synthetic; the Worker and all data are real.
+ const mapBrowser=process.env.POSTGREST_BROWSER_MAIN?await openPostgrestMapBrowser({mainRoot:process.env.POSTGREST_BROWSER_MAIN,worker,env}):null;
+ if(mapBrowser){t.after(()=>mapBrowser.close());await mapBrowser.store({slug,name:shop.name,applicationUrl:application.application.consignment_url});}
  const beforePreview=sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text");
  const preview=await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:2});
  assert.equal(preview.status,200,JSON.stringify(preview.json));
@@ -284,6 +289,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  }
  schedule([window(-24,24)]);
  assert.equal((await availability(true))[0].recruitment_status,'open');
+ if(mapBrowser)await mapBrowser.combined({from:day,to:end,marketName:e.name,marketUrl:e.application_url,ownId});
  assert.equal(Object.hasOwn((await ownRead()).json.session,'registration_schedule_json'),false);
  assert.equal((await ownRead()).json.revision,1,'registration windows must not invalidate verified location');
  assert.equal((await ownReview(0,'pause',{})).status,409);

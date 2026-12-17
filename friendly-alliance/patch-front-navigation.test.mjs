@@ -5,8 +5,9 @@ import {runInNewContext} from 'node:vm';
 import {patchFrontNavigation} from './patch-front-navigation.mjs';
 
 test('pinned homepage gains company-only map links without altering registration or tenant parsing',async()=>{
- const baseline=await readFile(new URL('../reviewed-main/index.html',import.meta.url),'utf8');
- const html=patchFrontNavigation(baseline);
+ const baseline=await readFile(process.env.REVIEWED_FRONT_FILE||new URL('../reviewed-main/index.html',import.meta.url),'utf8');
+ const options=process.env.REVIEWED_FRONT_COMMIT?{reviewedCommit:process.env.REVIEWED_FRONT_COMMIT}:{};
+ const html=patchFrontNavigation(baseline,options);
  const section=html.match(/  <!-- 地圖入口：與兔彼樂自有報名流程分離 -->[\s\S]*?<\/section>\n\n/)?.[0];
  const expose=html.match(/\/\/ The alliance is company-scoped[^\n]*\n[^\n]*\n/)?.[0];
  assert.ok(section&&expose);
@@ -20,5 +21,7 @@ test('pinned homepage gains company-only map links without altering registration
   runInNewContext(expose,{TENANT_ID:tenant,document:{getElementById:id=>{assert.equal(id,'friendlyAllianceNavigation');return element;}}});
   assert.equal(element.hidden,tenant!=='tuibile');
  }
- assert.throws(()=>patchFrontNavigation(baseline+'\n'),/reviewed main/);
+ assert.throws(()=>patchFrontNavigation(baseline+'\n',options),/reviewed main/);
+ assert.throws(()=>patchFrontNavigation(baseline,{reviewedCommit:'unreviewed'}),/reviewed main/);
+ if(process.env.REVIEWED_FRONT_COMMIT)assert.throws(()=>patchFrontNavigation(baseline),/reviewed main/);
 });

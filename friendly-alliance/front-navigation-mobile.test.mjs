@@ -10,7 +10,7 @@ import {buildSharedStaticRelease} from './build-shared-static-release.mjs';
 test('390px packaged real 2BL homepage navigates to all-map and monthly market and back',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'2bl-home-nav-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const out=join(dir,'static');
- await buildSharedStaticRelease({mainRoot:fileURLToPath(new URL('../reviewed-main/',import.meta.url)),destination:out});
+ await buildSharedStaticRelease({mainRoot:process.env.SHARED_RELEASE_MAIN||fileURLToPath(new URL('../reviewed-main/',import.meta.url)),destination:out,reviewedCommit:process.env.SHARED_RELEASE_COMMIT});
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
  const requests=[];
