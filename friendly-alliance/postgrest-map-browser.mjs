@@ -134,6 +134,46 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.goto(origin+'/alliance/');
     await page.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
     assert.equal(await page.getByRole('heading',{name,exact:true}).count(),0);
+    // Restore, withdraw consent and re-approve through the actual UI and DB.
+    d=await openAdmin();
+    await d.getByLabel('顯示狀態').selectOption('paused');
+    await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
+    await d.getByLabel('定位緯度').fill('24.15');
+    await d.getByLabel('定位經度').fill('120.68');
+    await d.getByRole('button',{name:'核准上地圖'}).click();
+    await d.getByText('合作中｜已記錄公開同意',{exact:true}).waitFor();
+    assert.equal(await checkActive(name,applicationUrl),slug);
+    await d.getByRole('button',{name:'返回系統設定'}).click();
+    await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
+    await page.getByRole('heading',{name,exact:true}).waitFor();
+    assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
+    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example/);
+    d=await openAdmin();
+    await d.getByLabel('顯示狀態').selectOption('active');
+    await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
+    await d.getByLabel('同意來源或審核備註').fill('Synthetic browser consent withdrawal');
+    await d.getByRole('button',{name:'記錄撤回公開同意'}).click();
+    await d.getByText('暫停｜未記錄公開同意',{exact:true}).waitFor();
+    await checkPaused(name);
+    await d.getByRole('button',{name:'核准上地圖'}).click();
+    await d.getByText('尚未取得公開同意，請先記錄同意來源；店家不會上架。',{exact:true}).waitFor();
+    await checkPaused(name);
+    await d.getByLabel('同意來源或審核備註').fill('Synthetic browser renewed consent');
+    await d.getByRole('button',{name:'記錄公開同意'}).click();
+    await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
+    await checkPaused(name);
+    await d.getByLabel('定位緯度').fill('24.15');
+    await d.getByLabel('定位經度').fill('120.68');
+    await d.getByRole('button',{name:'核准上地圖'}).click();
+    await d.getByText('合作中｜已記錄公開同意',{exact:true}).waitFor();
+    assert.equal(await checkActive(name,applicationUrl),slug);
+    await d.getByRole('button',{name:'暫停下架'}).click();
+    await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
+    await checkPaused(name);
+    await d.getByRole('button',{name:'返回系統設定'}).click();
+    await page.goto(origin+'/alliance/');
+    await page.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
+    assert.equal(await page.getByRole('heading',{name,exact:true}).count(),0);
     d=await openAdmin();
     for(const f of [
      {name:'名單.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,電話\nBrowser CSV Shop,台中市,CSV Fixture Address,0912345678\n缺地址,澎湖縣,,\n'),shop:'Browser CSV Shop'},

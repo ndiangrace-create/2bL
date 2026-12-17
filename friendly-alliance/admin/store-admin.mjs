@@ -163,6 +163,7 @@ export function mountStoreAdmin(root,{call}){
     }));
     for(const to of nextStates[s.status]??[]){
       control.append(button(to==='active'?'核准上地圖':to==='paused'?'暫停下架':stateNames[to],()=>{
+        if(to==='active'&&!s.consent){msg.textContent='尚未取得公開同意，請先記錄同意來源；店家不會上架。';note.focus();return;}
         if(to==='active'&&(!posLat.value||!posLon.value)){msg.textContent='請先填寫店家定位。';return;}
         void save('status',{status:to,...(note.value.trim()?{note:note.value}:{}),
           ...(to==='active'?{latitude:Number(posLat.value),longitude:Number(posLon.value)}:{})});
