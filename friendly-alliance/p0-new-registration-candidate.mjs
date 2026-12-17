@@ -216,12 +216,14 @@ export function buildBundleOwnershipCandidate(worker){
     "    if (existing) {\n      if (!isRegistrationOwner(existing,b.email,b.phone)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (!await verifyBundleMemberPhoneCandidate(env,T,b.email,b.phone,existing)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (String(existing.bundle_group_id");
   const helpers=[
     "async function findActiveRegForBundleCandidate(env,T,sid,email){",
-    "  const exclude=encodeURIComponent('不錄取')+','+encodeURIComponent('已取消');",
-    "  const qs='tenant_id=eq.'+encodeURIComponent(T)+'&session_id=eq.'+encodeURIComponent(sid)+'&email=ilike.'+encodeURIComponent(email)+'&review_status=not.in.('+exclude+')&select=*';",
+    // SQL NOT IN excludes NULL review_status, which can hide historical registrations.
+    // Retrieve matching rows first, then classify statuses locally and fail closed.
+    "  const qs='tenant_id=eq.'+encodeURIComponent(T)+'&session_id=eq.'+encodeURIComponent(sid)+'&email=ilike.'+encodeURIComponent(email)+'&select=*';",
     "  const rows=await dbGet(env,'registrations',qs);",
     "  if(!Array.isArray(rows))throw Error('Registration lookup unavailable');",
-    "  const live=rows.filter(r=>!['已退費','已退款'].includes(String(r.transfer_status||'').trim()));",
-    "  if(live.some(r=>r.tenant_id!==T||r.session_id!==sid||normEmail(r.email)!==email)||live.length>1)throw Error('Ambiguous registration lookup');",
+    "  if(rows.some(r=>!r||r.tenant_id!==T||r.session_id!==sid||normEmail(r.email)!==email))throw Error('Ambiguous registration lookup');",
+    "  const live=rows.filter(r=>!['不錄取','已取消'].includes(String(r.review_status||'').trim())&&!['已退費','已退款'].includes(String(r.transfer_status||'').trim()));",
+    "  if(live.length>1)throw Error('Ambiguous registration lookup');",
     "  return live[0]||null;",
     "}",
     "async function verifyBundleMemberPhoneCandidate(env,T,email,phone,reg){",
@@ -247,7 +249,7 @@ export async function verifyBundleOwnershipCandidate(worker){
   const ownership=section(worker,'function isRegistrationOwner(','// 所有「會改動正式資料」');
   const handler=section(patched,'async function findActiveRegForBundleCandidate(','async function hRegister(');
   const factory=new Function('deps','const {dbGet,getSessionRow,safeNum,safeJson,genId,calcEquipTotal,prepareRegistration,dbRpc,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+identity+'\n'+ownership+'\n'+handler+'\nreturn hRegisterBundle;');
-  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed','stable-binding','legacy-email-binding','stable-mismatch','stable-no-member','stable-member-id-missing','old-email-binding'];
+  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed','stable-binding','legacy-email-binding','stable-mismatch','stable-no-member','stable-member-id-missing','old-email-binding','null-review','cancelled-only','rejected-only','refunded-only','null-plus-active','cancelled-plus-active','wrong-identity-cancelled'];
   for(const scenario of scenarios){
     const writes=[],reads=[];
     const T='test-tenant',email='synthetic@example.invalid',phone='0912345678';
@@ -263,6 +265,14 @@ export async function verifyBundleOwnershipCandidate(worker){
           if(scenario.startsWith('stable-'))row.member_id='MEM-1';
           if(scenario==='legacy-email-binding')row.member_id=email;
           if(scenario==='old-email-binding')row.member_id='old@example.invalid';
+          assert.ok(!qs.includes('review_status=not.in.'),'NULL historical rows must not be excluded by SQL');
+          if(scenario==='null-review')row.review_status=null;
+          if(scenario==='cancelled-only')row.review_status='已取消';
+          if(scenario==='rejected-only')row.review_status='不錄取';
+          if(scenario==='refunded-only')row.transfer_status='已退款';
+          if(scenario==='wrong-identity-cancelled')return [{...row,email:'other@example.invalid',review_status:'已取消'}];
+          if(scenario==='null-plus-active')return [{...row,review_status:null},{...row,id:'OTHER',review_status:'錄取'}];
+          if(scenario==='cancelled-plus-active')return [{...row,id:'OTHER',review_status:'已取消'},row];
           return scenario==='duplicate-reg'?[row,{...row,id:'OTHER'}]:[row];
         }
         if(table==='members'){
@@ -282,10 +292,11 @@ export async function verifyBundleOwnershipCandidate(worker){
       jsonErr:error=>({error}),jsonOk:v=>v,logError:()=>{},console:{error:()=>{}}
     });
     const result=await run({}, {_tenantId:T,email,phone,bundleId:'BUNDLE',sessionId:'A'});
-    if(['valid','legacy-no-member','all-new','stable-binding','legacy-email-binding'].includes(scenario)){
+    const allNew=['all-new','cancelled-only','rejected-only','refunded-only'].includes(scenario);
+    if(allNew||['valid','legacy-no-member','stable-binding','legacy-email-binding','null-review','cancelled-plus-active'].includes(scenario)){
       assert.equal(result.success,true);assert.equal(writes[0][0],'rpc');
-      assert.equal(writes[0][1].p_merges.length,scenario==='all-new'?0:1);
-      if(scenario==='all-new')assert.ok(!reads.includes('members'));
+      assert.equal(writes[0][1].p_merges.length,allNew?0:1);
+      if(allNew)assert.ok(!reads.includes('members'));
       else assert.ok(!Object.hasOwn(writes[0][1].p_merges[0],'paid_amount'));
     }else{assert.ok(result.error,scenario);assert.deepEqual(writes,[],scenario);}
   }
