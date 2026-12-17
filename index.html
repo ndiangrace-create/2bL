@@ -1947,13 +1947,11 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
       <button class="btn-s2" onclick="closeModal('payModal')" style="width:100%;font-size:17px;padding:12px;margin-top:8px">取消</button>
     </div>
     <div id="paySuccessArea" style="display:none">
-      <div style="font-size:22px;font-weight:900;color:#b45309;margin-bottom:4px">⚠️ 還差最後一步！請把付款資料傳給主辦</div>
-      <div style="font-size:17px;color:var(--dk);font-weight:900;margin-bottom:12px;line-height:1.7">系統已記錄您的付款回報（狀態：<b>待確認</b>），但<b>主辦還沒收到您的付款證明</b>。<br>請完成以下兩步，否則無法完成繳費：<br>① 複製下方付款卡片<br>② 傳到官方 LINE，並附上付款截圖<br>主辦確認入帳後，狀態才會變成「已繳費」。</div>
-      <div style="font-size:17px;color:#b91c1c;background:#fff1f0;border:1.5px solid #f3b5ad;border-radius:12px;padding:11px 13px;margin-bottom:12px;line-height:1.65;font-weight:900">⚠️ 只截圖這個畫面「不算」完成！一定要按下面①複製、再按②傳到官方 LINE，主辦收到才會確認。</div>
+      <div style="font-size:22px;font-weight:900;color:#b45309;margin-bottom:4px">付款回報已送出｜待主辦確認</div>
+      <div style="font-size:17px;color:var(--dk);margin-bottom:12px;line-height:1.7">請複製下方付款卡片，和付款截圖一起傳到官方 LINE。已傳過就不用重傳。主辦核對入帳後，報名狀態才會顯示「已繳費」。</div>
       <pre id="paymentCopyCard" onclick="copyPaymentCard()" style="white-space:pre-wrap;background:#fff;border:1.5px solid #d0e8d8;border-radius:14px;padding:14px;font-size:17px;line-height:1.55;color:#1a1a18;font-family:inherit;cursor:pointer;margin:0 0 10px"></pre>
-      <button type="button" class="payment-copy-btn" style="background:#c0392b" onclick="copyPaymentCard()">① 複製卡片回報（必按！才會更新進度）</button>
-      <div style="font-size:16px;color:var(--md);font-weight:900;margin-bottom:12px;line-height:1.55">請複製付款卡片內容，並連同付款截圖一起傳至官方 LINE。</div>
-      <button type="button" onclick="openLine()" style="width:100%;background:#06C755;color:#fff;border:none;border-radius:10px;padding:13px;font-size:18px;font-weight:900;cursor:pointer">② 傳到官方 LINE（沒傳＝未完成）</button>
+      <button type="button" class="payment-copy-btn" style="background:#c0392b" onclick="copyPaymentCard()">① 複製付款卡片</button>
+      <button type="button" onclick="openLine()" style="width:100%;background:#06C755;color:#fff;border:none;border-radius:10px;padding:13px;font-size:18px;font-weight:900;cursor:pointer">② 開啟官方 LINE</button>
       <button class="btn-s2" onclick="closeModal('payModal')" style="width:100%;font-size:17px;padding:12px;margin-top:8px">我已經傳到 LINE 了，關閉</button>
     </div>
   </div>
