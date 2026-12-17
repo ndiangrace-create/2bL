@@ -224,6 +224,22 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   const denied=await direct('/rpc/friendly_store_admin_read',{p_tenant:'tuibile',p_actor:'12345678-1234-4234-8234-123456789abc',p_status:'pending',p_after:null,p_limit:10,p_id:shop.id},role);
   assert.ok([401,403,404].includes(denied.status));
  }
+ if(mapBrowser){
+  const findStore=async(name,status)=>{
+   const list=await manage('readFriendlyStoreAdmin',{storeStatus:status});
+   assert.equal(list.status,200,JSON.stringify(list.json));
+   return list.json.rows.find(r=>r.name===name);
+  };
+  const publicStore=async(name)=> (await req(map)).json.stores.find(r=>r.name===name);
+  const beforeCopy=sql("select count(*) from public.social_posts;");
+  await mapBrowser.storeLifecycle({auth,
+   checkPending:async name=>{assert.ok(await findStore(name,'pending'));assert.equal(await publicStore(name),undefined);},
+   checkActive:async(name,url)=>{assert.ok(await findStore(name,'active'));const card=await publicStore(name);assert.ok(card);assert.ok(card.offers.some(o=>o.application_url===url));assert.doesNotMatch(JSON.stringify(card),/PRIVATE BROWSER OWNER|browser-store@example/);return card.slug;},
+   checkPaused:async name=>{assert.ok(await findStore(name,'paused'));assert.equal(await publicStore(name),undefined);},
+   checkImport:async(name,stored)=>{assert.equal(Boolean(await findStore(name,'pending')),stored);assert.equal(await publicStore(name),undefined);}
+  });
+  assert.equal(sql("select count(*) from public.social_posts;"),beforeCopy,'copying must not create a post');
+ }
  assert.equal((await manage('readFriendlyStoreAdmin',{},'invalid.token.signature')).status,403);
  assert.equal((await req('/market-intel/stage',{...stage,token:'invalid'})).status,403);
  const first=await req('/market-intel/stage',stage);assert.equal(first.status,200,JSON.stringify(first.json));const eventId=first.json.rows[0].id;

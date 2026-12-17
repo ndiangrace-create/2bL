@@ -193,6 +193,17 @@ export function mountStoreAdmin(root,{call}){
         const draft=result.draft,body=field('textarea');body.readOnly=true;body.rows=6;body.value=draft.body;body.setAttribute('aria-label','社群宣傳文案預覽');
         draftView.replaceChildren(field('h4','待審核素材（尚未儲存或排程）'),body,
           field('p',draft.coverReady?'已找到公開授權封面網址，仍須核對圖片及審核。':'尚無公開授權封面，不可進入發布。'));
+        const copyStatus=field('p');copyStatus.setAttribute('role','status');
+        const copy=button('複製社群文案',async()=>{
+          try{
+            await navigator.clipboard.writeText(body.value);
+            if(draftView.isConnected)copyStatus.textContent='已複製文案，尚未發布。';
+          }catch{
+            body.focus();body.select();
+            if(draftView.isConnected)copyStatus.textContent='無法自動複製，已選取文案，請手動複製。';
+          }
+        });
+        draftView.append(copy,copyStatus);
         if(draft.coverReady&&typeof draft.coverUrl==='string'&&/^https:\/\/2bl-v7\.ndiangrace\.workers\.dev\/friendly-alliance\/photo\/[a-f0-9-]{36}$/.test(draft.coverUrl)){
           const img=field('img');img.alt='已授權封面預覽';img.src=draft.coverUrl;img.referrerPolicy='no-referrer';img.style.cssText='max-width:100%;max-height:240px;object-fit:contain';img.addEventListener('error',()=>img.replaceWith(field('p','封面無法讀取，禁止直接發布。')),{once:true});draftView.append(img);
         }

@@ -5,6 +5,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,extname} from 'node:path';
 import {chromium} from 'playwright';
+import {fixture as xlsxFixture} from './test-fixtures/roster-xlsx.mjs';
 import {buildSharedStaticRelease} from './build-shared-static-release.mjs';
 import {reviewedIntegratedMain} from './market-intel/patch-admin.mjs';
 
@@ -19,6 +20,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
   const errors=[];
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
+  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
   const type={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png'};
   await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
@@ -29,8 +31,18 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     const bytes=await readFile(join(out,'public',path)).catch(()=>null);
     return bytes?route.fulfill({body:bytes,contentType:type[extname(path)]||'application/octet-stream'}):route.abort();
    }
+   if(url.origin==='https://challenges.cloudflare.com'&&url.pathname==='/turnstile/v0/api.js'&&url.searchParams.get('onload')==='twoBlFriendlyProofReady'){
+    return route.fulfill({contentType:'text/javascript',body:`globalThis.turnstile={render(el,o){const b=document.createElement('button');b.type='button';b.textContent='完成測試驗證';b.onclick=()=>{b.disabled=true;o.callback('fixture-challenge')};el.append(b);this.reset=()=>{b.disabled=false};this.remove=()=>b.remove();return 'fixture-widget'}};window.twoBlFriendlyProofReady();`});
+   }
    if(url.hostname==='tile.openstreetmap.org')return route.fulfill({body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64'),contentType:'image/png'});
    if(url.origin!==api)return route.abort();
+   if(['/friendly-alliance/admin','/friendly-shops/apply'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
+    assert.equal(url.searchParams.get('tenant'),'tuibile');
+    const headers=new Headers(req.headers());
+    headers.set('CF-Connecting-IP','192.0.2.1');
+    const response=await worker.fetch(new Request(url,{method:req.method(),headers,...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
+    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+   }
    if(['/market-intel/preview','/market-intel/stage','/market-intel/inbox','/market-intel/review'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
     assert.equal(url.search,'');
     const response=await worker.fetch(new Request(url,{method:req.method(),headers:req.headers(),...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
@@ -52,6 +64,82 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.locator('.leaflet-marker-icon').first().waitFor();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
+   },
+   async storeLifecycle({auth,checkPending,checkActive,checkPaused,checkImport}){
+    const name='Browser Store Lifecycle',applicationUrl='https://example.invalid/browser-store-form';
+    await page.goto(origin+'/alliance/');
+    await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();
+    await page.getByRole('button',{name:'完成測試驗證'}).waitFor();
+    await page.getByLabel('店家名稱（必填）').fill(name);
+    await page.getByLabel('所在縣市（必填）').selectOption('臺中市');
+    await page.getByLabel('店面地址（必填）').fill('Browser Store Address');
+    await page.getByLabel('聯絡人（必填）').fill('PRIVATE BROWSER OWNER');
+    await page.getByLabel('電子郵件',{exact:true}).fill('browser-store@example.invalid');
+    await page.getByLabel('商品寄賣').check();
+    await page.getByLabel(/^店家自有的寄賣報名表連結/).fill(applicationUrl);
+    await page.getByLabel('同意審核後刊登店家資訊').check();
+    await page.getByRole('button',{name:'完成測試驗證'}).click();
+    await page.getByRole('button',{name:'送出加入申請'}).click();
+    await page.getByRole('heading',{name:'已收到店家加入申請'}).waitFor();
+    await checkPending(name);
+    async function openAdmin(){
+     await page.goto(origin+'/alliance/ci-admin.html');
+     await page.evaluate(async auth=>{
+      const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
+      await openStoreAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+     },auth);
+     return page.getByRole('dialog',{name:'友善店家管理'});
+    }
+    let d=await openAdmin();
+    await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
+    await d.getByText('PRIVATE BROWSER OWNER｜browser-store@example.invalid',{exact:true}).waitFor();
+    assert.equal(await d.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),applicationUrl);
+    await d.getByLabel('我已核對這個網址，可供品牌使用').check();
+    await d.getByRole('button',{name:'記錄表單已核對'}).click();
+    await d.getByText('寄賣表單已核對',{exact:true}).waitFor();
+    await d.getByLabel('定位緯度').fill('24.15');
+    await d.getByLabel('定位經度').fill('120.68');
+    await d.getByRole('button',{name:'核准上地圖'}).click();
+    await d.getByText('合作中｜已記錄公開同意',{exact:true}).waitFor();
+    const slug=await checkActive(name,applicationUrl);
+    await d.getByRole('button',{name:'預覽社群宣傳素材'}).click();
+    const draft=d.getByLabel('社群宣傳文案預覽');
+    await draft.waitFor();
+    const content=await draft.inputValue();
+    assert.match(content,/Browser Store Lifecycle/);
+    assert.doesNotMatch(content,/PRIVATE BROWSER OWNER|browser-store@example/);
+    await d.getByRole('button',{name:'複製社群文案'}).click();
+    await d.getByText('已複製文案，尚未發布。',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),content);
+    await d.getByRole('button',{name:'返回系統設定'}).click();
+    await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
+    await page.getByRole('heading',{name,exact:true}).waitFor();
+    assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
+    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example/);
+    d=await openAdmin();
+    await d.getByLabel('顯示狀態').selectOption('active');
+    await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
+    await d.getByRole('button',{name:'暫停下架'}).click();
+    await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
+    await checkPaused(name);
+    await d.getByRole('button',{name:'返回系統設定'}).click();
+    await page.goto(origin+'/alliance/');
+    await page.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
+    assert.equal(await page.getByRole('heading',{name,exact:true}).count(),0);
+    d=await openAdmin();
+    for(const f of [
+     {name:'名單.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,電話\nBrowser CSV Shop,台中市,CSV Fixture Address,0912345678\n缺地址,澎湖縣,,\n'),shop:'Browser CSV Shop'},
+     {name:'名單.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:xlsxFixture,shop:'Excel 紙品店'}
+    ]){
+     await d.locator('#store-file').setInputFiles({name:f.name,mimeType:f.mimeType,buffer:f.buffer});
+     await d.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。').waitFor();
+     await checkImport(f.shop,false);
+     await d.getByRole('button',{name:'確認匯入'}).click();
+     await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).waitFor();
+     await checkImport(f.shop,true);
+    }
+    assert.deepEqual(errors,[]);
+    await d.getByRole('button',{name:'返回系統設定'}).click();
    },
    async combined({from,to,marketName,marketUrl,ownId}){
     await page.goto(origin+'/alliance/?view=all');
