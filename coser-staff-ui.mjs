@@ -12,14 +12,17 @@ const select=(label,items)=>{
 export function authForMode({mode,tenant,authorization:auth,nativeRole,token,email}){
  if(tenant!=='tuibile'||!auth||auth.role!==nativeRole||typeof token!=='string'||token.split('.').length!==3||!email)return false;
  if(auth.allowedSessionIds!==null&&!auth.allowedSessionIds?.includes(COSER_WORKSPACE))return false;
+ if(mode==='settings')return auth.capabilities?.canManageRegistrations===true&&auth.capabilities?.canManageTenantSettings===true&&['platform_super_admin','organizer_owner'].includes(auth.role);
  return mode==='onsite'?auth.capabilities?.canManageOnsite===true||auth.role==='session_coordinator':
  auth.capabilities?.canManageRegistrations===true;
 }
 export async function mountStaffWorkspace({root,mode,endpoint,session}){
- const onsite=mode==='onsite', safe=()=>authForMode({...session(),mode});
+ const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
+ if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
  const css=node('style',`.coser-ops,.coser-ops *{box-sizing:border-box;min-width:0}.coser-ops{max-width:980px;margin:auto;overflow-wrap:anywhere}.coser-ops button,.coser-ops input,.coser-ops select,.coser-ops textarea{max-width:100%;min-height:44px}.coser-ops .co-flow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.55rem 0}.coser-ops article{padding:.8rem;border:1px solid #d7d2de;border-radius:.5rem;margin:.55rem 0;background:#fff;color:#202538}.coser-ops h3,.coser-ops p{margin:.45rem 0}.coser-ops .co-state{font-weight:700}.coser-ops [data-error=true]{color:#a20f25}.coser-ops .co-btn{width:100%}.coser-ops .co-notes{width:100%}`);
  const pane=node('section','','coser-ops');
- pane.append(css,node('p',onsite?'只顯示錄取名單；同一人參加多項，分項報到。':'同一筆收件可有多項；每項單獨審核、排上台順序。一般名單不顯示證件與聯絡資料。'));
+ pane.append(css);
+ if(!settingsOnly)pane.append(node('p',onsite?'只顯示錄取名單；同一人參加多項，分項報到。':'同一筆收件可有多項；每項單獨審核、排上台順序。一般名單不顯示證件與聯絡資料。'));
  const list=node('div'),bar=node('div','','co-flow'),header=node('div','','co-flow'),msg=node('p','','co-state');msg.setAttribute('role','status');
  const kinds=select('篩選報名項目',[['all','全部項目'],...Object.entries(names).filter(([k])=>!onsite||k!=='photographer')]), states=select('篩選審核狀態',[['all','全部狀態'],...Object.entries(statuses)]);
  const search=node('input');search.type='search';search.placeholder='搜尋收件編號或演出';search.setAttribute('aria-label','搜尋收件編號或演出');
@@ -42,14 +45,14 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   if(busy||closed)return;
   busy=true;freeze();notice('處理中…');
   try{await fn()}catch(e){notice(e.message,true);}
-  finally{busy=false;pane.querySelectorAll('button,input,select,textarea').forEach(n=>n.disabled=false);render();}
+  finally{busy=false;pane.querySelectorAll('button,input,select,textarea').forEach(n=>n.disabled=false);if(!settingsOnly)render();}
  }
  const configure=()=>{const a=session().authorization;return !onsite&&safe()&&a.capabilities?.canManageTenantSettings===true&&['platform_super_admin','organizer_owner'].includes(a.role);};
  const settingsPanel=node('section');
  pane.append(settingsPanel);
  function settingsInputs(config){
   const box=node('article');
-  box.append(node('h3','四項報名設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白；正式收件未啟用前，儲存不會對外開放。'));
+  box.append(node('h3','四項報名設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白。這一區請按「儲存四項報名設定」，不必再按下方的場次儲存。'));
   const row=(label,input)=>{const l=node('label',label,'co-flow');l.append(input);return l;};
   const accept=node('input');accept.type='checkbox';accept.checked=config.accepting===true;
   const taipei=v=>v?new Date(Date.parse(v)+8*3600000).toISOString().slice(0,16):'';
@@ -72,7 +75,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
    }
    box.append(section);fields[k]={on,displayName,capacity,rule,dates};
   }
-  box.append(button('儲存報名項目設定',()=>task(async()=>{
+  box.append(button('儲存四項報名設定',()=>task(async()=>{
    if(!configure())throw Error('目前登入沒有修改報名設定的權限');
    const options={};
    for(const [k,f] of Object.entries(fields)){
@@ -93,7 +96,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   })),button('重新載入設定',()=>task(async()=>settingsInputs(await call('coserOrganizerSettings')))));
   settingsPanel.replaceChildren(box);
  }
- if(configure())settingsPanel.append(button('設定名額、規則、期間與可出勤日期',()=>task(async()=>settingsInputs(await call('coserOrganizerSettings')))));
+ const loadSettings=()=>task(async()=>{settingsInputs(await call('coserOrganizerSettings'));notice('');});
+ if(configure())settingsPanel.append(button(settingsOnly?'重新載入四項報名設定':'設定名額、規則、期間與可出勤日期',loadSettings));
+ if(settingsOnly){
+  pane.prepend(msg);root.replaceChildren(pane);
+  await loadSettings();
+  return {close(){closed=true;root.replaceChildren();}};
+ }
  async function load(){
   const x=await call(onsite?'coserOnsite':'coserAdminRoster');
   rows=(Array.isArray(x.entries)?x.entries:[]).filter(e=>Object.hasOwn(names,e.kind)&&Object.hasOwn(statuses,e.status)&&(!onsite||e.kind!=='photographer'&&e.status==='accepted'));

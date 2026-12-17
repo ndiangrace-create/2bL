@@ -4331,6 +4331,7 @@ async function openSessionSettings(sid){
     renderSessionAddonRows(sessionAddons(d));
     toggleSessionFeatureSections();
     toggleRegistrationScheduleBox();
+    void mountCoserSettingsInSession(sid);
     try{ await loadSessionBundleInfo(sid); }catch(_e){}
   }catch(e){
     AdminState.events=Array.isArray(AdminState.events)?AdminState.events:[];
@@ -4340,6 +4341,7 @@ async function openSessionSettings(sid){
     renderSessionAddonRows(sessionAddons(s));
     toggleSessionFeatureSections();
     toggleRegistrationScheduleBox();
+    void mountCoserSettingsInSession(sid);
   }
 }
 function featureSectionHtml(key,label,mods,bodyHtml,extraTitle=''){
@@ -4914,6 +4916,7 @@ function sessionSettingsForm(s, agreementTemplates=[]){
   const agreementBody = '<div class="form-grid"><div class="form-field"><label>選擇合約</label><select id="set_agreementTemplate" onchange="syncAgreementTemplateSelection()">'+agreementTemplateOptionsHtml(agreementTemplates,s)+'</select><div class="sub">目前版本：<span id="agreementVersionPreview">'+safe(currentAgreementVersion || '請選擇版本')+'</span></div></div><div class="form-field"><label>合約同意</label><label class="tight-check"><input type="checkbox" id="set_agreementRequired" '+(sessionBool(agreementRequired,true)?'checked':'')+'> 報名時要求同意合約</label></div><input type="hidden" id="set_agreementTitle" value="'+attr(s.agreementTitle||s.agreement_title||'報名合約／活動細則與攤商規範')+'"><input type="hidden" id="set_agreementVersion" value="'+attr(currentAgreementVersion)+'"></div><div class="compact-actions"><button type="button" class="btn secondary small" onclick="openInlineAgreementCreate()">＋ 新增本場次合約</button></div><div class="notice">合約正文在「後台設定 → 合約管理」新增或修改；場次設定只選套用版本。</div>';
   const seatsBody = '<div class="notice"><b>正式排位只在「排位營運」操作。</b><br>系統依付款順序與實際租用攤位數建立排號；請在排位營運上傳場地底圖，再依序點圖放位。桌椅、帳篷、電力及其他設備不會增加位置數。</div><button type="button" class="btn" onclick="openSeatOps(\''+attr(sid)+'\')">開啟排位營運</button>';
   return '<div class="readable-detail tight-session-settings">'
+  + (sid===coserOpsSid&&currentUserCanEditCoserSettings()?'<div class="report-card" id="coserSessionSettingsPanel"><div class="loading">正在讀取四項報名設定…</div></div>':'')
   +'<div class="report-card"><div class="report-title">基本資料</div><div class="session-basic-grid">'
   +'<div class="form-field manual-field"><label>場次名稱</label><input id="set_name" value="'+attr(sessionName(s))+'"></div>'
   +'<div class="form-field manual-field"><label>地區</label><input id="set_region" value="'+attr(s.region||'')+'"></div>'
@@ -7926,6 +7929,22 @@ function makeCoserOpsButton(label,fn){
 
 const coserOpsSid='SES_46f5567c897d42a181d6';
 const coserAdminSession=()=>({tenant:activeTenant(),authorization:AdminState.authorization,nativeRole:AdminState.role,token:AdminState.token,email:AdminState.email});
+function currentUserCanEditCoserSettings(){
+  const a=coserAdminSession(),scope=a.authorization;
+  return a.tenant==='tuibile'&&!!a.token&&scope?.role===a.nativeRole&&['platform_super_admin','organizer_owner'].includes(scope.role)&&scope.capabilities?.canManageTenantSettings===true&&scope.capabilities?.canManageRegistrations===true&&(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(coserOpsSid));
+}
+async function mountCoserSettingsInSession(sid){
+  const host=$('coserSessionSettingsPanel');
+  if(!host||sid!==coserOpsSid||!currentUserCanEditCoserSettings())return;
+  try{
+    const m=await import('./coser-staff-ui.mjs');
+    if(!host.isConnected||AdminState.currentSessionId!==sid||AdminState.currentLayer!=='sessionSettings'||!currentUserCanEditCoserSettings())return;
+    await m.mountStaffWorkspace({root:host,mode:'settings',endpoint:API,session:coserAdminSession});
+  }catch(e){
+    if(!host.isConnected)return;
+    host.textContent='四項報名設定無法載入。請關閉場次設定後再開，既有資料不受影響。';
+  }
+}
 function openCoserAdmin(){return openCoserOps('admin',coserAdminSession);}
 function installCoserAdminOps(){
   const a=coserAdminSession(),scope=a.authorization,grid=$('sessionList');
