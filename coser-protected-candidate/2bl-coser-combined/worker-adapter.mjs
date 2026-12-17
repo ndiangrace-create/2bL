@@ -2,7 +2,7 @@
 // Service dependencies must derive identities from existing 2BL sessions; do not read them from payload.
 import {CONTEST_SESSION,parseContestApplication} from './duo-contract.mjs';
 import {photoLink} from './photo-link.mjs';
-const T='tuibile', kinds=['duo','talent','debut'];
+const T='tuibile', kinds=['duo','talent','debut','photographer'];
 const err=(status,error,kind)=>({status,body:{ok:false,error,...(kind?{kind}:{})}});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const clean=(x,n)=>typeof x==='string'&&x.trim().length<=n?x.trim():'';
@@ -32,7 +32,7 @@ export function makeCoserAdapter(deps){
     // Only season settings, never staff/member details. An owner-only receipt is a separate action.
     return {status:200,body:Object.fromEntries(kinds.map(k=>{
      const c=config?.[k]??{};
-     return [k,{open:c.open===true,limit:c.limit??null,used:c.used??0,rule:clean(c.rule,50000),version:clean(c.version,100),displayName:clean(c.displayName,120)}];
+     return [k,{open:c.open===true,limit:c.limit??null,used:c.used??0,rule:clean(c.rule,50000),version:clean(c.version,100),displayName:clean(c.displayName,120),...(k==='photographer'?{availableDates:Array.isArray(c.availableDates)?c.availableDates:[]}:{})}];
     }))};
    }
    if(action==='duo-audit'||action==='duo-proof'){
@@ -127,6 +127,15 @@ export function makeCoserAdapter(deps){
      }
      if(!teamOnce&&(!Array.isArray(duoInitialRefs)||duoInitialRefs.length!==6||duoInitialRefs.some(r=>!uuid(r))||new Set(duoInitialRefs).size!==6))return err(400,'請核對雙人賽各自的六份附件',k);
      set[k]={rule_version:version,summary:clean(reviewed[k].team+'｜'+reviewed[k].performance,1000),duo_pair_hmac:await deps.pairTag(scope,signedPlayers)};
+    }else if(k==='photographer'){
+     const cfg=(await deps.readPublicSettings(where))?.photographer;
+     const e=p.entries[k], url=photoLink(e?.photoUrl),dates=e?.availability;
+     if(!url||!Array.isArray(dates)||!dates.length||dates.length>31||new Set(dates).size!==dates.length||
+       dates.some(x=>typeof x!=='string'||!cfg?.availableDates?.includes(x))||
+       (e.experience!==undefined&&(typeof e.experience!=='string'||e.experience.trim().length>650)))
+       return err(400,'請填寫 HTTPS 攝影作品集並選擇可出席日期',k);
+     reviewed[k]={externalPhotoUrl:url,availability:[...dates].sort(),experience:clean(e.experience,650)};
+     set[k]={rule_version:version,summary:'攝影師｜'+reviewed[k].availability.join('、')};
     }else{
      reviewed[k]=normalizeShow(p.entries[k],keys.includes('duo'),k,deps.readiness?.photoLinks===true);
      if(!reviewed[k])return err(400,'請核對表演者、角色、照片與社群資料',k);

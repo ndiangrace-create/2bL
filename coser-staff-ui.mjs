@@ -1,6 +1,6 @@
 import {downloadCoserWorkbook,httpsPhotoLink} from './coser-export.mjs';
 export const COSER_WORKSPACE='SES_46f5567c897d42a181d6';
-const names={duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀'};
+const names={duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
 const statuses={pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
 const node=(tag,text='',classes='')=>{const n=document.createElement(tag);n.textContent=text;if(classes)n.className=classes;return n};
 const button=(text,call)=>{const b=node('button',text,'btn secondary');b.type='button';b.addEventListener('click',call);return b};
@@ -21,7 +21,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
  const pane=node('section','','coser-ops');
  pane.append(css,node('p',onsite?'只顯示錄取名單；同一人參加多項，分項報到。':'同一筆收件可有多項；每項單獨審核、排上台順序。一般名單不顯示證件與聯絡資料。'));
  const list=node('div'),bar=node('div','','co-flow'),header=node('div','','co-flow'),msg=node('p','','co-state');msg.setAttribute('role','status');
- const kinds=select('篩選報名項目',[['all','全部項目'],...Object.entries(names)]), states=select('篩選審核狀態',[['all','全部狀態'],...Object.entries(statuses)]);
+ const kinds=select('篩選報名項目',[['all','全部項目'],...Object.entries(names).filter(([k])=>!onsite||k!=='photographer')]), states=select('篩選審核狀態',[['all','全部狀態'],...Object.entries(statuses)]);
  const search=node('input');search.type='search';search.placeholder='搜尋收件編號或演出';search.setAttribute('aria-label','搜尋收件編號或演出');
  const total=node('p');
  let rows=[],busy=false,closed=false;
@@ -49,7 +49,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
  pane.append(settingsPanel);
  function settingsInputs(config){
   const box=node('article');
-  box.append(node('h3','三項報名設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白；正式收件未啟用前，儲存不會對外開放。'));
+  box.append(node('h3','四項報名設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白；正式收件未啟用前，儲存不會對外開放。'));
   const row=(label,input)=>{const l=node('label',label,'co-flow');l.append(input);return l;};
   const accept=node('input');accept.type='checkbox';accept.checked=config.accepting===true;
   const taipei=v=>v?new Date(Date.parse(v)+8*3600000).toISOString().slice(0,16):'';
@@ -57,7 +57,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   start.type=end.type='datetime-local';start.value=taipei(config.startAt);end.value=taipei(config.endAt);
   box.append(row('允許對外收件',accept),row('開始收件',start),row('截止收件',end));
   const fields={};
-  for(const k of ['debut','talent','duo']){
+  for(const k of ['debut','talent','duo','photographer']){
    const section=node('fieldset'),legend=node('legend',names[k]);
    const option=config.options?.[k]??{}, on=node('input'),displayName=node('input'),capacity=node('input'),rule=node('textarea','','co-notes');
    on.type='checkbox';on.checked=option.accepting===true;capacity.type='number';capacity.min='1';capacity.max='10000';capacity.step='1';capacity.value=option.capacity??'';
@@ -65,15 +65,26 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
    capacity.placeholder='留白不限';
    rule.maxLength=50000;rule.value=option.rule??'';rule.rows=5;
    section.append(legend,row('公開名稱（留白使用原名稱）',displayName),row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row('此項報名規則',rule));
-   box.append(section);fields[k]={on,displayName,capacity,rule};
+   let dates=null;
+   if(k==='photographer'){
+    dates=node('textarea','','co-notes');dates.rows=3;dates.maxLength=350;dates.placeholder='YYYY-MM-DD，每行一天';dates.value=(Array.isArray(option.availableDates)?option.availableDates:[]).join('\n');
+    section.append(row('可出勤日期（每行一天）',dates));
+   }
+   box.append(section);fields[k]={on,displayName,capacity,rule,dates};
   }
-  box.append(button('儲存三項設定',()=>task(async()=>{
+  box.append(button('儲存報名項目設定',()=>task(async()=>{
    if(!configure())throw Error('目前登入沒有修改報名設定的權限');
    const options={};
    for(const [k,f] of Object.entries(fields)){
     const capacity=f.capacity.value===''?null:Number(f.capacity.value),rule=f.rule.value.trim()||null;
     if(capacity!==null&&(!Number.isSafeInteger(capacity)||capacity<1||capacity>10000)||f.on.checked&&!rule)throw Error(names[k]+'：如有設定名額，請填正整數；開放前請填報名規則。');
     options[k]={accepting:f.on.checked,capacity,rule,displayName:f.displayName.value.trim()||null};
+    if(f.dates){
+     const dates=f.dates.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+     const valid=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+     if(dates.length>31||new Set(dates).size!==dates.length||!dates.every(valid)||f.on.checked&&!dates.length)throw Error('官方攝影師：請逐行填不重複的有效可出勤日期，開放前至少一天。');
+     options[k].availableDates=dates;
+    }
    }
    if(start.value&&end.value&&start.value>=end.value)throw Error('請填有效的起訖時間。');
    const toIso=x=>x?x+':00+08:00':null;
@@ -82,10 +93,10 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   })),button('重新載入設定',()=>task(async()=>settingsInputs(await call('coserOrganizerSettings')))));
   settingsPanel.replaceChildren(box);
  }
- if(configure())settingsPanel.append(button('設定三項名額、規則與期間',()=>task(async()=>settingsInputs(await call('coserOrganizerSettings')))));
+ if(configure())settingsPanel.append(button('設定名額、規則、期間與可出勤日期',()=>task(async()=>settingsInputs(await call('coserOrganizerSettings')))));
  async function load(){
   const x=await call(onsite?'coserOnsite':'coserAdminRoster');
-  rows=(Array.isArray(x.entries)?x.entries:[]).filter(e=>Object.hasOwn(names,e.kind)&&Object.hasOwn(statuses,e.status)&&(!onsite||e.status==='accepted'));
+  rows=(Array.isArray(x.entries)?x.entries:[]).filter(e=>Object.hasOwn(names,e.kind)&&Object.hasOwn(statuses,e.status)&&(!onsite||e.kind!=='photographer'&&e.status==='accepted'));
  }
  const refresh=button('重新整理',()=>task(async()=>{identityDetails.clear();revokePhotos();await load();notice('已更新名單。');}));
  async function openPhoto(target){
@@ -107,7 +118,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   const x=await call(onsite?'coserOnsiteExport':'coserExport',{kind});
   if(!Array.isArray(x.entries))throw Error('無法確認名單，不下載舊資料。');
   downloadCoserWorkbook(x.entries,{kind,onsite});
-  notice(kind==='all'?'已產出總表及三項分頁。':'已產出此項目 Excel。');
+  notice(kind==='all'?'已產出總表及項目分頁。':'已產出此項目 Excel。');
  });}
  header.append(refresh,button('下載完整 Excel',()=>download('all')),button('下載所選項目 Excel',()=>{
   if(kinds.value==='all'){notice('先選一個項目再下載。',true);return;}
@@ -121,14 +132,18 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
   if(closed)return;
   total.textContent=onsite?'錄取 '+rows.length+' 項｜已報到 '+rows.filter(x=>x.checkedInAt).length+' 項':Object.entries(names).map(([k,v])=>v+' '+rows.filter(x=>x.kind===k).length+' 筆').join('｜');
   const q=search.value.trim().toLowerCase();
-  const show=rows.filter(e=>(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||states.value===e.status)&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
+  const show=rows.filter(e=>(!onsite||e.kind!=='photographer')&&(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||states.value===e.status)&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
   if(onsite)show.sort((a,b)=>(a.stageOrder??Infinity)-(b.stageOrder??Infinity)||(a.sequence??Infinity)-(b.sequence??Infinity));
   list.replaceChildren();
   if(!show.length)list.append(node('p','沒有符合條件的名單。'));
   for(const row of show){
    const card=node('article');card.dataset.coserKind=row.kind;
    const meta=names[row.kind]+'｜'+statuses[row.status]+(onsite?(row.checkedInAt?'｜已報到':'｜未報到'):'');
-   card.append(node('div',meta),node('h3',row.summary||'未填演出摘要'),node('p','收件編號 '+row.receipt),node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
+   card.append(node('div',meta),node('h3',row.summary||(row.kind==='photographer'?'攝影師申請':'未填演出摘要')),node('p','收件編號 '+row.receipt));
+   if(row.kind==='photographer'){
+    if(!onsite&&typeof row.experience==='string'&&row.experience)card.append(node('p','攝影經歷：'+row.experience));
+    if(!onsite&&Array.isArray(row.availability))card.append(node('p','可出勤：'+row.availability.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、')));
+   }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
    const target={receipt:row.receipt,kind:row.kind};
    if(onsite){
     if(row.kind==='duo'){
@@ -171,11 +186,11 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
     card.append(checkin);
    }else{
     const photo=photoViews.get(target.kind+':'+target.receipt);
-    if(['pending','supplement','accepted'].includes(row.status))card.append(button(photo?'關閉出角照':'查看出角照',()=>task(async()=>{
+    if(['pending','supplement','accepted'].includes(row.status))card.append(button(row.kind==='photographer'?(photo?'關閉作品集':'查看攝影作品集'):(photo?'關閉出角照':'查看出角照'),()=>task(async()=>{
      if(photo){revokePhotos();notice('');return;}
      await openPhoto(target);notice('');
     })));
-    if(photo?.external){const a=node('a','開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
+    if(photo?.external){const a=node('a',row.kind==='photographer'?'開啟攝影作品集連結':'開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
     if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
     const edit=select('更新此項審核狀態',Object.entries(statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
     edit.value=row.status;note.maxLength=300;note.placeholder='審核備註（勿填個資）';note.setAttribute('aria-label','審核備註');
@@ -184,7 +199,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
       try{await load();notice('此項審核已更新。');}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
     })));
     card.append(controls,note);
-    if(row.status==='accepted'){
+    if(row.kind!=='photographer'&&row.status==='accepted'){
      const order=node('input');order.type='number';order.min='1';order.max='10000';order.step='1';order.placeholder='未分配';order.value=row.stageOrder??'';order.setAttribute('aria-label','上台順序');
      const stages=node('div','','co-flow');stages.append(order,button('儲存上台順序',()=>task(async()=>{
        const x=order.value===''?null:Number(order.value);

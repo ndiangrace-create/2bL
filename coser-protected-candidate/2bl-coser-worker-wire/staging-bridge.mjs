@@ -3,7 +3,7 @@ import {bindExisting2BL,TENANT} from '../2bl-coser-combined/identity-2bl.mjs';
 import {CONTEST_SESSION} from '../2bl-coser-combined/duo-contract.mjs';
 const route=Object.freeze({coserSettings:'settings',coserMine:'mine',coserSubmit:'submit',coserPhoto:'photo',coserDuoStart:'duo-start',coserDuoStatus:'duo-status',coserDuoPrepare:'duo-prepare',coserDuoMailSend:'duo-mail-send',coserDuoMailConfirm:'duo-mail-confirm',coserDuoProof:'duo-proof-upload',coserDuoConfirm:'duo-confirm'});
 const ORIGINS=new Set(['https://2b-love.com','https://www.2b-love.com']);
-const KINDS=['duo','talent','debut'];
+const KINDS=['duo','talent','debut','photographer'];
 const MAX=128*1024, PHOTO_BYTES=2*1024*1024;
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
 const isoDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -105,7 +105,7 @@ export function wireCoserStaging(base,auth,bind){
     if(!canPhoto)return response(failure(503),origin);
     const member=await wiredIdentity.applicant({memberToken:p.memberToken},{tenant:TENANT,sessionId:CONTEST_SESSION});
     if(!member)return response({status:401,body:{ok:false,error:'請先登入原 2BL 會員'}},origin);
-    if(!uuid(p.requestId)||!KINDS.includes(p.kind)||p.kind==='duo'&&!canDuo)return response(failure(400),origin);
+    if(!uuid(p.requestId)||!KINDS.includes(p.kind)||p.kind==='photographer'||p.kind==='duo'&&!canDuo)return response(failure(400),origin);
     const item=(await core.readPublicSettings({tenant:TENANT,sessionId:CONTEST_SESSION}))?.[p.kind];
     if(item?.open!==true||!item.rule||!item.version||(item.limit!=null&&(!Number.isSafeInteger(item.limit)||item.limit<=pn(item.used))))return response(failure(503),origin);
     const image=decodePhoto(p.dataUrl);if(!image)return response(failure(400),origin);
@@ -122,13 +122,13 @@ export function wireCoserStaging(base,auth,bind){
    if(action==='submit'){
     if(!isReady||!plain(p.entries))return response(failure(isReady?400:503),origin);
     const keys=Object.keys(p.entries);
-    if(keys.includes('duo')&&!canDuo||keys.some(k=>k!=='duo')&&!(canPhoto||canLink))return response(failure(503),origin);
+    if(keys.includes('duo')&&!canDuo||keys.some(k=>k==='talent'||k==='debut')&&!(canPhoto||canLink)||keys.includes('photographer')&&!canLink)return response(failure(503),origin);
    }
    const adapter=makeCoserAdapter({...core,...wiredIdentity,today:isoDay,...(legacyDuo?{compileDuo:x=>core.duo.submission(x),stageProtected:x=>x.kind==='duo'?core.duo.stageTeam(x):core.stageProtected(x)}:{}),readMine:async s=>ownMine(await core.readMine(s))});
    const result=await adapter(action,{memberToken:p.memberToken},p);
    if(action==='settings'&&result.status===200){
     result.body={...result.body,readiness:{enabled:true,identity:true,photoUploads:canPhoto,photoLinks:canLink,protectedProofs:canDuo,duoBrowserFlow:legacyDuo,teamOnce,receive:true}};
-    for(const k of KINDS){const x=result.body[k];x.open=(k==='duo'?canDuo:(canPhoto||canLink))&&x.open===true&&(x.limit==null||(Number.isSafeInteger(x.limit)&&x.limit>pn(x.used)))&&Boolean(x.rule&&x.version);}
+    for(const k of KINDS){const x=result.body[k];x.open=(k==='duo'?canDuo:k==='photographer'?canLink&&x.availableDates.length>0:(canPhoto||canLink))&&x.open===true&&(x.limit==null||(Number.isSafeInteger(x.limit)&&x.limit>pn(x.used)))&&Boolean(x.rule&&x.version);}
    }
    return response(result,origin);
   }catch{return response(action==='settings'?{status:200,body:closed()}:failure(503),origin);}

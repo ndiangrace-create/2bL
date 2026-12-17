@@ -1,0 +1,37 @@
+name: 2BL 幻日祭攝影師後端預備（不開放收件）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: audit 只讀／stage-photographer-closed 僅建立未啟用版本
+        required: true
+        default: audit
+        type: choice
+        options: [audit, stage-photographer-closed]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: 2bl-production
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4b2f8471b0e24e7f89229868b2c476389f183134
+          path: candidate
+          persist-credentials: false
+      - run: npm ci --prefix candidate/coser-protected-candidate --ignore-scripts --no-audit --no-fund
+      - name: 驗證候選後端並保留現役流量
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COSER_PHOTO4_MODE: ${{ inputs.mode }}
+        run: node scripts/coser-photographer-release/run.mjs candidate

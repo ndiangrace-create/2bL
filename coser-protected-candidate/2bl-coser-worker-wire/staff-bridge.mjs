@@ -6,25 +6,37 @@ const actions=Object.freeze({
  coserOnsite:'onsite-checkin',coserCheckin:'onsite-checkin',coserExport:'review-registrations',
  coserOnsiteExport:'onsite-checkin',coserDuoDoorConfirm:'onsite-checkin',coserDuoDoorDetails:'onsite-checkin',coserReviewPhoto:'review-registrations'
 });
-const kinds=['duo','talent','debut'], statuses=['pending','supplement','accepted','rejected','cancelled'];
+const firstKinds=['duo','talent','debut'], kinds=[...firstKinds,'photographer'], statuses=['pending','supplement','accepted','rejected','cancelled'];
 const origins=['https://2b-love.com','https://www.2b-love.com'];
 const limited=(x,n)=>typeof x==='string'&&x.length<=n?x:'';
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
+function normalizeAvailableDates(x){
+ if(!Array.isArray(x)||x.length>31||!x.every(d=>{
+  if(typeof d!=='string'||!/^20\d{2}-\d{2}-\d{2}$/.test(d))return false;
+  const dt=new Date(d+'T00:00:00Z');return Number.isFinite(+dt)&&dt.toISOString().slice(0,10)===d;
+ })||new Set(x).size!==x.length)return null;
+ return [...x].sort();
+}
 export function normalizeOrganizerOptions(p){
  const date=v=>v===null||typeof v==='string'&&v.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)&&Number.isFinite(Date.parse(v));
  const input=p?.options;
  if(!uuid(p?.revision)||typeof p.accepting!=='boolean'||!date(p.startAt)||!date(p.endAt)||
     (p.startAt!==null&&p.endAt!==null&&Date.parse(p.startAt)>=Date.parse(p.endAt))||
-    !input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==kinds.length)return null;
+    !input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!kinds.includes(k))||firstKinds.some(k=>!Object.hasOwn(input,k)))return null;
  const out={};
- for(const k of kinds){
+ for(const k of Object.keys(input)){
   const o=input[k];
-  if(!o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).some(v=>!['accepting','capacity','rule','displayName'].includes(v))||
+  if(!o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).some(v=>!['accepting','capacity','rule','displayName'].includes(v)&&!(k==='photographer'&&v==='availableDates'))||
     typeof o.accepting!=='boolean'||!(o.capacity===null||Number.isSafeInteger(o.capacity)&&o.capacity>=1&&o.capacity<=10000)||
     !(o.rule===null||typeof o.rule==='string'&&o.rule.length<=50000))return null;
   const rule=o.rule?.trim()||null;
   if(o.accepting&&!rule)return null;
   out[k]={accepting:o.accepting,capacity:o.capacity,rule};
+  if(k==='photographer'&&Object.hasOwn(o,'availableDates')){
+   const availableDates=normalizeAvailableDates(o.availableDates);
+   if(!availableDates||o.accepting&&!availableDates.length)return null;
+   out[k].availableDates=availableDates;
+  }
   if(Object.hasOwn(o,'displayName')){
    const name=o.displayName;
    if(!(name===null||typeof name==='string'&&name.trim().length<=120))return null;
@@ -43,8 +55,9 @@ const bad=()=>err(400,'請核對活動資料');
 const safeRows=(rows,{kind='all',onsite=false,reviewLinks=false}={})=>{
  if(!Array.isArray(rows))throw Error('fixture projection not available');
  return rows.filter(e=>uuid(e?.receipt)&&kinds.includes(e.kind)&&statuses.includes(e.status)
- &&(!onsite||e.status==='accepted')&&(kind==='all'||e.kind===kind)).map(e=>({
+ &&(!onsite||e.status==='accepted'&&e.kind!=='photographer')&&(kind==='all'||e.kind===kind)).map(e=>({
   ...(reviewLinks&&httpsPhotoLink(e.externalPhotoUrl)?{externalPhotoUrl:httpsPhotoLink(e.externalPhotoUrl)}:{}),
+  ...(!onsite&&e.kind==='photographer'?{availability:normalizeAvailableDates(e.availability)??[],experience:limited(e.experience,650)}:{}),
   receipt:e.receipt,registeredAt:limited(e.registeredAt,40),kind:e.kind,status:e.status,summary:limited(e.summary,1000),
   sequence:Number.isSafeInteger(e.sequence)&&e.sequence>0?e.sequence:null,
   stageOrder:Number.isSafeInteger(e.stageOrder)&&e.stageOrder>0?e.stageOrder:null,checkedInAt:limited(e.checkedInAt,40)||null
@@ -98,7 +111,7 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
    const read=['coserAdminRoster','coserOnsite','coserExport','coserOnsiteExport'].includes(key);
    if(read){
     const onsite=key==='coserOnsite'||key==='coserOnsiteExport', kind=p.kind??'all';
-    if(kind!=='all'&&!kinds.includes(kind))return response(bad(),origin);
+    if(kind!=='all'&&!(onsite?firstKinds:kinds).includes(kind))return response(bad(),origin);
     const result=await dbRpc(env,'coser_wire_staff_roster',{p_t:TENANT,p_s:CONTEST_SESSION,p_onsite:onsite});
     const entries=safeRows(result?.entries,{kind,onsite,reviewLinks:key==='coserExport'});
     if(key==='coserOnsite'&&entries.some(e=>e.kind==='duo')){
@@ -112,6 +125,7 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
     return response({status:200,body:{ok:true,entries}},origin);
    }
    if(!uuid(p.receipt)||!kinds.includes(p.kind))return response(bad(),origin);
+   if(p.kind==='photographer'&&['coserStage','coserCheckin','coserDuoDoorDetails','coserDuoDoorConfirm'].includes(key))return response(bad(),origin);
    const target={p_tenant:TENANT,p_session:CONTEST_SESSION,p_receipt:p.receipt,p_kind:p.kind};
    if(key==='coserReviewPhoto'){
     if(typeof resolveReviewPhoto!=='function')return response(err(503,'照片審閱尚未開放'),origin);
