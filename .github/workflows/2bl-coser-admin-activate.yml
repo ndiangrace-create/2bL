@@ -1,0 +1,42 @@
+name: 2BL 正式部署幻日祭主辦設定（不開收件）
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 首頁及攤商維持不變，只啟用幻日祭主辦設定
+        required: true
+        type: string
+      version:
+        description: 已核對的主辦專用候選版本
+        required: true
+        type: string
+      sha256:
+        description: 已核對入口的完整 SHA-256
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  admin-only:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: 2bl-production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 先測試保護與回復條件
+        run: node scripts/activate-coser-admin.test.mjs
+      - name: 確認現役、核對候選、切換及讀回
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COSER_DEPLOY_CONFIRMATION: ${{ inputs.confirmation }}
+          COSER_OPERATOR_VERSION: ${{ inputs.version }}
+          COSER_OPERATOR_SHA: ${{ inputs.sha256 }}
+        run: node scripts/activate-coser-admin.mjs
