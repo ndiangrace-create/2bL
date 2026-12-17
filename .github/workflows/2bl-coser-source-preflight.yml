@@ -1,6 +1,13 @@
 name: 2BL 幻日祭原版唯讀核對
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: audit 只讀；stage-closed 建立未啟用候選，不改流量
+        required: true
+        default: audit
+        type: choice
+        options: [audit, stage-closed]
 permissions:
   contents: read
 concurrency:
@@ -17,13 +24,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: 測試唯讀防線
-        run: node scripts/read-active-2bl.test.mjs
+      - name: 測試唯讀核對與禁止切換流量
+        run: |
+          node scripts/read-active-2bl.test.mjs
+          node scripts/stage-inactive-2bl.test.mjs
       - name: 安裝鎖定的驗收工具（不提供正式憑證）
         run: npm ci --prefix coser-protected-candidate --ignore-scripts --no-audit --no-fund
-      - name: 核對現役版本（不改正式站、不匯出原始碼）
+      - name: 核對現役版本或預備未啟用候選（不改流量）
         env:
           COSER_RUN_CANDIDATE_TESTS: "true"
+          COSER_EXECUTION_MODE: ${{ inputs.mode }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/read-active-2bl.mjs
