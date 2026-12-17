@@ -373,6 +373,7 @@ function handleCallback(){const u=new URL(location.href); const t=u.searchParams
 async function boot(){handleCallback(); token=localStorage.getItem(LS_TOKEN)||''; $('googleLogin').href=API+'/auth/google/unified/start?tenant='+encodeURIComponent(TENANT)+'&next=onsite'; if(!token){$('loginView').classList.remove('hidden');return} try{me=await apiGet('adminMe',{email:'_'}); email=me.email; localStorage.setItem(LS_EMAIL,email); $('who').textContent=`${me.display_name||me.email}｜${me.role||''}`; $('logoutBtn').style.display='inline-flex'; $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); await loadSessions();}catch(e){localStorage.removeItem(LS_TOKEN); $('loginView').classList.remove('hidden'); $('loginErr').textContent=e.message; $('loginErr').classList.remove('hidden')}}
 async function loadSessions(){try{sessions=sortOnsiteSessions(await apiGet('onsiteSessions')); renderSessions()}catch(e){showMsg(e.message,'err')}}
 function renderSessions(){
+  installCoserOnsiteOps();
   const box=$('sessionsList');
   if(!sessions.length){box.innerHTML='<div class="card empty" style="grid-column:1/-1">目前沒有可報到的場次<br><span style="font-size:14px;color:var(--muted)">（僅顯示有已繳費名單、且未封存的場次）</span></div>';return}
   box.innerHTML=sessions.map(s=>{
@@ -746,6 +747,45 @@ async function mark(id,mode){
 }
 window.addEventListener('resize',()=>{if($('onsiteMapFit'))fitOnsiteMap();});
 boot();
+</script>
+<script>
+
+let coserOpsDialog;
+async function openCoserOps(mode,session){
+  const m=await import('./coser-staff-ui.mjs');
+  if(!m.authForMode({...session(),mode}))return;
+  if(!coserOpsDialog){
+    const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';
+    d.style.cssText='width:min(61rem,calc(100vw - 20px));max-width:none;max-height:90vh;border:1px solid #b9aec7;border-radius:.8rem;padding:.85rem;color:#222;';
+    const back=document.createElement('button');back.textContent='返回 2BL';back.type='button';back.addEventListener('click',()=>d.close());
+    const heading=document.createElement('h2');heading.textContent=mode==='onsite'?'幻日祭 Coser 現場報到':'幻日祭 Coser 名單與審核';
+    const content=document.createElement('div');content.dataset.coserStaffRoot='1';
+    d.append(back,heading,content);document.body.append(d);
+  }
+  if(coserOpsDialog.open)return;
+  coserOpsDialog.showModal();
+  const target=coserOpsDialog.querySelector('[data-coser-staff-root]');
+  target.textContent='載入中…';
+  const mounted=await m.mountStaffWorkspace({root:target,mode,endpoint:API,session});
+  if(coserOpsDialog.open)coserOpsDialog.addEventListener('close',()=>mounted.close(),{once:true});else mounted.close();
+}
+function makeCoserOpsButton(label,fn){
+  const b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent=label;
+  b.addEventListener('click',()=>fn().catch(e=>{b.textContent='暫時無法開啟，請再試';console.warn('Coser 工作台沒有載入',e?.message)}));return b;
+}
+
+const coserOpsSid='SES_46f5567c897d42a181d6';
+const coserOnsiteSession=()=>({tenant:TENANT,authorization:me?.authorization,nativeRole:me?.normalized_role||me?.role,token,email});
+function installCoserOnsiteOps(){
+  if(passcode||!me||!token)return;
+  const a=coserOnsiteSession(), scope=a.authorization, grid=$('sessionsList');
+  if(!grid)return;
+  let b=$('coser-onsite-open');
+  const allowed=a.tenant==='tuibile'&&(scope?.allowedSessionIds===null||scope?.allowedSessionIds?.includes(coserOpsSid))&&(scope?.capabilities?.canManageOnsite===true||scope?.role==='session_coordinator');
+  if(!allowed){b?.remove();if(coserOpsDialog?.open)coserOpsDialog.close();return;}
+  if(!b){b=makeCoserOpsButton('幻日祭 Coser 現場報到',()=>openCoserOps('onsite',coserOnsiteSession));b.id='coser-onsite-open';grid.before(b);}
+}
+
 </script>
 </body>
 </html>
