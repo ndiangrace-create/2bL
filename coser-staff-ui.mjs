@@ -25,7 +25,16 @@ export async function downloadCoserStaffWorkbook({mode='admin',endpoint,session,
  if(!r.ok||x?.ok!==true||!Array.isArray(x.entries))throw Error(x?.error||'無法確認名單，不下載舊資料。');
  return downloadCoserWorkbook(x.entries,{kind,onsite});
 }
-export async function mountStaffWorkspace({root,mode,endpoint,session}){
+export async function readCoserOrganizerSettings({endpoint,session}){
+ const x=session();
+ if(!authForMode({...x,mode:'settings'}))throw Error('目前登入沒有修改報名設定的權限');
+ const u=new URL(endpoint);u.searchParams.set('action','coserOrganizerSettings');
+ const res=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:COSER_WORKSPACE,email:x.email,token:x.token}),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
+ const g=await res.json().catch(()=>null);
+ if(!res.ok||g?.ok!==true)throw Error(g?.error||'無法讀取四項設定');
+ return g;
+}
+export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved}){
  const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
  if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
  const css=node('style',`.coser-ops,.coser-ops *{box-sizing:border-box;min-width:0}.coser-ops{max-width:980px;margin:auto;overflow-wrap:anywhere}.coser-ops button,.coser-ops input,.coser-ops select,.coser-ops textarea{max-width:100%;min-height:44px}.coser-ops .co-flow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.55rem 0}.coser-ops article{padding:.8rem;border:1px solid #d7d2de;border-radius:.5rem;margin:.55rem 0;background:#fff;color:#202538}.coser-ops h3,.coser-ops p{margin:.45rem 0}.coser-ops .co-state{font-weight:700}.coser-ops [data-error=true]{color:#a20f25}.coser-ops .co-btn{width:100%}.coser-ops .co-notes{width:100%}`);
@@ -101,7 +110,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session}){
    if(start.value&&end.value&&start.value>=end.value)throw Error('請填有效的起訖時間。');
    const toIso=x=>x?x+':00+08:00':null;
    const g=await call('coserOrganizerSaveSettings',{revision:config.revision,accepting:accept.checked,startAt:toIso(start.value),endAt:toIso(end.value),options});
-   settingsInputs(g);notice('報名設定已儲存。');
+   settingsInputs(g);notice('報名設定已儲存。');if(settingsOnly)void onSettingsSaved?.();
   })),button('重新載入設定',()=>task(async()=>settingsInputs(await call('coserOrganizerSettings')))));
   settingsPanel.replaceChildren(box);
  }
