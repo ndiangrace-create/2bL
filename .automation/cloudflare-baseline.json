@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T16:19:00Z",
+  "generated_at": "2026-12-17T16:47:23.941Z",
   "repository": "ndiangrace-create/2bL",
   "git_ref": "refs/heads/main",
   "git_sha": "9f35c2404289d9cea542dcfd3f09cfdbc46454d7",
@@ -8,7 +8,7 @@
   "worker_name": "2bl-v7",
   "forbidden_worker_untouched": "tobeloved-api",
   "deployed_bundle_content_type": "application/json (active version)",
-  "deployed_content_sha256": "3084edf33f3f93afb8b87184ff4567c72cde44a70b27f3b67138b517151ed074",
+  "deployed_content_sha256": "cf4abe2a54ae63d079ed9e6462e34be825155c5a33e16fa98708dd041a4ad927",
   "deployed_content_type": "application/javascript+module",
   "deployed_entrypoint": "worker.js",
   "deployed_parts": [
@@ -176,16 +176,26 @@
     }
   ],
   "custom_domains": [],
-  "current_version_id": "19e6a50c-bfed-4c42-9caf-645ad68b5cde",
-  "expected_worker_source_sha256": "3084edf33f3f93afb8b87184ff4567c72cde44a70b27f3b67138b517151ed074",
+  "current_version_id": "f6a3d0ee-5632-4d30-91fd-7858e315b79c",
+  "expected_worker_source_sha256": "cf4abe2a54ae63d079ed9e6462e34be825155c5a33e16fa98708dd041a4ad927",
   "github_worker_sha256": "98002c4d76fc246aff01f0a98405adf3b3cfbb0dbcff114c0ac7c9cf95e42025",
-  "last_verified_at": "2026-12-17T07:48:48Z",
+  "last_verified_at": "2026-12-17T16:47:23.941Z",
   "last_verified_workflow_run_id": 50004027490,
   "verified_rollout_run": 50004027490,
-  "verified_active_version": "19e6a50c-bfed-4c42-9caf-645ad68b5cde",
-  "current_deployment": null,
-  "previous_verified_version": "cef4e240-b23f-4ac1-826a-16bf0dd8306f",
-  "coser_public_intake": false,
-  "current_version_created_on": "2026-12-17T16:16:44Z",
-  "deployed_bundle_sha256": null
+  "verified_active_version": "f6a3d0ee-5632-4d30-91fd-7858e315b79c",
+  "current_deployment": {
+    "id": "6e02a777-0099-4e57-b396-b886fd0caeb6",
+    "created_on": "2026-12-17T16:36:34.390493Z",
+    "source": "dash",
+    "versions": [
+      {
+        "version_id": "f6a3d0ee-5632-4d30-91fd-7858e315b79c",
+        "percentage": 100
+      }
+    ]
+  },
+  "previous_verified_version": "9f8ccdec-7bf9-4fc0-a50b-fafb209dde9b",
+  "coser_public_intake": true,
+  "current_version_created_on": "2026-12-17T16:35:21.358396Z",
+  "deployed_bundle_sha256": "788e3b1ef67cc6c54b0aa929e5ceca012abdb1792d09279d4b43a887f0af6b20"
 }

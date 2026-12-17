@@ -38,7 +38,7 @@ const wrapped=wireCoserStaffStaging(wireCoserStaging(nativeBase,auth,async e=>{
  if(!keyBytes||!Number.isFinite(retentionUntil)||retentionUntil<=Date.now())throw Error('Protected 2BL registration configuration required');
  const bindings=Object.create(e);
  // Domain-separated receipt/pair signing even when no legacy staging HMAC binding was provisioned.
- const hk=await crypto.subtle.importKey('raw',keyBytes,'HMAC',{hash:'SHA-256'},false,['sign']);
+ const hk=await crypto.subtle.importKey('raw',keyBytes,{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const derived=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',hk,new TextEncoder().encode('2BL Coser receipt and pair v1'))),x=>x.toString(16).padStart(2,'0')).join('');
  Object.defineProperty(bindings,'COSER_FIXTURE_HMAC_KEY',{value:e.COSER_FIXTURE_HMAC_KEY||derived});
  return nativeTeamOnceBindings(bindings,{dbRpc,sessionId:CONTEST_SESSION,validateImage:sanitize,
