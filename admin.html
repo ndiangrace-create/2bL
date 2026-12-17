@@ -2412,6 +2412,7 @@ function openOpsFromSessionCard(sid,day,filter='all'){
 }
 
 function renderSessions(){
+  installCoserAdminOps();
   const box=$('sessionList'),kw=($('sessionSearch')?.value||'').trim().toLowerCase(),mode=$('sessionStatusFilter')?.value||'current',list=[];
   for(const s of AdminState.sessions){
     if(s&&s.groupBuyEnabled===true&&safeJson(s.groupBuySettings,{}).pureGroupBuy===true)continue;
@@ -7896,6 +7897,46 @@ window.openGroupBuyBulkPricing=(sid)=>gbxOpenAndFocus(sid,'',0,'.gbx-batch');
 </script>
 <script id="ugbSupplierV2">
 window.downloadSupplierOrders=async function(sessionId){try{const d=await api({action:'sessionSupplierExport',sessionId}),rows=d&&d.rows||[];if(!rows.length){toast('目前沒有可供出貨的已付款訂單');return}const heads=['訂單編號','收件人','電話','地址','取貨方式','商品','付費數量','贈品數量','實際出貨數量','出貨備註','轉單狀態','物流單號'],keys=['order_no','recipient_name','recipient_phone','shipping_address','fulfillment_type','product_name','quantity','bonus_quantity','fulfillment_quantity','fulfillment_note','transfer_status','tracking_no'],q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"',csv='\uFEFF'+heads.map(q).join(',')+'\n'+rows.map(r=>keys.map(k=>q(r[k])).join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='供應商出貨單_'+sessionId+'.csv';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast('已下載供應商出貨單｜含付費／贈品／實際出貨數量，不含售價與財務資料')}catch(e){toast('出貨單下載失敗：'+(e.message||e),9000)}};
+</script>
+<script>
+
+let coserOpsDialog;
+async function openCoserOps(mode,session){
+  const m=await import('./coser-staff-ui.mjs');
+  if(!m.authForMode({...session(),mode}))return;
+  if(!coserOpsDialog){
+    const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';
+    d.style.cssText='width:min(61rem,calc(100vw - 20px));max-width:none;max-height:90vh;border:1px solid #b9aec7;border-radius:.8rem;padding:.85rem;color:#222;';
+    const back=document.createElement('button');back.textContent='返回 2BL';back.type='button';back.addEventListener('click',()=>d.close());
+    const heading=document.createElement('h2');heading.textContent=mode==='onsite'?'幻日祭 Coser 現場報到':'幻日祭 Coser 名單與審核';
+    const content=document.createElement('div');content.dataset.coserStaffRoot='1';
+    d.append(back,heading,content);document.body.append(d);
+  }
+  if(coserOpsDialog.open)return;
+  coserOpsDialog.showModal();
+  const target=coserOpsDialog.querySelector('[data-coser-staff-root]');
+  target.textContent='載入中…';
+  const mounted=await m.mountStaffWorkspace({root:target,mode,endpoint:API,session});
+  if(coserOpsDialog.open)coserOpsDialog.addEventListener('close',()=>mounted.close(),{once:true});else mounted.close();
+}
+function makeCoserOpsButton(label,fn){
+  const b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent=label;
+  b.addEventListener('click',()=>fn().catch(e=>{b.textContent='暫時無法開啟，請再試';console.warn('Coser 工作台沒有載入',e?.message)}));return b;
+}
+
+const coserOpsSid='SES_46f5567c897d42a181d6';
+const coserAdminSession=()=>({tenant:activeTenant(),authorization:AdminState.authorization,nativeRole:AdminState.role,token:AdminState.token,email:AdminState.email});
+function openCoserAdmin(){return openCoserOps('admin',coserAdminSession);}
+function installCoserAdminOps(){
+  const a=coserAdminSession(),scope=a.authorization,grid=$('sessionList');
+  if(!grid)return;
+  let b=$('coser-admin-open');
+  const present=AdminState.sessions.some(s=>sessionId(s)===coserOpsSid);
+  const allowed=a.tenant==='tuibile'&&a.token&&scope?.capabilities?.canManageRegistrations===true&&(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(coserOpsSid))&&(present||scope.allowedSessionIds?.includes(coserOpsSid));
+  if(!allowed){b?.remove();if(coserOpsDialog?.open)coserOpsDialog.close();return;}
+  if(!b){b=makeCoserOpsButton('幻日祭 Coser 名單、審核與 Excel',openCoserAdmin);b.id='coser-admin-open';grid.before(b);}
+}
+
 </script>
 </body>
 </html>
