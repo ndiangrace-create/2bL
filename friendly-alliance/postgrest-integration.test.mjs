@@ -16,7 +16,8 @@ const jwt=(payload,secret)=>{
  const input=part({alg:'HS256',typ:'JWT'})+'.'+part(payload);
  return input+'.'+createHmac('sha256',secret).update(input).digest('base64url');
 };
-const roleToken=role=>jwt({role,exp:Math.floor(Date.now()/1000)+600},dbSecret);
+const interactive=process.env.POSTGREST_REVIEW_MODE==='1';
+const roleToken=role=>jwt({role,exp:Math.floor(Date.now()/1000)+(interactive?3600:600)},dbSecret);
 const sql=s=>execFileSync('docker',['exec','-i',dbContainer,'psql','-X','-v','ON_ERROR_STOP=1','-U','postgres','-d','alliance_isolated'],{input:s,encoding:'utf8'});
 test('combined Worker and real PostgREST: named RPCs, owner revocation, public maps and private access',async t=>{
  assert.match(dbContainer??'',/^[a-f0-9]{12,64}$/);
@@ -62,7 +63,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  };
  t.after(()=>{globalThis.fetch=realFetch;});
  const base='https://2bl-v7.ndiangrace.workers.dev', origin='https://2b-love.com';
- const auth={_tenantId:'tuibile',email:'owner@example.invalid',token:jwt({email:'owner@example.invalid',tenant_id:'tuibile',role:'organizer_owner',expires_at:Date.now()+600000},adminSecret)};
+ const auth={_tenantId:'tuibile',email:'owner@example.invalid',token:jwt({email:'owner@example.invalid',tenant_id:'tuibile',role:'organizer_owner',expires_at:Date.now()+(interactive?3600000:600000)},adminSecret)};
  const req=async(path,body,headers={})=>{
   const response=await worker.fetch(new Request(base+path,body===undefined?{headers}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)}),env,{waitUntil:()=>{}});
   return {status:response.status,json:await response.json()};
@@ -383,7 +384,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  ('RA4','isolated-other','OTHER_POST','facebook','recon-4','published',1,'OTHER_REMOTE',null,now());`);
  const reconcilePath='/friendly-alliance/social-reconcile';
  const superEmail='platform@example.invalid';
- const superToken=jwt({email:superEmail,tenant_id:'platform',role:'platform_super_admin',expires_at:Date.now()+600000},adminSecret);
+ const superToken=jwt({email:superEmail,tenant_id:'platform',role:'platform_super_admin',expires_at:Date.now()+(interactive?3600000:600000)},adminSecret);
  const recInput={tenant:'tuibile',email:superEmail,token:superToken,postId:'RECON_POST'};
  const snapshot=()=>sql("select (select jsonb_agg(to_jsonb(p) order by id) from public.social_posts p), (select jsonb_agg(to_jsonb(a) order by id) from public.social_publish_attempts a), (select count(*) from public.audit_logs);");
  const beforeSocial=snapshot();
@@ -411,6 +412,21 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  }
  // The endpoint is observational: no post, attempt or audit rows are changed.
  assert.equal(snapshot(),beforeSocial);
+ // A real, manually operable local browser using the same verified Worker and DB.
+ // CI exercises the launcher without pausing. Interactive writes are disposable;
+ // do not compare their state to the automated assertions that follow.
+ if(mapBrowser){
+  const events=['甲','乙'].map(suffix=>({...e,name:'隔離驗收市集'+suffix,address:'隔離驗收地址'+suffix,
+   application_url:'https://example.invalid/review-'+encodeURIComponent(suffix),comment_url:source,fee:'650',
+   evidence:'隔離驗收市集'+suffix+' '+start+' '+end+' 招募 650 元'}));
+  env.AI={run:async(_model,input)=>{
+   const raw=JSON.parse(input.messages[1].content).source_text;
+   return {response:{events:events.filter(x=>x.evidence===raw)}};
+  }};
+  try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,interactive});}
+  finally{delete env.AI;}
+  if(interactive)return;
+ }
  sql("update public.platform_staff set is_active=false where email='platform@example.invalid';");
  const beforeSocialRevoked=seenSocial();
  assert.equal((await req(reconcilePath,recInput)).status,403);

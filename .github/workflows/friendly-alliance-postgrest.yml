@@ -154,6 +154,8 @@ jobs:
           ref: 2124c6ee89eed7935098c8cac234deb03bdbe690
           path: reviewed-integrated-main
           persist-credentials: false
+      - name: Check local review launcher syntax
+        run: bash -n friendly-alliance/run-local-review.sh
       - name: Build packaged map assets and install isolated browser
         working-directory: friendly-alliance
         run: |

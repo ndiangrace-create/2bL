@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Manual local review only. Never connects to a deployed database or runs publisher cron.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+feature="$(git rev-parse HEAD)"
+git merge-base --is-ancestor f57289cf8733b374be13a80170293f65fc0d5c54 "$feature"
+command -v docker >/dev/null
+command -v node >/dev/null
+node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
+tmp="$(mktemp -d)"
+net=""
+pg=""
+rest=""
+cleanup(){
+  if [[ -n "$rest" ]]; then docker rm -f "$rest" >/dev/null 2>&1 || true; fi
+  if [[ -n "$pg" ]]; then docker rm -f "$pg" >/dev/null 2>&1 || true; fi
+  if [[ -n "$net" ]]; then docker network rm "$net" >/dev/null 2>&1 || true; fi
+  rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Recreate clean, pinned checkouts without altering the user's working tree.
+git archive "$feature" | tar -x -C "$tmp"
+mkdir "$tmp/reviewed-main" "$tmp/reviewed-integrated-main"
+git archive a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c | tar -x -C "$tmp/reviewed-main"
+git archive 2124c6ee89eed7935098c8cac234deb03bdbe690 | tar -x -C "$tmp/reviewed-integrated-main"
+cd "$tmp/friendly-alliance"
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build:map-assets
+npx --no-install playwright install chromium
+cd "$tmp"
+# Unique disposable Docker network, no published PostgreSQL port, PostgREST loopback only.
+net="$(docker network create "2bl-review-$(basename "$tmp")")"
+pg="$(docker run -d --network "$net" --network-alias pg -e POSTGRES_PASSWORD=isolated-test-only -e POSTGRES_DB=alliance_isolated postgres:16)"
+ready=false
+for i in {1..60}; do
+ if docker exec "$pg" pg_isready -U postgres -d alliance_isolated >/dev/null 2>&1; then ready=true; break; fi
+ sleep 1
+done
+[[ "$ready" == true ]] || { echo "Disposable PostgreSQL not ready" >&2; exit 1; }
+apply(){ docker exec -i "$pg" psql -X -v ON_ERROR_STOP=1 -U postgres -d alliance_isolated < "$1"; }
+apply friendly-alliance/test-fixtures/postgrest-baseline.sql
+for f in ai_social_scheduler.sql 20260819210736_add_threads_social_scheduler.sql 20260820183000_social_scheduler_destinations_references.sql; do
+ apply "reviewed-main/supabase/$f"
+done
+apply friendly-alliance/releases/friendly-store-intake.atomic.sql
+apply friendly-alliance/releases/venue-photo-link.atomic.sql
+node friendly-alliance/build-shared-sql-candidate.mjs "$tmp/alliance-additive.sql"
+apply "$tmp/alliance-additive.sql"
+rest="$(docker run -d --network "$net" -p 127.0.0.1:53000:3000 \
+ -e PGRST_DB_URI=postgres://authenticator:isolated-test-only@pg:5432/alliance_isolated \
+ -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+ -e PGRST_SERVER_HOST=0.0.0.0 -e PGRST_SERVER_PORT=3000 \
+ -e PGRST_JWT_SECRET=isolated-postgrest-test-secret-not-production postgrest/postgrest:v12.2.3)"
+# Abort if Docker did not actually bind the port; do not talk to another process.
+[[ "$(docker port "$rest" 3000/tcp)" == "127.0.0.1:53000" ]]
+TEST_DB_CONTAINER="$pg" POSTGREST_BROWSER_MAIN="$tmp/reviewed-integrated-main" POSTGREST_REVIEW_MODE=1 \
+ node --test --test-concurrency=1 friendly-alliance/postgrest-integration.test.mjs

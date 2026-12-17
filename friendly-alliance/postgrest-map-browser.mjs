@@ -15,14 +15,15 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
  try{
   const out=join(dir,'static');
   await buildSharedStaticRelease({mainRoot,destination:out,reviewedCommit:reviewedIntegratedMain});
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:process.env.POSTGREST_REVIEW_MODE!=='1'});
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   const errors=[];
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
   const type={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.png':'image/png'};
-  await page.route('**/*',async route=>{
+  // Context-level interception also covers the first request of new tabs/popups.
+  await page.context().route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(url.origin===origin){
     if(url.pathname==='/alliance/ci-admin.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body></body>'});
@@ -57,6 +58,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
    const response=await worker.fetch(new Request(url,{method:req.method(),headers:req.headers()}),env,{waitUntil:()=>{}});
    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
   });
+  await page.context().routeWebSocket('**/*',ws=>ws.close());
   const noPrivate=async()=>assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE STORE NOTE|PRIVATE OWNER|PRIVATE TERMS|PRIVATE SOURCE EVIDENCE|PRIVATE OWN NOTE|private-store@example/);
   return {
    async store({slug,name,applicationUrl}){
@@ -276,6 +278,39 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     for(const e of events)assert.equal(await page.locator('#eventCards').getByRole('heading',{name:e.name,exact:true}).count(),0);
     await noPrivate();
     assert.deepEqual(errors,[]);
+   },
+   async manualReview({auth,platformAuth,source,events,interactive=false}){
+    await page.goto(origin+'/alliance/ci-admin.html');
+    await page.evaluate(({auth,platformAuth,source,events})=>{
+     document.title='2BL 隔離驗收｜非正式網站';
+     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
+     document.querySelector('#sample').textContent=[source,...events.map(e=>e.evidence)].join('\n\n');
+     const session=a=>()=>({tenantId:'tuibile',email:a.email,token:a.token});
+     const store=async a=>(await import('/alliance/admin/admin-host.mjs')).openStoreAdminDialog({getSession:session(a)});
+     const market=async()=>(await import('/alliance/market-intel/admin-host.mjs')).openMarketAdminDialog({getSession:session(auth)});
+     for(const [id,action] of [['store',()=>store(auth)],['market',market],['social',()=>store(platformAuth)]]){
+      document.querySelector('#'+id).onclick=()=>Promise.resolve().then(action).catch(()=>{document.querySelector('#err').textContent='無法開啟驗收模組，請重新啟動隔離環境。';});
+     }
+    },{auth,platformAuth,source,events});
+    await page.getByRole('heading',{name:'2BL 隔離驗收'}).waitFor();
+    // Smoke-test the same manual launcher in regular CI, including popup interception.
+    await page.getByRole('button',{name:'店家管理',exact:true}).click();
+    await page.getByRole('dialog',{name:'友善店家管理'}).waitFor();
+    await page.getByRole('button',{name:'返回系統設定'}).click();
+    await page.getByRole('button',{name:'月串市集管理'}).click();
+    await page.getByRole('dialog',{name:'全台市集情報管理'}).waitFor();
+    await page.getByRole('button',{name:'返回系統設定'}).click();
+    const blocked=await page.context().newPage();
+    try{await assert.rejects(blocked.goto('https://example.invalid/blocked-review-link'));}finally{await blocked.close();}
+    const opened=page.waitForEvent('popup');
+    await page.getByRole('link',{name:'開啟共同地圖（新分頁）'}).click();
+    const mapPage=await opened;
+    try{await mapPage.getByRole('heading',{name:'Test Store',exact:true}).waitFor();}finally{await mapPage.close();}
+    assert.deepEqual(errors,[]);
+    if(interactive){
+     console.log('2BL local review open: use the isolated browser only; close the review tab to finish (20-minute limit).');
+     try{await page.waitForEvent('close',{timeout:20*60*1000});}catch(error){if(error.name!=='TimeoutError')throw error;}
+    }
    },
    async close(){try{await browser.close();}finally{await rm(dir,{recursive:true,force:true});}}
   };
