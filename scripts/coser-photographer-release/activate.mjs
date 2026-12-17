@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {canonicalSHA} from './canonical.mjs';
 import { pathToFileURL } from 'node:url';
 import { getVerifiedSource } from '../read-active-2bl.mjs';
 const worker='2bl-v7',repo='ndiangrace-create/2bL';
@@ -79,7 +81,7 @@ export async function guardedPromotion({readTraffic,sendTraffic,smoke,pauseFor=p
 }
 async function run(){
  const {GITHUB_REPOSITORY,GITHUB_ACTIONS,GITHUB_REF,GITHUB_EVENT_NAME,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token,
- COSER_DEPLOY_CONFIRMATION,COSER_OPERATOR_VERSION,COSER_OPERATOR_SHA}=process.env;
+ COSER_DEPLOY_CONFIRMATION,COSER_OPERATOR_VERSION,COSER_OPERATOR_SHA,RUNNER_TEMP}=process.env;
  assert(GITHUB_ACTIONS==='true'&&GITHUB_REPOSITORY===repo&&GITHUB_REF==='refs/heads/main'&&GITHUB_EVENT_NAME==='workflow_dispatch'&&COSER_DEPLOY_CONFIRMATION==='photographer-closed','Run through protected manual deployment only');
  const next=COSER_OPERATOR_VERSION;
  const sha=COSER_OPERATOR_SHA;
@@ -98,7 +100,12 @@ async function run(){
  const w=await get(root+'/workers/'+worker);
  assert(w.name===worker&&/^[A-Za-z0-9_-]{1,90}$/.test(w.id||'')&&w.has_assets!==true,'Worker identity mismatch');
  const read=id=>get(root+'/workers/'+w.id+'/versions/'+id+'?include=modules,sourcemaps');
- checkCandidate(await read(lastReviewed),await read(next),{next,sha});
+ const after=await read(next);
+ checkCandidate(await read(lastReviewed),after,{next,sha});
+ assert(RUNNER_TEMP,'Missing protected runner');
+ const rebuild=JSON.parse(await readFile(RUNNER_TEMP+'/coser4-audit.json','utf8'));
+ const staged=after.modules.find(m=>m.name===after.main_module);
+ assert(rebuild?.mode==='readonly-audit'&&rebuild.writes===0&&rebuild.activeWorker===lastReviewed&&rebuild.findings?.status==='pass'&&canonicalSHA(Buffer.from(staged.content_base64,'base64'))===rebuild.candidateCanonicalSHA256,'Candidate canonical executable differs from reviewed rebuild');
  const publicGet=async(action,ext='')=>{
   const r=await fetch(live+'?action='+action+'&tenant=tuibile'+ext,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10_000)});
   assert(r.ok,'2BL public health check did not return a success response');
