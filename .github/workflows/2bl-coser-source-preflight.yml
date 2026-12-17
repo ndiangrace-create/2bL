@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: audit 只讀；stage-closed 建立未啟用候選，不改流量
+        description: audit 只讀；stage-closed / stage-admin 建立未啟用候選，不改流量
         required: true
         default: audit
         type: choice
-        options: [audit, stage-closed]
+        options: [audit, stage-closed, stage-admin]
 permissions:
   contents: read
 concurrency:

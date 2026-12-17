@@ -35,7 +35,7 @@ function withInheritedBindings(v){
  });
 }
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function stageInactive({get,createVersion,account,expectedVersion,expectedHash,candidate,commit}){
+export async function stageInactive({get,createVersion,account,expectedVersion,expectedHash,candidate,commit,adminOnly=false}){
  check(/^[a-f0-9]{32}$/.test(account)&&uuid.test(expectedVersion)&&/^[a-f0-9]{64}$/.test(expectedHash)&&/^[a-f0-9]{40}$/.test(commit),'Invalid version pin');
  check(Buffer.isBuffer(candidate)&&candidate.length>0&&candidate.length<5e6,'Candidate module size invalid');
  const worker='2bl-v7',root='/accounts/'+account+'/workers';
@@ -64,6 +64,11 @@ export async function stageInactive({get,createVersion,account,expectedVersion,e
  const body={deploy:false,annotations:{'workers/message':'2BL Coser closed candidate '+commit.slice(0,12)}};
  for(const k of fields)if(prev[k]!==undefined)body[k]=prev[k];
  body.bindings=withInheritedBindings(prev);
+ const approvedExtras=adminOnly?[
+  {type:'plain_text',name:'COSER_NATIVE_MODE',text:'configured'},
+  {type:'plain_text',name:'COSER_APPROVED_SESSION',text:'SES_46f5567c897d42a181d6'}
+ ]:[];
+ body.bindings.push(...approvedExtras);
  body.modules=prev.modules.map(m=>m.name===entry.name?{...m,content_base64:candidate.toString('base64')}:m);
  check(await active()===previous&&await publicSettingsFingerprint()===conf,'Production changed before stage');
  // The injected client must restrict writes to this exact version-create endpoint. Never write /deployments.
@@ -76,10 +81,10 @@ export async function stageInactive({get,createVersion,account,expectedVersion,e
   }
   const newEntry=inspect(after,answer.id);
   check(bytes(newEntry).equals(candidate),'Staged executable mismatch');
-  check(stable(settings(prev))===stable(settings(after)),'Staged binding or metadata mismatch');
+  check(stable(settings({...prev,bindings:[...prev.bindings,...approvedExtras]}))===stable(settings(after)),'Staged binding or metadata mismatch');
   const retained=p=>p.modules.filter(m=>m.name!==entry.name).map(m=>[m.name,m.content_type,sha(bytes(m))]).sort();
   check(stable(retained(prev))===stable(retained(after)),'Supplemental modules differ');
   check(await active()===previous&&await publicSettingsFingerprint()===conf,'Production changed while staging');
  }catch(e){throw Error('Inactive candidate '+answer.id+' not verified: '+e.message);}
- return {previousVersion:expectedVersion,stagedVersion:answer.id,sha256:sha(candidate),activeTrafficChanged:false,additionalBindings:0};
+ return {previousVersion:expectedVersion,stagedVersion:answer.id,sha256:sha(candidate),activeTrafficChanged:false,additionalBindings:approvedExtras.length,adminOnly};
 }

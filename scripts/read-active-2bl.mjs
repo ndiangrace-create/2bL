@@ -45,7 +45,8 @@ async function main() {
   const { GITHUB_REPOSITORY, GITHUB_REF, GITHUB_EVENT_NAME, GITHUB_ACTIONS, RUNNER_TEMP, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN } = process.env;
   check(GITHUB_ACTIONS === 'true' && GITHUB_REPOSITORY === repo && GITHUB_REF === 'refs/heads/main' && GITHUB_EVENT_NAME === 'workflow_dispatch' && RUNNER_TEMP, 'Use the protected manual workflow');
   check(CLOUDFLARE_API_TOKEN, 'Cloudflare credential not available in protected environment');
-  const stageMode = process.env.COSER_EXECUTION_MODE === 'stage-closed';
+  const adminOnly = process.env.COSER_EXECUTION_MODE === 'stage-admin';
+  const stageMode = adminOnly || process.env.COSER_EXECUTION_MODE === 'stage-closed';
   check(process.env.COSER_EXECUTION_MODE === 'audit' || stageMode, 'Choose an authorized action');
   const request = async (route,method='GET',data) => {
     if (method !== 'GET'){
@@ -89,16 +90,16 @@ async function main() {
       try { qa = JSON.parse(result.stdout); } catch { throw new Error('Invalid candidate fixture result'); }
       check(qa.status==='pass' && qa.sourceSha256===publicReport.sha256 && qa.originalRoutesUnchanged===8 &&
         qa.waitingRoomClosed===true && qa.vendorSessionUnaffected===true && qa.closedPostPaths===4 &&
-        qa.retiredOnlineIdentityActions===7, 'Unexpected candidate fixture result');
+        qa.retiredOnlineIdentityActions===7 && qa.adminOnlyPublicClosed===true, 'Unexpected candidate fixture result');
       candidateRouteTests = true;
     }
     if(stageMode){
       check(candidateRouteTests, 'Cannot stage a candidate that was not built and tested here');
       const staged=await stageInactive({
         get, createVersion:(route,data)=>request(route,'POST',data),account:CLOUDFLARE_ACCOUNT_ID,
-        expectedVersion:publicReport.version,expectedHash:publicReport.sha256,candidate:await readFile(output),commit:process.env.GITHUB_SHA
+        expectedVersion:publicReport.version,expectedHash:publicReport.sha256,candidate:await readFile(output),commit:process.env.GITHUB_SHA,adminOnly
       });
-      console.log(JSON.stringify({...staged,mode:'stage-closed',candidateRouteTests}));
+      console.log(JSON.stringify({...staged,mode:adminOnly?'stage-admin':'stage-closed',candidateRouteTests}));
     }else console.log(JSON.stringify({...publicReport, syntaxValid:true, expectedNativeSymbols:symbols.length, stableMemberIdentity:true, candidateRouteTests, writes:0}));
   } finally {
     await rm(dir, {recursive:true, force:true});
