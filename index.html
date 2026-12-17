@@ -8653,10 +8653,11 @@ function renderCoserClosed(root,config){
 }
 const BANNER="";
 const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-function settingsRow(k,s,old){
- const available=s.open===true&&!old;
- if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>'+escape(itemLabel(k,s))+'</strong><p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
- const count=old?'已報名':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
+function settingsRow(k,s,old,authenticated){
+ const available=authenticated&&s.open===true&&!old&&!full(s);
+ const loginToRegister=!authenticated&&s.open===true&&!old&&!full(s);
+ if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>'+escape(itemLabel(k,s))+'</strong><p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':loginToRegister?'登入後可報名':s.open===true&&full(s)?'已額滿':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
+ const count=old?'已報名':!s.open?'未開放':full(s)?'已額滿':loginToRegister?'登入後可報名':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
  return `<label class="choice"><input type="checkbox" name="pick_${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b><small>${ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
 }
 const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
@@ -8674,7 +8675,7 @@ async function mountPublic(root,api){
  const existing=config?.existing??{},lastContact=config?.contact??null;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>2027/03/13–14｜豐樂公園捷運站外廣場</p><form autocomplete="off">
- <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,{...config[k],open:authenticated&&config[k].open},existing[k])).join('')}${!authenticated?'<button type="button" data-signin>登入 2BL 後報名</button>':!canRegister?'<p role="status">目前尚未開放報名。</p>':''}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><p class="rules">'+escape(published[k].rule)+'</p></details>').join('')}
+ <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k],authenticated)).join('')}${!authenticated?'<button type="button" data-signin>登入 2BL 後報名</button>':!canRegister?'<p role="status">目前尚未開放報名。</p>':''}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><p class="rules">'+escape(published[k].rule)+'</p></details>').join('')}
  </section>
  <fieldset data-contact hidden disabled><legend>共同聯絡資料</legend><p>填一次就可以。若參加雙人賽，你是選手 1。</p>
   ${input('name','姓名')}${input('nickname','暱稱')}${input('phone','手機','tel')}${input('email','電子信箱','email')}
