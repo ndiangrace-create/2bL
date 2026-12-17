@@ -102,6 +102,7 @@ jobs:
           console.log('P0 isolated source checks passed; no release output generated');
           NODE
           node p0-new-registration-candidate.mjs ../reviewed-current-admin/index.html ../reviewed-current-admin/worker.js
+          node p0-bundle-submit-guard-candidate.mjs ../reviewed-current-admin/index.html
 
       - name: Verify current main member-safe market admin overlay (not release baseline)
         run: node --test market-intel/admin-host-mobile.test.mjs
