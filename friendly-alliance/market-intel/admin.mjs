@@ -35,7 +35,15 @@ export function mountMarketAdmin(root,{call,getSessions}){
   base=b;rows=b.chunks.map(chunk=>({evidence:chunk.trim().length<=4000?chunk.trim():''}));
   render();message.textContent='已依段落建立 '+rows.length+' 筆空白草稿；請依原文填寫活動資料，一段不一定只有一場。長段原文請選取逐字證據。尚未儲存。';
  });
- function lock(value){busy=value;for(const n of [...source.querySelectorAll('input,select,textarea,button'),...drafts.querySelectorAll('input,textarea,button')])n.disabled=value;preview.disabled=manual.disabled=fallback.disabled=value;save.disabled=value||!rows.length;}
+ const sourceHint=el('p');
+ function syncControls(){
+  const hasDrafts=rows.length>0;
+  for(const n of source.querySelectorAll('input,select,textarea,button'))n.disabled=busy||hasDrafts;
+  for(const n of drafts.querySelectorAll('input,textarea,button'))n.disabled=busy;
+  preview.disabled=busy||hasDrafts;manual.disabled=fallback.disabled=busy;save.disabled=busy||!hasDrafts;
+  sourceHint.textContent=hasDrafts?'草稿尚未送件；為避免覆寫，來源與 AI 重新整理已暫時鎖定。送入待審或移除所有草稿後即可修改來源。':'';
+ }
+ function lock(value){busy=value;syncControls();}
  function render(){
   drafts.replaceChildren();
   const hints=[];
@@ -54,11 +62,11 @@ export function mountMarketAdmin(root,{call,getSessions}){
    hints.push(hint);f.append(hint,btn('移除這筆',()=>{if(!busy){rows.splice(i,1);render();}}));drafts.append(f);
   });
   if(rows.length)validate();
-  save.disabled=busy||!rows.length;
+  syncControls();
  }
  for(const n of [month,url,kind,...rawInputs])n.addEventListener('input',()=>{generation++;rows=[];base=null;render();message.textContent='來源已變更，請重新整理；尚未儲存';});
  async function runPreview(){
-  if(busy)return;
+  if(busy||rows.length)return;
   const b=payload();const seq=++generation;
   try{validateSource(b);}catch{message.textContent='請確認月串網址與文字；每段最多 12 KB，合計最多 40 KB';return;}
   lock(true);message.textContent='AI 整理中，尚未儲存';
@@ -76,7 +84,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
   message.textContent='已新增 '+result.rows.filter(x=>x.outcome==='staged').length+' 筆待審；重複 '+result.rows.filter(x=>x.outcome==='duplicate').length+' 筆不覆寫。尚未上架。';
   rows=[];render();filter.value='pending';await load();
  }
- section.append(source,preview,fallback,manual,drafts,save,message);
+ section.append(source,sourceHint,preview,fallback,manual,drafts,save,message);
  const queue=el('section'),filter=select(statuses),list=el('div'),detail=el('div'),qmsg=status(),more=btn('下一頁',()=>void load(true));more.hidden=true;
  let cursor=null,version=0,detailVersion=0;
  const refresh=btn('重新整理',()=>void load());

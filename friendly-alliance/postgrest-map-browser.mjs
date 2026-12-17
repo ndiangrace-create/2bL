@@ -245,6 +245,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
      await d.getByRole('button',{name:'依段落建立人工草稿'}).click();
      await d.getByText(/已有草稿，請先完成或移除草稿/).waitFor();
     }else await d.getByText(/已整理 2 筆/).waitFor();
+    // Protect unsaved manual edits and AI previews from source changes or a second AI request.
+    await d.getByText(/來源與 AI 重新整理已暫時鎖定/).waitFor();
+    for(const label of ['串文月份','Facebook 月串原始網址','文字來源','公開活動原文','第 2 段文字（選填）'])assert.equal(await d.getByLabel(label,{exact:true}).isDisabled(),true);
+    assert.equal(await d.getByRole('button',{name:'AI 整理',exact:true}).isDisabled(),true);
+    await d.getByRole('button',{name:'人工新增一筆'}).click();
+    await d.getByRole('group',{name:'活動 3',exact:true}).getByRole('button',{name:'移除這筆'}).click();
+    assert.equal(await d.getByLabel('公開活動原文',{exact:true}).isDisabled(),true);
     for(let i=0;i<events.length;i++){
      const f=d.getByRole('group',{name:'活動 '+(i+1),exact:true});
      assert.equal(await f.getByLabel('活動名稱').inputValue(),events[i].name);
@@ -253,6 +260,8 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await checkPending(false);
     await d.getByRole('button',{name:'送入待審（不上架）'}).click();
     await d.getByText(/已新增 2 筆待審/).waitFor();
+    assert.equal(await d.getByLabel('公開活動原文',{exact:true}).isEnabled(),true);
+    assert.equal(await d.getByRole('button',{name:'AI 整理',exact:true}).isEnabled(),true);
     await checkPending(true);
     for(const e of events){
      await d.getByLabel('審核狀態').selectOption('pending');
