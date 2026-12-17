@@ -23,6 +23,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
   await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(url.origin===origin){
+    if(url.pathname==='/alliance/ci-admin.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body></body>'});
     const path=url.pathname==='/alliance/'?'alliance/index.html':url.pathname.slice(1);
     if(!/^alliance\/[a-zA-Z0-9_./-]+$/.test(path)||path.split('/').includes('..'))return route.abort();
     const bytes=await readFile(join(out,'public',path)).catch(()=>null);
@@ -30,6 +31,11 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
    }
    if(url.hostname==='tile.openstreetmap.org')return route.fulfill({body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64'),contentType:'image/png'});
    if(url.origin!==api)return route.abort();
+   if(['/market-intel/preview','/market-intel/stage','/market-intel/inbox','/market-intel/review'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
+    assert.equal(url.search,'');
+    const response=await worker.fetch(new Request(url,{method:req.method(),headers:req.headers(),...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
+    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+   }
    if(!['/','/market-intel/public','/market-intel/own-public','/friendly-shops/apply-config'].includes(url.pathname)||!['GET','OPTIONS'].includes(req.method()))return route.abort();
    if(url.pathname==='/'&&url.searchParams.get('action')!=='getFriendlyMap')return route.abort();
    // In-process Worker: its fetch is pinned by the enclosing test to loopback
@@ -62,6 +68,73 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     assert.equal(await own.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),origin+'/?page=session&ses='+ownId);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
+    assert.deepEqual(errors,[]);
+   },
+   // Use the packaged admin host, real signed test authorization and actual
+   // Worker RPCs. The fixture shell avoids unrelated legacy login traffic.
+   async monthlyBatch({auth,source,events,checkPending,checkActive,checkPaused}){
+    async function openAdmin(){
+     await page.goto(origin+'/alliance/ci-admin.html');
+     await page.evaluate(async auth=>{
+      const {openMarketAdminDialog}=await import('/alliance/market-intel/admin-host.mjs');
+      await openMarketAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+     },auth);
+     const d=page.getByRole('dialog',{name:'全台市集情報管理'});
+     await d.getByText('目前沒有活動',{exact:true}).waitFor();
+     return d;
+    }
+    let d=await openAdmin();
+    await d.getByLabel('串文月份').fill(events[0].start_date.slice(0,7));
+    await d.getByLabel('Facebook 月串原始網址').fill(source);
+    await d.getByLabel('公開活動原文').fill(events[0].evidence);
+    await d.getByText('增加文字段落（最多四段）',{exact:true}).click();
+    await d.getByLabel('第 2 段文字（選填）').fill(events[1].evidence);
+    await d.getByRole('button',{name:'AI 整理',exact:true}).click();
+    await d.getByText(/已整理 2 筆/).waitFor();
+    for(let i=0;i<events.length;i++){
+     const f=d.getByRole('group',{name:'活動 '+(i+1),exact:true});
+     assert.equal(await f.getByLabel('活動名稱').inputValue(),events[i].name);
+     assert.equal(await f.getByLabel('原報名網址').inputValue(),events[i].application_url);
+    }
+    await checkPending(false);
+    await d.getByRole('button',{name:'送入待審（不上架）'}).click();
+    await d.getByText(/已新增 2 筆待審/).waitFor();
+    await checkPending(true);
+    for(const e of events){
+     await d.getByLabel('審核狀態').selectOption('pending');
+     await d.getByRole('button',{name:e.name+'｜'+e.city+'｜'+e.start_date,exact:true}).click();
+     await d.getByLabel('確認可公開此活動資訊').check();
+     await d.getByLabel('已核對原串文及報名網址').check();
+     await d.getByLabel('已核對日期、地址與地圖座標').check();
+     await d.getByLabel('緯度',{exact:true}).fill('24.1');
+     await d.getByLabel('經度',{exact:true}).fill('120.6');
+     await d.getByLabel('招募狀態',{exact:true}).selectOption('open');
+     await d.getByRole('button',{name:'核准上架'}).click();
+     await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+    }
+    await checkActive();
+    await d.getByRole('button',{name:'返回系統設定'}).click();
+    await page.goto(origin+'/alliance/?view=all');
+    await page.locator('#eventRange').selectOption('custom');
+    await page.locator('#eventFrom').fill(events[0].start_date);
+    await page.locator('#eventTo').fill(events[0].end_date);
+    await page.locator('#eventGo').click();
+    for(const e of events){
+     const card=page.locator('#eventCards article').filter({has:page.getByRole('heading',{name:e.name,exact:true})});
+     await card.waitFor();
+     assert.equal(await card.getByRole('link',{name:'原主辦報名網址'}).getAttribute('href'),e.application_url);
+    }
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    d=await openAdmin();
+    for(const e of events){
+     await d.getByLabel('審核狀態').selectOption('active');
+     await d.getByRole('button',{name:e.name+'｜'+e.city+'｜'+e.start_date,exact:true}).click();
+     await d.getByLabel('確認立即下架').check();
+     await d.getByRole('button',{name:'暫停下架'}).click();
+     await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+    }
+    await checkPaused();
+    await d.getByRole('button',{name:'返回系統設定'}).click();
     assert.deepEqual(errors,[]);
    },
    async close(){try{await browser.close();}finally{await rm(dir,{recursive:true,force:true});}}

@@ -244,6 +244,41 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await review(3,'approve',change)).json.reviewStatus,'active');
  assert.equal((await req(market)).json.rows[0].fee,'500');
 
+ // Exercise actual monthly admin controls; only Workers AI inference is a
+ // deterministic fixture. No requests to Meta, AI providers or production.
+ if(mapBrowser){
+  const events=['A','B'].map(suffix=>({...e,name:'Browser Market '+suffix,address:'Browser address '+suffix,
+   application_url:'https://example.invalid/browser-'+suffix,comment_url:source,fee:'650',
+   evidence:'Browser Market '+suffix+' '+start+' '+end+' 招募 650 元'}));
+  let aiCalls=0;
+  env.AI={run:async(_model,input)=>{
+   const raw=JSON.parse(input.messages[1].content).source_text;
+   const event=events.find(x=>x.evidence===raw);
+   assert.ok(event,'unexpected AI fixture input');aiCalls++;
+   return {response:{events:[event]}};
+  }};
+  const list=async status=>(await req('/market-intel/inbox',{...auth,reviewStatus:status})).json.rows;
+  const names=events.map(x=>x.name);
+  const matching=rows=>rows.filter(x=>names.includes(x.record.name));
+  const visible=async()=>(await req(market)).json.rows.filter(x=>names.includes(x.name));
+  try{
+   await mapBrowser.monthlyBatch({auth,source,events,
+    checkPending:async staged=>{
+     assert.equal(matching(await list('pending')).length,staged?2:0);
+     assert.equal((await visible()).length,0);
+    },
+    checkActive:async()=>{
+     assert.equal(matching(await list('active')).length,2);
+     assert.deepEqual((await visible()).map(x=>x.application_url).sort(),events.map(x=>x.application_url).sort());
+    },
+    checkPaused:async()=>{
+     assert.equal(matching(await list('paused')).length,2);
+     assert.equal((await visible()).length,0);
+    }});
+   assert.equal(aiCalls,2);
+  }finally{delete env.AI;}
+ }
+
  // Own-session location management and public feed traverse the same combined
  // Worker and the atomic package above. Only disposable session rows are used.
  const ownId='HTTP-own-fixture';
