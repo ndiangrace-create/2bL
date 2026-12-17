@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -64,7 +64,22 @@ async function main() {
     }
     const issuer = text.match(/async function issueMemberToken\b[^]*?return signAdminJwt\(payload, env\);/g);
     check(issuer?.length === 1 && /\bmember_id\s*:/.test(issuer[0]), 'Existing member login does not provide the reviewed identity');
-    console.log(JSON.stringify({...publicReport, syntaxValid:true, expectedNativeSymbols:symbols.length, stableMemberIdentity:true, writes:0}));
+    let candidateRouteTests = false;
+    if (process.env.COSER_RUN_CANDIDATE_TESTS === 'true') {
+      const work = fileURLToPath(new URL('../coser-protected-candidate/2bl-coser-native-release/', import.meta.url));
+      const result = spawnSync(process.execPath, ['verify-retained-routes.mjs', source], {
+        cwd: work, env: {PATH:process.env.PATH || '/usr/bin:/bin'}, encoding:'utf8', timeout:90_000,
+        maxBuffer:1_048_576, stdio:['ignore','pipe','ignore']
+      });
+      check(result.status === 0, 'Candidate route fixtures failed against current live module');
+      let qa;
+      try { qa = JSON.parse(result.stdout); } catch { throw new Error('Invalid candidate fixture result'); }
+      check(qa.status==='pass' && qa.sourceSha256===publicReport.sha256 && qa.originalRoutesUnchanged===8 &&
+        qa.waitingRoomClosed===true && qa.vendorSessionUnaffected===true && qa.closedPostPaths===4 &&
+        qa.retiredOnlineIdentityActions===7, 'Unexpected candidate fixture result');
+      candidateRouteTests = true;
+    }
+    console.log(JSON.stringify({...publicReport, syntaxValid:true, expectedNativeSymbols:symbols.length, stableMemberIdentity:true, candidateRouteTests, writes:0}));
   } finally {
     await rm(dir, {recursive:true, force:true});
   }
