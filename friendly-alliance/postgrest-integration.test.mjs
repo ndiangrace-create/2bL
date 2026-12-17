@@ -348,6 +348,20 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  schedule([window(-24,24)]);
  assert.equal((await availability(true))[0].recruitment_status,'open');
  if(mapBrowser)await mapBrowser.combined({from:day,to:end,marketName:e.name,marketUrl:e.application_url,ownId});
+
+ // Report real isolated API samples, not production latency or a speed-up claim.
+ for(const [name,path] of [['stores',map],['externalEvents',market],['ownEvents',own]]){
+  const samples=[];
+  for(let i=0;i<3;i++){
+   const before=seen.length,started=performance.now();
+   const response=await worker.fetch(new Request(base+path),env,{waitUntil:()=>{}});
+   assert.equal(response.status,200);
+   const bytes=Buffer.byteLength(await response.text());
+   samples.push({elapsedMs:Math.round(performance.now()-started),bytes,dbRequests:seen.length-before});
+  }
+  console.log('2BL isolated API samples '+JSON.stringify({name,samples}));
+ }
+
  assert.equal(Object.hasOwn((await ownRead()).json.session,'registration_schedule_json'),false);
  assert.equal((await ownRead()).json.revision,1,'registration windows must not invalidate verified location');
  assert.equal((await ownReview(0,'pause',{})).status,409);
@@ -367,6 +381,34 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  sql("delete from public.sessions where id='"+ownId+"'");
  for(const name of ['friendly_own_location_read','friendly_own_location_review','friendly_own_location_page'])
   assert.ok(seen.includes('/rest/v1/rpc/'+name),name);
+
+
+ // Short-link OG now exercises the bundled Worker against actual PostgREST,
+ // not a mocked dbGet. The image URL is synthetic; no remote image fetch.
+ sql(`insert into public.sessions(id,tenant_id,name,venue,status,force_cancel,dates_json,private_note,description,cover_url)
+ values('OG_FIXTURE','tuibile','隔離分享 & 活動','豐樂公園','報名中',false,'["2027-01-16"]','PRIVATE OG NOTE','<b>公開介紹</b>','https://example.invalid/og-cover.png');
+ insert into public.short_links(tenant_id,code,session_id,clicks) values ('tuibile','ogci01','OG_FIXTURE',0),('other','ogci02','OG_FIXTURE',0);`);
+ const ogRequest=(code='ogci01',method='GET')=>worker.fetch(new Request(origin+'/s/'+code+'?token=fixture-private',{method,headers:{'User-Agent':'facebookexternalhit/1.1'}}),env,{waitUntil:()=>{}});
+ const ogStart=performance.now(),ogSeen=seen.length;
+ const ogResponse=await ogRequest();
+ assert.equal(ogResponse.status,200);
+ assert.match(ogResponse.headers.get('cache-control'),/no-store/);
+ assert.equal(ogResponse.headers.get('vary'),'User-Agent');
+ const ogHtml=await ogResponse.text();
+ assert.match(ogHtml,/property="og:title" content="隔離分享 &amp; 活動"/);
+ assert.ok(ogHtml.includes('property="og:url" content="'+origin+'/s/ogci01"'));
+ assert.ok(ogHtml.includes('property="og:image" content="https://example.invalid/og-cover.png"'));
+ assert.doesNotMatch(ogHtml,/PRIVATE OG NOTE|fixture-private|<b>/);
+ assert.deepEqual(seen.slice(ogSeen),['/rest/v1/short_links','/rest/v1/sessions']);
+ console.log('2BL isolated OG sample '+JSON.stringify({elapsedMs:Math.round(performance.now()-ogStart),bytes:Buffer.byteLength(ogHtml),dbRequests:seen.length-ogSeen}));
+ const ogHead=await ogRequest('ogci01','HEAD');
+ assert.equal(ogHead.status,200);assert.equal(await ogHead.text(),'');
+ assert.equal((await ogRequest('ogci02')).status,404);
+ assert.equal((await ogRequest('missing')).status,404);
+ sql("update public.sessions set force_cancel=true where id='OG_FIXTURE'");
+ assert.equal((await ogRequest()).status,404);
+ assert.match(sql("select sum(clicks) from public.short_links"),/^\s*0\s*$/m);
+ sql("delete from public.short_links; delete from public.sessions where id='OG_FIXTURE'");
 
  // Reconciliation reads the actual pre-existing scheduler tables via PostgREST.
  // These are synthetic historical records, never queued for publishing.

@@ -6,7 +6,7 @@ export const reviewedFrontBlob='4d26c3fcd1e3e5d669087ec902897900cc9adc5d';
 const reviewedFrontBaselines=Object.freeze({
  [reviewedAdminCommit]:reviewedFrontBlob,
  'f1f9fbcca71b5812254ef78b0d5972f85937ad73':reviewedFrontBlob,
- [reviewedIntegratedMain]:'8defa958af6e5609249789e5ed6521c3e2e90bf7'
+ [reviewedIntegratedMain]:'8a99f6ea8e39a5d4448b2e074b0368b89a0b6fda'
 });
 const sectionAnchor='  <!-- 友善店家招募：獨立於攤商場次 -->';
 const tenantAnchor='// LINE_URL / LINEPAY_LINK / CARDPAY_LINK 一律由 frontBootstrap 依 tenant 設定載入';

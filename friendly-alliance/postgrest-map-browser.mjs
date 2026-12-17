@@ -63,10 +63,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
   const noPrivate=async()=>assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE STORE NOTE|PRIVATE OWNER|PRIVATE TERMS|PRIVATE SOURCE EVIDENCE|PRIVATE OWN NOTE|private-store@example/);
   return {
    async store({slug,name,applicationUrl}){
+    const started=performance.now();
     await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
     await page.getByRole('heading',{name,exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     await page.locator('.leaflet-marker-icon').first().waitFor();
+    const timing=await page.evaluate(()=>({domContentLoadedMs:Math.round(performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd||0),resources:performance.getEntriesByType('resource').length}));
+    console.log('2BL isolated mobile map sample '+JSON.stringify({...timing,cardAndMarkerMs:Math.round(performance.now()-started)}));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
    },

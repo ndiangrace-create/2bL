@@ -18,3 +18,5 @@ bash friendly-alliance/run-local-review.sh
 6. 關閉測試分頁即清除本次資料。此操作不代表正式 OG、真實 AI、實際登入、金流、正式效能驗收完成。
 
 CI 原有無頭手機瀏覽器閉環仍保留；另新增獨立桌面驗收工作，使用 `xvfb-run -a bash friendly-alliance/run-local-review.sh --smoke` 實際啟動同一個本機腳本、一次性 Docker DB 與有畫面的 Chromium，完成選單與新分頁檢查後自動關閉，驗證容器／網路清理並保留測試選單截圖。一般操作仍不帶 `--smoke`，由使用者自行關閉。桌面 CI 未成功前不得認列啟動器完成；即使成功也不是公開手機驗收站。P0 金流候選不混入此手動包。
+
+隔離 CI 另記錄短網址 OG（真實資料庫查詢、合成封面 URL）、地圖 API 三次取樣的耗時／JSON 位元組／DB 查詢數，以及手機模擬卡片與圖釘出現時間；不是正式網路或 Facebook 預覽效能，不可當成正式提速數據。

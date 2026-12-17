@@ -10,6 +10,9 @@ create table public.tenants(id text primary key);
 insert into public.tenants values ('tuibile');
 -- Minimal session columns used by the candidate sidecar; not a production schema dump.
 create table public.sessions(id text primary key,tenant_id text,name text,organizer text,venue text,region text,status text,force_cancel boolean,dates_json text,private_note text);
+alter table public.sessions add column description text, add column cover_url text;
+create table public.short_links(tenant_id text not null,code text not null,session_id text not null,clicks integer not null default 0,primary key(tenant_id,code));
+grant select on public.sessions,public.short_links to service_role;
 create table public.staff(id text primary key, tenant_id text, email text, role text, normalized_role text, scope_type text, is_active boolean);
 insert into public.staff values ('12345678-1234-4234-8234-123456789abc','tuibile','owner@example.invalid','organizer_owner','organizer_owner','all',true);
 grant select on public.staff to service_role;
