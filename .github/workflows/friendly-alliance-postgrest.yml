@@ -66,6 +66,81 @@ jobs:
           apply friendly-alliance/test-fixtures/bundle-rpc-catalog-baseline.sql
           apply friendly-alliance/p0-bundle-rpc-v2.candidate.sql
           apply friendly-alliance/test-fixtures/bundle-rpc-v2.test.sql
+      - name: Verify concurrent bundle transactions in disposable PostgreSQL
+        shell: bash
+        env:
+          TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          psql_test() { docker exec -i "$TEST_DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d bundle_rpc_isolated "$@"; }
+          psql_test <<'SQL'
+          insert into public.sessions(id,tenant_id,max_stalls,dates_json) values
+            ('RACE_A','racefixture',20,'[{"date":"2027-02-13","limit":1}]'),
+            ('RACE_B','racefixture',20,'[]'),('RACE_C','racefixture',20,'[]'),
+            ('RACE_D','racefixture',20,'[]'),('RACE_E','racefixture',20,'[]');
+          insert into public.session_bundles values
+            ('RACE_AB','racefixture','RACE_A,RACE_B',true),
+            ('RACE_AC','racefixture','RACE_A,RACE_C',true),
+            ('RACE_DE','racefixture','RACE_D,RACE_E',true);
+          create function public.test_race_bundle(p_prefix text,p_group text,p_bundle text,p_first text,p_second text)
+          returns jsonb language sql as $race$
+            select public.create_bundle_registrations_atomic_v2_candidate('racefixture',p_group,
+              jsonb_agg(jsonb_build_object(
+                'id',p_prefix||sid,'tenant_id','racefixture','session_id',sid,
+                'bundle_id',p_bundle,'bundle_group_id',p_group,
+                'email',p_prefix||'@example.invalid','phone','0912345678',
+                'equipment_json','{}'::jsonb,'custom_fields_json','{}'::jsonb,
+                'participants_json','{}'::jsonb,'addon_qty_json','{}'::jsonb,
+                'selected_dates_json',case when sid='RACE_A' then '["2027-02-13"]'::jsonb else '[]'::jsonb end,
+                'stall_count',1,'deposit',0,'review_status','待審核','payment_status','未繳費',
+                'amount',650,'total_amount',650,'addon_amount',0,'paid_amount',0,
+                'created_at','2027-01-01T00:00:00Z','reminder_sent',false,
+                'agreement_accepted',true,'agreement_viewed',true) order by sid),'[]'::jsonb)
+            from unnest(array[p_first,p_second]) sid
+          $race$;
+          SQL
+          # Hold the first transaction open after invoking the actual candidate.
+          # The contender uses a different bundle lock but shares a session lock.
+          run_pair() {
+            local first="$1" second="$2" expected="$3" tag="$4"
+            local a b
+            (psql_test -c "begin; select public.test_race_bundle($first); select pg_sleep(2); commit;") > "$RUNNER_TEMP/$tag-a.json" &
+            a=$!
+            (psql_test -c "begin; select public.test_race_bundle($second); select pg_sleep(2); commit;") > "$RUNNER_TEMP/$tag-b.json" &
+            b=$!
+            wait "$a"
+            wait "$b"
+            python3 - "$RUNNER_TEMP/$tag-a.json" "$RUNNER_TEMP/$tag-b.json" "$expected" <<'PY'
+          import json,sys
+          from pathlib import Path
+          results=[json.loads(line) for name in sys.argv[1:3] for line in Path(name).read_text().splitlines() if line.startswith('{')]
+          assert len(results)==2,results
+          assert sum(r.get('ok') is True for r in results)==1,results
+          assert sum(r.get('ok') is False and r.get('code')==sys.argv[3] for r in results)==1,results
+          print('Concurrent transaction results:',results)
+          PY
+          }
+          run_pair "'one','RACE_G1','RACE_AB','RACE_A','RACE_B'" "'two','RACE_G2','RACE_AC','RACE_A','RACE_C'" day-capacity-exceeded day-race
+          psql_test <<'SQL'
+          do $check$ begin
+            if (select count(*) from public.registrations where tenant_id='racefixture')<>2
+              or (select sum(current_count) from public.sessions where tenant_id='racefixture')<>2
+              or (select current_count from public.sessions where id='RACE_A')<>1 then
+              raise exception 'Day race left inconsistent data'; end if;
+          end $check$;
+          -- Clear only the synthetic race fixture for the independent group-key race.
+          delete from public.registrations where tenant_id='racefixture';
+          update public.sessions set current_count=0 where tenant_id='racefixture';
+          SQL
+          run_pair "'three','RACE_SHARED','RACE_AB','RACE_A','RACE_B'" "'four','RACE_SHARED','RACE_DE','RACE_D','RACE_E'" bundle-group-already-used group-race
+          psql_test <<'SQL'
+          do $check$ begin
+            if (select count(*) from public.registrations where tenant_id='racefixture')<>2
+              or (select sum(current_count) from public.sessions where tenant_id='racefixture')<>2
+              or (select count(distinct bundle_id) from public.registrations where tenant_id='racefixture')<>1 then
+              raise exception 'Group race left inconsistent data'; end if;
+          end $check$;
+          SQL
       - name: Start loopback-only PostgREST (synthetic credentials, no external database)
         run: |
           docker run -d --name alliance-postgrest --network host \
