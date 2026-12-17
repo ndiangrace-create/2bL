@@ -311,8 +311,17 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     const mapPage=await opened;
     try{await mapPage.getByRole('heading',{name:'Test Store',exact:true}).waitFor();}finally{await mapPage.close();}
     assert.deepEqual(errors,[]);
-    if(interactive){
-     console.log('2BL local review open: use the isolated browser only; close the review tab to finish (20-minute limit).');
+     if(interactive&&process.env.POSTGREST_REVIEW_SMOKE==='1'){
+      // Run the actual headed launcher to completion in a disposable CI display.
+      const screenshot=process.env.POSTGREST_REVIEW_SCREENSHOT;
+      if(screenshot)await page.screenshot({path:screenshot,fullPage:true});
+      await page.close();
+      assert.ok(page.isClosed());
+      console.log('2BL headed local review smoke: menu and new-tab checks passed; review tab closed.');
+      return;
+     }
+     if(interactive){
+      console.log('2BL local review open: use the isolated browser only; close the review tab to finish (20-minute limit).');
      try{await page.waitForEvent('close',{timeout:20*60*1000});}catch(error){if(error.name!=='TimeoutError')throw error;}
     }
    },

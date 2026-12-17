@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 # Manual local review only. Never connects to a deployed database or runs publisher cron.
 set -euo pipefail
+smoke=0
+case "$#:${1:-}" in
+  0:) ;;
+  1:--smoke) smoke=1 ;;
+  *) echo "Usage: bash friendly-alliance/run-local-review.sh [--smoke]" >&2; exit 2;;
+esac
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 feature="$(git rev-parse HEAD)"
 git merge-base --is-ancestor f57289cf8733b374be13a80170293f65fc0d5c54 "$feature"
 command -v docker >/dev/null
 # Never use a remote Docker daemon for a loopback-only review.
-docker_host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
+if [[ -n "${DOCKER_CONTEXT:-}" ]]; then
+  docker_host="$(docker context inspect "$DOCKER_CONTEXT" --format '{{.Endpoints.docker.Host}}')"
+else
+  docker_host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
+fi
 case "$docker_host" in unix://*|npipe://*) ;; *) echo "Local Docker daemon required" >&2; exit 1;; esac
 command -v node >/dev/null
 node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
@@ -35,8 +45,8 @@ npm run build:map-assets
 npx --no-install playwright install chromium
 cd "$tmp"
 # Unique disposable Docker network, no published PostgreSQL port, PostgREST loopback only.
-net="$(docker network create "2bl-review-$(basename "$tmp")")"
-pg="$(docker run -d --network "$net" --network-alias pg -e POSTGRES_PASSWORD=isolated-test-only -e POSTGRES_DB=alliance_isolated postgres:16)"
+net="$(docker network create --label com.2bl.local-review=true "2bl-review-$(basename "$tmp")")"
+pg="$(docker run -d --label com.2bl.local-review=true --network "$net" --network-alias pg -e POSTGRES_PASSWORD=isolated-test-only -e POSTGRES_DB=alliance_isolated postgres:16)"
 ready=false
 for i in {1..60}; do
  if docker exec "$pg" pg_isready -U postgres -d alliance_isolated >/dev/null 2>&1; then ready=true; break; fi
@@ -52,12 +62,12 @@ apply friendly-alliance/releases/friendly-store-intake.atomic.sql
 apply friendly-alliance/releases/venue-photo-link.atomic.sql
 node friendly-alliance/build-shared-sql-candidate.mjs "$tmp/alliance-additive.sql"
 apply "$tmp/alliance-additive.sql"
-rest="$(docker run -d --network "$net" -p 127.0.0.1:53000:3000 \
+rest="$(docker run -d --label com.2bl.local-review=true --network "$net" -p 127.0.0.1:53000:3000 \
  -e PGRST_DB_URI=postgres://authenticator:isolated-test-only@pg:5432/alliance_isolated \
  -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
  -e PGRST_SERVER_HOST=0.0.0.0 -e PGRST_SERVER_PORT=3000 \
  -e PGRST_JWT_SECRET=isolated-postgrest-test-secret-not-production postgrest/postgrest:v12.2.3)"
 # Abort if Docker did not actually bind the port; do not talk to another process.
 [[ "$(docker port "$rest" 3000/tcp)" == "127.0.0.1:53000" ]]
-TEST_DB_CONTAINER="$pg" POSTGREST_BROWSER_MAIN="$tmp/reviewed-integrated-main" POSTGREST_REVIEW_MODE=1 \
+TEST_DB_CONTAINER="$pg" POSTGREST_BROWSER_MAIN="$tmp/reviewed-integrated-main" POSTGREST_REVIEW_MODE=1 POSTGREST_REVIEW_SMOKE="$smoke" \
  node --test --test-concurrency=1 friendly-alliance/postgrest-integration.test.mjs

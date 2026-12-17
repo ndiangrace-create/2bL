@@ -171,3 +171,41 @@ jobs:
         run: |
           docker logs alliance-postgrest || true
           docker rm -f alliance-postgrest || true
+  local-review-launcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install desktop browser dependencies
+        working-directory: friendly-alliance
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install-deps chromium
+          sudo apt-get install -y xvfb xauth
+      - name: Run exact local launcher with disposable DB and headed browser
+        env:
+          POSTGREST_REVIEW_SCREENSHOT: ${{ runner.temp }}/2bl-local-review.png
+        run: |
+          set -euo pipefail
+          bash -n friendly-alliance/run-local-review.sh
+          xvfb-run -a bash friendly-alliance/run-local-review.sh --smoke
+          test -s "$POSTGREST_REVIEW_SCREENSHOT"
+      - name: Verify disposable Docker cleanup
+        if: always()
+        run: |
+          set -euo pipefail
+          test -z "$(docker ps -aq --filter label=com.2bl.local-review=true)"
+          test -z "$(docker network ls -q --filter label=com.2bl.local-review=true)"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: 2bl-headed-local-review-screenshot-NOT-DEPLOYABLE
+          path: ${{ runner.temp }}/2bl-local-review.png
+          if-no-files-found: error
+          retention-days: 14
