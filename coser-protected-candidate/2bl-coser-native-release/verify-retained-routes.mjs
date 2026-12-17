@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
+import {readFileSync,writeFileSync,unlinkSync,copyFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const arg=process.argv[2];
@@ -44,6 +44,7 @@ try {
   assert.equal((await next.fetch(req,enabled,ctx)).status,503);
  }
  assert.equal(typeof next.scheduled,'function');
+ if(process.argv[3])copyFileSync(packagePath,process.argv[3],1);
  console.log(JSON.stringify({status:'pass',mode:'route fixtures; no production requests',sourceSha256:hash,originalRoutesUnchanged:8,waitingRoomClosed:true,vendorSessionUnaffected:true,closedPostPaths:4,retiredOnlineIdentityActions:7}));
 }finally{
  for(const f of [baseline,entry,packagePath])try{unlinkSync(f)}catch{}
