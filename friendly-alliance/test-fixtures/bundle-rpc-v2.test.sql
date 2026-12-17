@@ -80,6 +80,38 @@ begin
                      b||'{"id":"R8","tenant_id":"other","session_id":"F","bundle_id":"OTHER_TENANT"}'::jsonb),'[]');
   if result->>'ok' is distinct from 'true' or (select count(*) from public.registrations where tenant_id='other')<>2
      or (select count(*) from public.registrations where tenant_id='fixture')<>2 then raise exception 'Tenant isolation failed: %',result;end if;n:=n+1;
+  -- Day limit may be full while overall capacity remains.
+  insert into public.sessions(id,tenant_id,max_stalls,dates_json) values
+    ('DAY_A','dayfixture',20,'[{"date":"2027-01-16","limit":2},{"date":"2027-01-17","limit":2}]'),
+    ('DAY_B','dayfixture',20,'[{"date":"2027-01-18","limit":2}]');
+  insert into public.session_bundles values ('DAYPAIR','dayfixture','DAY_A,DAY_B',true);
+  a:=a||'{"id":"DAY1","tenant_id":"dayfixture","bundle_id":"DAYPAIR","bundle_group_id":"DAYG","session_id":"DAY_A","selected_dates_json":["2027-01-16"]}';
+  b:=b||'{"id":"DAY2","tenant_id":"dayfixture","bundle_id":"DAYPAIR","bundle_group_id":"DAYG","session_id":"DAY_B","selected_dates_json":["2027-01-18"]}';
+  rows:=jsonb_build_array(a,b);
+  for variant,expected in select * from (values
+    (jsonb_build_array(a||'{"selected_dates_json":["2027-01-16","2027-01-16"]}',b),'day-selection-invalid'),
+    (jsonb_build_array(a||'{"selected_dates_json":["2027-01-19"]}',b),'day-selection-invalid'),
+    (jsonb_build_array(a||'{"selected_dates_json":{}}',b),'day-config-invalid')
+  ) cases(v,e) loop
+    result:=public.create_bundle_registrations_atomic_v2_candidate('dayfixture','DAYG',variant,'[]');
+    if result->>'code' is distinct from expected then raise exception 'Day case expected %, got %',expected,result;end if;n:=n+1;
+  end loop;
+  insert into public.registrations(id,tenant_id,session_id,email,stall_count,selected_dates_json)
+    values ('DAYOLD','dayfixture','DAY_A','old@example.invalid',2,'[]');
+  update public.sessions set current_count=2 where id='DAY_A';
+  result:=public.create_bundle_registrations_atomic_v2_candidate('dayfixture','DAYG',rows,'[]');
+  if result->>'code' is distinct from 'day-capacity-exceeded' or
+     (select count(*) from public.registrations where tenant_id='dayfixture')<>1 or
+     (select sum(current_count) from public.sessions where tenant_id='dayfixture')<>2 then
+    raise exception 'Legacy day capacity or atomicity failed: %',result;end if;n:=n+1;
+  update public.registrations set selected_dates_json='["2027-01-17"]' where id='DAYOLD';
+  result:=public.create_bundle_registrations_atomic_v2_candidate('dayfixture','DAYG',jsonb_build_array(a||'{"selected_dates_json":[]}',b),'[]');
+  if result->>'code' is distinct from 'day-capacity-exceeded' then raise exception 'All-day capacity failed: %',result;end if;n:=n+1;
+  result:=public.create_bundle_registrations_atomic_v2_candidate('dayfixture','DAYG',rows,'[]');
+  if result->>'ok' is distinct from 'true' or
+     (select count(*) from public.registrations where tenant_id='dayfixture')<>3 or
+     (select sum(current_count) from public.sessions where tenant_id='dayfixture')<>4 then
+    raise exception 'Independent day incorrectly blocked: %',result;end if;n:=n+1;
   if has_function_privilege('anon','public.create_bundle_registrations_atomic_v2_candidate(text,text,jsonb,jsonb)','execute')
      or has_function_privilege('authenticated','public.create_bundle_registrations_atomic_v2_candidate(text,text,jsonb,jsonb)','execute')
      or not has_function_privilege('service_role','public.create_bundle_registrations_atomic_v2_candidate(text,text,jsonb,jsonb)','execute') then
