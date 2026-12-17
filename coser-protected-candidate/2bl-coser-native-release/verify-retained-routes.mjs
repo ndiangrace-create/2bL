@@ -43,9 +43,15 @@ try {
   const req=new Request(url+'action='+action,{method:'POST',body:'not examined'});
   assert.equal((await next.fetch(req,enabled,ctx)).status,503);
  }
+ const adminOnly=await next.fetch(new Request(url+'action=coserSettings'+domain),enabled,ctx);
+ assert.equal((await adminOnly.json()).readiness.enabled,false);
+ for(const action of ['coserPhoto','coserSubmit']){
+  const req=new Request(url+'action='+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:'SES_46f5567c897d42a181d6'})});
+  assert.equal((await next.fetch(req,enabled,ctx)).status,503);
+ }
  assert.equal(typeof next.scheduled,'function');
  if(process.argv[3])copyFileSync(packagePath,process.argv[3],1);
- console.log(JSON.stringify({status:'pass',mode:'route fixtures; no production requests',sourceSha256:hash,originalRoutesUnchanged:8,waitingRoomClosed:true,vendorSessionUnaffected:true,closedPostPaths:4,retiredOnlineIdentityActions:7}));
+ console.log(JSON.stringify({status:'pass',mode:'route fixtures; no production requests',sourceSha256:hash,originalRoutesUnchanged:8,waitingRoomClosed:true,vendorSessionUnaffected:true,closedPostPaths:4,retiredOnlineIdentityActions:7,adminOnlyPublicClosed:true}));
 }finally{
  for(const f of [baseline,entry,packagePath])try{unlinkSync(f)}catch{}
 }
