@@ -28,6 +28,18 @@ test('combined static package retains reviewed venue assets and resolves both ma
   const memberBlock=x=>x.slice(x.indexOf(start),x.indexOf(end,x.indexOf(start)));
   assert.match(memberBlock(raw),/已接回/);
   assert.equal(memberBlock(admin),memberBlock(raw));
+  if(reviewedCommit===reviewedIntegratedMain){
+   const front=await readFile(join(mainRoot,'index.html'),'utf8');
+   const packaged=await readFile(join(out,'public/index.html'),'utf8');
+   for(const needle of ['function coserOverviewCardHtml(s){','function refreshCoserOverview(){','if($(\'set_form_enabled\'))modules.registrationForm=collectRegistrationFormSettings();','onSettingsSaved:refreshCoserOverview']){
+    const line=raw.split('\n').find(l=>l.includes(needle));
+    assert.ok(line&&admin.includes(line),needle);
+   }
+   for(const needle of ['const dateLine=(Array.isArray(s.dates)','activityLine:dateLine+','escape(api.activityLine']){
+    const line=front.split('\n').find(l=>l.includes(needle));
+    assert.ok(line&&packaged.includes(line),needle);
+   }
+  }
  }
  assert.equal(m.deployable,false);
  assert.equal(m.kind,'shared-static-candidate');

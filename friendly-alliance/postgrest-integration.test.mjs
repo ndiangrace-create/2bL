@@ -357,7 +357,11 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    const response=await worker.fetch(new Request(base+path),env,{waitUntil:()=>{}});
    assert.equal(response.status,200);
    const bytes=Buffer.byteLength(await response.text());
-   samples.push({elapsedMs:Math.round(performance.now()-started),bytes,dbRequests:seen.length-before});
+   const dbRequests=seen.length-before;
+   // Each public first page currently needs one bounded DB request. Prevent N+1 regressions.
+   assert.equal(dbRequests,1,name+' first-page database round trips');
+   assert.ok(bytes>0&&bytes<65536,name+' synthetic first-page payload');
+   samples.push({elapsedMs:Math.round(performance.now()-started),bytes,dbRequests});
   }
   console.log('2BL isolated API samples '+JSON.stringify({name,samples}));
  }

@@ -118,7 +118,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: 9412b8882f63f64428664b7e4804189fcb65a27c
+          ref: d454eca3d6aaafaa9f1aafee6c7f88190758e3f5
           path: reviewed-integrated-main
           persist-credentials: false
       - name: Validate latest-main integration, preserve registration changes and owner boundaries
@@ -126,15 +126,15 @@ jobs:
           node --test patch-front-navigation.test.mjs build-shared-static-release.test.mjs build-shared-release.test.mjs front-navigation-mobile.test.mjs market-intel/admin-host-mobile.test.mjs
         env:
           REVIEWED_FRONT_FILE: ${{ github.workspace }}/reviewed-integrated-main/index.html
-          REVIEWED_FRONT_COMMIT: 9412b8882f63f64428664b7e4804189fcb65a27c
+          REVIEWED_FRONT_COMMIT: d454eca3d6aaafaa9f1aafee6c7f88190758e3f5
           SHARED_REVIEWED_MAIN: ${{ github.workspace }}/reviewed-integrated-main
-          SHARED_REVIEWED_STATIC_COMMIT: 9412b8882f63f64428664b7e4804189fcb65a27c
+          SHARED_REVIEWED_STATIC_COMMIT: d454eca3d6aaafaa9f1aafee6c7f88190758e3f5
           MARKET_REVIEWED_ADMIN: ${{ github.workspace }}/reviewed-integrated-main/admin.html
-          MARKET_REVIEWED_ADMIN_COMMIT: 9412b8882f63f64428664b7e4804189fcb65a27c
+          MARKET_REVIEWED_ADMIN_COMMIT: d454eca3d6aaafaa9f1aafee6c7f88190758e3f5
           SHARED_RELEASE_MAIN: ${{ github.workspace }}/reviewed-integrated-main
-          SHARED_RELEASE_COMMIT: 9412b8882f63f64428664b7e4804189fcb65a27c
+          SHARED_RELEASE_COMMIT: d454eca3d6aaafaa9f1aafee6c7f88190758e3f5
       - name: Assemble verified offline current-main review artifact (do not deploy)
-        run: node build-shared-release.mjs ../reviewed-integrated-main ../worker.js "$RUNNER_TEMP/2bl-current-review" 9412b8882f63f64428664b7e4804189fcb65a27c
+        run: node build-shared-release.mjs ../reviewed-integrated-main ../worker.js "$RUNNER_TEMP/2bl-current-review" d454eca3d6aaafaa9f1aafee6c7f88190758e3f5
       - uses: actions/upload-artifact@v4
         with:
           name: 2bl-current-main-review-NOT-DEPLOYABLE

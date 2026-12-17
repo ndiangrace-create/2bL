@@ -38,7 +38,7 @@ trap 'exit 143' TERM
 git archive "$feature" | tar -x -C "$tmp"
 mkdir "$tmp/reviewed-main" "$tmp/reviewed-integrated-main"
 git archive a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c | tar -x -C "$tmp/reviewed-main"
-git archive 9412b8882f63f64428664b7e4804189fcb65a27c | tar -x -C "$tmp/reviewed-integrated-main"
+git archive d454eca3d6aaafaa9f1aafee6c7f88190758e3f5 | tar -x -C "$tmp/reviewed-integrated-main"
 cd "$tmp/friendly-alliance"
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build:map-assets
