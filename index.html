@@ -5113,6 +5113,8 @@ function renderDynFormFull(s, isNew=false){
     html+=`</div>`;
   }
 
+  if(s.registrationFenglePrices&&!isCollab)html+='<section class="form-card-new" id="fengleExactQuote" aria-label="攤費與應付金額" aria-live="polite"></section>';
+
   // ── ② 攤位數量與設備 ──
   if(!isCollab){
     const basicEquip=String(s.basicEquip??s.basic_equip??'').trim();
@@ -6366,6 +6368,37 @@ function frontEarlyBirdBreakdown(s,dates,stalls,regular){
   return {fee,discount:fee<regular,stage};
 }
 
+function renderFengleExactQuote(s,dates,stalls,{early,rate,days,total,extra}) {
+  const el=$('fengleExactQuote');
+  if(!el||!s.registrationFenglePrices||ST.bundleAddon)return;
+  const rates=s.registrationFenglePrices,draft=stallCategoryDraftFor(s);
+  const category=draft.choices[s.id],truck=/(?:餐車|攤車|餐飲車|food[ -]?truck)/i;
+  const configured=stallCategorySelections(s).find(f=>String(f.id)===String(s.id))?.options||[];
+  const selected=Number.isFinite(rate)&&(category&&truck.test(category)?'truck':draft.details[s.id]?.shelter);
+  const numeric=v=>Number.isFinite(v)&&v>=0;
+  const options=(selected?[selected]:category?(truck.test(category)?['truck']:['organizer_tent','own_light_umbrella']):[
+    ...(configured.some(v=>!truck.test(v))?['organizer_tent','own_light_umbrella']:[]),
+    ...(configured.some(v=>truck.test(v))?['truck']:[])
+  ]).filter(k=>Object.hasOwn(FENGLE_PUBLIC_LABELS,k)&&numeric(rates[k]));
+  const picked=dates.length<=1?dates:dates.filter((_,i)=>$('dp_'+i)?.checked);
+  const single=picked.filter(d=>!frontSessionDateIsRange(d)).length;
+  const singleRate=n=>early.stage==='active'?Math.max(0,n-rates.earlyDiscount):n;
+  const currency=n=>'NT$'+Number(n).toLocaleString('zh-TW');
+  const safe=v=>escHtml(String(v));
+  const title=selected&&days?'這次報名的費用':'各分區單日攤費';
+  const info=selected&&days?('已選 '+days+' 日・'+stalls+' 攤'):(days?('已選 '+days+' 日・'+stalls+' 攤，看各分區實付金額後再選。'):'先看各分區單日費用，選日期與分區後會顯示總計。');
+  const markup='<div class="form-card-title-new">'+title+'</div><p style="margin:.35rem 0 .7rem">'+info+'</p>'
+    +options.map(k=>{
+      const n=rates[k],daily=singleRate(n);
+      const discounted=early.stage==='active'&&single>0?Math.max(0,n*days*stalls-rates.earlyDiscount*single*stalls):n*days*stalls;
+      return '<div style="border-top:1px solid #dce6e1;padding:.5rem 0;overflow-wrap:anywhere"><strong>'+safe(FENGLE_PUBLIC_LABELS[k])+'</strong>'
+        +'<div>'+ (daily<n?'早鳥 ':'')+'<strong>'+currency(daily)+'</strong>／攤／日'+(daily<n?'（原價 '+currency(n)+'）':'')+'</div>'
+        +(days?'<div>應付總計 <strong>'+currency(selected?total:discounted+extra)+'</strong></div>':'')+'</div>';
+    }).join('')
+    +(days&&options.length?'<p style="margin:.5rem 0 0;font-size:.92em;color:#38433f">總計含每筆押金，並計入已選的付費設備及加購。</p>':'');
+  if(el.dataset.lastQuote!==markup){el.innerHTML=markup;el.dataset.lastQuote=markup;}
+}
+
 function updateFee(){
   const s=ST.currentSession; if(!s)return;
   ensureIncludedEquipQty();
@@ -6497,22 +6530,14 @@ function updateFee(){
     let message='';
     if(fengleQuotePending){
       const cat=stallCategoryDraftFor(s).choices[s.id];
-      message=!fengleDays?'請先勾選參加日期。':cat?'請選桌攤分區，以下是可選分區的預估總計。':'請選攤位類別與分區，以下是預估總計。';
-      if($('feeTotalLabel'))$('feeTotalLabel').textContent=fengleDays?'預估總計':'總計費用';
-      if($('feeTotal')){
-        if(!fengleDays)$('feeTotal').textContent='待選日期';
-        else{
-          const candidates=[fengleRates.own_light_umbrella,fengleRates.organizer_tent,...(!cat?[fengleRates.truck]:[])].filter(Number.isFinite);
-          const discount=early.stage==='active'?fengleRates.earlyDiscount:0;
-          const all=candidates.map(n=>(n-discount)*fengleDays*stalls+_bdep+equipTotal+addonTotal);
-          const min=Math.min(...all),max=Math.max(...all);
-          $('feeTotal').textContent=all.length?(min===max?shownCurrency(min):shownCurrency(min)+'–'+shownCurrency(max)):'待選分區';
-        }
-      }
+      message=!fengleDays?'請先勾選參加日期。':cat?'請選桌攤分區。各區的單日價與總額已列在日期下方。':'請選攤位類別與分區。各區的單日價與總額已列在日期下方。';
+      if($('feeTotalLabel'))$('feeTotalLabel').textContent='應付總計';
+      if($('feeTotal'))$('feeTotal').textContent=fengleDays?'待選分區':'待選日期';
     }
     feeMessage.textContent=message;
     feeMessage.hidden=!message;
   }
+  renderFengleExactQuote(s,dates,stalls,{early,rate:fengleRate,days:fengleDays,total,extra:_bdep+equipTotal+addonTotal});
   // feeBox 在卡片內時永遠顯示（不需要切換）
   const feeBoxEl=$('feeBox');
   if(feeBoxEl && !feeBoxEl.closest('#dynForm')) feeBoxEl.style.display=total>0?'block':'none';
