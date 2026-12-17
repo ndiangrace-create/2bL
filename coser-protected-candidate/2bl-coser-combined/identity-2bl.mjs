@@ -5,6 +5,7 @@ export const inScope=s=>s?.tenant===TENANT&&s?.sessionId===CONTEST_SESSION;
 const id=x=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=160;
 const cap={
  'manage-session':'canManageSessions',
+ 'configure-coser':'canManageTenantSettings',
  'review-registrations':'canManageRegistrations',
  'onsite-checkin':'canManageOnsite',
  'audit-duo-proofs':'canManageTenantSettings'
@@ -24,6 +25,7 @@ export function bindExisting2BL(env,{verifyMemberSessionToken,loadFreshAdminAuth
    if(!inScope(scope)||!capability||!idToken(identity?.token)||typeof identity?.email!=='string'||!identity.email.trim())return null;
    const auth=await loadFreshAdminAuthorization(env,identity.email,identity.token,TENANT);
    if(!auth||auth.tenantId!==TENANT||!id(auth.staffId)||!_authAllowsSession(auth,scope.sessionId))return null;
+   if(scope.permission==='configure-coser'&&!['platform_super_admin','organizer_owner'].includes(auth.role))return null;
    // Keep single-session coordinator access to check-in or authorized review; no new sensitive proof access.
    if(auth.role==='session_coordinator'){
     if(!Array.isArray(auth.allowedSessionIds)||!auth.allowedSessionIds.includes(scope.sessionId))return null;
