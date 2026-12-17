@@ -5,7 +5,7 @@ const blocking=new Set(['missing_identity_or_location','invalid_event_dates','ap
 const statuses={pending:'待審',active:'已上架',paused:'已下架',rejected:'退回'};
 const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
 const btn=(txt,fn)=>{const n=el('button',txt);n.type='button';n.addEventListener('click',fn);return n;};
-const label=(txt,input)=>{const l=el('label',txt);l.append(input);return l;};
+const label=(txt,input)=>{const l=el('label',txt);if(input.tagName==='SELECT')input.setAttribute('aria-label',txt);l.append(input);return l;};
 const input=(type,value='')=>{const n=el('input');n.type=type;n.value=value??'';return n;};
 const select=options=>{const n=el('select');for(const [v,t] of Object.entries(options)){const o=el('option',t);o.value=v;n.append(o);}return n;};
 const status=()=>{const p=el('p');p.setAttribute('role','status');return p;};

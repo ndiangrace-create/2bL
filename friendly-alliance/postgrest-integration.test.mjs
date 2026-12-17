@@ -262,7 +262,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   const matching=rows=>rows.filter(x=>names.includes(x.record.name));
   const visible=async()=>(await req(market)).json.rows.filter(x=>names.includes(x.name));
   try{
-   await mapBrowser.monthlyBatch({auth,source,events,
+   await mapBrowser.monthlyBatch({auth,source,events,existingMarketName:e.name,
     checkPending:async staged=>{
      assert.equal(matching(await list('pending')).length,staged?2:0);
      assert.equal((await visible()).length,0);

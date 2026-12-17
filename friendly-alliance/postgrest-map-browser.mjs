@@ -72,7 +72,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
    },
    // Use the packaged admin host, real signed test authorization and actual
    // Worker RPCs. The fixture shell avoids unrelated legacy login traffic.
-   async monthlyBatch({auth,source,events,checkPending,checkActive,checkPaused}){
+   async monthlyBatch({auth,source,events,existingMarketName,checkPending,checkActive,checkPaused}){
     async function openAdmin(){
      await page.goto(origin+'/alliance/ci-admin.html');
      await page.evaluate(async auth=>{
@@ -135,6 +135,14 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     }
     await checkPaused();
     await d.getByRole('button',{name:'返回系統設定'}).click();
+    await page.goto(origin+'/alliance/?view=all');
+    await page.locator('#eventRange').selectOption('custom');
+    await page.locator('#eventFrom').fill(events[0].start_date);
+    await page.locator('#eventTo').fill(events[0].end_date);
+    await page.locator('#eventGo').click();
+    await page.locator('#eventCards').getByRole('heading',{name:existingMarketName,exact:true}).waitFor();
+    for(const e of events)assert.equal(await page.locator('#eventCards').getByRole('heading',{name:e.name,exact:true}).count(),0);
+    await noPrivate();
     assert.deepEqual(errors,[]);
    },
    async close(){try{await browser.close();}finally{await rm(dir,{recursive:true,force:true});}}
