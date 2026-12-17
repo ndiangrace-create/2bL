@@ -55,6 +55,17 @@ jobs:
           node friendly-alliance/build-shared-sql-candidate.mjs "$RUNNER_TEMP/alliance-additive.sql"
           apply "$RUNNER_TEMP/alliance-additive.sql"
           # All candidate migrations, including own locations, are applied once above.
+      - name: Test versioned bundle RPC against catalog-shaped disposable schema
+        shell: bash
+        env:
+          TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$TEST_DB_CONTAINER" createdb -U postgres bundle_rpc_isolated
+          apply() { docker exec -i "$TEST_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d bundle_rpc_isolated < "$1"; }
+          apply friendly-alliance/test-fixtures/bundle-rpc-catalog-baseline.sql
+          apply friendly-alliance/p0-bundle-rpc-v2.candidate.sql
+          apply friendly-alliance/test-fixtures/bundle-rpc-v2.test.sql
       - name: Start loopback-only PostgREST (synthetic credentials, no external database)
         run: |
           docker run -d --name alliance-postgrest --network host \
