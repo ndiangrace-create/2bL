@@ -214,6 +214,15 @@ export function buildBundleOwnershipCandidate(worker){
     "    let existing;\n    try {\n      existing = await findActiveRegForBundleCandidate(env, T, sid, b.email);\n    } catch (_) { return jsonErr('無法確認既有報名，請稍後再試或聯繫主辦。'); }");
   patched=replaceOnce(patched,"    if (existing) {\n      if (String(existing.bundle_group_id",
     "    if (existing) {\n      if (!isRegistrationOwner(existing,b.email,b.phone)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (!await verifyBundleMemberPhoneCandidate(env,T,b.email,b.phone,existing)) return jsonErr('無法驗證既有報名身分，請聯繫主辦。');\n      if (String(existing.bundle_group_id");
+  // Corrupt bundle configuration must not generate repeated registration rows or free pricing.
+  patched=replaceOnce(patched,"  if (!rows.length) return jsonErr('找不到套組');",
+    "  if (!Array.isArray(rows)||rows.length!==1) return jsonErr('無法確認套組設定，請聯繫主辦。');");
+  patched=replaceOnce(patched,"  if (!sids.length) return jsonErr('套組沒有綁定場次');",
+    "  if (!sids.length||new Set(sids).size!==sids.length) return jsonErr('套組場次設定異常，請聯繫主辦。');");
+  patched=replaceOnce(patched,"  const _btot = Number(bundle.bundle_price) || 0;",
+    "  const rawPrice=bundle.bundle_price;\n  const _btot=Number(rawPrice);\n  if ((typeof rawPrice!=='number'&&typeof rawPrice!=='string')||(typeof rawPrice==='string'&&!/^[0-9]+(?:[.]0+)?$/.test(rawPrice))||!Number.isSafeInteger(_btot)||_btot<0) return jsonErr('套組費用設定異常，請聯繫主辦。');");
+  // Treat malformed RPC responses as failure; do not run nontransactional side effects.
+  patched=replaceOnce(patched,"  if (!res || res.ok === false) {","  if (!res || res.ok !== true) {");
   const helpers=[
     "async function findActiveRegForBundleCandidate(env,T,sid,email){",
     // SQL NOT IN excludes NULL review_status, which can hide historical registrations.
@@ -249,14 +258,18 @@ export async function verifyBundleOwnershipCandidate(worker){
   const ownership=section(worker,'function isRegistrationOwner(','// 所有「會改動正式資料」');
   const handler=section(patched,'async function findActiveRegForBundleCandidate(','async function hRegister(');
   const factory=new Function('deps','const {dbGet,getSessionRow,safeNum,safeJson,genId,calcEquipTotal,prepareRegistration,dbRpc,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+identity+'\n'+ownership+'\n'+handler+'\nreturn hRegisterBundle;');
-  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed','stable-binding','legacy-email-binding','stable-mismatch','stable-no-member','stable-member-id-missing','old-email-binding','null-review','cancelled-only','rejected-only','refunded-only','null-plus-active','cancelled-plus-active','wrong-identity-cancelled'];
+  const scenarios=['valid','legacy-no-member','all-new','wrong-phone','changed-member-phone','missing-reg-phone','duplicate-reg','duplicate-member','wrong-tenant','wrong-session','wrong-email','member-read-failed','registration-read-failed','member-wrong-email','mixed-second-denied','mixed-second-read-failed','stable-binding','legacy-email-binding','stable-mismatch','stable-no-member','stable-member-id-missing','old-email-binding','null-review','cancelled-only','rejected-only','refunded-only','null-plus-active','cancelled-plus-active','wrong-identity-cancelled','duplicate-bundle','duplicate-session','negative-price','null-price','blank-price','fractional-price','overflow-price','malformed-price','zero-price','string-price','rpc-no-ok','rpc-string-ok'];
   for(const scenario of scenarios){
     const writes=[],reads=[];
     const T='test-tenant',email='synthetic@example.invalid',phone='0912345678';
     const run=factory({
       dbGet:async(_env,table,qs)=>{
         reads.push(table);assert.ok(qs.includes('tenant_id=eq.'+T));
-        if(table==='session_bundles')return [{session_ids:scenario.startsWith('mixed')?'A,B':'A',bundle_price:650}];
+        if(table==='session_bundles'){
+          const prices={'negative-price':-1,'null-price':null,'blank-price':'','fractional-price':650.5,'overflow-price':Number.MAX_SAFE_INTEGER+1,'malformed-price':'650oops','zero-price':0,'string-price':'650.00'};
+          const row={session_ids:scenario==='duplicate-session'?'A,A':scenario.startsWith('mixed')?'A,B':'A',bundle_price:Object.hasOwn(prices,scenario)?prices[scenario]:650};
+          return scenario==='duplicate-bundle'?[row,{...row}]:[row];
+        }
         if(table==='registrations'){
           const sid=qs.includes('session_id=eq.B')?'B':'A';
           if(scenario==='registration-read-failed'||scenario==='mixed-second-read-failed'&&sid==='B')throw Error('read failed');
@@ -287,18 +300,18 @@ export async function verifyBundleOwnershipCandidate(worker){
       },
       getSessionRow:async()=>({}),safeNum:v=>Number(v)||0,safeJson:(v,d)=>v||d,genId:()=> 'TEST-GROUP',calcEquipTotal:()=>0,
       prepareRegistration:async(_env,b)=>({row:{id:'NEW',session_id:b.sessionId},id:'NEW',meta:{total:1150},ses:{}}),
-      dbRpc:async(_env,_name,p)=>{writes.push(['rpc',p]);return {ok:true}},
+      dbRpc:async(_env,_name,p)=>{writes.push(['rpc',p]);return scenario==='rpc-no-ok'?{}:scenario==='rpc-string-ok'?{ok:'true'}:{ok:true}},
       finalizeRegistrationSafely:async()=>{writes.push(['finalize'])},
       jsonErr:error=>({error}),jsonOk:v=>v,logError:()=>{},console:{error:()=>{}}
     });
     const result=await run({}, {_tenantId:T,email,phone,bundleId:'BUNDLE',sessionId:'A'});
     const allNew=['all-new','cancelled-only','rejected-only','refunded-only'].includes(scenario);
-    if(allNew||['valid','legacy-no-member','stable-binding','legacy-email-binding','null-review','cancelled-plus-active'].includes(scenario)){
-      assert.equal(result.success,true);assert.equal(writes[0][0],'rpc');
+    if(allNew||['valid','legacy-no-member','stable-binding','legacy-email-binding','null-review','cancelled-plus-active','zero-price','string-price'].includes(scenario)){
+      assert.equal(result.success,true,scenario+': '+JSON.stringify(result));assert.equal(writes[0][0],'rpc');
       assert.equal(writes[0][1].p_merges.length,allNew?0:1);
       if(allNew)assert.ok(!reads.includes('members'));
       else assert.ok(!Object.hasOwn(writes[0][1].p_merges[0],'paid_amount'));
-    }else{assert.ok(result.error,scenario);assert.deepEqual(writes,[],scenario);}
+    }else{assert.ok(result.error,scenario);if(scenario.startsWith('rpc-'))assert.deepEqual(writes.map(x=>x[0]),['rpc'],scenario);else assert.deepEqual(writes,[],scenario);}
   }
   return scenarios.length;
 }
