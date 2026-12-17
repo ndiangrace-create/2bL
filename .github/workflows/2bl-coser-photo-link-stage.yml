@@ -1,0 +1,38 @@
+name: 2BL 幻日祭照片連結後端預備（不開放收件）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: audit 只讀；stage-closed 僅建立未啟用版本
+        required: true
+        default: audit
+        type: choice
+        options: [audit, stage-closed]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: 2bl-production
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4f1fd077399a82ac906f5aee37f9212495e40cfa
+          path: candidate
+          persist-credentials: false
+      - run: npm ci --prefix candidate/coser-protected-candidate --ignore-scripts --no-audit --no-fund
+      - name: 核對照片連結版並保留現役流量
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PHOTO_LINK_MODE: ${{ inputs.mode }}
+        run: node scripts/coser-photo-release/run.mjs candidate
