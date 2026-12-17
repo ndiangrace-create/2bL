@@ -151,7 +151,7 @@ jobs:
             postgrest/postgrest:v12.2.3
       - uses: actions/checkout@v4
         with:
-          ref: 2124c6ee89eed7935098c8cac234deb03bdbe690
+          ref: b5f8cad76bff43ee2b3f891a7179c58fa4399003
           path: reviewed-integrated-main
           persist-credentials: false
       - name: Check local review launcher syntax

@@ -300,9 +300,12 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.getByRole('button',{name:'月串市集管理'}).click();
     await page.getByRole('dialog',{name:'全台市集情報管理'}).waitFor();
     await page.getByRole('button',{name:'返回系統設定'}).click();
+    await page.getByRole('button',{name:'社群素材與審核排程（測試總管）'}).click();
+    await page.getByRole('dialog',{name:'友善店家管理'}).waitFor();
+    await page.getByRole('button',{name:'返回系統設定'}).click();
     const blocked=await page.context().newPage();
     try{await assert.rejects(blocked.goto('https://example.invalid/blocked-review-link'));}finally{await blocked.close();}
-    const opened=page.waitForEvent('popup');
+    const opened=page.context().waitForEvent('page');
     await page.getByRole('link',{name:'開啟共同地圖（新分頁）'}).click();
     const mapPage=await opened;
     try{await mapPage.getByRole('heading',{name:'Test Store',exact:true}).waitFor();}finally{await mapPage.close();}

@@ -6,6 +6,9 @@ cd "$root"
 feature="$(git rev-parse HEAD)"
 git merge-base --is-ancestor f57289cf8733b374be13a80170293f65fc0d5c54 "$feature"
 command -v docker >/dev/null
+# Never use a remote Docker daemon for a loopback-only review.
+docker_host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
+case "$docker_host" in unix://*|npipe://*) ;; *) echo "Local Docker daemon required" >&2; exit 1;; esac
 command -v node >/dev/null
 node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
 tmp="$(mktemp -d)"
@@ -13,8 +16,8 @@ net=""
 pg=""
 rest=""
 cleanup(){
-  if [[ -n "$rest" ]]; then docker rm -f "$rest" >/dev/null 2>&1 || true; fi
-  if [[ -n "$pg" ]]; then docker rm -f "$pg" >/dev/null 2>&1 || true; fi
+  if [[ -n "$rest" ]]; then docker rm -fv "$rest" >/dev/null 2>&1 || true; fi
+  if [[ -n "$pg" ]]; then docker rm -fv "$pg" >/dev/null 2>&1 || true; fi
   if [[ -n "$net" ]]; then docker network rm "$net" >/dev/null 2>&1 || true; fi
   rm -rf -- "$tmp"
 }
@@ -25,7 +28,7 @@ trap 'exit 143' TERM
 git archive "$feature" | tar -x -C "$tmp"
 mkdir "$tmp/reviewed-main" "$tmp/reviewed-integrated-main"
 git archive a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c | tar -x -C "$tmp/reviewed-main"
-git archive 2124c6ee89eed7935098c8cac234deb03bdbe690 | tar -x -C "$tmp/reviewed-integrated-main"
+git archive b5f8cad76bff43ee2b3f891a7179c58fa4399003 | tar -x -C "$tmp/reviewed-integrated-main"
 cd "$tmp/friendly-alliance"
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build:map-assets
