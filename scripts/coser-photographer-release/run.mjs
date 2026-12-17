@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {writeFile,readFile,mkdtemp,rm} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {join,resolve} from 'node:path';
+import {canonicalSHA} from './canonical.mjs';
 import {stageInactive} from './stage.mjs';
 const check=(x,m)=>{if(!x)throw Error(m)};
 const {GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,RUNNER_TEMP,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token,COSER_PHOTO4_MODE}=process.env;
@@ -48,5 +49,5 @@ try{
  if(COSER_PHOTO4_MODE==='stage-photographer-closed'){
   const result=await stageInactive({get,createVersion:(p,body)=>request(p,'POST',body),account,expectedVersion:current,expectedHash:currentSha,candidate,commit,organizerSettings:true});
   console.log(JSON.stringify(result));
- }else console.log(JSON.stringify({mode:'readonly-audit',activeWorker:current,candidateSHA256:createHash('sha256').update(candidate).digest('hex'),findings,writes:0}));
+ }else console.log(JSON.stringify({mode:'readonly-audit',activeWorker:current,candidateSHA256:createHash('sha256').update(candidate).digest('hex'),candidateCanonicalSHA256:canonicalSHA(candidate),findings,writes:0}));
 }finally{await rm(d,{recursive:true,force:true});}

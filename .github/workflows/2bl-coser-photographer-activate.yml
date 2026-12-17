@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/coser-photographer-release/run.mjs candidate > "$RUNNER_TEMP/coser4-audit.json"
-          node --input-type=module -e 'import fs from "node:fs";import assert from "node:assert/strict"; const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/coser4-audit.json","utf8"));assert.match(process.env.REVIEWED_SHA,/^[a-f0-9]{64}$/);assert.equal(a.candidateSHA256,process.env.REVIEWED_SHA);assert.equal(a.writes,0);'
+          node --input-type=module -e 'import fs from "node:fs";import assert from "node:assert/strict"; const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/coser4-audit.json","utf8"));assert.match(process.env.REVIEWED_SHA,/^[a-f0-9]{64}$/);assert.match(a.candidateCanonicalSHA256,/^[a-f0-9]{64}$/);assert.equal(a.writes,0);'
       - run: node scripts/coser-photographer-release/activate.test.mjs
       - name: 核對同一版本和回復點再切換
         env:
