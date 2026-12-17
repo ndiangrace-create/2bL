@@ -210,7 +210,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
    },
    // Use the packaged admin host, real signed test authorization and actual
    // Worker RPCs. The fixture shell avoids unrelated legacy login traffic.
-   async monthlyBatch({auth,source,events,existingMarketName,checkPending,checkActive,checkPaused}){
+   async monthlyBatch({auth,source,events,existingMarketName,checkPending,checkActive,checkPaused,manualFallback=false}){
     async function openAdmin(){
      await page.goto(origin+'/alliance/ci-admin.html');
      await page.evaluate(async auth=>{
@@ -228,7 +228,23 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await d.getByText('增加文字段落（最多四段）',{exact:true}).click();
     await d.getByLabel('第 2 段文字（選填）').fill(events[1].evidence);
     await d.getByRole('button',{name:'AI 整理',exact:true}).click();
-    await d.getByText(/已整理 2 筆/).waitFor();
+    if(manualFallback){
+     await d.getByText(/可依段落建立人工草稿，不需等待 AI/).waitFor();
+     await checkPending(false);
+     await d.getByRole('button',{name:'依段落建立人工草稿'}).click();
+     await d.getByText(/已依段落建立 2 筆空白草稿/).waitFor();
+     for(let i=0;i<events.length;i++){
+      const f=d.getByRole('group',{name:'活動 '+(i+1),exact:true}),e=events[i];
+      assert.equal(await f.getByLabel('原文證據').inputValue(),e.evidence);
+      assert.equal(await f.getByLabel('活動名稱').inputValue(),'');
+      for(const [label,key] of [['活動名稱','name'],['主辦單位','organizer'],['縣市','city'],['地址','address'],['開始日期','start_date'],['結束日期','end_date'],['招募截止（選填）','deadline'],['原報名網址','application_url'],['費用（選填）','fee']]){
+       await f.getByLabel(label,{exact:true}).fill(e[key]);
+      }
+      await f.getByLabel('類別（逗號分隔）').fill(e.categories.join(', '));
+     }
+     await d.getByRole('button',{name:'依段落建立人工草稿'}).click();
+     await d.getByText(/已有草稿，請先完成或移除草稿/).waitFor();
+    }else await d.getByText(/已整理 2 筆/).waitFor();
     for(let i=0;i<events.length;i++){
      const f=d.getByRole('group',{name:'活動 '+(i+1),exact:true});
      assert.equal(await f.getByLabel('活動名稱').inputValue(),events[i].name);

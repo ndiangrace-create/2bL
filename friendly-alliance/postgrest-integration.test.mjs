@@ -300,6 +300,26 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     }});
    assert.equal(aiCalls,2);
   }finally{delete env.AI;}
+  // Missing AI binding must not block the same human-review lifecycle.
+  const fallbackEvents=events.map(x=>({...x,name:'Manual '+x.name,address:'Manual '+x.address,
+   evidence:'Manual '+x.evidence,application_url:x.application_url+'-manual'}));
+  const fallbackNames=new Set(fallbackEvents.map(x=>x.name));
+  const fallbackMatching=rows=>rows.filter(x=>fallbackNames.has(x.record.name));
+  const fallbackVisible=async()=>(await req(market)).json.rows.filter(x=>fallbackNames.has(x.name));
+  await mapBrowser.monthlyBatch({auth,source,events:fallbackEvents,existingMarketName:e.name,manualFallback:true,
+   checkPending:async staged=>{
+    assert.equal(fallbackMatching(await list('pending')).length,staged?2:0);
+    assert.equal((await fallbackVisible()).length,0);
+   },
+   checkActive:async()=>{
+    assert.equal(fallbackMatching(await list('active')).length,2);
+    assert.deepEqual((await fallbackVisible()).map(x=>x.application_url).sort(),fallbackEvents.map(x=>x.application_url).sort());
+   },
+   checkPaused:async()=>{
+    assert.equal(fallbackMatching(await list('paused')).length,2);
+    assert.equal((await fallbackVisible()).length,0);
+   }});
+  assert.equal(aiCalls,2,'manual fallback must not make another AI call');
  }
 
  // Own-session location management and public feed traverse the same combined

@@ -27,7 +27,15 @@ export function mountMarketAdmin(root,{call,getSessions}){
  const validateSource=b=>{previewBatch({...b,events:[{}]});if(!b.chunks.length||b.chunks.length>4||b.chunks.some(s=>byteLength(s)>12000)||byteLength(b.source_text)>40000)throw Error('source limit');};
  const same=()=>base&&JSON.stringify(payload())===JSON.stringify(base);
  const preview=btn('AI 整理',()=>void runPreview()),manual=btn('人工新增一筆',()=>{if(busy)return;if(!same()){rows=[];base=payload();}rows.push({});render();}),save=btn('送入待審（不上架）',()=>void stage());
- function lock(value){busy=value;for(const n of [...source.querySelectorAll('input,select,textarea,button'),...drafts.querySelectorAll('input,textarea,button')])n.disabled=value;preview.disabled=manual.disabled=value;save.disabled=value||!rows.length;}
+ const fallback=btn('依段落建立人工草稿',()=>{
+  if(busy)return;
+  const b=payload();
+  try{validateSource(b);}catch{message.textContent='請確認月串網址與文字；每段最多 12 KB，合計最多 40 KB';return;}
+  if(same()&&rows.length){message.textContent='已有草稿，請先完成或移除草稿；不會覆寫。';return;}
+  base=b;rows=b.chunks.map(chunk=>({evidence:chunk.trim().length<=4000?chunk.trim():''}));
+  render();message.textContent='已依段落建立 '+rows.length+' 筆空白草稿；請依原文填寫活動資料，一段不一定只有一場。長段原文請選取逐字證據。尚未儲存。';
+ });
+ function lock(value){busy=value;for(const n of [...source.querySelectorAll('input,select,textarea,button'),...drafts.querySelectorAll('input,textarea,button')])n.disabled=value;preview.disabled=manual.disabled=fallback.disabled=value;save.disabled=value||!rows.length;}
  function render(){
   drafts.replaceChildren();
   const hints=[];
@@ -56,7 +64,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
   lock(true);message.textContent='AI 整理中，尚未儲存';
   const r=await request('preview',{thread_month:b.thread_month,thread_url:b.thread_url,source_kind:b.source_kind,chunks:b.chunks});
   lock(false);if(seq!==generation)return;
-  if(!r?.ok||!Array.isArray(r.rows)){message.textContent=r?.error||'整理失敗，可人工新增';return;}
+  if(!r?.ok||!Array.isArray(r.rows)){message.textContent=(r?.error||'整理失敗')+'；可依段落建立人工草稿，不需等待 AI。';return;}
   base=b;rows=r.rows.map(x=>({...x.record,comment_url:typeof x.candidateCommentUrl==='string'?x.candidateCommentUrl:x.record.source_url}));render();
   message.textContent='已整理 '+rows.length+' 筆；AI 不保證完整，請核對原文及欄位後再送待審。';
  }
@@ -68,7 +76,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
   message.textContent='已新增 '+result.rows.filter(x=>x.outcome==='staged').length+' 筆待審；重複 '+result.rows.filter(x=>x.outcome==='duplicate').length+' 筆不覆寫。尚未上架。';
   rows=[];render();filter.value='pending';await load();
  }
- section.append(source,preview,manual,drafts,save,message);
+ section.append(source,preview,fallback,manual,drafts,save,message);
  const queue=el('section'),filter=select(statuses),list=el('div'),detail=el('div'),qmsg=status(),more=btn('下一頁',()=>void load(true));more.hidden=true;
  let cursor=null,version=0,detailVersion=0;
  const refresh=btn('重新整理',()=>void load());
