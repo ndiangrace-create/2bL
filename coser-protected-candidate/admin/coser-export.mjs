@@ -1,7 +1,7 @@
 /* Portable, no-net, no-dependency XLSX export using STORE-compressed OOXML ZIP entries. */
-const TYPES = {duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀'};
+const TYPES = {duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
 const STATUS = {pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
-const TYPES_CN = [['duo',TYPES.duo],['talent',TYPES.talent],['debut',TYPES.debut]];
+const TYPES_CN = [['duo',TYPES.duo],['talent',TYPES.talent],['debut',TYPES.debut],['photographer',TYPES.photographer]];
 const utf8 = new TextEncoder();
 const xml = v => String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const prefix='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -49,10 +49,10 @@ function worksheet(entries, onsite, withCounts=false) {
   const rows=entries.map((e,i)=>{
     const display=scalar(e.displayName??e.participantDisplay??e.publicName??e.publicDisplayName)||scalar(e.contact?.nickname)||(onsite?'':scalar(e.contact?.name));
     const when=timestamp(e.registeredAt??e.submittedAt??e.createdAt??e.registrationTimestamp??e.timestamp);
-    return [numberOrBlank(e.sequence) || i+1,scalar(e.receipt),display,TYPES[e.kind],STATUS[e.status]??'未設定',when,numberOrBlank(e.stageOrder??e.stage_order),checkIn(e),scalar(onsite?(e.onsiteSummary??e.summary):e.summary),...(!onsite?[httpsPhotoLink(e.externalPhotoUrl)]:[])];
+    return [numberOrBlank(e.sequence) || i+1,scalar(e.receipt),display,TYPES[e.kind],STATUS[e.status]??'未設定',when,numberOrBlank(e.stageOrder??e.stage_order),checkIn(e),scalar(onsite?(e.onsiteSummary??e.summary):e.summary),...(!onsite?[httpsPhotoLink(e.externalPhotoUrl),e.kind==='photographer'&&Array.isArray(e.availability)?e.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)).join('、'):'',e.kind==='photographer'?scalar(e.experience):'']:[])];
   });
   const summary=withCounts?[[],['送件份數',new Set(entries.map(e=>scalar(e.receipt)).filter(Boolean)).size],['申請項數',entries.length],['錄取項數',entries.filter(e=>e.status==='accepted').length]]:[];
-  return rawWorksheet(onsite?headers:[...headers,'出角照片連結'],onsite?widths:[...widths,52],rows,summary);
+  return rawWorksheet(onsite?headers:[...headers,'出角照片／攝影作品集連結','可出勤日期','攝影經歷'],onsite?widths:[...widths,52,27,45],rows,summary);
 }
 function rawWorksheet(headers,widths,rows,summary=[]){
   const end=String.fromCharCode(64+headers.length)+(rows.length+1);
@@ -75,9 +75,9 @@ function byRegistration(a,b){
 }
 export function buildCoserWorkbook(entries, {kind='all', onsite=false}={}){
   if(kind!=='all'&&!Object.hasOwn(TYPES,kind))throw new TypeError('未支援的項目');
-  const clean=(Array.isArray(entries)?entries:[]).filter(e=>e&&Object.hasOwn(TYPES,e.kind)&&(!onsite||e.status==='accepted'));
+  const clean=(Array.isArray(entries)?entries:[]).filter(e=>e&&Object.hasOwn(TYPES,e.kind)&&(!onsite||e.kind!=='photographer'&&e.status==='accepted'));
   const scoped=kind==='all'?clean:clean.filter(e=>e.kind===kind);
-  const sheets=kind==='all'?[['總表',scoped],...TYPES_CN.map(([k,title])=>[title,scoped.filter(e=>e.kind===k)])]:[[TYPES[kind],scoped]];
+  const sheets=kind==='all'?[['總表',scoped],...TYPES_CN.filter(([k])=>!onsite||k!=='photographer').map(([k,title])=>[title,scoped.filter(e=>e.kind===k)])]:[[TYPES[kind],scoped]];
   return pack(sheets.map(([title,list])=>[title,worksheet(onsite?[...list].sort(byStage):list,onsite,title==='總表')]));
 }
 function pack(sheets){

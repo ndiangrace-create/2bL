@@ -8522,10 +8522,14 @@ function parseCoserPhotoUrl(raw){
   return u.href;
  }catch{return '';}
 }
+function photographerDates(c){
+ return Array.isArray(c?.availableDates)?[...new Set(c.availableDates.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d))].sort():[];
+}
+function photographerConfigured(c){return typeof c?.version==='string'&&Boolean(c.version.trim())&&typeof c.rule==='string'&&Boolean(c.rule.trim())&&photographerDates(c).length>0;}
 function createCoserClient(api,{readToken,onLogin}={}){
   const id='SES_46f5567c897d42a181d6';
   const envelope={tenant:'tuibile',sessionId:id};
-  const kinds=['duo','talent','debut'];
+  const kinds=['duo','talent','debut','photographer'];
   const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
   return {
     onLogin,
@@ -8540,7 +8544,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
       const ready=on?.enabled===true&&on.identity===true&&on.receive===true&&on.photoLinks===true;
       const opts=Object.fromEntries(kinds.map(k=>{
         const s=cfg?.[k]??{};
-        return [k,{...s,open:ready&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true)&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
+        return [k,{...s,open:ready&&(k!=='photographer'||photographerConfigured(s))&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true)&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
       }));
       let mine=null;
       const memberToken=readToken();
@@ -8569,6 +8573,10 @@ function createCoserClient(api,{readToken,onLogin}={}){
       }
       for(const k of keys){
         const item=latest[k];
+        if(k==='photographer'){
+         const dates=input.entries[k]?.availability;
+         if(!photographerConfigured(item)||!Array.isArray(dates)||!dates.length||new Set(dates).size!==dates.length||!dates.every(d=>photographerDates(item).includes(d)))return {ok:false,error:'請重新確認可出勤的活動日期'};
+        }
         if(item?.open!==true)return {ok:false,error:'所選項目尚未開放或已額滿'};
         if(item.version!==input.agreements[k])return {ok:false,error:'報名規範已更新，請先重新閱讀'};
       }
@@ -8616,13 +8624,13 @@ function renderDuoTeamOnce(){
 }
 
 
-const ITEMS={duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，活動當天本人親簽。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。']};
+const ITEMS={duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，活動當天本人親簽。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。'],photographer:['幻日祭官方攝影師','提供作品集與可出勤日期，供主辦審核。']};
 const SAVE='送出我勾選的項目';
 const escape=(x)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const input=(n,l,t='text',more='required')=>`<label>${l}<input name="${n}" type="${t}" ${more}></label>`;
 const select=(n,l,o)=>`<label>${l}<select name="${n}" required><option value="">請選擇</option>${o.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select></label>`;
 const check=(n,l,req='required')=>`<label class="check"><input name="${n}" type="checkbox" ${req}><span>${l}</span></label>`;
-const area=(n,l,req='required')=>`<label>${l}<textarea name="${n}" ${req} rows="3" maxlength="2500"></textarea></label>`;
+const area=(n,l,req='required')=>`<label>${l}<textarea name="${n}" ${req} rows="3" ${req.includes("maxlength=")?"":"maxlength=\"2500\""}></textarea></label>`;
 const photoLink=(n,l)=>input(n,l,'url','required maxlength="1200" placeholder="https://" inputmode="url" data-coser-photo-link')+
  '<p class="rules">請貼上 HTTPS 照片或相簿連結，將觀看權限設為「知道連結的人可檢視」。送出前請用無痕視窗測試，確認不用登入也能看見。只放報名用照片，請勿貼證件、簽名或其他個資。</p>';
 const toggle=(n,b)=>`<fieldset class="conditional" data-when="${n}|${b[0]}" hidden disabled>${b[1]}</fieldset>`;
@@ -8631,6 +8639,18 @@ const show=(k)=>`<fieldset data-performer hidden disabled><legend>誰實際上�
  <fieldset data-self-only hidden disabled><legend>確認實際上台者</legend><p>這次加報只會登記給目前的報名者。若是另一位選手要上台，請由對方使用自己的會員帳號開啟同一張報名表；雙人賽不必重報。</p>${check(k+'_self','這一項由我本人上台。')}</fieldset>
  ${input(k+'_character','預計扮演的角色')}${photoLink(k+'_photoUrl','出角照片連結')}${input(k+'_social','粉專或 IG（網址或帳號）')}
  ${k==='talent'? input(k+'_title','演出名稱')+area(k+'_description','表演內容')+input(k+'_duration','預計表演長度（秒）','number','required min="1" step="1"')+area(k+'_needs','道具、音樂或設備需求（選填）',''):''}`;
+const photographerFields=s=>`<p>沿用會員聯絡資料。不必填寫角色、上台或雙人資料。</p>
+ ${photoLink('photographer_photoUrl','攝影作品集連結')}
+ <fieldset><legend>可出勤日期（可複選，至少選一天）</legend>
+ ${photographerDates(s).map(d=>check('photographer_date_'+d,d,'' )).join('')}
+ </fieldset>${area('photographer_experience','攝影經歷（選填）','maxlength="650"')}`;
+function renderCoserClosed(root,config){
+ const keys=['duo','talent','debut',...(photographerConfigured(config?.photographer)?['photographer']:[])];
+ root.innerHTML='<section data-coser-native data-coser-preview><h2>活動與報名項目</h2><p role="status">目前尚未開放報名。以下僅供查看。</p>'+keys.map(k=>{
+  const s=config?.[k]??{};
+  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(s.rule?'<details><summary>查看本項規範</summary><p class="rules">'+escape(s.rule)+'</p></details>':'')+'</section>';
+ }).join('')+'</section>';
+}
 const BANNER="";
 const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function settingsRow(k,s,old){
@@ -8641,12 +8661,13 @@ function settingsRow(k,s,old){
 }
 const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
 const itemLabel=(k,s)=>typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
-const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${k==='duo'?renderDuoTeamOnce():show(k)}</fieldset>`;
+const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${k==='duo'?renderDuoTeamOnce():k==='photographer'?photographerFields(s):show(k)}</fieldset>`;
 async function mountPublic(root,api){
  root.innerHTML=BANNER+'<p role="status">載入報名項目…</p>';
  let config;
- try{config=await api.publicSettings();}catch{root.querySelector('[role=status]').textContent='暫時無法讀取報名設定，請稍後再試。';return;}
- const keys=Object.keys(ITEMS);
+ try{config=await api.publicSettings();}catch{renderCoserClosed(root,{});return;}
+ const keys=Object.keys(ITEMS).filter(k=>k!=='photographer'||photographerConfigured(config?.photographer));
+ if(!keys.some(k=>config?.[k]?.open===true)){renderCoserClosed(root,config);return;}
  const published=config;
  const authenticated=config?.authReady===true;
  const canRegister=authenticated&&keys.some(k=>config[k]?.open===true);
@@ -8732,6 +8753,10 @@ async function mountPublic(root,api){
     const d=Object.fromEntries(['team','primary','workType','performance','intro','props','propsDetail','audio','audioDetail','photoMode','photoExpected'].map(n=>[n,val(n)]));
     d.photoUrl=d.photoMode==='now'?val('costumePhotoUrl').trim():'';
     entries[k]={...d,players:[1,2].map(i=>Object.fromEntries([...COSER_TEAM_FIELDS.map(([k])=>k),'publicAs'].map(k=>[k,val('team'+i+'_'+k).trim()]))),acceptDoor:marked('agree_duo'),nonRestricted:marked('nonRestricted'),times:Object.fromEntries(['setup','show','clear'].map(n=>[n,val(n)]))};
+   } else if(k==='photographer'){
+    const availability=photographerDates(config[k]).filter(d=>marked('photographer_date_'+d));
+    if(!availability.length){status.textContent='請至少選擇一天可出勤日期。';el('photographer_date_'+photographerDates(config[k])[0])?.focus();return;}
+    entries[k]={photoUrl:val('photographer_photoUrl').trim(),availability,experience:val('photographer_experience').trim().slice(0,650)};
    } else {
     entries[k]={
      performer:'applicant',character:val(k+'_character'),
@@ -8745,7 +8770,7 @@ async function mountPublic(root,api){
   busy=true;refresh();status.textContent='正在送出報名…';
   try{
    const r=await api.submit({requestId,contact,entries,agreements});
-   if(r?.ok&&r.receipt){sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k!=='duo').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
+   if(r?.ok&&r.receipt){sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k==='talent'||k==='debut').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
    else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留，可調整勾選後再送。';}
   }catch{status.textContent='沒有收到確認。資料仍在本頁；如要重試請保留原選項。';}
   finally{busy=false;refresh();}
@@ -8758,7 +8783,6 @@ async function mountPublic(root,api){
   if(TENANT_ID!=='tuibile'||String(s?.id)!==coserSessionId||!root||!flow||!activeSessionDetailsFlow(flow))return false;
   if(!['活動報名','體驗活動'].includes(s.type))return false;
   const flags=registrationFormJson(s.modules??s.modules_json,{});
-  if(flags.coserTeamOnce!==true)return false; // Existing form changes only when its own approved setting is enabled.
   const request=async(action,payload)=>{
     if(action==='memberSession')return apiPost({action,...payload});
     if(action==='coserSettings')return api({action,...payload});
@@ -8768,11 +8792,10 @@ async function mountPublic(root,api){
   };
   let header;try{header=await request('coserSettings',{tenant:'tuibile',sessionId:coserSessionId});}catch{}
   if(!activeSessionDetailsFlow(flow))return true;
-  if(header?.readiness?.enabled!==true||header?.readiness?.teamOnce!==true) {
-   root.innerHTML='<p role="status">本場表單尚未開放，請稍後再試。</p>';return true;
-  }
-  const node=document.createElement('section');node.dataset.coserNative='';root.replaceChildren(node);
+  const opened=flags.coserTeamOnce===true&&header?.readiness?.enabled===true&&header?.readiness?.teamOnce===true&&['duo','talent','debut','photographer'].some(k=>header?.[k]?.open===true&&(k!=='photographer'||photographerConfigured(header[k])));
   const legacySubmit=document.getElementById('submitBtn');if(legacySubmit)legacySubmit.style.display='none';
+  if(!opened){renderCoserClosed(root,header);return true;}
+  const node=document.createElement('section');node.dataset.coserNative='';root.replaceChildren(node);
   const client=createCoserClient(request,{readToken:memberSafeToken,onLogin:()=>{
    sessionStorage.setItem('2bl_coser_native_return',coserSessionId);
    closeRegFormModal({force:true});navTo('member');memberShowLogin();
