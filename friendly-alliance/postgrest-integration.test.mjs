@@ -489,9 +489,23 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    const raw=JSON.parse(input.messages[1].content).source_text;
    return {response:{events:events.filter(x=>x.evidence===raw)}};
   }};
-  try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,interactive});}
+  const ownSession={id:'REVIEW-own-fixture',name:'隔離驗收自家場次',from:offset(1),to:offset(3)};
+  sql(`insert into public.sessions(id,tenant_id,name,organizer,venue,region,status,force_cancel,dates_json,private_note)
+   values ('${ownSession.id}','tuibile','${ownSession.name}','兔彼樂','隔離驗收場地','台中','報名中',false,'["${ownSession.from}","${ownSession.to}"]','PRIVATE REVIEW OWN NOTE');`);
+  const originalOwn=sql("select to_jsonb(s) from public.sessions s where id='REVIEW-own-fixture'");
+  const checkOwn=async(enabled)=>{
+   const read=await req('/market-intel/own-location-read',{...auth,sessionId:ownSession.id});
+   assert.equal(read.status,200,JSON.stringify(read.json));
+   assert.equal(read.json.location.enabled,enabled);
+   const feed=await req('/market-intel/own-public?kind=custom&from='+ownSession.from+'&to='+ownSession.to);
+   assert.equal(feed.status,200);
+   assert.equal(feed.json.rows.some(x=>x.id===ownSession.id),enabled);
+   assert.equal(sql("select to_jsonb(s) from public.sessions s where id='REVIEW-own-fixture'"),originalOwn,'map-only management must not change original registration row');
+  };
+  try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,ownSession,checkOwn,interactive});}
   finally{delete env.AI;}
   if(interactive)return;
+  sql("delete from public.sessions where id='REVIEW-own-fixture'");
  }
  sql("update public.platform_staff set is_active=false where email='platform@example.invalid';");
  const beforeSocialRevoked=seenSocial();

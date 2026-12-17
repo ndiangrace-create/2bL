@@ -47,7 +47,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     const response=await worker.fetch(new Request(url,{method:req.method(),headers,...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
    }
-   if(['/market-intel/preview','/market-intel/stage','/market-intel/inbox','/market-intel/review'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
+   if(['/market-intel/preview','/market-intel/stage','/market-intel/inbox','/market-intel/review','/market-intel/own-location-read','/market-intel/own-location-review'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
     assert.equal(url.search,'');
     const response=await worker.fetch(new Request(url,{method:req.method(),headers:req.headers(),...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
@@ -308,27 +308,78 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await noPrivate();
     assert.deepEqual(errors,[]);
    },
-   async manualReview({auth,platformAuth,source,events,interactive=false}){
+   async manualReview({auth,platformAuth,source,events,ownSession,checkOwn,interactive=false}){
     await page.goto(origin+'/alliance/ci-admin.html');
-    await page.evaluate(({auth,platformAuth,source,events})=>{
+    await page.evaluate(({auth,platformAuth,source,events,ownSession})=>{
      document.title='2BL 隔離驗收｜非正式網站';
-     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
+     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
      document.querySelector('#sample').textContent=[source,...events.map(e=>e.evidence)].join('\n\n');
+     document.querySelector('#own-sample').textContent=ownSession.name+'｜'+ownSession.id+'｜'+ownSession.from+' 至 '+ownSession.to+'。測試縣市：台中市；地址：隔離驗收地址；座標 24.1、120.6。只修改地圖定位。';
      const session=a=>()=>({tenantId:'tuibile',email:a.email,token:a.token});
      const store=async a=>(await import('/alliance/admin/admin-host.mjs')).openStoreAdminDialog({getSession:session(a)});
-     const market=async()=>(await import('/alliance/market-intel/admin-host.mjs')).openMarketAdminDialog({getSession:session(auth)});
+     const market=async()=>(await import('/alliance/market-intel/admin-host.mjs')).openMarketAdminDialog({getSession:session(auth),getSessions:async()=>[{id:ownSession.id,name:ownSession.name}]});
      for(const [id,action] of [['store',()=>store(auth)],['market',market],['social',()=>store(platformAuth)]]){
       document.querySelector('#'+id).onclick=()=>Promise.resolve().then(action).catch(()=>{document.querySelector('#err').textContent='無法開啟驗收模組，請重新啟動隔離環境。';});
      }
-    },{auth,platformAuth,source,events});
+    },{auth,platformAuth,source,events,ownSession});
     await page.getByRole('heading',{name:'2BL 隔離驗收'}).waitFor();
     // Smoke-test the same manual launcher in regular CI, including popup interception.
     await page.getByRole('button',{name:'店家管理',exact:true}).click();
     await page.getByRole('dialog',{name:'友善店家管理'}).waitFor();
     await page.getByRole('button',{name:'返回系統設定'}).click();
     await page.getByRole('button',{name:'月串市集管理'}).click();
-    await page.getByRole('dialog',{name:'全台市集情報管理'}).waitFor();
-    await page.getByRole('button',{name:'返回系統設定'}).click();
+    const openOwn=async()=>{
+     const d=page.getByRole('dialog',{name:'全台市集情報管理'});
+     await d.waitFor();
+     await d.getByRole('button',{name:'載入自家場次清單'}).click();
+     await d.getByRole('option',{name:ownSession.name+'｜'+ownSession.id,exact:true}).waitFor({state:'attached'});
+     await d.getByLabel('自家場次清單').selectOption(ownSession.id);
+     await d.getByRole('button',{name:'讀取自家場次定位'}).click();
+     await d.getByText('已讀取場次最新定位',{exact:true}).waitFor();
+     return d;
+    };
+    let own=await openOwn();
+    await own.getByText('尚未設定定位',{exact:true}).waitFor();
+    await own.getByLabel('自家場次縣市').selectOption('台中市');
+    await own.getByLabel('自家場次公開地址').fill('隔離驗收地址');
+    await own.getByLabel('自家場次緯度').fill('24.1');
+    await own.getByLabel('自家場次經度').fill('120.6');
+    await own.getByLabel('已核對原場地及地址座標，同意公開').check();
+    await own.getByRole('button',{name:'核對並啟用定位'}).click();
+    await own.getByText('定位已啟用（實際顯示仍依日期篩選）',{exact:true}).waitFor();
+    await checkOwn(true);
+    await own.getByRole('button',{name:'返回系統設定'}).click();
+    async function checkMap(visible){
+     const opened=page.context().waitForEvent('page');
+     await page.getByRole('link',{name:'開啟共同地圖（新分頁）'}).click();
+     const map=await opened;
+     try{
+      await map.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
+      await map.locator('#eventRange').selectOption('custom');
+      await map.locator('#eventFrom').fill(ownSession.from);
+      await map.locator('#eventTo').fill(ownSession.to);
+      const response=map.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/market-intel/own-public'&&u.searchParams.get('kind')==='custom'&&u.searchParams.get('from')===ownSession.from&&u.searchParams.get('to')===ownSession.to;});
+      await map.locator('#eventGo').click();
+      assert.equal((await response).status(),200);
+      await map.locator('#eventMessage').filter({hasText:/^顯示 \d+ 場市集|^此日期區間目前沒有公開市集/}).waitFor();
+      const card=map.locator('#event-own-'+ownSession.id);
+      if(visible){
+       await card.waitFor();
+       assert.equal(await card.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),origin+'/?page=session&ses='+ownSession.id);
+      }else assert.equal(await card.count(),0);
+      assert.doesNotMatch(await map.locator('body').innerText(),/PRIVATE REVIEW OWN NOTE/);
+     }finally{await map.close();}
+    }
+    await checkMap(true);
+    await page.getByRole('button',{name:'月串市集管理'}).click();
+    own=await openOwn();
+    await own.getByText('定位已啟用（實際顯示仍依日期篩選）',{exact:true}).waitFor();
+    await own.getByLabel('確認暫停自家活動地圖定位').check();
+    await own.getByRole('button',{name:'暫停自家活動定位'}).click();
+    await own.getByText('定位已停用，須重新核對',{exact:true}).waitFor();
+    await checkOwn(false);
+    await own.getByRole('button',{name:'返回系統設定'}).click();
+    await checkMap(false);
     await page.getByRole('button',{name:'社群素材與審核排程（測試總管）'}).click();
     await page.getByRole('dialog',{name:'友善店家管理'}).waitFor();
     await page.getByRole('button',{name:'返回系統設定'}).click();
