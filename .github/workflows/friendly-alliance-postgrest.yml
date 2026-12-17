@@ -151,7 +151,7 @@ jobs:
             postgrest/postgrest:v12.2.3
       - uses: actions/checkout@v4
         with:
-          ref: 90b0bb44f0bebe6ac8c81dd32011ef339979ca45
+          ref: 2124c6ee89eed7935098c8cac234deb03bdbe690
           path: reviewed-integrated-main
           persist-credentials: false
       - name: Build packaged map assets and install isolated browser

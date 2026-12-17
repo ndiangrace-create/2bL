@@ -7,7 +7,7 @@ export const reviewedAdminBlob='d2407b69555d2f71facd4924fc4d22eb1f600d9a';
 export function gitBlob(source){return createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex');}
 function once(s,a,b){if(s.split(a).length!==2)throw Error('Admin anchor mismatch');return s.replace(a,()=>b);}
 // Keep the stable default. Opt in explicitly to a reviewed current-main candidate.
-export const reviewedIntegratedMain='90b0bb44f0bebe6ac8c81dd32011ef339979ca45';
+export const reviewedIntegratedMain='2124c6ee89eed7935098c8cac234deb03bdbe690';
 export const reviewedAdminBaselines=Object.freeze({
  [reviewedAdminCommit]:reviewedAdminBlob,
  'f1f9fbcca71b5812254ef78b0d5972f85937ad73':'54bcc55a657b8feabe7cc17a0bb05bc45dab030c',

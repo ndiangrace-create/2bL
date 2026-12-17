@@ -25,8 +25,8 @@ export const preserved=Object.freeze({
 // Latest main introduced the Coser competition staff/export modules. Carry
 // exact reviewed files instead of omitting these active admin dependencies.
 export const preservedCurrent=Object.freeze({
- 'coser-staff-ui.mjs':'7f5038302c1dffd910115d8e3b5ab1362a1e4b79',
- 'coser-export.mjs':'06d58cce87ca27537562b4759788f6584f553c16'
+ 'coser-staff-ui.mjs':'ada2caed182fe85001981d2c0e2866c4a5ce0925',
+ 'coser-export.mjs':'38dcf6c4b931696a5610c45fd13af8e74e5a51ca'
 });
 const blob=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 const digest=b=>createHash('sha256').update(b).digest('hex');
