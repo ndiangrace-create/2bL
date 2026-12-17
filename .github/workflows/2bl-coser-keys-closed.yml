@@ -1,0 +1,31 @@
+name: 2BL 幻日祭收件加密預備（保留報名）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 只建立受保護版本，不開公開收件，不刪除資料
+        required: true
+        type: choice
+        options: [stage-closed-protection]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/coser-keys-closed/guard.test.mjs
+      - name: 提供幻日祭專屬加密，不改原程式、流量或刪除設定
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COSER_PROTECTION_MODE: ${{ inputs.mode }}
+        run: node scripts/coser-keys-closed/stage.mjs
