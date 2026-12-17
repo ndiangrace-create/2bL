@@ -4,8 +4,8 @@ import {mkdtemp,readFile,writeFile,mkdir,rm,readdir,cp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {buildSharedStaticRelease,preserved} from './build-shared-static-release.mjs';
-import {reviewedAdminCommit} from './market-intel/patch-admin.mjs';
+import {buildSharedStaticRelease,preserved,preservedCurrent} from './build-shared-static-release.mjs';
+import {reviewedAdminCommit,reviewedIntegratedMain} from './market-intel/patch-admin.mjs';
 
 test('combined static package retains reviewed venue assets and resolves both map and admin dependency graphs',async t=>{
  const root=await mkdtemp(join(tmpdir(),'2bl-shared-static-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -32,7 +32,7 @@ test('combined static package retains reviewed venue assets and resolves both ma
  assert.equal(m.deployable,false);
  assert.equal(m.kind,'shared-static-candidate');
  assert.deepEqual(JSON.parse(await readFile(join(out,'manifest.json'),'utf8')),m);
- for(const p of Object.keys(preserved)){
+ for(const p of Object.keys({...preserved,...(reviewedCommit===reviewedIntegratedMain?preservedCurrent:{})})){
   const actual=await readFile(join(out,'public',p)),original=await readFile(join(mainRoot,p));
   if(p==='alliance/apply.js'){
    assert.deepEqual(actual,await readFile(new URL('site/apply.js',import.meta.url)));

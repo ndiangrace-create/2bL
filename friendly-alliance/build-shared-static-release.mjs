@@ -3,7 +3,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join,resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {patchMarketAdmin,reviewedAdminCommit,reviewedAdminBaselines} from './market-intel/patch-admin.mjs';
+import {patchMarketAdmin,reviewedAdminCommit,reviewedAdminBaselines,reviewedIntegratedMain} from './market-intel/patch-admin.mjs';
 import {patchFrontNavigation} from './patch-front-navigation.mjs';
 import {patchSocialReconciliation} from './patch-social-reconciliation.mjs';
 
@@ -22,6 +22,12 @@ export const preserved=Object.freeze({
  'alliance/admin/admin-host.mjs':'b7caed38dfbeffc33045507850254b215af29059',
  'alliance/admin/vendor/roster-xlsx.worker.js':'31034306ab976b7b7dabf357de844cc2b464dd8e'
 });
+// Latest main introduced the Coser competition staff/export modules. Carry
+// exact reviewed files instead of omitting these active admin dependencies.
+export const preservedCurrent=Object.freeze({
+ 'coser-staff-ui.mjs':'7f5038302c1dffd910115d8e3b5ab1362a1e4b79',
+ 'coser-export.mjs':'06d58cce87ca27537562b4759788f6584f553c16'
+});
 const blob=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const candidate=p=>readFile(new URL(p,import.meta.url));
@@ -29,7 +35,7 @@ export async function buildSharedStaticRelease({mainRoot,destination,reviewedCom
  // Newer reviewed candidates must be selected explicitly.
  if(!Object.hasOwn(reviewedAdminBaselines,reviewedCommit))throw Error('Unreviewed static baseline');
  const inputs=new Map();
- for(const [p,expected] of Object.entries(preserved)){
+ for(const [p,expected] of Object.entries({...preserved,...(reviewedCommit===reviewedIntegratedMain?preservedCurrent:{})})){
   const bytes=await readFile(join(mainRoot,p));
   if(blob(bytes)!==expected)throw Error('Reviewed main asset changed: '+p);
   inputs.set(p,bytes);
