@@ -135,7 +135,8 @@ const currentDeployment = Array.isArray(deployments?.deployments)
 
 let sourceBytes, sourceContentType, entrypoint, deployedParts, contentType, deployedBundleSha256;
 let auditedActiveVersion;
-if (process.env.OVERLAY_PRIVATE_DIR) {
+// Preview uploads can change content/v2 without changing production traffic.
+if (process.env.OVERLAY_PRIVATE_DIR || process.env.AUDIT_VERSION_FROM_TRAFFIC === "true") {
   const traffic = currentDeployment?.versions;
   if (!Array.isArray(traffic) || traffic.length !== 1 || Number(traffic[0].percentage) !== 100) {
     throw new Error("安全阻斷：無法核對唯一承接流量的 Worker 版本");

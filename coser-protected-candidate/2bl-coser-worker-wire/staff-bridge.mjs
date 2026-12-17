@@ -1,6 +1,7 @@
 import {bindExisting2BL,TENANT} from '../2bl-coser-combined/identity-2bl.mjs';
 import {CONTEST_SESSION} from '../2bl-coser-combined/duo-contract.mjs';
 const actions=Object.freeze({
+ coserOrganizerSettings:'configure-coser',coserOrganizerSaveSettings:'configure-coser',
  coserAdminRoster:'review-registrations',coserReview:'review-registrations',coserStage:'review-registrations',
  coserOnsite:'onsite-checkin',coserCheckin:'onsite-checkin',coserExport:'review-registrations',
  coserOnsiteExport:'onsite-checkin',coserDuoDoorConfirm:'onsite-checkin',coserDuoDoorDetails:'onsite-checkin',coserReviewPhoto:'review-registrations'
@@ -45,13 +46,32 @@ export function wireCoserStaffStaging(base,auth,dbRpc,{resolveDuoDoorDetails,res
   if(request.method!=='POST')return response(err(405,'這個操作只接受 POST'),origin);
   if(env.COSER_INTEGRATION_MODE!=='staging')return response(err(503,'舞台後台尚未啟用'),origin);
   if(['token','email','memberToken'].some(k=>url.searchParams.has(k)))return response(bad(),origin);
-  const p=await readSmallJson(request);
+  const p=await readSmallJson(request,key==='coserOrganizerSaveSettings'?650000:12000);
   if(!p||p.action!==undefined&&p.action!==key)return response(bad(),origin);
   if(p.sessionId!==CONTEST_SESSION||['tenant','tenantId','_tenantId','tenant_id'].some(k=>p[k]!==undefined&&p[k]!==TENANT))return response(noScope(),origin);
   try{
    const auth2=bindExisting2BL(env,auth);
    const staff=await auth2.authorizeStaff({email:p.email,token:p.token},{tenant:TENANT,sessionId:CONTEST_SESSION,permission:actions[key]});
    if(!staff?.actorId||staff.tenant!==TENANT)return response(noScope(),origin);
+   if(key==='coserOrganizerSettings'||key==='coserOrganizerSaveSettings'){
+    const scope={p_t:TENANT,p_s:CONTEST_SESSION};
+    let result;
+    if(key==='coserOrganizerSettings')result=await dbRpc(env,'coser_organizer_settings_read',scope);
+    else {
+     const opts=p.options;
+     const isTime=v=>v===null||typeof v==='string'&&v.length<=40&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)&&Number.isFinite(Date.parse(v));
+     if(!uuid(p.revision)||typeof p.accepting!=='boolean'||!isTime(p.startAt)||!isTime(p.endAt)||!opts||
+      typeof opts!=='object'||Array.isArray(opts)||Object.keys(opts).length!==kinds.length||
+      kinds.some(k=>{const o=opts[k];return !o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).length!==3||
+       typeof o.accepting!=='boolean'||!(o.capacity===null||Number.isSafeInteger(o.capacity)&&o.capacity>=1&&o.capacity<=10000)||
+       !(o.rule===null||typeof o.rule==='string'&&o.rule.length<=50000);}))return response(bad(),origin);
+     result=await dbRpc(env,'coser_organizer_settings_save',{...scope,p_revision:p.revision,p_accepting:p.accepting,
+      p_start:p.startAt,p_end:p.endAt,p_options:opts});
+    }
+    if(result?.ok===true)return response({status:200,body:result},origin);
+    const text={stale:'設定已被更新。請重新載入再儲存。','capacity-used':'名額不能少於目前已收件數。',invalid:'請檢查收件期間、名額與各項規則。',missing:'尚未建立這個場次的報名設定。'};
+    return response(err(409,text[result?.code]||'暫時無法讀取報名設定'),origin);
+   }
    const read=['coserAdminRoster','coserOnsite','coserExport','coserOnsiteExport'].includes(key);
    if(read){
     const onsite=key==='coserOnsite'||key==='coserOnsiteExport', kind=p.kind??'all';
