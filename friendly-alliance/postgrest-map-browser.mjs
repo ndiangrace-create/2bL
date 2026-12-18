@@ -208,6 +208,22 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await d.getByRole('button',{name:'記錄表單已核對'}).click();
     await d.getByText('寄賣表單已核對',{exact:true}).waitFor();
     applicationUrl=updatedUrl;
+    // Correct address and hours on the same record. Require fresh consent and
+    // coordinates before returning the corrected profile to the public map.
+    await d.getByText('更正店家公開資料',{exact:true}).click();
+    await d.getByLabel('更正店面地址').fill('Browser Store Corrected Address');
+    await d.getByLabel('更正營業時間').fill('11:00–19:00');
+    await d.getByLabel('同意來源或審核備註').fill('Synthetic corrected profile');
+    await d.getByLabel('已核對更正內容並同意重新取得公開同意').check();
+    await d.getByRole('button',{name:'儲存店家公開資料更正'}).click();
+    await d.getByText('暫停｜未記錄公開同意',{exact:true}).waitFor();
+    await d.getByText('營業時間：11:00–19:00',{exact:true}).waitFor();
+    assert.equal(await d.getByLabel('定位緯度').inputValue(),'');
+    assert.equal(await d.getByLabel('定位經度').inputValue(),'');
+    await checkPaused(name);
+    await d.getByLabel('同意來源或審核備註').fill('Synthetic corrected profile consent');
+    await d.getByRole('button',{name:'記錄公開同意'}).click();
+    await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
     // Restore, withdraw consent and re-approve through the actual UI and DB.
     await d.getByLabel('定位緯度').fill('24.15');
     await d.getByLabel('定位經度').fill('120.68');
@@ -218,7 +234,9 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
     await page.getByRole('heading',{name,exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
-    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example|PRIVATE BROWSER TERMS|Synthetic browser consent withdrawal/);
+    await page.getByText(/Browser Store Corrected Address/).first().waitFor();
+    await page.getByText(/11:00–19:00/).first().waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example|PRIVATE BROWSER TERMS|Synthetic browser consent withdrawal|Synthetic corrected profile/);
     d=await openAdmin();
     await d.getByLabel('顯示狀態').selectOption('active');
     await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();

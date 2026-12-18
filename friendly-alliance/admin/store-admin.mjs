@@ -3,7 +3,7 @@ import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
 const sourceNames={application:'店家自行申請',manual:'管理員手動新增',import:'批次匯入'};
-const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
+const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
@@ -261,6 +261,33 @@ export function mountStoreAdmin(root,{call}){
         }));
       control.append(correction);
     }else if(consignment)control.append(field('p','若要更正寄賣網址，請先暫停下架。'));
+    if(s.status!=='active'){
+      const editor=field('details'),inputs={};
+      editor.append(field('summary','更正店家公開資料'),field('p','更正後仍不上架，原公開同意失效，須重新記錄同意。若縣市或地址有變，須重新核對定位。私人聯絡資料與合作網址不會改動。'));
+      for(const [key,caption,max] of [['name','店家名稱',240],['city','所在縣市',240],['address','店面地址',240],['hours','營業時間',240],['store_type','店家類型',240],['description','店家簡介',1800],['website','官網或社群網址',1500],['categories','商品類別（以頓號分隔）',520]]){
+        const input=field(key==='description'?'textarea':key==='city'?'select':'input');
+        if(key==='city'){
+          const current=String(s.city||'').replace('台','臺');
+          for(const city of storeCities){const option=field('option',city);option.value=city;input.append(option);}
+          input.value=current;
+        }else{
+          input.maxLength=max;input.value=key==='categories'?(s.product_categories||[]).join('、'):(s[key]||'');
+          if(key==='website')input.type='url';
+        }
+        inputs[key]=input;editor.append(label('更正'+caption,input));
+      }
+      const agreed=field('input');agreed.type='checkbox';
+      editor.append(label('已核對更正內容並同意重新取得公開同意',agreed),button('儲存店家公開資料更正',()=>{
+        const change=Object.fromEntries(Object.entries(inputs).map(([k,input])=>[k,input.value.trim()]));
+        change.categories=change.categories.split(/[、,，]/).map(x=>x.trim()).filter(Boolean);
+        if(!change.name||!change.city||!change.address||change.categories.length>12||change.categories.some(x=>x.length>40)||(change.website&&!validStoreUrl(change.website))){
+          msg.textContent='請確認店名、縣市、地址、HTTPS 網址及商品類別（最多12項，每項40字）。';return;
+        }
+        if(!agreed.checked||!note.value.trim()){msg.textContent='請填寫審核備註並確認公開資料更正。';return;}
+        void save('correct_profile',{...change,note:note.value});
+      }));
+      control.append(editor);
+    }else control.append(field('p','若要更正店家公開資料，請先暫停下架。'));
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
       const draftView=field('div');

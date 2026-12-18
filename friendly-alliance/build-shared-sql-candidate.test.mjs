@@ -122,3 +122,34 @@ test('external consignment correction is revision-locked, private and requires f
  assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_consignment_url'"),2);
  await retained(db);
 });
+
+test('public profile correction retains identity, private data and offers and requires new approval',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);await db.exec(sql);
+ const id='11111111-1111-4111-8111-111111111111',actor='22222222-2222-4222-8222-222222222222';
+ const profile={name:'Corrected store',city:'臺中市',address:'Corrected address',hours:'11:00–19:00',store_type:'Design shop',description:'Public description',website:'https://example.invalid/shop',categories:['紙品','手作'],note:'private correction note'};
+ const edit=async(rev,change=profile)=>(await db.query("select public.friendly_correct_store_profile('tuibile',$1,$2,$3,$4) v",[actor,id,rev,change])).rows[0].v;
+ const review=async(rev,action,change)=>(await db.query("select public.friendly_review_store('tuibile',$1,$2,$3,$4,$5) v",[actor,id,rev,action,change])).rows[0].v;
+ const role=async(name,fn)=>{await db.exec('set role '+name);try{return await fn();}finally{await db.exec('reset role');}};
+ for(const r of ['anon','authenticated'])await role(r,()=>assert.rejects(edit(1),/permission denied/));
+ assert.equal((await role('service_role',()=>edit(1))).outcome,'invalid_transition');
+ await db.query("insert into friendly_alliance.offers(store_id,kind,application_url,application_verified_url,application_verified_at) values($1,'consignment','https://example.invalid/form','https://example.invalid/form',now())",[id]);
+ await db.exec("insert into friendly_alliance.stores(tenant_id,source,name,city,address,slug) values('tuibile','manual','Other store','臺中市','Other address','other')");
+ assert.equal((await review(1,'status',{status:'paused'})).revision,2);
+ assert.equal((await edit(1)).outcome,'stale');
+ assert.equal((await edit(2,{...profile,name:'Other store',address:'Other address'})).outcome,'duplicate');
+ await assert.rejects(edit(2,{...profile,website:'https://user@example.invalid'}),/invalid profile website/);
+ await assert.rejects(edit(2,{...profile,phone:'private'}),/invalid profile correction/);
+ await assert.rejects(edit(2,{...profile,note:''}),/documented correction/);
+ assert.equal((await role('service_role',()=>edit(2))).revision,3);
+ const row=(await db.query('select name,address,hours,slug,latitude,longitude,public_consent,status from friendly_alliance.stores where id=$1',[id])).rows[0];
+ assert.deepEqual(row,{name:profile.name,address:profile.address,hours:profile.hours,slug:'existing',latitude:null,longitude:null,public_consent:false,status:'paused'});
+ assert.equal((await review(3,'status',{status:'active',latitude:24.1,longitude:120.6})).outcome,'missing_public_requirements');
+ assert.equal((await review(3,'public_consent',{consent:true,note:'renewed consent'})).revision,4);
+ assert.equal((await review(4,'status',{status:'active',latitude:24.1,longitude:120.6})).revision,5);
+ const map=(await db.query("select public.friendly_map_page('','','','','existing',null,10) v")).rows[0].v;
+ const serialized=JSON.stringify(map);
+ assert.match(serialized,/Corrected address/);assert.match(serialized,/11:00–19:00/);assert.match(serialized,/example.invalid\/form/);
+ assert.doesNotMatch(serialized,/private correction note|private note/);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_profile'"),1);
+ await retained(db);
+});

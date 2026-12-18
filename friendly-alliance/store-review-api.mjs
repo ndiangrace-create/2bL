@@ -2,7 +2,7 @@
 // existing Worker authorization function and verified origin at integration.
 const tenant = 'tuibile';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const actions = new Set(['status','verify_consignment_url','public_consent','correct_consignment_url']);
+const actions = new Set(['status','verify_consignment_url','public_consent','correct_consignment_url','correct_profile']);
 const statuses = new Set(['pending','discussing','active','paused']);
 
 export async function authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization,platformOnly=false,includePlatformCapability=false}) {
@@ -29,14 +29,15 @@ export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,
     !body.change||typeof body.change!=='object'||Array.isArray(body.change))
     return {ok:false,status:400,error:'請重新確認審核資料'};
   try {
-    const correcting=body.reviewAction==='correct_consignment_url';
-    const r=await dbRpc(env,correcting?'friendly_correct_store_consignment':'friendly_review_store',{
+    const correctionRpc=body.reviewAction==='correct_consignment_url'?'friendly_correct_store_consignment':body.reviewAction==='correct_profile'?'friendly_correct_store_profile':null;
+    const r=await dbRpc(env,correctionRpc||'friendly_review_store',{
       p_tenant:tenant,p_actor:auth.staffId,p_store:body.storeId,
-      p_expected_revision:body.revision,...(correcting?{}:{p_action:body.reviewAction}),p_change:body.change
+      p_expected_revision:body.revision,...(correctionRpc?{}:{p_action:body.reviewAction}),p_change:body.change
     });
     if(r?.outcome==='saved'&&statuses.has(r.status)&&r.revision===body.revision+1)
       return {ok:true,status:200,storeStatus:r.status,revision:r.revision};
     switch(r?.outcome){
+      case 'duplicate': return {ok:false,status:422,error:'相同店名及地址已存在，請先核對其他店家，不會覆寫'};
       case 'not_found': return {ok:false,status:404,error:'查無此店家'};
       case 'stale': case 'link_changed': return {ok:false,status:409,error:'資料已更新，請重新讀取後再處理'};
       case 'invalid_transition': return {ok:false,status:409,error:'目前狀態不能這樣調整'};
