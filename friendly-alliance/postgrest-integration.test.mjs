@@ -270,7 +270,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const attemptId='PROFILE_REVIEW_GUARD';
  const authz={p_tenant:'tuibile',p_campaign:scheduleCid,p_post:schedulePid,p_platform:'facebook',p_attempt:attemptId,p_count:1,p_payload:originalApproval,p_target:'123'};
  const claimed=()=>sql("update public.social_posts set status='publishing' where id='"+schedulePid+"'; insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status,attempt_count) values ('"+attemptId+"','tuibile','"+schedulePid+"','facebook','"+attemptId+"','processing',1)");
- const cleanupClaim=()=>sql("delete from friendly_alliance.social_daily_reservations where attempt_id='"+attemptId+"'; delete from public.social_publish_attempts where id='"+attemptId+"'; update public.social_posts set status='scheduled' where id='"+schedulePid+"'");
+ const cleanupClaim=(status='scheduled')=>sql("delete from friendly_alliance.social_daily_reservations where attempt_id='"+attemptId+"'; delete from public.social_publish_attempts where id='"+attemptId+"'; update public.social_posts set status='"+status+"' where id='"+schedulePid+"'");
  const authorize=async()=>{const r=await direct('/rpc/authorize_social_publish',authz,'service_role');assert.equal(r.status,200,await r.clone().text());return r.json();};
  claimed();
  try{
@@ -290,7 +290,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  try{
   assert.equal(await authorize(),false,'re-approved store must not authorize old social review');
   assert.match(sql("select count(*) from friendly_alliance.social_daily_reservations where attempt_id='"+attemptId+"'"),/\b0\b/);
- }finally{cleanupClaim();}
+  assert.throws(()=>sql("update public.social_posts set status='scheduled' where id='"+schedulePid+"'"),/alliance_review_required/,'stale review must also fail the deferred schedule guard');
+ }finally{cleanupClaim('cancelled');}
  const batch={source:'import',rows:[
   {request_id:randomUUID(),shop:{name:'Import Test Shop',city:'臺中市',address:'Import Test Address',phone:'0900000000'}},
   {request_id:randomUUID(),shop:{name:'Invalid Test Shop',city:'Invalid',address:'Invalid Test Address'}},
