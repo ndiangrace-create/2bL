@@ -81,9 +81,16 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.getByLabel('店家名稱（必填）').fill(name);
     await page.getByLabel('所在縣市（必填）').selectOption('臺中市');
     await page.getByLabel('店面地址（必填）').fill('Browser Store Address');
+    await page.getByLabel('店家類型',{exact:true}).fill('Fixture design shop');
+    await page.getByLabel('營業時間',{exact:true}).fill('10:00–18:00');
+    await page.getByLabel('店家官網或社群連結').fill('https://example.invalid/browser-shop');
+    await page.getByLabel('店家簡介').fill('Fixture public introduction');
+    await page.getByLabel('適合的商品類別（選填）').fill('紙品、生活用品');
+    await page.getByLabel('合作條件或想補充的事（不公開）').fill('PRIVATE BROWSER TERMS');
     await page.getByLabel('聯絡人（必填）').fill('PRIVATE BROWSER OWNER');
     await page.getByLabel('電子郵件',{exact:true}).fill('browser-store@example.invalid');
     await page.getByLabel('商品寄賣').check();
+    await page.getByLabel('格位出租').check();
     await page.getByLabel(/^店家自有的寄賣報名表連結/).fill(applicationUrl);
     await page.getByLabel('同意審核後刊登店家資訊').check();
     await page.getByRole('button',{name:'完成測試驗證'}).click();
@@ -101,6 +108,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     let d=await openAdmin();
     await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
     await d.getByText('PRIVATE BROWSER OWNER｜browser-store@example.invalid',{exact:true}).waitFor();
+    for(const value of ['收件來源：店家自行申請','店家類型：Fixture design shop','營業時間：10:00–18:00','店家簡介：Fixture public introduction'])
+     await d.getByText(value,{exact:true}).waitFor();
+    await d.getByText(/適合商品類別：.*紙品/).waitFor();
+    await d.getByRole('heading',{name:'商品寄賣',exact:true}).waitFor();
+    await d.getByRole('heading',{name:'格位出租',exact:true}).waitFor();
+    assert.equal(await d.getByRole('link',{name:'開啟官網或社群核對'}).getAttribute('href'),'https://example.invalid/browser-shop');
+    assert.equal(await d.getByText('合作條件（不公開）：PRIVATE BROWSER TERMS',{exact:true}).count(),2);
     assert.equal(await d.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),applicationUrl);
     await d.getByLabel('我已核對這個網址，可供品牌使用').check();
     await d.getByRole('button',{name:'記錄表單已核對'}).click();
@@ -115,7 +129,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await draft.waitFor();
     const content=await draft.inputValue();
     assert.match(content,/Browser Store Lifecycle/);
-    assert.doesNotMatch(content,/PRIVATE BROWSER OWNER|browser-store@example/);
+    assert.doesNotMatch(content,/PRIVATE BROWSER OWNER|browser-store@example|PRIVATE BROWSER TERMS|Synthetic browser consent withdrawal/);
     await d.getByRole('button',{name:'複製社群文案'}).click();
     await d.getByText('已複製文案，尚未發布。',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),content);
@@ -123,7 +137,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
     await page.getByRole('heading',{name,exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
-    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example/);
+    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example|PRIVATE BROWSER TERMS|Synthetic browser consent withdrawal/);
     d=await openAdmin();
     await d.getByLabel('顯示狀態').selectOption('active');
     await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
@@ -147,13 +161,15 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
     await page.getByRole('heading',{name,exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
-    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example/);
+    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example|PRIVATE BROWSER TERMS|Synthetic browser consent withdrawal/);
     d=await openAdmin();
     await d.getByLabel('顯示狀態').selectOption('active');
     await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
     await d.getByLabel('同意來源或審核備註').fill('Synthetic browser consent withdrawal');
     await d.getByRole('button',{name:'記錄撤回公開同意'}).click();
     await d.getByText('暫停｜未記錄公開同意',{exact:true}).waitFor();
+    await d.getByText('最近審核紀錄（僅管理員）',{exact:true}).click();
+    await d.getByText('審核備註（不公開）：Synthetic browser consent withdrawal',{exact:true}).waitFor();
     await checkPaused(name);
     await d.getByRole('button',{name:'核准上地圖'}).click();
     await d.getByText('尚未取得公開同意，請先記錄同意來源；店家不會上架。',{exact:true}).waitFor();

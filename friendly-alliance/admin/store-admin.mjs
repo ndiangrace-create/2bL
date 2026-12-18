@@ -1,6 +1,9 @@
 import {parseStoreCsv,previewStoreRows,storeCities,validStoreUrl} from './store-import-preview.mjs';
 import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
+const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
+const sourceNames={application:'店家自行申請',manual:'管理員手動新增',import:'批次匯入'};
+const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
@@ -92,6 +95,45 @@ async function mountScheduleReview(panel,{request,alive,campaignId,storeRevision
   img.src=v.coverUrl+'?review='+reviewNonce;
  });
  panel.append(form,preview,review);status.textContent='請選擇發布帳號、時間與 Hashtag；預覽不會儲存排程。';
+}
+
+// Read the existing owner-only projection before approving. Never place these
+// private fields in public-map or social-preview markup, and never render HTML
+// supplied by a shop. Review history is limited to the server's newest 20.
+function storeReviewSummary(s){
+ const section=field('div');
+ const textRow=(label,value)=>field('p',label+'：'+(typeof value==='string'&&value.trim()?value:'未提供'));
+ const listText=value=>Array.isArray(value)?value.filter(x=>typeof x==='string').join('、'):'';
+ section.append(field('h4','店家申請資料'),textRow('收件來源',sourceNames[s.source]),
+  textRow('店家類型',s.store_type),textRow('營業時間',s.hours),textRow('店家簡介',s.description),
+  textRow('適合商品類別',listText(s.product_categories)));
+ const website=textRow('官網或社群',s.website);
+ if(typeof s.website==='string'&&validStoreUrl(s.website)){
+  const link=field('a','開啟官網或社群核對');link.href=s.website;link.target='_blank';link.rel='noopener noreferrer';
+  website.append(document.createTextNode(' '),link);
+ }
+ section.append(website,field('h4','合作方式與條件（管理員核對）'));
+ const offers=Array.isArray(s.offers)?s.offers:[];
+ if(!offers.length)section.append(field('p','未提供合作方式。'));
+ for(const offer of offers){
+  section.append(field('h5',collaborationNames[offer.kind]||'其他合作'),
+   textRow('合作條件（不公開）',offer.private_terms),
+   textRow('公開合作說明',offer.public_terms),textRow('團友優惠',offer.benefit));
+  if(offer.benefit_start||offer.benefit_end) section.append(textRow('優惠期間',[offer.benefit_start||'未設定開始日',offer.benefit_end||'未設定結束日'].join(' 至 ')));
+  if(offer.once_per_brand===true)section.append(field('p','每品牌限一次（資格核銷尚未提供）'));
+ }
+ const history=field('details');
+ history.append(field('summary','最近審核紀錄（僅管理員）'));
+ const reviews=Array.isArray(s.recent_reviews)?s.recent_reviews:[];
+ if(!reviews.length)history.append(field('p','目前沒有管理員審核紀錄。'));
+ for(const r of reviews){
+  const date=new Date(r.created_at);
+  const time=Number.isFinite(+date)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'short'}).format(date):'時間未提供';
+  history.append(field('p',time+'｜'+(reviewNames[r.action]||'審核')+'｜'+(stateNames[r.previous_status]||'初次收件')+' → '+(stateNames[r.next_status]||'未提供')));
+  if(typeof r.note==='string'&&r.note.trim())history.append(textRow('審核備註（不公開）',r.note));
+ }
+ section.append(field('h4','內部資料（不公開）'),textRow('內部備註',s.contact?.internal_notes),history);
+ return section;
 }
 
 // Host must inject the authenticated owner transport. No embedded secrets or
@@ -249,7 +291,7 @@ export function mountStoreAdmin(root,{call}){
     detail.replaceChildren(field('h3',s.name),field('p',stateNames[s.status]+'｜'+(s.consent?'已記錄公開同意':'未記錄公開同意')),
       field('p',[s.city,s.address].filter(Boolean).join(' ')),
       field('p',[s.contact?.owner_name,s.contact?.phone,s.contact?.email,s.contact?.line_id].filter(Boolean).join('｜')),
-      photoInfo,label('定位緯度',posLat),label('定位經度',posLon),label('同意來源或審核備註',note),control,msg);
+      storeReviewSummary(s),photoInfo,label('定位緯度',posLat),label('定位經度',posLon),label('同意來源或審核備註',note),control,msg);
   };
   async function load(append=false){
     const seq=++queueId, storeStatus=picker.value;
