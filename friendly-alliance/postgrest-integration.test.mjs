@@ -505,6 +505,14 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    assert.equal(ids.size,125);
    for(let n=2;n<=250;n+=2)assert.ok(names.has(marker+' '+n));
    console.log('2BL isolated scaled map '+JSON.stringify({stores:350,photos:700,matched:125,samples}));
+   if(mapBrowser)await mapBrowser.scaledStores({marker,names,pause:async({id,name})=>{
+    assert.match(id,/^[0-9a-f-]{36}$/i);
+    assert.match(name,/^2BL-LOAD-FIXTURE \d+$/);
+    // Simulate a second authorized administrator pausing an already visible
+    // fixture. No production data or external traffic.
+    sql("update friendly_alliance.stores set status='paused' where id='"+id+"' and slug like 'load-fixture-%' and tenant_id='tuibile'");
+    assert.match(sql("select count(*) from friendly_alliance.stores where id='"+id+"' and status='paused'"),/^\s*1\s*$/m);
+   }});
   }finally{
    sql("delete from friendly_alliance.stores where slug like 'load-fixture-%'");
    assert.match(sql("select count(*) from friendly_alliance.stores where slug like 'load-fixture-%'"),/^\s*0\s*$/m);

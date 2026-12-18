@@ -77,6 +77,64 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
    },
+   // Large synthetic fixture: exercise the real mobile UI and public snapshots,
+   // not just the API cursor. A concurrent pause must evict an already loaded
+   // card and marker on the next load-more, without destroying unchanged nodes.
+   async scaledStores({marker,names,pause}){
+    await page.goto(origin+'/alliance/');
+    await page.locator('#city').selectOption('臺中市');
+    await page.locator('#mode').selectOption('popup');
+    await page.locator('#goods').fill('紙品');
+    await page.locator('#query').fill(marker);
+    const started=performance.now();
+    await page.locator('#filterGo').click();
+    const snapshot=async(count,hasMore)=>{
+     const status='顯示 '+count+' 間店家'+(hasMore?'（還有更多）':'');
+     await page.waitForFunction(({count,status,marker})=>{
+      const cards=[...document.querySelectorAll('#cards article')];
+      return document.querySelector('#message').textContent===status&&cards.length===count&&
+       cards.every(c=>c.querySelector('h3')?.textContent.startsWith(marker+' '))&&
+       !document.querySelector('#more').disabled;
+     },{count,status,marker});
+     const rows=await page.locator('#cards article').evaluateAll(cards=>cards.map(c=>({
+      id:c.id.slice(5),name:c.querySelector('h3').textContent
+     })));
+     assert.equal(new Set(rows.map(x=>x.id)).size,count);
+     assert.equal(new Set(rows.map(x=>x.name)).size,count);
+     for(const row of rows)assert.ok(names.has(row.name),'unexpected public store '+row.name);
+     assert.equal(await page.locator('.leaflet-marker-icon.map-target:not(.market-event-pin)').count(),count);
+     assert.equal(await page.locator('#more').isVisible(),hasMore);
+     assert.doesNotMatch(await page.locator('body').innerText(),/LOAD_PRIVATE_CONTACT|LOAD_PRIVATE_TERMS|object_path/);
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+     return rows;
+    };
+    const first=await snapshot(30,true);
+    const removed=first[0],retained=first[1];
+    await page.locator('#shop-'+retained.id).evaluate(el=>{el.dataset.acceptanceRetained='yes'});
+    await pause(removed);
+    names.delete(removed.name);
+    await page.locator('#more').click();
+    const second=await snapshot(60,true);
+    assert.ok(second.some(x=>x.id===retained.id));
+    assert.equal(await page.locator('#shop-'+retained.id).getAttribute('data-acceptance-retained'),'yes');
+    assert.equal(await page.locator('#shop-'+removed.id).count(),0);
+    assert.equal(await page.locator('.leaflet-marker-icon').evaluateAll(pins=>pins.some(pin=>pin.title===removed.name)),false);
+    await page.locator('#more').click();await snapshot(90,true);
+    await page.locator('#more').click();await snapshot(120,true);
+    await page.locator('#more').click();const final=await snapshot(124,false);
+    assert.deepEqual(new Set(final.map(x=>x.name)),names);
+    const elapsedMs=Math.round(performance.now()-started);
+    // A different county resets cursor and removes all stale cards and pins.
+    await page.locator('#city').selectOption('新北市');
+    await page.getByText('目前篩選條件沒有符合的店家。',{exact:true}).waitFor();
+    assert.equal(await page.locator('#cards article').count(),0);
+    assert.equal(await page.locator('.leaflet-marker-icon.map-target:not(.market-event-pin)').count(),0);
+    assert.equal(await page.locator('#more').isVisible(),false);
+    await page.locator('#city').selectOption('臺中市');
+    await snapshot(30,true);
+    console.log('2BL isolated mobile scaled map '+JSON.stringify({pages:[30,60,90,120,124],paused:1,filterReset:true,elapsedMs}));
+    await noPrivate();
+   },
    async storePhoto({slug,visible,coverUrl}){
     await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
     await page.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
