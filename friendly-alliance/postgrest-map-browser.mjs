@@ -688,7 +688,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await importDialog.getByRole('button',{name:'隔離驗收手動完整店家｜臺中市',exact:true}).click();
     const manualDetail=importDialog.locator('#store-detail');
     await manualDetail.getByText('店家類型：選物店',{exact:true}).waitFor();
-    for(const value of ['10:00–18:00','合成公開店家介紹','紙品、手作','合成負責人','manual@example.invalid','fixture-manual-line','PRIVATE MANUAL TERMS','商品寄賣','快閃活動']){
+    // PostgreSQL intake normalizes and sorts categories. Assert the exact
+    // membership of the displayed field, independent of database collation.
+    const categoryText=await manualDetail.getByText(/^適合商品類別：/).innerText();
+    assert.deepEqual(categoryText.slice('適合商品類別：'.length).split('、').sort(),['紙品','手作'].sort());
+    assert.equal(await manualDetail.getByRole('link',{name:'開啟官網或社群核對'}).getAttribute('href'),'https://example.invalid/manual-site');
+    assert.equal(await manualDetail.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),'https://example.invalid/manual-form');
+    for(const value of ['10:00–18:00','合成公開店家介紹','合成負責人','0900000000','manual@example.invalid','fixture-manual-line','PRIVATE MANUAL TERMS','商品寄賣','快閃活動']){
      assert.ok((await manualDetail.innerText()).includes(value),'missing manual intake field '+value);
     }
     await manualDetail.getByText('待審核｜未記錄公開同意',{exact:true}).waitFor();
