@@ -598,7 +598,11 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    assert.equal(feed.json.rows.some(x=>x.id===ownSession.id),enabled);
    assert.equal(sql("select to_jsonb(s) from public.sessions s where id='REVIEW-own-fixture'"),originalOwn,'map-only management must not change original registration row');
   };
-  try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,ownSession,checkOwn,interactive,reviewStoreName,checkReviewFresh});}
+  const checkImportFresh=()=>{
+   assert.equal(sql("select count(*) from friendly_alliance.stores where tenant_id='tuibile' and name in ('隔離驗收匯入甲','隔離驗收匯入乙','隔離驗收缺地址')").trim(),'0');
+   assert.equal(sql("select count(*) from friendly_alliance.stores where tenant_id='tuibile' and name='Excel 紙品店'").trim(),'1');
+  };
+  try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,ownSession,checkOwn,interactive,reviewStoreName,checkReviewFresh,checkImportFresh});}
   finally{delete env.AI;}
   if(interactive)return;
   sql("delete from public.sessions where id='REVIEW-own-fixture'");

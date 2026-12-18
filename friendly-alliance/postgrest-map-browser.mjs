@@ -538,15 +538,28 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await noPrivate();
     assert.deepEqual(errors,[]);
    },
-   async manualReview({auth,platformAuth,source,events,ownSession,checkOwn,interactive=false,reviewStoreName,checkReviewFresh}){
+   async manualReview({auth,platformAuth,source,events,ownSession,checkOwn,interactive=false,reviewStoreName,checkReviewFresh,checkImportFresh}){
+    // A fresh manual CSV and a deliberately existing Excel record make the
+    // preview/import/repeat workflow usable without preparing a real roster.
+    const reviewCsv=Buffer.from('\uFEFF店名,縣市,地址,Email,合作方式,寄賣報名連結\r\n隔離驗收匯入甲,台中市,測試地址甲,review-import-a@example.invalid,寄賣,https://example.invalid/review-import-a\r\n隔離驗收匯入乙,高雄市,測試地址乙,review-import-b@example.invalid,格位出租,\r\n隔離驗收缺地址,澎湖縣,,,,\r\n');
+    const samples=[
+     {id:'download-csv',name:'2BL-review-fresh.csv',type:'text/csv',bytes:Array.from(reviewCsv),preview:'可匯入 2 筆，需修正 1 筆。尚未儲存。'},
+     {id:'download-xlsx',name:'2BL-review-existing.xlsx',type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',bytes:Array.from(xlsxFixture),preview:'可匯入 1 筆，需修正 1 筆。尚未儲存。'}
+    ];
+    await checkImportFresh();
     await page.goto(origin+'/alliance/ci-admin.html');
-    await page.evaluate(({auth,platformAuth,source,events,ownSession,reviewStoreName})=>{
+    await page.evaluate(({auth,platformAuth,source,events,ownSession,reviewStoreName,samples})=>{
      document.title='2BL 隔離驗收｜非正式網站';
-     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
+     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>批次匯入驗收</h2><p>先下載測試名單，再由「店家管理」選擇檔案。CSV 有 2 筆新店及 1 筆缺地址，Excel 有 1 筆既有店及 1 筆需修正；重複匯入不應新增。未確認不會收件。</p><p><a id="download-csv">下載測試 CSV</a>　<a id="download-xlsx">下載測試 Excel</a></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button> <button id="copy-first">複製第 1 段</button> <button id="copy-second">複製第 2 段</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
      const sampleText=events.map(e=>e.evidence).join('\n\n');
      document.querySelector('#sample').textContent=[source,sampleText].join('\n\n');
      document.querySelector('#social-sample').textContent='開啟社群素材與審核排程，選擇合作中店家「'+reviewStoreName+'」。此店家已有測試授權封面，尚未建立草稿，可實際複製文案、儲存、審核及建立隔離排程；不會發布。';
-     for(const [id,value] of [['copy-source',source],['copy-text',sampleText]]){
+     for(const sample of samples){
+      const link=document.querySelector('#'+sample.id);
+      link.download=sample.name;
+      link.href=URL.createObjectURL(new Blob([new Uint8Array(sample.bytes)],{type:sample.type}));
+     }
+     for(const [id,value] of [['copy-source',source],['copy-text',sampleText],['copy-first',events[0].evidence],['copy-second',events[1].evidence]]){
       document.querySelector('#'+id).onclick=async()=>{
        try{await navigator.clipboard.writeText(value);document.querySelector('#copy-status').textContent='已複製。';}
        catch{document.querySelector('#copy-status').textContent='無法自動複製，請手動選取下方原文。';}
@@ -559,16 +572,40 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      for(const [id,action] of [['store',()=>store(auth)],['market',market],['social',()=>store(platformAuth)]]){
       document.querySelector('#'+id).onclick=()=>Promise.resolve().then(action).catch(()=>{document.querySelector('#err').textContent='無法開啟驗收模組，請重新啟動隔離環境。';});
      }
-    },{auth,platformAuth,source,events,ownSession,reviewStoreName});
+    },{auth,platformAuth,source,events,ownSession,reviewStoreName,samples});
     await page.getByRole('heading',{name:'2BL 隔離驗收'}).waitFor();
     await page.getByRole('button',{name:'複製月串來源網址'}).click();
     await page.getByText('已複製。',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),source);
     await page.getByRole('button',{name:'複製兩段測試原文'}).click();
     await page.waitForFunction(async expected=>await navigator.clipboard.readText()===expected,events.map(e=>e.evidence).join('\n\n'));
+    for(const [i,label] of ['複製第 1 段','複製第 2 段'].entries()){
+     await page.getByRole('button',{name:label,exact:true}).click();
+     await page.waitForFunction(async expected=>await navigator.clipboard.readText()===expected,events[i].evidence);
+    }
+    // Download the exact files offered to the user, then preview them through
+    // the real importer. Do not confirm: preserve both fresh CSV rows for manual review.
+    const downloaded=[];
+    for(const sample of samples){
+     const pending=page.waitForEvent('download');
+     await page.locator('#'+sample.id).click();
+     const download=await pending;
+     assert.equal(download.suggestedFilename(),sample.name);
+     const bytes=await readFile(await download.path());
+     assert.deepEqual(bytes,Buffer.from(sample.bytes));
+     downloaded.push({...sample,bytes});
+     await download.delete();
+    }
     // Smoke-test the same manual launcher in regular CI, including popup interception.
     await page.getByRole('button',{name:'店家管理',exact:true}).click();
-    await page.getByRole('dialog',{name:'友善店家管理'}).waitFor();
+    const importDialog=page.getByRole('dialog',{name:'友善店家管理'});
+    await importDialog.waitFor();
+    for(const sample of downloaded){
+     await importDialog.locator('#store-file').setInputFiles({name:sample.name,mimeType:sample.type,buffer:sample.bytes});
+     await importDialog.getByText(sample.preview,{exact:true}).waitFor();
+     assert.equal(await importDialog.getByRole('button',{name:'確認匯入'}).isEnabled(),true);
+     await checkImportFresh();
+    }
     await page.getByRole('button',{name:'返回系統設定'}).click();
     await page.getByRole('button',{name:'月串市集管理'}).click();
     const openOwn=async()=>{
