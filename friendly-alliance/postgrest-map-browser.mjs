@@ -631,8 +631,14 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await social.getByRole('button',{name:'預覽社群宣傳素材'}).click();
     await social.getByLabel('社群宣傳文案預覽').waitFor();
     await social.getByRole('button',{name:'儲存待審草稿（不排程）'}).waitFor();
-    await social.getByAltText('已授權封面預覽').waitFor();
-    await page.waitForFunction(()=>[...document.images].some(img=>img.alt==='已授權封面預覽'&&img.naturalWidth===12));
+    // The store admin mounts inside an open shadow root: document.images
+    // cannot see this image. Decode the actual scoped element (no route bypass).
+    const reviewCover=social.getByAltText('已授權封面預覽');
+    await reviewCover.waitFor();
+    assert.equal(await reviewCover.getAttribute('src'),api+'/friendly-alliance/photo/'+coverIds[1]);
+    const decoded=await reviewCover.evaluate(async img=>{await img.decode();return {width:img.naturalWidth,height:img.naturalHeight,complete:img.complete};});
+    assert.equal(decoded.width,12,'review cover must decode the real gateway WebP');
+    assert.ok(decoded.height>0&&decoded.complete,'review cover must be fully loaded');
     await social.getByRole('button',{name:'複製社群文案'}).click();
     await social.getByText('已複製文案，尚未發布。',{exact:true}).waitFor();
     await checkReviewFresh();
