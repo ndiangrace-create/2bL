@@ -22,6 +22,50 @@ function thread(s){const v=link(s);if(!v)return null;const u=new URL(v);return [
 const identity=v=>v.normalize('NFKC').toLowerCase().replaceAll('臺','台').replace(/[\s\p{P}]+/gu,'');
 export const eventKey=r=>JSON.stringify([identity(r.name),r.start_date,r.end_date,identity(r.city),identity(r.address)]);
 const cities='台北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 台中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 台南市 高雄市 屏東縣 宜蘭縣 花蓮縣 台東縣 澎湖縣 金門縣 連江縣'.split(' ');
+// Deterministic local fallback. No guessed dates, locations, links or auto-approval.
+export function manualDrafts(chunks){
+ const labels=new Map([['活動名稱','name'],['市集名稱','name'],['主辦單位','organizer'],['縣市','city'],['地址','address'],['活動地址','address'],['開始日期','start_date'],['結束日期','end_date'],['招募截止','deadline'],['原報名網址','application_url'],['報名網址','application_url'],['費用','fee'],['攤位費','fee'],['類別','categories']]);
+ const field=line=>{const m=/^\s*(?:[-•]\s*)?([^：:\r\n]+)[：:]\s*(.*?)\s*$/.exec(line);return m&&labels.has(m[1].trim())?[labels.get(m[1].trim()),m[2]]:null;};
+ const rows=[];
+ for(const chunk of chunks){
+  if(typeof chunk!=='string'||!chunk.trim())continue;
+  const lines=chunk.trim().split(/(?<=\n)/);
+  const starts=lines.map((line,i)=>field(line.replace(/\r?\n$/,''))?.[0]==='name'?i:-1).filter(i=>i>=0);
+  // Keep all leading material. With unclear multi-event boundaries do not mix fields.
+  const uncertain=starts.length>1&&starts[0]!==0;
+  const blocks=starts[0]===0?starts.map((start,i)=>lines.slice(start,starts[i+1]??lines.length).join('').trim()):[chunk.trim()];
+  for(const block of blocks){
+   if(rows.length>=100)throw Error('too many manual drafts');
+   const row={evidence:block.length<=4000?block:''};
+   if(uncertain){rows.push(row);continue;}
+   const values=new Map(),ambiguous=new Set();
+   for(const line of block.split(/\r?\n/)){
+    const pair=field(line);if(!pair)continue;
+    const [key,value]=pair;if(values.has(key)&&values.get(key)!==value)ambiguous.add(key);values.set(key,value);
+   }
+   for(const [key,value] of values){
+    if(!value||ambiguous.has(key))continue;
+    if(['start_date','end_date','deadline'].includes(key)){
+     const m=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value);
+     const date=m&&dateOnly(m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'));
+     if(date)row[key]=date;
+    }else if(key==='application_url'){
+     if(link(value))row[key]=value;
+    }else if(key==='city'){
+     if(cities.includes(value.replaceAll('臺','台')))row[key]=value.replaceAll('臺','台');
+    }else if(key==='categories'){
+     const categories=value.split(/[,，、]/).map(v=>clean(v,60)).filter(Boolean);
+     if(categories.length<=20)row[key]=[...new Set(categories)];
+    }else{
+     const v=clean(value,{name:160,organizer:120,address:240,fee:120}[key]);
+     if(v)row[key]=v;
+    }
+   }
+   rows.push(row);
+  }
+ }
+ return rows;
+}
 export function previewBatch(input,existingKeys=[]){
   if(!input||!Array.isArray(input.events)||!input.events.length||input.events.length>100||typeof input.source_text!=='string'||input.source_text.length>200000||!input.source_text.trim()||!['original','ai_summary'].includes(input.source_kind)||typeof input.thread_month!=='string'||!dateOnly(input.thread_month+'-01')||!thread(input.thread_url))throw Error('invalid batch');
   const seen=new Set(existingKeys),rows=[];

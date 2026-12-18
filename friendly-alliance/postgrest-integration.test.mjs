@@ -303,6 +303,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   // Missing AI binding must not block the same human-review lifecycle.
   const fallbackEvents=events.map(x=>({...x,name:'Manual '+x.name,address:'Manual '+x.address,
    evidence:'Manual '+x.evidence,application_url:x.application_url+'-manual'}));
+  const labeled=fallbackEvents[0];
+  labeled.evidence=[['活動名稱',labeled.name],['主辦單位',labeled.organizer],['縣市',labeled.city],['地址',labeled.address],['開始日期',labeled.start_date],['結束日期',labeled.end_date],['招募截止',labeled.deadline],['報名網址',labeled.application_url],['費用',labeled.fee],['類別',labeled.categories.join('、')]].map(([k,v])=>k+'：'+v).join('\n');
   const fallbackNames=new Set(fallbackEvents.map(x=>x.name));
   const fallbackMatching=rows=>rows.filter(x=>fallbackNames.has(x.record.name));
   const fallbackVisible=async()=>(await req(market)).json.rows.filter(x=>fallbackNames.has(x.name));

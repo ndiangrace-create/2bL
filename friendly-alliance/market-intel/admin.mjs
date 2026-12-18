@@ -1,4 +1,4 @@
-import {previewBatch,taipeiDay} from './event-contract.mjs';
+import {previewBatch,taipeiDay,manualDrafts} from './event-contract.mjs';
 const labels={name:'活動名稱',organizer:'主辦單位',city:'縣市',address:'地址',start_date:'開始日期',end_date:'結束日期',deadline:'招募截止（選填）',application_url:'原報名網址',comment_url:'原串文網址（選填）',fee:'費用（選填）',categories:'類別（逗號分隔）',evidence:'原文證據'};
 const issues={missing_identity_or_location:'名稱／主辦／地址／縣市缺漏',invalid_event_dates:'活動日期錯誤',month_confirmation:'跨月，請核對',application_url_confirmation:'報名網址需確認',evidence_missing:'證據須逐字出現在原文',comment_thread_mismatch:'留言來源不同串文',deadline_confirmation:'截止日期需確認',verify_original_comment:'摘要須回原文核對',possible_duplicate:'可能重複'};
 const blocking=new Set(['missing_identity_or_location','invalid_event_dates','application_url_confirmation','evidence_missing','comment_thread_mismatch','deadline_confirmation']);
@@ -18,7 +18,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
  const section=el('section'),source=el('fieldset'),month=input('month',taipeiDay(new Date()).slice(0,7)),url=input('url'),kind=select({original:'原始串文',ai_summary:'AI 摘要（仍須核對原文）'}),raw=el('textarea'),drafts=el('div'),message=status();
  raw.rows=7;raw.placeholder='貼上本月串文的公開活動文字；請勿貼私人聯絡資料';
  const extra=el('details'),extraInputs=Array.from({length:3},()=>el('textarea'));
- extra.append(el('summary','增加文字段落（最多四段）'),el('p','請以完整留言或活動公告為分段單位，不要截斷活動。每段最多 12 KB，合計最多 40 KB。'));
+ extra.append(el('summary','增加文字段落（最多四段）'),el('p','請以完整留言或活動公告為分段單位，不要截斷活動。每段最多 12 KB，合計最多 40 KB。人工草稿可預填明確欄名（活動名稱、主辦單位、縣市、地址、開始日期、結束日期、招募截止、報名網址等）；沒有明確資料不猜測。'));
  extraInputs.forEach((n,i)=>{n.rows=5;extra.append(label('第 '+(i+2)+' 段文字（選填）',n));});
  const rawInputs=[raw,...extraInputs],byteLength=s=>new TextEncoder().encode(s).length;
  source.append(el('legend','1. 月串整理'),label('串文月份',month),label('Facebook 月串原始網址',url),label('文字來源',kind),label('公開活動原文',raw),extra);
@@ -32,8 +32,10 @@ export function mountMarketAdmin(root,{call,getSessions}){
   const b=payload();
   try{validateSource(b);}catch{message.textContent='請確認月串網址與文字；每段最多 12 KB，合計最多 40 KB';return;}
   if(same()&&rows.length){message.textContent='已有草稿，請先完成或移除草稿；不會覆寫。';return;}
-  base=b;rows=b.chunks.map(chunk=>({evidence:chunk.trim().length<=4000?chunk.trim():''}));
-  render();message.textContent='已依段落建立 '+rows.length+' 筆空白草稿；請依原文填寫活動資料，一段不一定只有一場。長段原文請選取逐字證據。尚未儲存。';
+  let next;try{next=manualDrafts(b.chunks);}catch{message.textContent='每批最多 100 筆，請分批整理；尚未建立草稿。';return;}
+  base=b;rows=next;
+  const prefilled=rows.filter(r=>Object.keys(r).length>1).length;
+  render();message.textContent=prefilled?'已建立 '+rows.length+' 筆草稿，其中 '+prefilled+' 筆依明確欄名預填；未辨識欄位請補齊，全部仍須核對原文。尚未儲存。':'已依段落建立 '+rows.length+' 筆空白草稿；請依原文填寫活動資料，一段不一定只有一場。長段原文請選取逐字證據。尚未儲存。';
  });
  // Explicit local backup only; no shared browser storage, credentials, or network write.
  const backupLimit=2*1024*1024;

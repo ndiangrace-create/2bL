@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dateOnly,eventRange,previewBatch,publicEvent} from './event-contract.mjs';
+import {dateOnly,eventRange,previewBatch,publicEvent,manualDrafts} from './event-contract.mjs';
 const now=new Date('2027-01-03T16:00:00Z'),url='https://www.facebook.com/groups/example/posts/123/';
 const e={name:'測試市集',organizer:'測試主辦',city:'臺中市',address:'測試路1號',start_date:'2027-01-09',end_date:'2027-01-10',deadline:'2027-01-07',application_url:'https://example.org/form',evidence:'測試市集 1月9日至10日',phone:'private'};
 const input={source_kind:'original',thread_month:'2027-01',thread_url:url,source_text:e.evidence,events:[e]};
@@ -40,4 +40,16 @@ test('own session date parser refuses invalid or ambiguous values',()=>{
  assert.deepEqual(ownSessionDates(['2027-01-16','2027-01-09','2027-01-09']),['2027-01-09','2027-01-16']);
  for(const invalid of ['bad','{}',[],['2027-02-30'],['2027-01-09T00:00:00Z'],['2027-01-09',{}],Array(367).fill('2027-01-09')])assert.deepEqual(ownSessionDates(invalid),[]);
  assert.equal(ownProjection({...own,dates_json:'["2027-02-30"]'}),null);
+});
+
+test('manual fallback prefills explicit fields, splits labelled entries and never guesses',()=>{
+ const a='活動名稱：甲市集\r\n主辦單位：甲主辦\r\n縣市：臺中市\r\n地址：測試路1號\r\n開始日期：2027/1/9\r\n結束日期：2027-01-10\r\n招募截止：2027-01-07\r\n報名網址：https://example.org/form\r\n類別：手作、二手\r\n費用：650';
+ const b='市集名稱：乙市集\n開始日期：1/9\n結束日期：2027-02-30\n報名網址：javascript:alert(1)\n縣市：不確定\n地址：甲\n活動地址：乙';
+ const raw=a+'\r\n\r\n'+b,drafts=manualDrafts([raw,'自由文字 1/9 https://example.org/other']);
+ assert.deepEqual(drafts,[{evidence:a,name:'甲市集',organizer:'甲主辦',city:'台中市',address:'測試路1號',start_date:'2027-01-09',end_date:'2027-01-10',deadline:'2027-01-07',application_url:'https://example.org/form',categories:['手作','二手'],fee:'650'},{evidence:b,name:'乙市集'},{evidence:'自由文字 1/9 https://example.org/other'}]);
+ assert.deepEqual(previewBatch({...input,source_text:raw,events:[drafts[0]]})[0].issues,[]);
+ assert.equal(previewBatch({...input,source_text:raw,events:[drafts[0]]})[0].record.status,'pending');
+ assert.deepEqual(manualDrafts(['前言\n活動名稱：甲\n活動名稱：乙']),[{evidence:'前言\n活動名稱：甲\n活動名稱：乙'}]);
+ assert.deepEqual(manualDrafts(['字'.repeat(4001)]),[{evidence:''}]);
+ assert.throws(()=>manualDrafts([Array.from({length:101},(_,i)=>'活動名稱：'+i).join('\n')]),/too many/);
 });
