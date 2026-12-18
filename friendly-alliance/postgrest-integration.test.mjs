@@ -41,7 +41,15 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  await writeFile(file,combined,{flag:'wx',mode:0o600});t.after(()=>unlink(file));
  const {default:worker}=await import(file.href);
  const dbToken=roleToken('service_role');
- const env={SUPABASE_URL:local,SUPABASE_SERVICE_ROLE_KEY:dbToken,JWT_SECRET:adminSecret,AUTH_SECRET:'isolated-legacy-only'};
+ // The Worker sees a synthetic HTTPS origin so its production storage URL
+ // policy is exercised. The adapter below never sends traffic to that origin.
+ const fixtureOrigin='https://2bl-isolated-storage.invalid';
+ const env={SUPABASE_URL:fixtureOrigin,SUPABASE_SERVICE_ROLE_KEY:dbToken,JWT_SECRET:adminSecret,AUTH_SECRET:'isolated-legacy-only'};
+ const scheduleStore='11111111-1111-4111-8111-111111111111';
+ const coverId='33333333-3333-4333-8333-333333333333';
+ const coverBytes=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=','base64');
+ const fixturePhotoPath='/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+scheduleStore+'/'+coverId+'.webp';
+ let storageReads=0,storageMode='valid';
  const seen=[];
  let challengeChecks=0,allowApplication=true,challengeValid=true;
  Object.assign(env,{FRIENDLY_APPLICATION_ENABLED:'true',FRIENDLY_TURNSTILE_SITE_KEY:'fixture-site-key',FRIENDLY_TURNSTILE_SECRET:'fixture-secret',
@@ -56,7 +64,20 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    assert.deepEqual(JSON.parse(init.body),{secret:'fixture-secret',response:'fixture-challenge',remoteip:'192.0.2.1'});
    return Response.json({success:challengeValid,hostname:'2b-love.com',action:'friendly_store_application'});
   }
-  assert.equal(u.origin,local);assert.ok(u.pathname.startsWith('/rest/v1/'));
+  assert.equal(u.origin,fixtureOrigin);
+  if(u.pathname.startsWith('/storage/')){
+   assert.equal(u.pathname,fixturePhotoPath);assert.equal(u.search,'');
+   assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
+   assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
+   storageReads++;
+   if(storageMode==='missing')return new Response(null,{status:404});
+   if(storageMode==='invalid')return new Response('not a webp',{headers:{'Content-Type':'image/webp'}});
+   if(storageMode==='withdraw'){
+    sql("update friendly_alliance.photos set public_consent=false where id='"+coverId+"'");
+   }
+   return new Response(coverBytes,{headers:{'Content-Type':'image/webp','Content-Length':String(coverBytes.length)}});
+  }
+  assert.ok(u.pathname.startsWith('/rest/v1/'));
   assert.equal(init.headers.Authorization,'Bearer '+dbToken);
   seen.push(u.pathname);
   return realFetch(local+u.pathname.slice('/rest/v1'.length)+u.search,{...init,signal:AbortSignal.timeout(10000)});
@@ -157,16 +178,43 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await draftManage('saveFriendlySocialDraft',draftPayload)).status,409);
 
  // Complete the saved-draft -> explicit review -> scheduled transaction with
- // actual named PostgREST parameters. Only synthetic accounts and a photo
- // authorization record are used; no provider or real storage is called.
- const scheduleStore='11111111-1111-4111-8111-111111111111';
- const coverId='33333333-3333-4333-8333-333333333333';
+ // actual named PostgREST parameters and the real photo gateway. The only
+ // storage substitute is a synthetic private WebP response, never real storage.
  const coverUrl=base+'/friendly-alliance/photo/'+coverId;
  env.FRIENDLY_PHOTOS_ENABLED='true';
  sql(`insert into friendly_alliance.offers(store_id,kind) values ('${scheduleStore}','rental');
  insert into friendly_alliance.photos(id,store_id,object_path,public_consent) values ('${coverId}','${scheduleStore}','tuibile/${scheduleStore}/${coverId}.webp',true);
  insert into public.social_meta_connections(id,tenant_id,status,encrypted_user_token,available_accounts,created_by)
  values('fixture-connection','tuibile','connected','SYNTHETIC_PRIVATE_USER','[{"pageId":"123","pageName":"Fixture Page","encryptedPageToken":"SYNTHETIC_PRIVATE_PAGE"}]'::jsonb,'fixture');`);
+ // A browser image must pass the same Worker + consent RPC as public visitors.
+ const getPhoto=(suffix='',method='GET')=>worker.fetch(new Request(coverUrl+suffix,{method}),env,{waitUntil:()=>{}});
+ const initialReads=storageReads;
+ const photo=await getPhoto();
+ assert.equal(photo.status,200);
+ assert.equal(photo.headers.get('Content-Type'),'image/webp');
+ assert.match(photo.headers.get('Cache-Control'),/no-store/);
+ assert.deepEqual(Buffer.from(await photo.arrayBuffer()),coverBytes);
+ assert.equal(storageReads,initialReads+1);
+ assert.equal((await getPhoto('?token=forbidden')).status,404);
+ assert.equal((await getPhoto('','POST')).status,405);
+ assert.equal(storageReads,initialReads+1);
+ env.FRIENDLY_PHOTOS_ENABLED='false';
+ assert.equal((await getPhoto()).status,404);
+ assert.equal(storageReads,initialReads+1);
+ env.FRIENDLY_PHOTOS_ENABLED='true';
+ for(const mode of ['missing','invalid','withdraw']){
+  storageMode=mode;
+  const denied=await getPhoto('?review='+'a'.repeat(32));
+  assert.equal(denied.status,404,mode);
+  assert.equal((await denied.arrayBuffer()).byteLength,0);
+ }
+ storageMode='valid';
+ const afterWithdrawal=storageReads;
+ assert.equal((await getPhoto()).status,404);
+ assert.equal(storageReads,afterWithdrawal,'withdrawn photo must not reach storage');
+ if(mapBrowser)await mapBrowser.storePhoto({slug:'test-store',visible:false,coverUrl});
+ sql("update friendly_alliance.photos set public_consent=true where id='"+coverId+"'");
+ if(mapBrowser)await mapBrowser.storePhoto({slug:'test-store',visible:true,coverUrl});
  const withCover=await draftManage('previewFriendlySocialDraft',{storeId:scheduleStore,revision:1});
  assert.equal(withCover.status,200,JSON.stringify(withCover.json));
  assert.equal(withCover.json.draft.coverUrl,coverUrl);

@@ -38,8 +38,12 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
    }
    if(url.hostname==='tile.openstreetmap.org')return route.fulfill({body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64'),contentType:'image/png'});
    if(url.origin!==api)return route.abort();
-   // Only the synthetic cover bytes are substituted; schedule RPCs remain real.
-   if(url.pathname==='/friendly-alliance/photo/33333333-3333-4333-8333-333333333333'&&req.method()==='GET'&&(!url.search||/^\?review=[a-f0-9]{32}$/.test(url.search)))return route.fulfill({headers:{'cache-control':'no-store'},contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64')});
+   // No browser-side cover bypass: exercise the actual Worker, authorization
+   // RPC and private-storage adapter, preserving the binary response.
+   if(url.pathname==='/friendly-alliance/photo/33333333-3333-4333-8333-333333333333'&&req.method()==='GET'){
+    const response=await worker.fetch(new Request(url,{headers:req.headers()}),env,{waitUntil:()=>{}});
+    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
+   }
    if(['/friendly-alliance/admin','/friendly-shops/apply'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
     assert.equal(url.searchParams.get('tenant'),'tuibile');
     const headers=new Headers(req.headers());
@@ -71,6 +75,20 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     const timing=await page.evaluate(()=>({domContentLoadedMs:Math.round(performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd||0),resources:performance.getEntriesByType('resource').length}));
     console.log('2BL isolated mobile map sample '+JSON.stringify({...timing,cardAndMarkerMs:Math.round(performance.now()-started)}));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await noPrivate();
+   },
+   async storePhoto({slug,visible,coverUrl}){
+    await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
+    await page.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
+    const photo=page.locator('#cards article .photos img');
+    if(visible){
+     await photo.waitFor();
+     assert.equal(await photo.getAttribute('src'),coverUrl);
+     await page.waitForFunction(()=>document.querySelector('#cards article .photos img')?.naturalWidth===12);
+    }else{
+     await page.getByText('尚無店面照片',{exact:true}).waitFor();
+     assert.equal(await photo.count(),0);
+    }
     await noPrivate();
    },
    async storeLifecycle({auth,checkPending,checkActive,checkPaused,checkImport,checkImportedPublic}){

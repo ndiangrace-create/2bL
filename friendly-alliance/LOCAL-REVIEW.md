@@ -1,6 +1,6 @@
 # 2BL 本機隔離手動驗收（非正式部署）
 
-本機啟動器是測試候選，不是公開試用網址。使用真實一次性 PostgreSQL/PostgREST、共同 Worker、打包前後台模組；登入、Turnstile、AI、地圖圖磚、社群帳號／封面仍是測試替身。不開放其他主辦登入，不會發文、付款或接觸正式資料。所有對外網址僅在專用瀏覽器內攔截；不要將瀏覽器網址複製到日常瀏覽器。
+本機啟動器是測試候選，不是公開試用網址。使用真實一次性 PostgreSQL/PostgREST、共同 Worker、打包前後台模組；登入、Turnstile、AI、地圖圖磚、社群帳號及私有儲存的 WebP 檔案仍是測試替身；封面讀取走真實 Worker 與一次性 PostgREST 公開同意核對，並非瀏覽器直接回傳假圖。不開放其他主辦登入，不會發文、付款或接觸正式資料。所有對外網址僅在專用瀏覽器內攔截；不要將瀏覽器網址複製到日常瀏覽器。
 
 ## 啟動
 下載同一版 GitHub CI 的 `2bl-portable-local-review-NOT-DEPLOYABLE` 附件、解開外層 ZIP 及內層 tar.gz，可直接在解壓縮資料夾執行：
@@ -27,3 +27,5 @@ bash friendly-alliance/run-local-review.sh
 CI 原有無頭手機瀏覽器閉環仍保留；另新增獨立桌面驗收工作，使用 `xvfb-run -a bash friendly-alliance/run-local-review.sh --smoke` 實際啟動同一個本機腳本、一次性 Docker DB 與有畫面的 Chromium，完成選單與新分頁檢查後自動關閉，驗證容器／網路清理並保留測試選單截圖。一般操作仍不帶 `--smoke`，由使用者自行關閉。桌面 CI 未成功前不得認列啟動器完成；即使成功也不是公開手機驗收站。P0 金流候選不混入此手動包。
 
 隔離 CI 另記錄短網址 OG（真實資料庫查詢、合成封面 URL）、地圖 API 三次取樣的耗時／JSON 位元組／DB 查詢數，以及手機模擬卡片與圖釘出現時間；不是正式網路或 Facebook 預覽效能，不可當成正式提速數據。
+
+封面隔離補驗：合成 WebP 透過限定的 HTTPS 私有儲存替身，由真實 Worker 驗證格式、大小、公開同意及儲存讀取後再核對；撤回同意不得取圖，重新同意後公開卡片與排程預覽可載入。此測試不接正式 Supabase Storage，不代表正式封面驗收。
