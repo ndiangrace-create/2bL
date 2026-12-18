@@ -9,7 +9,7 @@ import {fixture as xlsxFixture} from './test-fixtures/roster-xlsx.mjs';
 import {buildSharedStaticRelease} from './build-shared-static-release.mjs';
 import {reviewedIntegratedMain} from './market-intel/patch-admin.mjs';
 
-export async function openPostgrestMapBrowser({mainRoot,worker,env}){
+export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]}){
  const dir=await mkdtemp(join(tmpdir(),'2bl-real-map-browser-'));
  let browser;
  try{
@@ -40,7 +40,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
    if(url.origin!==api)return route.abort();
    // No browser-side cover bypass: exercise the actual Worker, authorization
    // RPC and private-storage adapter, preserving the binary response.
-   if(url.pathname==='/friendly-alliance/photo/33333333-3333-4333-8333-333333333333'&&req.method()==='GET'){
+   if(coverIds.some(id=>url.pathname==='/friendly-alliance/photo/'+id)&&req.method()==='GET'){
     const response=await worker.fetch(new Request(url,{headers:req.headers()}),env,{waitUntil:()=>{}});
     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
    }
@@ -538,12 +538,20 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await noPrivate();
     assert.deepEqual(errors,[]);
    },
-   async manualReview({auth,platformAuth,source,events,ownSession,checkOwn,interactive=false}){
+   async manualReview({auth,platformAuth,source,events,ownSession,checkOwn,interactive=false,reviewStoreName,checkReviewFresh}){
     await page.goto(origin+'/alliance/ci-admin.html');
-    await page.evaluate(({auth,platformAuth,source,events,ownSession})=>{
+    await page.evaluate(({auth,platformAuth,source,events,ownSession,reviewStoreName})=>{
      document.title='2BL 隔離驗收｜非正式網站';
-     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
-     document.querySelector('#sample').textContent=[source,...events.map(e=>e.evidence)].join('\n\n');
+     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
+     const sampleText=events.map(e=>e.evidence).join('\n\n');
+     document.querySelector('#sample').textContent=[source,sampleText].join('\n\n');
+     document.querySelector('#social-sample').textContent='開啟社群素材與審核排程，選擇合作中店家「'+reviewStoreName+'」。此店家已有測試授權封面，尚未建立草稿，可實際複製文案、儲存、審核及建立隔離排程；不會發布。';
+     for(const [id,value] of [['copy-source',source],['copy-text',sampleText]]){
+      document.querySelector('#'+id).onclick=async()=>{
+       try{await navigator.clipboard.writeText(value);document.querySelector('#copy-status').textContent='已複製。';}
+       catch{document.querySelector('#copy-status').textContent='無法自動複製，請手動選取下方原文。';}
+      };
+     }
      document.querySelector('#own-sample').textContent=ownSession.name+'｜'+ownSession.id+'｜'+ownSession.from+' 至 '+ownSession.to+'。測試縣市：台中市；地址：隔離驗收地址；座標 24.1、120.6。只修改地圖定位。';
      const session=a=>()=>({tenantId:'tuibile',email:a.email,token:a.token});
      const store=async a=>(await import('/alliance/admin/admin-host.mjs')).openStoreAdminDialog({getSession:session(a)});
@@ -551,8 +559,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
      for(const [id,action] of [['store',()=>store(auth)],['market',market],['social',()=>store(platformAuth)]]){
       document.querySelector('#'+id).onclick=()=>Promise.resolve().then(action).catch(()=>{document.querySelector('#err').textContent='無法開啟驗收模組，請重新啟動隔離環境。';});
      }
-    },{auth,platformAuth,source,events,ownSession});
+    },{auth,platformAuth,source,events,ownSession,reviewStoreName});
     await page.getByRole('heading',{name:'2BL 隔離驗收'}).waitFor();
+    await page.getByRole('button',{name:'複製月串來源網址'}).click();
+    await page.getByText('已複製。',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),source);
+    await page.getByRole('button',{name:'複製兩段測試原文'}).click();
+    await page.waitForFunction(async expected=>await navigator.clipboard.readText()===expected,events.map(e=>e.evidence).join('\n\n'));
     // Smoke-test the same manual launcher in regular CI, including popup interception.
     await page.getByRole('button',{name:'店家管理',exact:true}).click();
     await page.getByRole('dialog',{name:'友善店家管理'}).waitFor();
@@ -611,8 +624,19 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await own.getByRole('button',{name:'返回系統設定'}).click();
     await checkMap(false);
     await page.getByRole('button',{name:'社群素材與審核排程（測試總管）'}).click();
-    await page.getByRole('dialog',{name:'友善店家管理'}).waitFor();
-    await page.getByRole('button',{name:'返回系統設定'}).click();
+    const social=page.getByRole('dialog',{name:'友善店家管理'});
+    await social.waitFor();
+    await social.getByLabel('顯示狀態').selectOption('active');
+    await social.getByRole('button',{name:new RegExp('^'+reviewStoreName+'｜')}).click();
+    await social.getByRole('button',{name:'預覽社群宣傳素材'}).click();
+    await social.getByLabel('社群宣傳文案預覽').waitFor();
+    await social.getByRole('button',{name:'儲存待審草稿（不排程）'}).waitFor();
+    await social.getByAltText('已授權封面預覽').waitFor();
+    await page.waitForFunction(()=>[...document.images].some(img=>img.alt==='已授權封面預覽'&&img.naturalWidth===12));
+    await social.getByRole('button',{name:'複製社群文案'}).click();
+    await social.getByText('已複製文案，尚未發布。',{exact:true}).waitFor();
+    await checkReviewFresh();
+    await social.getByRole('button',{name:'返回系統設定'}).click();
     const blocked=await page.context().newPage();
     try{await assert.rejects(blocked.goto('https://example.invalid/blocked-review-link'));}finally{await blocked.close();}
     const opened=page.context().waitForEvent('page');

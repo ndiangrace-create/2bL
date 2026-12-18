@@ -47,8 +47,10 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const env={SUPABASE_URL:fixtureOrigin,SUPABASE_SERVICE_ROLE_KEY:dbToken,JWT_SECRET:adminSecret,AUTH_SECRET:'isolated-legacy-only'};
  const scheduleStore='11111111-1111-4111-8111-111111111111';
  const coverId='33333333-3333-4333-8333-333333333333';
+ const reviewStoreId='77777777-7777-4777-8777-777777777777',reviewCoverId='88888888-8888-4888-8888-888888888888';
+ const reviewStoreName='隔離驗收社群素材店家';
  const coverBytes=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=','base64');
- const fixturePhotoPath='/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+scheduleStore+'/'+coverId+'.webp';
+ const fixturePhotoPaths=new Set([[scheduleStore,coverId],[reviewStoreId,reviewCoverId]].map(([store,photo])=>'/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+store+'/'+photo+'.webp'));
  let storageReads=0,storageMode='valid';
  const seen=[];
  let challengeChecks=0,allowApplication=true,challengeValid=true;
@@ -66,7 +68,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   }
   assert.equal(u.origin,fixtureOrigin);
   if(u.pathname.startsWith('/storage/')){
-   assert.equal(u.pathname,fixturePhotoPath);assert.equal(u.search,'');
+   assert.ok(fixturePhotoPaths.has(u.pathname),'unexpected fixture photo');assert.equal(u.search,'');
    assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
    assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
    storageReads++;
@@ -134,7 +136,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  card=await req(shopMap);assert.ok(card.json.stores[0].offers.some(o=>o.application_url===application.application.consignment_url));
  // The current-main packaged UI consumes the same real database rows.
  // Only the mapping tiles are synthetic; the Worker and all data are real.
- const mapBrowser=process.env.POSTGREST_BROWSER_MAIN?await openPostgrestMapBrowser({mainRoot:process.env.POSTGREST_BROWSER_MAIN,worker,env}):null;
+ const mapBrowser=process.env.POSTGREST_BROWSER_MAIN?await openPostgrestMapBrowser({mainRoot:process.env.POSTGREST_BROWSER_MAIN,worker,env,coverIds:[coverId,reviewCoverId]}):null;
  if(mapBrowser){t.after(()=>mapBrowser.close());await mapBrowser.store({slug,name:shop.name,applicationUrl:application.application.consignment_url});}
  const beforePreview=sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text");
  const preview=await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:2});
@@ -260,6 +262,35 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   assert.ok([401,403,404].includes(denied.status));
  }
  assert.ok(seen.includes('/rest/v1/rpc/friendly_schedule_reviewed_post'));
+ // Cross-module guard: an approved scheduled post must not regain authorization
+ // after the store is corrected and re-approved. Use the real PostgREST RPC.
+ const approvalText=sql("select reviewed_payload::text from friendly_alliance.social_approvals where post_id='"+schedulePid+"' and post_revision=2").split('\n').map(s=>s.trim()).find(s=>s.startsWith('{'));
+ assert.ok(approvalText,'persisted review payload missing');
+ const originalApproval=JSON.parse(approvalText);
+ const attemptId='PROFILE_REVIEW_GUARD';
+ const authz={p_tenant:'tuibile',p_campaign:scheduleCid,p_post:schedulePid,p_platform:'facebook',p_attempt:attemptId,p_count:1,p_payload:originalApproval,p_target:'123'};
+ const claimed=()=>sql("update public.social_posts set status='publishing' where id='"+schedulePid+"'; insert into public.social_publish_attempts(id,tenant_id,post_id,platform,idempotency_key,status,attempt_count) values ('"+attemptId+"','tuibile','"+schedulePid+"','facebook','"+attemptId+"','processing',1)");
+ const cleanupClaim=()=>sql("delete from friendly_alliance.social_daily_reservations where attempt_id='"+attemptId+"'; delete from public.social_publish_attempts where id='"+attemptId+"'; update public.social_posts set status='scheduled' where id='"+schedulePid+"'");
+ const authorize=async()=>{const r=await direct('/rpc/authorize_social_publish',authz,'service_role');assert.equal(r.status,200,await r.clone().text());return r.json();};
+ claimed();
+ try{
+  assert.equal(await authorize(),true,'control: current persisted approval can reserve');
+  assert.match(sql("select count(*) from friendly_alliance.social_daily_reservations where attempt_id='"+attemptId+"'"),/\b1\b/);
+ }finally{cleanupClaim();}
+ const correctScheduleStore=(revision,reviewAction,change)=>manage('reviewFriendlyStore',{storeId:scheduleStore,revision,reviewAction,change});
+ assert.equal((await correctScheduleStore(1,'status',{status:'paused'})).json.revision,2);
+ assert.equal((await correctScheduleStore(2,'correct_profile',{name:'Test Store',city:'臺中市',address:'Test Address',hours:'09:00–18:00',store_type:'',description:'Corrected fixture introduction',website:'',categories:[],note:'Synthetic profile correction'})).json.revision,3);
+ assert.equal((await correctScheduleStore(3,'public_consent',{consent:true,note:'Synthetic renewed consent'})).json.revision,4);
+ assert.equal((await correctScheduleStore(4,'status',{status:'active',latitude:24,longitude:120})).json.revision,5);
+ assert.equal((await draftManage('previewFriendlySocialDraft',{storeId:scheduleStore,revision:1})).status,409);
+ const correctedPreview=await draftManage('previewFriendlySocialDraft',{storeId:scheduleStore,revision:5});
+ assert.equal(correctedPreview.status,200,JSON.stringify(correctedPreview.json));
+ assert.notEqual(correctedPreview.json.previewFingerprint,withCover.json.previewFingerprint);
+ claimed();
+ try{
+  assert.equal(await authorize(),false,'re-approved store must not authorize old social review');
+  assert.match(sql("select count(*) from friendly_alliance.social_daily_reservations where attempt_id='"+attemptId+"'"),/\b0\b/);
+ }finally{cleanupClaim();}
  const batch={source:'import',rows:[
   {request_id:randomUUID(),shop:{name:'Import Test Shop',city:'臺中市',address:'Import Test Address',phone:'0900000000'}},
   {request_id:randomUUID(),shop:{name:'Invalid Test Shop',city:'Invalid',address:'Invalid Test Address'}},
@@ -539,6 +570,13 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  // CI exercises the launcher without pausing. Interactive writes are disposable;
  // do not compare their state to the automated assertions that follow.
  if(mapBrowser){
+  // Fresh social-review fixture, independent of the preflight scheduled post.
+  sql(`insert into friendly_alliance.stores(id,tenant_id,source,name,city,address,latitude,longitude,slug,status,public_consent,review_revision)
+   values('${reviewStoreId}','tuibile','manual','${reviewStoreName}','臺中市','隔離素材店家地址',24.2,120.7,'review-social-store','active',true,1);
+   insert into friendly_alliance.offers(store_id,kind) values ('${reviewStoreId}','rental');
+   insert into friendly_alliance.photos(id,store_id,object_path,public_consent) values ('${reviewCoverId}','${reviewStoreId}','tuibile/${reviewStoreId}/${reviewCoverId}.webp',true);`);
+  const checkReviewFresh=()=>assert.match(sql("select count(*) from public.social_campaigns where friendly_store_id='"+reviewStoreId+"'"),/\b0\b/);
+  checkReviewFresh();
   const events=['甲','乙'].map(suffix=>({...e,name:'隔離驗收市集'+suffix,address:'隔離驗收地址'+suffix,
    application_url:'https://example.invalid/review-'+encodeURIComponent(suffix),comment_url:source,fee:'650',
    evidence:'隔離驗收市集'+suffix+' '+start+' '+end+' 招募 650 元'}));
@@ -559,7 +597,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    assert.equal(feed.json.rows.some(x=>x.id===ownSession.id),enabled);
    assert.equal(sql("select to_jsonb(s) from public.sessions s where id='REVIEW-own-fixture'"),originalOwn,'map-only management must not change original registration row');
   };
-  try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,ownSession,checkOwn,interactive});}
+  try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,ownSession,checkOwn,interactive,reviewStoreName,checkReviewFresh});}
   finally{delete env.AI;}
   if(interactive)return;
   sql("delete from public.sessions where id='REVIEW-own-fixture'");
