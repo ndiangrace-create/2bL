@@ -118,7 +118,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.ok(second.some(x=>x.id===retained.id));
     assert.equal(await page.locator('#shop-'+retained.id).getAttribute('data-acceptance-retained'),'yes');
     assert.equal(await page.locator('#shop-'+removed.id).count(),0);
-    assert.equal(await page.locator('.leaflet-marker-icon').evaluateAll(pins=>pins.some(pin=>pin.title===removed.name)),false);
+    assert.equal(await page.locator('.leaflet-marker-icon').evaluateAll((pins,name)=>pins.some(pin=>pin.title===name),removed.name),false);
     await page.locator('#more').click();await snapshot(90,true);
     await page.locator('#more').click();await snapshot(120,true);
     await page.locator('#more').click();const final=await snapshot(124,false);
