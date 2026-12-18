@@ -2427,6 +2427,7 @@ function renderSessions(){
   for(const s of sorted)out+=renderSessionCard(s);
   box.innerHTML=out;
   void refreshCoserOverview();
+  void refreshCoserTodoCounts();
   queueOpsForSessions(sorted);queueShortLinkStats();
 }
 // ── 場次短網址 ──────────────────────────────────────────────
@@ -2648,9 +2649,10 @@ function renderSessionCard(s){
       +'</div>'
       +'<div class="session3-content">'
         +'<div class="session3-main">'
+          +(sid===coserOpsSid&&activeTenant()==='tuibile'?coserTodoCountChips(s):(''
           +metric('blue','進度',String(progressText(s))+(lim>0?' 攤':' 筆'),'all','全部名單')
           +metric('yellow','待審核',num(st.pending),'pending','待審核')
-          +metric('blue','已錄取',num(st.approved),'approved','已錄取')
+          +metric('blue','已錄取',num(st.approved),'approved','已錄取')))
           +metric('green','已繳費',num(st.paid),'paid','已繳費')
           +metric('blue','應報到品牌',num(dayAttendance.totalBrands??dayAttendance.total??0),'all','應報到品牌')
           +metric('yellow','待確認',num(st.paymentPending),'paymentPending','付款待確認')
@@ -5108,6 +5110,35 @@ function accountingRow(label,value,cls=''){return '<div class="accounting-row"><
 async function loadAccountingReport(){const body=$('accountingBody');if(!body)return;if(!$('acctAnchor').value)$('acctAnchor').value=new Date().toISOString().slice(0,10);const mode=$('acctMode')?.value||'month',q={action:'accountingReport',mode,anchor:$('acctAnchor')?.value||''};if(mode==='custom'){q.start=$('acctStart')?.value||'';q.end=$('acctEnd')?.value||'';}body.innerHTML='<div class="loading">載入正式財務資料中…</div>';try{const d=await api(q);AccountingState.data=d;const t=d.totals||{},c=d.counts||{},rows=d.sessions||[],exp=d.expenseBreakdown||[],pc=(Number(t.profit)||0)>=0?'pos':'neg';let html='<div class="report-card"><div class="report-title">'+safe(d.period?.label||'財務報表')+'</div><div class="sub">'+safe(d.basis||'')+'</div><div class="accounting-total-grid"><div class="accounting-total income"><span>收入</span><b>'+accountingMoney(t.income)+'</b></div><div class="accounting-total"><span>退款</span><b>'+accountingMoney(t.refund)+'</b></div><div class="accounting-total expense"><span>支出</span><b>'+accountingMoney(t.expense)+'</b></div><div class="accounting-total profit '+pc+'"><span>總損益</span><b>'+accountingMoney(t.profit)+'</b></div><div class="accounting-total"><span>場次</span><b>'+num(c.sessions||0)+'</b><span>賺 '+num(c.profitable||0)+'｜賠 '+num(c.loss||0)+'</span></div></div></div>';html+='<div class="accounting-two"><div class="accounting-ledger"><h3>收入</h3>'+accountingRow('正式已確認收入（不含押金）',t.income)+accountingRow('已完成退款','-'+(Number(t.refund)||0))+accountingRow('退款後淨收入',t.netIncome,'acct-profit-pos')+'</div><div class="accounting-ledger"><h3>支出</h3>'+(exp.length?exp.map(x=>accountingRow(x.name,x.amount)).join(''):'<div class="empty">目前篩選期間沒有可列出的支出明細</div>')+accountingRow('支出合計',t.expense)+'</div></div>';html+='<div class="accounting-session-table"><table><thead><tr><th>日期</th><th>場次</th><th>收入</th><th>退款</th><th>淨收入</th><th>支出</th><th>損益</th><th>公司份額</th><th>合作方份額</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+safe(r.date||'')+'</td><td>'+safe(r.sessionName||'')+'</td><td>'+accountingMoney(r.income)+'</td><td>'+accountingMoney(r.refund)+'</td><td>'+accountingMoney(r.netIncome)+'</td><td>'+accountingMoney(r.expense)+'</td><td class="'+((Number(r.profit)||0)>=0?'acct-profit-pos':'acct-profit-neg')+'">'+accountingMoney(r.profit)+'</td><td>'+accountingMoney(r.companyShare)+'</td><td>'+accountingMoney(r.partnerShare)+'</td></tr>').join('')+'</tbody></table></div>';html+='<div class="accounting-session-mobile">'+rows.map(r=>`<div class="accounting-mobile-card"><div class="accounting-mobile-head"><div class="accounting-mobile-title">${safe(r.sessionName||'')}</div><div class="accounting-mobile-date">${safe(r.date||'')}</div></div><div class="accounting-mobile-grid"><div class="accounting-mobile-cell"><span>收入</span><b>${accountingMoney(r.income)}</b></div><div class="accounting-mobile-cell"><span>支出</span><b>${accountingMoney(r.expense)}</b></div><div class="accounting-mobile-cell"><span>損益</span><b class="${(Number(r.profit)||0)>=0?'acct-profit-pos':'acct-profit-neg'}">${accountingMoney(r.profit)}</b></div></div><div class="direct-actions" style="margin-top:6px"><button class="btn secondary small" onclick="jumpFinanceToSession('${attr(r.sessionId)}')">查看場次</button></div></div>`).join('')+'</div>';body.innerHTML=html;}catch(e){body.innerHTML='<div class="empty">財務總表載入失敗：'+safe(e.message)+'</div>';}}
 function downloadAccountingCsv(){const d=AccountingState.data;if(!d){toast('請先載入報表');return;}const rows=[['日期','場次','收入','退款','淨收入','支出','損益','公司份額','合作方份額']];(d.sessions||[]).forEach(r=>rows.push([r.date,r.sessionName,r.income,r.refund,r.netIncome,r.expense,r.profit,r.companyShare,r.partnerShare]));const csv='\ufeff'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='2BL_'+String(d.period?.label||'財務報表').replace(/[\/\\\s]/g,'_')+'.csv';a.click();URL.revokeObjectURL(a.href);}
 
+function ownerCanReadCoserQueue(owner){
+  return owner.tenant==='tuibile'&&owner.token&&owner.nativeRole===owner.authorization?.role&&owner.authorization?.capabilities?.canManageRegistrations===true&&(owner.authorization.allowedSessionIds===null||owner.authorization.allowedSessionIds?.includes(coserOpsSid));
+}
+function coserTodoCountChips(s){
+  const allowed=ownerCanReadCoserQueue(coserAdminSession()),placeholder=allowed?'讀取中…':'—';
+  return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">報名數</span><b id="coserReceiptCount">'+placeholder+'</b></button>'
+    +'<button type="button" class="chip yellow click" onclick="openCoserPendingTodos()" '+(allowed?'':'disabled')+'><span class="m-label">待審核</span><b id="coserPendingCount">'+placeholder+'</b></button>'
+    +'<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">已錄取</span><b id="coserAcceptedCount">'+placeholder+'</b></button>';
+}
+function openCoserPendingTodos(){
+  if(!ownerCanReadCoserQueue(coserAdminSession()))return;
+  AdminTodoFilter='pending';
+  AdminTodoTheme=todoRowEventId({sessionId:coserOpsSid})||'all';
+  switchPage('todos');
+}
+async function refreshCoserTodoCounts(){
+  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount'].map($),owner=coserAdminSession();
+  if(elements.some(x=>!x)||!ownerCanReadCoserQueue(owner))return;
+  const current=()=>{
+    const auth=coserAdminSession();
+    return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
+  };
+  try{
+    const m=await import('./coser-staff-ui.mjs?todo=2');
+    if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
+    const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
+    if(current())elements.forEach((el,i)=>el.textContent=[n.receipts+' 筆',n.pending+' 項',n.accepted+' 項'][i]);
+  }catch{if(current())elements.forEach(el=>el.textContent='讀取失敗');}
+}
 let todoLoadSequence=0, coserTodoUnavailable=false;
 async function loadTodos(){
   if(AdminState.currentPage!=='todos') return;
@@ -5123,8 +5154,8 @@ async function loadTodos(){
   $('todoFilterBar').replaceChildren();
   $('todoThemeFilterBar').replaceChildren();
   AdminTodoAllRows=[];
-  const coser=(owner.tenant==='tuibile'&&owner.token&&owner.authorization?.capabilities?.canManageRegistrations===true&&(owner.authorization.allowedSessionIds===null||owner.authorization.allowedSessionIds?.includes(coserOpsSid)))
-    ? import('./coser-staff-ui.mjs?todo=1').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
+  const coser=ownerCanReadCoserQueue(owner)
+    ? import('./coser-staff-ui.mjs?todo=2').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
     : Promise.resolve({rows:[]});
   try{
     let rows=await api({action:'getTodos'}).catch(()=>null);
@@ -5147,7 +5178,7 @@ async function reviewCoserTodo(id,status,btn){
   const card=btn.closest('article');
   card?.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=1');
+    const m=await import('./coser-staff-ui.mjs?todo=2');
     const current=coserAdminSession();
     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
     await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
