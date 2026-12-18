@@ -243,7 +243,14 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    checkPending:async name=>{assert.ok(await findStore(name,'pending'));assert.equal(await publicStore(name),undefined);},
    checkActive:async(name,url)=>{assert.ok(await findStore(name,'active'));const card=await publicStore(name);assert.ok(card);assert.ok(card.offers.some(o=>o.application_url===url));assert.doesNotMatch(JSON.stringify(card),/PRIVATE BROWSER OWNER|browser-store@example/);return card.slug;},
    checkPaused:async name=>{assert.ok(await findStore(name,'paused'));assert.equal(await publicStore(name),undefined);},
-   checkImport:async(name,stored)=>{assert.equal(Boolean(await findStore(name,'pending')),stored);assert.equal(await publicStore(name),undefined);}
+   checkImport:async(name,stored)=>{assert.equal(Boolean(await findStore(name,'pending')),stored);assert.equal(await publicStore(name),undefined);},
+   checkImportedPublic:async(name,phone,url)=>{
+    assert.ok(await findStore(name,'active'));
+    const card=await publicStore(name);assert.ok(card);
+    assert.ok(!JSON.stringify(card).includes(phone),'imported private telephone must not leak');
+    if(url)assert.ok(card.offers.some(o=>o.application_url===url));
+    return card.slug;
+   }
   });
   assert.equal(sql("select count(*) from public.social_posts;"),beforeCopy,'copying must not create a post');
  }

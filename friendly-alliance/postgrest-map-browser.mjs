@@ -73,7 +73,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
    },
-   async storeLifecycle({auth,checkPending,checkActive,checkPaused,checkImport}){
+   async storeLifecycle({auth,checkPending,checkActive,checkPaused,checkImport,checkImportedPublic}){
     const name='Browser Store Lifecycle',applicationUrl='https://example.invalid/browser-store-form';
     await page.goto(origin+'/alliance/');
     await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();
@@ -176,8 +176,8 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     assert.equal(await page.getByRole('heading',{name,exact:true}).count(),0);
     d=await openAdmin();
     for(const f of [
-     {name:'名單.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,電話\nBrowser CSV Shop,台中市,CSV Fixture Address,0912345678\n缺地址,澎湖縣,,\n'),shop:'Browser CSV Shop'},
-     {name:'名單.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:xlsxFixture,shop:'Excel 紙品店'}
+     {name:'名單.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,電話,合作方式,寄賣報名連結\nBrowser CSV Shop,台中市,CSV Fixture Address,0912345678,寄賣,https://example.invalid/import-consignment\n缺地址,澎湖縣,,,,\n'),shop:'Browser CSV Shop',phone:'0912345678',url:'https://example.invalid/import-consignment'},
+     {name:'名單.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:xlsxFixture,shop:'Excel 紙品店',phone:'0910123456'}
     ]){
      await d.locator('#store-file').setInputFiles({name:f.name,mimeType:f.mimeType,buffer:f.buffer});
      await d.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。').waitFor();
@@ -185,6 +185,48 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
      await d.getByRole('button',{name:'確認匯入'}).click();
      await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).waitFor();
      await checkImport(f.shop,true);
+     await d.getByText('匯入處理完畢。已新增 1 筆待審店家；已有店家 0 筆；已處理 0 筆；需修正 1 筆。',{exact:true}).waitFor();
+     assert.equal(await d.locator('#import-preview li').count(),2);
+     // A fresh selection of the same file must not duplicate or overwrite existing records.
+     await d.locator('#store-file').setInputFiles({name:f.name,mimeType:f.mimeType,buffer:f.buffer});
+     await d.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。').waitFor();
+     await d.getByRole('button',{name:'確認匯入'}).click();
+     await d.getByText('匯入處理完畢。已新增 0 筆待審店家；已有店家 1 筆；已處理 0 筆；需修正 1 筆。',{exact:true}).waitFor();
+     await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).click();
+     await d.getByText(f.phone,{exact:true}).waitFor();
+     await d.getByLabel('定位緯度').fill('24.15');
+     await d.getByLabel('定位經度').fill('120.68');
+     await d.getByRole('button',{name:'核准上地圖'}).click();
+     await d.getByText('尚未取得公開同意，請先記錄同意來源；店家不會上架。',{exact:true}).waitFor();
+     await checkImport(f.shop,true);
+     if(f.url){
+      assert.equal(await d.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),f.url);
+      await d.getByLabel('我已核對這個網址，可供品牌使用').check();
+      await d.getByRole('button',{name:'記錄表單已核對'}).click();
+      await d.getByText('寄賣表單已核對',{exact:true}).waitFor();
+     }
+     await d.getByLabel('同意來源或審核備註').fill('Synthetic import consent');
+     await d.getByRole('button',{name:'記錄公開同意'}).click();
+     await d.getByText('待審核｜已記錄公開同意',{exact:true}).waitFor();
+     await checkImport(f.shop,true);
+     await d.getByLabel('定位緯度').fill('24.15');
+     await d.getByLabel('定位經度').fill('120.68');
+     await d.getByRole('button',{name:'核准上地圖'}).click();
+     await d.getByText('合作中｜已記錄公開同意',{exact:true}).waitFor();
+     const importedSlug=await checkImportedPublic(f.shop,f.phone,f.url);
+     await d.getByRole('button',{name:'返回系統設定'}).click();
+     await page.goto(origin+'/alliance/?shop='+encodeURIComponent(importedSlug));
+     await page.getByRole('heading',{name:f.shop,exact:true}).waitFor();
+     assert.ok(!(await page.locator('body').innerText()).includes(f.phone));
+     if(f.url)assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),f.url);
+     d=await openAdmin();
+     await d.getByLabel('顯示狀態').selectOption('active');
+     await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).click();
+     await d.getByRole('button',{name:'暫停下架'}).click();
+     await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
+     await checkPaused(f.shop);
+     await d.getByRole('button',{name:'返回系統設定'}).click();
+     d=await openAdmin();
     }
     assert.deepEqual(errors,[]);
     await d.getByRole('button',{name:'返回系統設定'}).click();

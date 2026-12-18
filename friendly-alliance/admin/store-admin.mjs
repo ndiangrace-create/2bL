@@ -128,10 +128,15 @@ export function mountStoreAdmin(root,{call}){
     importing=true;file.disabled=true;confirmation.disabled=true;
     const r=await request('addFriendlyStoreRows',{source:'import',rows:batch.map(x=>x.request)});
     importing=false;file.disabled=false;
-    if(!r?.ok||!Array.isArray(r.rows)){importStatus.textContent=r?.error||'匯入未完成';confirmation.disabled=false;return;}
-    preview.replaceChildren(...r.rows.map(x=>field('li','第 '+batch[x.row-1].line+' 行｜'+batch[x.row-1].name+'｜'+outcomes[x.outcome])));
-    importStatus.textContent='匯入處理完畢。已新增 '+r.rows.filter(x=>x.outcome==='added').length+' 筆待審店家。';
-    previewRows=[];picker.value='pending';await load();
+    if(!r?.ok||!Array.isArray(r.rows)||r.rows.length!==batch.length||r.rows.some((x,i)=>x?.row!==i+1||!Object.hasOwn(outcomes,x.outcome))){
+      importStatus.textContent=r?.error||'無法確認匯入結果，請重試同一批；已處理的資料不會重複新增。';confirmation.disabled=false;return;
+    }
+    // Keep locally rejected rows visible alongside server results, in source order.
+    let index=0;
+    preview.replaceChildren(...previewRows.map(x=>field('li','第 '+x.line+' 行｜'+(x.name||'未填店名')+'｜'+(x.request?outcomes[r.rows[index++].outcome]:x.issues.join('、')))));
+    const count=k=>r.rows.filter(x=>x.outcome===k).length;
+    importStatus.textContent='匯入處理完畢。已新增 '+count('added')+' 筆待審店家；已有店家 '+count('duplicate')+' 筆；已處理 '+count('replayed')+' 筆；需修正 '+(count('invalid')+previewRows.length-batch.length)+' 筆。';
+    previewRows=[];file.value='';picker.value='pending';await load();
   });
   const showDetail=async(id)=>{
     selected=id;
