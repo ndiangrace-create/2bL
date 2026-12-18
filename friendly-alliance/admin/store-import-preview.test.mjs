@@ -34,3 +34,14 @@ test('private venue photo link is optional, validated and never imports consent'
   a.equal(bad.request,null);a.equal(credential.request,null);a.equal(long.request,null);
   a.ok(empty.request);a.ok(!Object.hasOwn(empty.request.shop,'venue_photo_url'));
 });
+
+test('real roster labels map without silently dropping populated unsupported columns',()=>{
+  const [ok,bad,empty]=preview('店家名稱,所在縣市,店面地址,合作方式,費用與抽成,團友優惠,公開同意\n甲,臺中市,測試甲,商品寄賣、快閃活動,抽成10%,,是\n乙,臺中市,測試乙,格位出租,,首月優惠,是\n丙,臺中市,測試丙,課程或體驗,,,是');
+  a.deepEqual(ok.request.shop.kinds,['consignment','popup']);
+  a.equal(ok.request.shop.private_terms,'抽成10%');
+  a.ok(!Object.hasOwn(ok.request.shop,'public_consent'));
+  a.equal(bad.request,null);a.match(bad.issues.join('、'),/不支援的欄位：團友優惠/);
+  a.deepEqual(empty.request.shop.kinds,['workshop']);
+  a.equal(preview('店名,縣市,地址,\n甲,臺中市,測試,漏掉標題')[0].request,null);
+  a.throws(()=>preview('店名,店家名稱,縣市,地址\n甲,乙,臺中市,測試'),/重複/);
+});

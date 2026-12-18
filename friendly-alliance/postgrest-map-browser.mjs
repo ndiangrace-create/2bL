@@ -700,6 +700,11 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      assert.ok((await manualDetail.innerText()).includes(value),'missing manual intake field '+value);
     }
     await manualDetail.getByText('待審核｜未記錄公開同意',{exact:true}).waitFor();
+    // A populated unsupported column must not be silently discarded or submitted.
+    await importDialog.locator('#store-file').setInputFiles({name:'unsupported.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,團友優惠\n隔離驗收不支援欄位,臺中市,測試地址,首月優惠\n')});
+    await importDialog.getByText('可匯入 0 筆，需修正 1 筆。尚未儲存。',{exact:true}).waitFor();
+    await importDialog.getByText(/不支援的欄位：團友優惠/).waitFor();
+    assert.equal(await importDialog.getByRole('button',{name:'確認匯入'}).isEnabled(),false);
     // Distinct CSV fixture tests real persistence without consuming the user's sample rows.
     await importDialog.locator('#store-file').setInputFiles({name:'private-photo.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,場地照片連結\n隔離驗收照片匯入店,臺中市,照片測試地址,https://example.invalid/private-csv-venue-photo\n隔離驗收錯誤照片店,臺中市,錯誤照片地址,http://example.invalid/invalid-photo\n')});
     await importDialog.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。',{exact:true}).waitFor();

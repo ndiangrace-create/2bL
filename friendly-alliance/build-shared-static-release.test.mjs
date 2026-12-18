@@ -61,6 +61,9 @@ test('combined static package retains reviewed venue assets and resolves both ma
    const [valid,invalid]=previewStoreRows(parseStoreCsv('店名,縣市,地址,場地照片連結\n甲,臺中市,測試甲,https://example.invalid/photo\n乙,臺中市,測試乙,http://example.invalid/photo'),()=> 'fixture');
    assert.equal(valid.request.shop.venue_photo_url,'https://example.invalid/photo');
    assert.equal(invalid.request,null);
+   const [unsupported]=previewStoreRows(parseStoreCsv('店名,縣市,地址,團友優惠\n甲,臺中市,測試,首月優惠'),()=> 'fixture');
+   assert.equal(unsupported.request,null);
+   assert.match(unsupported.issues.join('、'),/不支援的欄位：團友優惠/);
   }else if(p.endsWith('/shared.css'))assert.ok(actual.subarray(0,original.length).equals(original));
   else if(p.endsWith('/admin-host.mjs')||p.endsWith('/store-admin.mjs')){
    assert.deepEqual(actual,await readFile(new URL('admin/'+p.split('/').at(-1),import.meta.url)));

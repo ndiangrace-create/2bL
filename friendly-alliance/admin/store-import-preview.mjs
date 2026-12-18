@@ -3,9 +3,15 @@ const fields={店名:'name',縣市:'city',地址:'address',營業時間:'hours',
   介紹:'description',網站:'website',負責人:'owner_name',電話:'phone',Email:'email',LINE_ID:'line_id',
   合作方式:'kinds',商品類別:'categories',寄賣報名連結:'consignment_url',內部洽談條件:'private_terms',場地照片連結:'venue_photo_url'};
 const aliases={name:'店名',city:'縣市',address:'地址','LINE ID':'LINE_ID',電子郵件:'Email',email:'Email',
-  官網:'網站',寄賣表單:'寄賣報名連結',店面照片連結:'場地照片連結'};
+  官網:'網站',寄賣表單:'寄賣報名連結',店面照片連結:'場地照片連結',
+  店家名稱:'店名',所在縣市:'縣市',店面地址:'地址',店家簡介:'介紹',官網或社群網址:'網站',聯絡電話:'電話',
+  可接受商品類別:'商品類別',費用與抽成:'內部洽談條件',費用抽成:'內部洽談條件'};
 const kinds={寄賣:'consignment',格位出租:'rental',品牌進駐:'residency',快閃:'popup',
-  手作課程:'workshop',異業:'cross_promotion',異業合作:'cross_promotion'};
+  手作課程:'workshop',異業:'cross_promotion',異業合作:'cross_promotion',商品寄賣:'consignment',快閃活動:'popup',
+  課程或體驗:'workshop',跨店合作:'cross_promotion'};
+// Imported status/consent can never authorize publication. Other populated
+// unsupported columns must be corrected rather than silently losing data.
+const ignoredPublicationHeaders=new Set(['status','public_consent','狀態','公開同意']);
 const allowedKinds=new Set(Object.values(kinds));
 const cities=new Set('臺北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 臺中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 臺南市 高雄市 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣'.split(' '));
 export const storeCities=[...cities];
@@ -50,9 +56,10 @@ export function parseStoreCsv(text){
 
 export function previewStoreRows(rows,randomId=()=>crypto.randomUUID()) {
   if(!Array.isArray(rows)||rows.length<2||rows.length>rowLimit+1)throw new Error('請提供有標題列的店家名單，每批 1 到 100 筆。');
-  const cols=rows[0].cells.map(raw=>{
-    const h=strip(String(raw??'')).trim();
-    return fields[Object.hasOwn(aliases,h)?aliases[h]:h]??null;
+  const labels=rows[0].cells.map(raw=>strip(String(raw??'')).trim());
+  const cols=labels.map(h=>{
+    const canonical=Object.hasOwn(aliases,h)?aliases[h]:h;
+    return Object.hasOwn(fields,canonical)?fields[canonical]:null;
   });
   const named=cols.filter(x=>typeof x==='string');
   if(!required.every(x=>named.includes(x)))throw new Error('標題列必須有「店名、縣市、地址」。');
@@ -62,8 +69,12 @@ export function previewStoreRows(rows,randomId=()=>crypto.randomUUID()) {
     const issues=[],shop={};
     if(cells.slice(cols.length).some(x=>String(x??'').trim()))issues.push('資料超出標題欄位');
     cols.forEach((col,i)=>{
-      if(typeof col!=='string')return;
       const raw=cells[i];
+      if(typeof col!=='string'){
+        if(String(raw??'').trim()&&!ignoredPublicationHeaders.has(labels[i]))
+          issues.push('不支援的欄位：'+(labels[i].slice(0,60)||'未命名欄位')+'（請修正欄名或另行保留資料）');
+        return;
+      }
       if(raw==null||raw==='')return;
       if(typeof raw!=='string'){
         issues.push(col==='phone'?'電話請設為文字，保留開頭的 0':'欄位請以文字儲存');return;
