@@ -32,6 +32,8 @@ test('atomic additive candidate on exact intake and venue release SQL retains ex
  const db=new PGlite();t.after(()=>db.close());await init(db);
  assert.equal(sql.match(/^begin;$/gm).length,1);assert.equal(sql.match(/^commit;$/gm).length,1);
  await db.exec(sql);await retained(db);
+ for(const name of ['friendly_stores_public_city_page','friendly_photos_public_store_order'])
+  assert.equal(await value(db,"select to_regclass('friendly_alliance."+name+"') is not null v"),true,name);
  const result=await value(db,"select public.friendly_social_source('11111111-1111-4111-8111-111111111111') v");
  assert.equal(result.name,'Existing store');assert.ok(!JSON.stringify(result).includes('private note'));
  assert.equal(await value(db,"select to_regclass('friendly_alliance.market_event_inbox') is not null v"),true);

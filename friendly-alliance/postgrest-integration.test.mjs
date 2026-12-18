@@ -458,6 +458,59 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await availability(true))[0].recruitment_status,'open');
  if(mapBrowser)await mapBrowser.combined({from:day,to:end,marketName:e.name,marketUrl:e.application_url,ownId});
 
+
+ // Scale fixture: 250 public shops across two cities, 50 paused and 50 other
+ // tenant shops. Each has one public and one private photo; no storage fetch.
+ // Keep fixtures out of the interactive menu and clean them before other tests.
+ if(!interactive){
+  const marker='2BL-LOAD-FIXTURE';
+  try{
+   sql(`insert into friendly_alliance.stores(tenant_id,source,name,city,address,latitude,longitude,product_categories,slug,status,public_consent)
+    select case when n>300 then 'other' else 'tuibile' end,'import','2BL-LOAD-FIXTURE '||n,
+    case when n%2=0 then '臺中市' else '高雄市' end,'Synthetic address '||n,24,120,array['紙品'],
+    'load-fixture-'||n,case when n between 251 and 300 then 'paused' else 'active' end,true
+    from generate_series(1,350) n;
+    insert into friendly_alliance.contacts(store_id,internal_notes)
+    select id,'LOAD_PRIVATE_CONTACT' from friendly_alliance.stores where slug like 'load-fixture-%';
+    insert into friendly_alliance.offers(store_id,kind,private_terms)
+    select id,'popup','LOAD_PRIVATE_TERMS' from friendly_alliance.stores where slug like 'load-fixture-%';
+    insert into friendly_alliance.photos(id,store_id,object_path,public_consent,sort_order)
+    select photo,id,'tuibile/'||id::text||'/'||photo::text||'.webp',consent,ord
+    from (select s.id,gen_random_uuid() photo,v.consent,v.ord
+    from friendly_alliance.stores s cross join (values(true,0),(false,1)) v(consent,ord)
+    where s.slug like 'load-fixture-%') f;
+    analyze friendly_alliance.stores; analyze friendly_alliance.photos; analyze friendly_alliance.offers;`);
+   const filtered=map+'&city='+encodeURIComponent('台中市')+'&kind=popup&category='+encodeURIComponent('紙品')+'&q='+marker+'&limit=30';
+   const samples=[],ids=new Set(),names=new Set();let cursor=null;
+   for(let page=0;page<5;page++){
+    const before=seen.length,started=performance.now();
+    const res=await req(filtered+(cursor?'&after='+cursor:''));
+    assert.equal(res.status,200,JSON.stringify(res.json));
+    assert.equal(seen.length-before,1,'one database round trip per filtered page');
+    assert.equal(res.json.stores.length,page===4?5:30);
+    const payload=JSON.stringify(res.json);
+    assert.doesNotMatch(payload,/LOAD_PRIVATE_CONTACT|LOAD_PRIVATE_TERMS|object_path/);
+    for(const shop of res.json.stores){
+     assert.equal(shop.city,'臺中市');
+     assert.ok(shop.offers.some(o=>o.kind==='popup'));
+     assert.equal(shop.photos.length,1,'only one consented public photo');
+     assert.ok(!ids.has(shop.id),'no overlapping pages');
+     ids.add(shop.id);names.add(shop.name);
+    }
+    cursor=res.json.next_cursor;
+    assert.equal(Boolean(cursor),page<4);
+    if(cursor)assert.equal(cursor,res.json.stores.at(-1).id);
+    samples.push({elapsedMs:Math.round(performance.now()-started),bytes:Buffer.byteLength(payload),dbRequests:seen.length-before,rows:res.json.stores.length});
+   }
+   assert.equal(ids.size,125);
+   for(let n=2;n<=250;n+=2)assert.ok(names.has(marker+' '+n));
+   console.log('2BL isolated scaled map '+JSON.stringify({stores:350,photos:700,matched:125,samples}));
+  }finally{
+   sql("delete from friendly_alliance.stores where slug like 'load-fixture-%'");
+   assert.match(sql("select count(*) from friendly_alliance.stores where slug like 'load-fixture-%'"),/^\\s*0\\s*$/m);
+  }
+ }
+
  // Report real isolated API samples, not production latency or a speed-up claim.
  for(const [name,path] of [['stores',map],['externalEvents',market],['ownEvents',own]]){
   const samples=[];
