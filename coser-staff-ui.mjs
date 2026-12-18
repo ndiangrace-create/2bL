@@ -16,6 +16,34 @@ export function authForMode({mode,tenant,authorization:auth,nativeRole,token,ema
  return mode==='onsite'?auth.capabilities?.canManageOnsite===true||auth.role==='session_coordinator':
  auth.capabilities?.canManageRegistrations===true;
 }
+// Project the original experience roster into the existing 2BL review queue.
+const receiptId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+async function reviewQueueCall({endpoint,session,action,details={},signal}){
+ const auth=session();
+ if(!authForMode({...auth,mode:'admin'}))throw Error('沒有此場次的審核權限');
+ const u=new URL(endpoint);u.searchParams.set('action',action);
+ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:auth.tenant,sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,...details}),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal});
+ const x=await r.json().catch(()=>null);
+ if(!r.ok||x?.ok!==true)throw Error(x?.error||'無法讀取或更新幻日祭報名');
+ return x;
+}
+export async function readCoserReviewQueue({endpoint,session,signal}){
+ if(!authForMode({...session(),mode:'admin'}))return [];
+ const x=await reviewQueueCall({endpoint,session,action:'coserAdminRoster',signal});
+ if(!Array.isArray(x.entries))throw Error('幻日祭名單格式錯誤');
+ const seen=new Set();
+ return x.entries.flatMap(row=>{
+  if(!row||row.status!=='pending'||typeof row.receipt!=='string'||!receiptId.test(row.receipt)||!Object.hasOwn(names,row.kind))return [];
+  const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
+  if(seen.has(id))return [];
+  seen.add(id);
+  return [{id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核'}];
+ });
+}
+export async function saveCoserQueueReview({endpoint,session,receipt,kind,status,note}){
+ if(typeof receipt!=='string'||!receiptId.test(receipt)||!Object.hasOwn(names,kind)||!['accepted','rejected','supplement'].includes(status))throw Error('這筆報名無法審核');
+ return reviewQueueCall({endpoint,session,action:'coserReview',details:{receipt,kind,expectedStatus:'pending',status,note:String(note||'').trim().slice(0,300)}});
+}
 export async function downloadCoserStaffWorkbook({mode='admin',endpoint,session,kind='all'}){
  const auth=session(),onsite=mode==='onsite';
  if(!authForMode({...auth,mode}))throw Error('目前登入沒有這個場次的 Excel 下載權限');
