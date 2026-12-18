@@ -149,6 +149,8 @@ export function mountMarketAdmin(root,{call,getSessions}){
   lat.step=lon.step='any';lat.min=20;lat.max=27;lon.min=117;lon.max=125;
   detail.replaceChildren(el('h3',r.name||'未命名'),el('p',statuses[row.review_status]||''),el('p',[r.organizer,r.city,r.address,r.start_date,r.end_date,'截止：'+(r.deadline||'未確認')].join('｜')),el('p','費用：'+(r.fee||'未提供')),el('p','原文證據：'+(r.evidence||'')),el('p',(row.issues??[]).map(x=>issues[x]||x).join('；')),safeLink(r.source_url,'開啟 Facebook 原串核對'),safeLink(r.application_url,'開啟原報名網址核對'));
   const consent=input('checkbox'),source=input('checkbox'),location=input('checkbox'),confirmed=input('checkbox');
+  // A location acknowledgement applies only to the currently entered coordinates.
+  for(const n of [lat,lon])n.addEventListener('input',()=>{if(location.checked){location.checked=false;msg.textContent='座標已變更，請重新核對日期、地址及地圖座標';}});
   let saving=false;
   async function submit(action,change){
    if(saving)return;saving=true;controls.disabled=true;

@@ -333,9 +333,15 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
      await d.getByRole('button',{name:e.name+'｜'+e.city+'｜'+e.start_date,exact:true}).click();
      await d.getByLabel('確認可公開此活動資訊').check();
      await d.getByLabel('已核對原串文及報名網址').check();
-     await d.getByLabel('已核對日期、地址與地圖座標').check();
      await d.getByLabel('緯度',{exact:true}).fill('24.1');
      await d.getByLabel('經度',{exact:true}).fill('120.6');
+     await d.getByLabel('已核對日期、地址與地圖座標').check();
+     await d.getByLabel('經度',{exact:true}).fill('120.7');
+     assert.equal(await d.getByLabel('已核對日期、地址與地圖座標').isChecked(),false);
+     await d.getByRole('button',{name:'核准上架'}).click();
+     await d.getByText('請完成三項核對及有效座標',{exact:true}).waitFor();
+     await d.getByLabel('經度',{exact:true}).fill('120.6');
+     await d.getByLabel('已核對日期、地址與地圖座標').check();
      await d.getByLabel('招募狀態',{exact:true}).selectOption('open');
      await d.getByRole('button',{name:'核准上架'}).click();
      await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
@@ -354,6 +360,32 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     d=await openAdmin();
+    for(const e of events){
+     await d.getByLabel('審核狀態').selectOption('active');
+     await d.getByRole('button',{name:e.name+'｜'+e.city+'｜'+e.start_date,exact:true}).click();
+     await d.getByLabel('確認立即下架').check();
+     await d.getByRole('button',{name:'暫停下架'}).click();
+     await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+    }
+    await checkPaused();
+    // Restore only through a fresh explicit review; verify original links survive.
+    for(const e of events){
+     await d.getByLabel('審核狀態').selectOption('paused');
+     await d.getByRole('button',{name:e.name+'｜'+e.city+'｜'+e.start_date,exact:true}).click();
+     assert.equal(await d.getByRole('link',{name:'開啟原報名網址核對'}).getAttribute('href'),e.application_url);
+     assert.equal(await d.getByLabel('確認可公開此活動資訊').isChecked(),false);
+     assert.equal(await d.getByLabel('已核對日期、地址與地圖座標').isChecked(),false);
+     await d.getByLabel('確認可公開此活動資訊').check();
+     await d.getByLabel('已核對原串文及報名網址').check();
+     await d.getByLabel('緯度',{exact:true}).fill('24.1');
+     await d.getByLabel('經度',{exact:true}).fill('120.6');
+     await d.getByLabel('已核對日期、地址與地圖座標').check();
+     await d.getByLabel('招募狀態',{exact:true}).selectOption('open');
+     await d.getByRole('button',{name:'核准上架'}).click();
+     await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+    }
+    await checkActive();
+    // Restore the same final paused state for subsequent independent checks.
     for(const e of events){
      await d.getByLabel('審核狀態').selectOption('active');
      await d.getByRole('button',{name:e.name+'｜'+e.city+'｜'+e.start_date,exact:true}).click();
