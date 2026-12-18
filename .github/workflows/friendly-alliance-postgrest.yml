@@ -141,6 +141,89 @@ jobs:
               raise exception 'Group race left inconsistent data'; end if;
           end $check$;
           SQL
+      - name: Verify independent P0 bundle candidate over real PostgREST HTTP
+        shell: bash
+        env:
+          TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          # Separate catalog-shaped DB; synthetic least-privilege table grants.
+          # Never expose this candidate to the shared Worker or review package.
+          docker exec -i "$TEST_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d bundle_rpc_isolated <<'SQL'
+          grant usage on schema public to service_role,anon,authenticated;
+          grant select,update on public.sessions,public.session_bundles to service_role;
+          grant select,insert on public.registrations to service_role;
+          insert into public.sessions(id,tenant_id,max_stalls) values
+            ('HTTP_A','httpfixture',2),('HTTP_B','httpfixture',2);
+          insert into public.session_bundles values ('HTTP_PAIR','httpfixture','HTTP_A,HTTP_B',true);
+          SQL
+          docker run -d --name bundle-postgrest-isolated --network host \
+            -e PGRST_DB_URI=postgres://authenticator:isolated-test-only@127.0.0.1:55432/bundle_rpc_isolated \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_SERVER_HOST=127.0.0.1 -e PGRST_SERVER_PORT=53001 \
+            -e PGRST_JWT_SECRET=isolated-postgrest-test-secret-not-production \
+            postgrest/postgrest:v12.2.3
+          trap 'docker logs bundle-postgrest-isolated || true; docker rm -f bundle-postgrest-isolated || true' EXIT
+          python3 - <<'PY'
+          import base64,hashlib,hmac,json,os,subprocess,time
+          import urllib.request,urllib.error
+          secret=b'isolated-postgrest-test-secret-not-production'
+          def b64(b):
+              return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
+          def token(role):
+              value=b64(b'{"alg":"HS256","typ":"JWT"}')+'.'+b64(json.dumps({'role':role,'exp':int(time.time())+300}).encode())
+              return value+'.'+b64(hmac.new(secret,value.encode(),hashlib.sha256).digest())
+          endpoint='http://127.0.0.1:53001/rpc/create_bundle_registrations_atomic_v2_candidate'
+          def call(payload,role=None):
+              headers={'Content-Type':'application/json'}
+              if role: headers['Authorization']='Bearer '+token(role)
+              req=urllib.request.Request(endpoint,data=json.dumps(payload).encode(),headers=headers,method='POST')
+              try:
+                  with urllib.request.urlopen(req,timeout=5) as res:
+                      return res.status,json.load(res)
+              except urllib.error.HTTPError as e:
+                  return e.code,json.load(e)
+          def state():
+              query="select json_build_array((select count(*) from public.registrations where tenant_id='httpfixture'),(select sum(current_count) from public.sessions where tenant_id='httpfixture'),(select coalesce(sum(total_amount),0) from public.registrations where tenant_id='httpfixture'),(select coalesce(sum(paid_amount),0) from public.registrations where tenant_id='httpfixture'))"
+              out=subprocess.check_output(['docker','exec',os.environ['TEST_DB_CONTAINER'],'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','bundle_rpc_isolated','-c',query],text=True)
+              return json.loads(out)
+          # Wait for named RPC schema discovery without mutating any row.
+          empty={'p_tenant_id':'httpfixture','p_bundle_group_id':'HTTP_G','p_rows':[],'p_merges':[]}
+          for i in range(30):
+              try:
+                  status,body=call(empty,'service_role')
+                  if status==200 and body.get('code')=='two-new-rows-required': break
+              except (OSError,ValueError): pass
+              time.sleep(1)
+          else: raise AssertionError('P0 PostgREST RPC unavailable')
+          assert state()==[0,0,0,0]
+          a={'id':'HTTP_R1','tenant_id':'httpfixture','session_id':'HTTP_A','bundle_id':'HTTP_PAIR','bundle_group_id':'HTTP_G','email':'synthetic-http@example.invalid','phone':'0912345678','equipment_json':{},'custom_fields_json':{},'participants_json':{},'addon_qty_json':{},'selected_dates_json':[],'stall_count':1,'deposit':500,'review_status':'待審核','payment_status':'未繳費','amount':1150,'total_amount':1150,'addon_amount':0,'paid_amount':0,'reminder_sent':False,'created_at':'2027-01-01T00:00:00Z','agreement_accepted':True,'agreement_viewed':True}
+          b={**a,'id':'HTTP_R2','session_id':'HTTP_B'}
+          args={**empty,'p_rows':[a,b]}
+          for role in [None,'anon','authenticated']:
+              status,body=call(args,role)
+              assert status in (401,403,404),(role,status,body)
+              assert state()==[0,0,0,0]
+          # Missing/wrong argument names must not accidentally select a legacy overload.
+          status,body=call({k:v for k,v in args.items() if k!='p_merges'},'service_role')
+          assert status in (400,404),(status,body)
+          assert state()==[0,0,0,0]
+          for payload,code in [
+              ({**args,'p_merges':[{'id':'old'}]},'merge-review-required'),
+              ({**args,'p_rows':[a,{k:v for k,v in b.items() if k!='equipment_json'}]},'transaction-rejected'),
+              ({**args,'p_rows':[a,{**b,'paid_amount':1}]},'row-identity-invalid')
+          ]:
+              status,body=call(payload,'service_role')
+              assert status==200 and body=={'ok':False,'code':code},(status,body)
+              assert state()==[0,0,0,0]
+          status,body=call(args,'service_role')
+          assert status==200 and body.get('ok') is True and body.get('created')==2 and body.get('bundleGroupId')=='HTTP_G' and body.get('ids')==['HTTP_R1','HTTP_R2'],(status,body)
+          assert state()==[2,2,2300,0]
+          status,body=call(args,'service_role')
+          assert status==200 and body=={'ok':False,'code':'bundle-group-already-used'},(status,body)
+          assert state()==[2,2,2300,0]
+          print('Independent candidate HTTP: role denial, named parameters, merge rejection, rollback, paid-amount rejection, success and replay passed')
+          PY
       - name: Start loopback-only PostgREST (synthetic credentials, no external database)
         run: |
           docker run -d --name alliance-postgrest --network host \
