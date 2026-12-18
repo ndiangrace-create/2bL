@@ -211,7 +211,14 @@ jobs:
           for payload,code in [
               ({**args,'p_merges':[{'id':'old'}]},'merge-review-required'),
               ({**args,'p_rows':[a,{k:v for k,v in b.items() if k!='equipment_json'}]},'transaction-rejected'),
-              ({**args,'p_rows':[a,{**b,'paid_amount':1}]},'row-identity-invalid')
+              ({**args,'p_rows':[a,{**b,'paid_amount':1}]},'row-identity-invalid'),
+              *[({**args,'p_rows':[a,{**b,**change}]},'new-row-finance-invalid') for change in [
+                  {'payment_status':'已繳費'},{'payment_status':'免費'},{'review_status':'已取消'},
+                  {'amount':-1,'total_amount':-1},{'total_amount':1151},{'deposit':-1},
+                  {'addon_amount':-1},{'deposit':1000,'addon_amount':200},{'amount':'NaN'},
+                  {'paid_amount':'0'}
+              ]],
+              ({**args,'p_rows':[a,{k:v for k,v in b.items() if k!='total_amount'}]},'new-row-finance-invalid')
           ]:
               status,body=call(payload,'service_role')
               assert status==200 and body=={'ok':False,'code':code},(status,body)
@@ -222,7 +229,16 @@ jobs:
           status,body=call(args,'service_role')
           assert status==200 and body=={'ok':False,'code':'bundle-group-already-used'},(status,body)
           assert state()==[2,2,2300,0]
-          print('Independent candidate HTTP: role denial, named parameters, merge rejection, rollback, paid-amount rejection, success and replay passed')
+          # A genuinely free registration is valid, not a fake paid status.
+          free=[{**row,'id':row['id']+'FREE','bundle_group_id':'HTTP_FREE','email':'synthetic-free@example.invalid','amount':0,'total_amount':0,'deposit':0,'addon_amount':0,'payment_status':'免費','review_status':'已錄取'} for row in (a,b)]
+          free_args={**args,'p_bundle_group_id':'HTTP_FREE','p_rows':free}
+          status,body=call({**free_args,'p_rows':[free[0],{**free[1],'payment_status':'未繳費'}]},'service_role')
+          assert status==200 and body=={'ok':False,'code':'new-row-finance-invalid'},(status,body)
+          assert state()==[2,2,2300,0]
+          status,body=call(free_args,'service_role')
+          assert status==200 and body.get('ok') is True and body.get('created')==2,(status,body)
+          assert state()==[4,4,2300,0]
+          print('Independent candidate HTTP: role denial, named parameters, merge rejection, rollback, finance consistency, paid-amount rejection, paid-due and free success, replay passed')
           PY
       - name: Start loopback-only PostgREST (synthetic credentials, no external database)
         run: |

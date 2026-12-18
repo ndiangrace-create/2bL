@@ -61,6 +61,21 @@ begin
        or (r ? 'member_id' and lower(btrim(r->>'member_id')) is distinct from v_email)
        or (r->>'paid_amount')::numeric is distinct from 0::numeric
     then return jsonb_build_object('ok',false,'code','row-identity-invalid'); end if;
+    -- Defense in depth at the new-row transaction boundary. The reviewed Worker
+    -- emits numeric amounts, equal amount/total_amount and only new-row statuses.
+    -- This validates consistency, not authoritative pricing or financial ledger writes.
+    if exists(select 1 from unnest(array['amount','total_amount','deposit','addon_amount','paid_amount']) as k(field)
+      where jsonb_typeof(r->k.field) is distinct from 'number') then
+      return jsonb_build_object('ok',false,'code','new-row-finance-invalid');
+    end if;
+    if (r->>'amount')::numeric < 0
+       or (r->>'amount')::numeric is distinct from (r->>'total_amount')::numeric
+       or (r->>'deposit')::numeric < 0 or (r->>'addon_amount')::numeric < 0
+       or (r->>'deposit')::numeric+(r->>'addon_amount')::numeric > (r->>'total_amount')::numeric
+       or r->>'payment_status' is distinct from
+         (case when (r->>'total_amount')::numeric=0 then '免費' else '未繳費' end)
+       or coalesce(r->>'review_status','') not in ('待審核','已錄取')
+    then return jsonb_build_object('ok',false,'code','new-row-finance-invalid'); end if;
   end loop;
   select array_agg(x->>'session_id' order by x->>'session_id'),array_agg(x->>'id' order by x->>'id')
     into v_actual,v_ids from jsonb_array_elements(p_rows) x;
