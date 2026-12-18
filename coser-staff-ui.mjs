@@ -50,8 +50,29 @@ export async function readCoserReviewQueue(options){
  const entries=await readOriginalCoserRoster(options);
  return entries.filter(row=>row.status==='pending').map(row=>{
   const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
-  return {id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核'};
+  return {id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核',
+   registeredAt:typeof row.registeredAt==='string'?row.registeredAt:'',
+   ...(row.kind==='photographer'?{availability:Array.isArray(row.availability)?row.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)):[],experience:typeof row.experience==='string'?row.experience:''}:{})};
  });
+}
+export async function readCoserReviewAttachment({endpoint,session,receipt,kind,signal}){
+ const auth=session();
+ if(!authForMode({...auth,mode:'admin'})||typeof receipt!=='string'||!receiptId.test(receipt)||!Object.hasOwn(names,kind))throw Error('目前無法讀取這筆報名');
+ const url=new URL(endpoint);url.searchParams.set('action','coserReviewPhoto');
+ const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,receipt,kind}),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal});
+ if(!res.ok){
+  if(res.status===404)return null;
+  throw Error(res.status===401||res.status===403?'登入或場次權限已變更，請重新登入。':'暫時讀不到附件，請再試一次。');
+ }
+ if(res.headers.get('content-type')?.startsWith('application/json')){
+  const data=await res.json(),link=data?.ok===true?httpsPhotoLink(data.externalPhotoUrl):'';
+  if(!link)throw Error('附件連結格式不正確。');
+  return {link};
+ }
+ if(kind==='photographer')throw Error('作品集格式不正確。');
+ const photo=await res.blob();
+ if(!['image/jpeg','image/png'].includes(photo.type)||!photo.size||photo.size>2097152)throw Error('照片格式不正確。');
+ return {photo};
 }
 export async function saveCoserQueueReview({endpoint,session,receipt,kind,status,note}){
  if(typeof receipt!=='string'||!receiptId.test(receipt)||!Object.hasOwn(names,kind)||!['accepted','rejected','supplement'].includes(status))throw Error('這筆報名無法審核');
