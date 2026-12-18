@@ -675,6 +675,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await manual.locator('[name=store_type]').fill('選物店');
     await manual.locator('[name=description]').fill('合成公開店家介紹');
     await manual.locator('[name=website]').fill('https://example.invalid/manual-site');
+    await manual.locator('[name=venue_photo_url]').fill('https://example.invalid/private-manual-venue-photo');
     await manual.locator('[name=owner_name]').fill('合成負責人');
     await manual.locator('[name=email]').fill('manual@example.invalid');
     await manual.locator('[name=phone]').fill('0900000000');
@@ -693,11 +694,21 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     const categoryText=await manualDetail.getByText(/^適合商品類別：/).innerText();
     assert.deepEqual(categoryText.slice('適合商品類別：'.length).split('、').sort(),['紙品','手作'].sort());
     assert.equal(await manualDetail.getByRole('link',{name:'開啟官網或社群核對'}).getAttribute('href'),'https://example.invalid/manual-site');
+    assert.equal(await manualDetail.getByRole('link',{name:'開啟店家提供的場地照片'}).getAttribute('href'),'https://example.invalid/private-manual-venue-photo');
     assert.equal(await manualDetail.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),'https://example.invalid/manual-form');
     for(const value of ['10:00–18:00','合成公開店家介紹','合成負責人','0900000000','manual@example.invalid','fixture-manual-line','PRIVATE MANUAL TERMS','商品寄賣','快閃活動']){
      assert.ok((await manualDetail.innerText()).includes(value),'missing manual intake field '+value);
     }
     await manualDetail.getByText('待審核｜未記錄公開同意',{exact:true}).waitFor();
+    // Distinct CSV fixture tests real persistence without consuming the user's sample rows.
+    await importDialog.locator('#store-file').setInputFiles({name:'private-photo.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,場地照片連結\n隔離驗收照片匯入店,臺中市,照片測試地址,https://example.invalid/private-csv-venue-photo\n隔離驗收錯誤照片店,臺中市,錯誤照片地址,http://example.invalid/invalid-photo\n')});
+    await importDialog.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。',{exact:true}).waitFor();
+    await importDialog.getByRole('button',{name:'確認匯入'}).click();
+    await importDialog.getByRole('button',{name:'隔離驗收照片匯入店｜臺中市',exact:true}).click();
+    const importedPhoto=importDialog.locator('#store-detail');
+    await importedPhoto.getByText('待審核｜未記錄公開同意',{exact:true}).waitFor();
+    assert.equal(await importedPhoto.getByRole('link',{name:'開啟店家提供的場地照片'}).getAttribute('href'),'https://example.invalid/private-csv-venue-photo');
+    assert.equal(await importDialog.getByRole('button',{name:'隔離驗收錯誤照片店｜臺中市',exact:true}).count(),0);
     await checkImportFresh();
     await page.getByRole('button',{name:'返回系統設定'}).click();
     await page.getByRole('button',{name:'月串市集管理'}).click();

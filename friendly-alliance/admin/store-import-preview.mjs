@@ -1,9 +1,9 @@
 // Parse text only. This module never performs a network request.
 const fields={店名:'name',縣市:'city',地址:'address',營業時間:'hours',店家類型:'store_type',
   介紹:'description',網站:'website',負責人:'owner_name',電話:'phone',Email:'email',LINE_ID:'line_id',
-  合作方式:'kinds',商品類別:'categories',寄賣報名連結:'consignment_url',內部洽談條件:'private_terms'};
+  合作方式:'kinds',商品類別:'categories',寄賣報名連結:'consignment_url',內部洽談條件:'private_terms',場地照片連結:'venue_photo_url'};
 const aliases={name:'店名',city:'縣市',address:'地址','LINE ID':'LINE_ID',電子郵件:'Email',email:'Email',
-  官網:'網站',寄賣表單:'寄賣報名連結'};
+  官網:'網站',寄賣表單:'寄賣報名連結',店面照片連結:'場地照片連結'};
 const kinds={寄賣:'consignment',格位出租:'rental',品牌進駐:'residency',快閃:'popup',
   手作課程:'workshop',異業:'cross_promotion',異業合作:'cross_promotion'};
 const allowedKinds=new Set(Object.values(kinds));
@@ -82,9 +82,9 @@ export function previewStoreRows(rows,randomId=()=>crypto.randomUUID()) {
     if((shop.categories?.length??0)>12||shop.categories?.some(x=>x.length>40))issues.push('商品分類過多或過長');
     for(const [field, value] of Object.entries(shop)){
       if(typeof value!=='string')continue;
-      if(value.length>(['website','consignment_url'].includes(field)?1500:['description','private_terms'].includes(field)?1800:240))
+      if(value.length>(['website','consignment_url','venue_photo_url'].includes(field)?1500:['description','private_terms'].includes(field)?1800:240))
         issues.push('有欄位過長');
-      if(['website','consignment_url'].includes(field)&&!validStoreUrl(value))
+      if(['website','consignment_url','venue_photo_url'].includes(field)&&!validStoreUrl(value))
         issues.push('網址須使用 HTTPS，且不含登入資訊');
     }
     const identity=[shop.city,shop.name,shop.address].map(x=>key(x??'')).join('|');

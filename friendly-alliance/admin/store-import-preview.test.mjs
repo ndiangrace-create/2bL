@@ -26,3 +26,11 @@ test('XLSX parser adapter contract flags numeric phone rather than losing zero s
     {line:2,cells:['甲','臺中市','測試',912345678]}]);
   a.deepEqual(result[0].issues,['電話請設為文字，保留開頭的 0']);a.equal(result[0].request,null);
 });
+
+test('private venue photo link is optional, validated and never imports consent',()=>{
+  const [ok,bad,empty,credential,long]=preview('店名,縣市,地址,場地照片連結,public_consent\n甲,臺中市,測試甲,https://example.invalid/photo,true\n乙,臺中市,測試乙,http://example.invalid/photo,true\n丙,臺中市,測試丙,,true\n丁,臺中市,測試丁,https://user:pass@example.invalid/photo,true\n戊,臺中市,測試戊,https://example.invalid/'+ 'a'.repeat(1501)+',true');
+  a.equal(ok.request.shop.venue_photo_url,'https://example.invalid/photo');
+  a.ok(!Object.hasOwn(ok.request.shop,'public_consent'));
+  a.equal(bad.request,null);a.equal(credential.request,null);a.equal(long.request,null);
+  a.ok(empty.request);a.ok(!Object.hasOwn(empty.request.shop,'venue_photo_url'));
+});

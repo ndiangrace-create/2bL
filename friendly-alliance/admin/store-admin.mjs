@@ -381,12 +381,12 @@ export function mountStoreAdmin(root,{call}){
     const additional=field('details');
     additional.append(field('summary','補充店家資料與合作方式（選填）'),
       field('p','聯絡資料與洽談條件僅供管理員核對。新增後仍須取得公開同意、核准定位才會上架。'));
-    const extras=[['hours','營業時間',240],['store_type','店家類型',240],['description','店家簡介',1800],['website','官網或社群網址',1500],['owner_name','負責人',240],['email','電子郵件',240],['line_id','LINE ID',240],['categories','商品類別（以頓號分隔）',520],['private_terms','內部洽談條件（不公開）',1800]];
+    const extras=[['hours','營業時間',240],['store_type','店家類型',240],['description','店家簡介',1800],['website','官網或社群網址',1500],['venue_photo_url','場地照片連結（僅供審核，不公開）',1500],['owner_name','負責人',240],['email','電子郵件',240],['line_id','LINE ID',240],['categories','商品類別（以頓號分隔）',520],['private_terms','內部洽談條件（不公開）',1800]];
     const manualLabel=(caption,input)=>{const label=field('label',caption);label.append(input);return label;};
     for(const [key,caption,max] of extras){
       const input=field(['description','private_terms'].includes(key)?'textarea':'input');
       input.name=key;input.maxLength=max;
-      if(key==='website')input.type='url';
+      if(key==='website'||key==='venue_photo_url')input.type='url';
       if(key==='email')input.type='email';
       additional.append(manualLabel(caption,input));
     }
@@ -404,8 +404,8 @@ export function mountStoreAdmin(root,{call}){
       const submit=manualForm.querySelector('button[type=submit]');
       if(submit.disabled)return;
       const vals=new FormData(manualForm);
-      const keys=['name','city','address','hours','store_type','description','website','owner_name','phone','email','line_id','kinds','categories','consignment_url','private_terms'];
-      const headers=['店名','縣市','地址','營業時間','店家類型','介紹','網站','負責人','電話','Email','LINE ID','合作方式','商品類別','寄賣報名連結','內部洽談條件'];
+      const keys=['name','city','address','hours','store_type','description','website','owner_name','phone','email','line_id','kinds','categories','consignment_url','private_terms','venue_photo_url'];
+      const headers=['店名','縣市','地址','營業時間','店家類型','介紹','網站','負責人','電話','Email','LINE ID','合作方式','商品類別','寄賣報名連結','內部洽談條件','場地照片連結'];
       const kinds=new Set(vals.getAll('kinds').map(String));
       if(String(vals.get('consignment_url')??'').trim())kinds.add('consignment');
       const cells=keys.map(k=>k==='kinds'?[...kinds].join('、'):String(vals.get(k)??'').trim());
