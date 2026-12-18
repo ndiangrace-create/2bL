@@ -5133,7 +5133,7 @@ async function refreshCoserTodoCounts(){
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=2');
+    const m=await import('./coser-staff-ui.mjs?todo=3');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
     if(current())elements.forEach((el,i)=>el.textContent=[n.receipts+' 筆',n.pending+' 項',n.accepted+' 項'][i]);
@@ -5155,7 +5155,7 @@ async function loadTodos(){
   $('todoThemeFilterBar').replaceChildren();
   AdminTodoAllRows=[];
   const coser=ownerCanReadCoserQueue(owner)
-    ? import('./coser-staff-ui.mjs?todo=2').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
+    ? import('./coser-staff-ui.mjs?todo=3').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
     : Promise.resolve({rows:[]});
   try{
     let rows=await api({action:'getTodos'}).catch(()=>null);
@@ -5178,7 +5178,7 @@ async function reviewCoserTodo(id,status,btn){
   const card=btn.closest('article');
   card?.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=2');
+    const m=await import('./coser-staff-ui.mjs?todo=3');
     const current=coserAdminSession();
     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
     await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
@@ -5187,6 +5187,52 @@ async function reviewCoserTodo(id,status,btn){
   }catch(e){toast('操作失敗：'+(e.message||e),6000);}
   finally{card?.querySelectorAll('button').forEach(b=>b.disabled=false);}
 }
+const coserTodoAttachmentRequests=new WeakMap();
+async function toggleCoserTodoAttachment(id,details){
+  const previous=coserTodoAttachmentRequests.get(details);
+  previous?.abort();
+  const pane=details.querySelector('.coser-todo-attachment');
+  if(!pane)return;
+  if(!details.open){pane.replaceChildren();return;}
+  const owner=coserAdminSession(), row=AdminState.currentList.find(r=>r.todoSource==='coser'&&r.id===id);
+  const sameOwner=()=>{
+    const current=coserAdminSession();
+    return ownerCanReadCoserQueue(current)&&current.email===owner.email&&current.token===owner.token&&current.authorization===owner.authorization;
+  };
+  if(!row||AdminState.currentPage!=='todos'||!sameOwner())return;
+  const controller=new AbortController();
+  coserTodoAttachmentRequests.set(details,controller);
+  const current=()=>!controller.signal.aborted&&details.isConnected&&details.open&&AdminState.currentPage==='todos'&&sameOwner();
+  pane.textContent='正在讀取附件…';
+  try{
+    const m=await import('./coser-staff-ui.mjs?todo=3');
+    if(!current())return;
+    const result=await m.readCoserReviewAttachment({endpoint:API,session:()=>owner,receipt:row.receipt,kind:row.coserKind,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
+    if(!current())return;
+    const portfolio=row.coserKind==='photographer';
+    if(!result){
+      pane.textContent=portfolio?'這筆報名沒有可讀取的作品集連結。':'這筆報名沒有可讀取的出角照片或連結。';
+    }else if(result.link){
+      const link=document.createElement('a');
+      link.href=result.link;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';
+      link.textContent=portfolio?'開啟攝影作品集 ↗':'開啟出角照片 ↗';
+      pane.replaceChildren(link);
+    }else{
+      const img=document.createElement('img'),objectUrl=URL.createObjectURL(result.photo);
+      const release=()=>URL.revokeObjectURL(objectUrl);
+      img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});
+      setTimeout(release,15000);
+      img.alt='報名者提供的出角照片';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';img.src=objectUrl;
+      pane.replaceChildren(img);
+    }
+  }catch(e){
+    if(!current())return;
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='btn small secondary';retry.textContent='重新讀取';
+    retry.addEventListener('click',()=>toggleCoserTodoAttachment(id,details));
+    pane.replaceChildren(document.createTextNode((e.name==='TimeoutError'?'讀取逾時，請再試一次。':e.message||'暫時讀不到附件。')+' '),retry);
+  }
+}
 function renderCoserTodoRow(r){
   const action=(status,label)=>'<button type="button" class="btn small secondary" onclick="reviewCoserTodo(\''+attr(r.id)+'\',\''+status+'\',this)">'+label+'</button>';
   return '<article class="reg-card todo-card todo-card-lite unified-reg-card">'
@@ -5194,6 +5240,14 @@ function renderCoserTodoRow(r){
     +'<div class="todo-session-title">'+safe(r.sessionName)+'</div>'
     +'<div class="todo-brand-row"><span class="todo-brand-name">'+safe(r.brandName)+'</span></div>'
     +'<div class="todo-contact-line">收件編號 '+safe(r.receipt)+'</div>'
+    +'<details style="margin:.6rem 0;overflow-wrap:anywhere" ontoggle="toggleCoserTodoAttachment(\''+attr(r.id)+'\',this)">'
+    +'<summary style="cursor:pointer;color:#254471;font-weight:700;padding:.55rem 0">查看報名資料與'+(r.coserKind==='photographer'?'作品集':'照片')+'</summary>'
+    +'<div>報名內容：'+safe(r.brandName)+'</div>'
+    +(r.registeredAt&&Number.isFinite(Date.parse(r.registeredAt))?'<div>送件時間：'+safe(new Date(r.registeredAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}))+'</div>':'')
+    +(r.coserKind==='photographer'&&r.availability?.length?'<div>可出勤：'+safe(r.availability.join('、'))+'</div>':'')
+    +(r.coserKind==='photographer'&&r.experience?'<div style="white-space:pre-wrap">攝影經歷：'+safe(r.experience)+'</div>':'')
+    +'<div class="coser-todo-attachment" aria-live="polite" style="margin:.5rem 0"></div>'
+    +'</details>'
     +'<textarea class="form-input" rows="2" maxlength="300" aria-label="審核備註" placeholder="審核備註（選填）"></textarea>'
     +'<div class="todo-action-row">'+action('accepted','錄取')+action('rejected','不錄取')+action('supplement','待補件')+'</div>'
     +'</article>';
