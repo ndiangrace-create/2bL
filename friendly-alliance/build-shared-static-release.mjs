@@ -54,7 +54,9 @@ export async function buildSharedStaticRelease({mainRoot,destination,reviewedCom
  if([...applicationHtml.matchAll(script)].length!==1)throw Error('Recruitment script anchor changed');
  inputs.set('alliance/apply.js',application);
  inputs.set('alliance/apply.html',Buffer.from(applicationHtml.replace(script,'src="apply.js?v='+digest(application)+'"')));
- for(const f of ['admin-host.mjs','store-admin.mjs'])inputs.set('alliance/admin/'+f,await candidate('admin/'+f));
+ // Keep the intake UI and its parser in the same candidate; the reviewed
+ // main parser predates the private venue photo field.
+ for(const f of ['admin-host.mjs','store-admin.mjs','store-import-preview.mjs'])inputs.set('alliance/admin/'+f,await candidate('admin/'+f));
  inputs.set('admin.html',Buffer.from(admin));
  inputs.set('social.html',Buffer.from(patchSocialReconciliation(await readFile(join(mainRoot,'social.html'),'utf8'))));
  inputs.set('index.html',Buffer.from(patchFrontNavigation(await readFile(join(mainRoot,'index.html'),'utf8'),{reviewedCommit})));
