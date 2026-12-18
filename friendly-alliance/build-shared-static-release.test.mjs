@@ -31,7 +31,7 @@ test('combined static package retains reviewed venue assets and resolves both ma
   if(reviewedCommit===reviewedIntegratedMain){
    const front=await readFile(join(mainRoot,'index.html'),'utf8');
    const packaged=await readFile(join(out,'public/index.html'),'utf8');
-   for(const needle of ['function coserOverviewCardHtml(s){','function refreshCoserOverview(){','if($(\'set_form_enabled\'))modules.registrationForm=collectRegistrationFormSettings();','onSettingsSaved:refreshCoserOverview']){
+   for(const needle of ['function coserOverviewCardHtml(s){','function refreshCoserOverview(){','function coserTodoCountChips(s){','function openCoserPendingTodos(){','async function refreshCoserTodoCounts(){','void refreshCoserTodoCounts();','if($(\'set_form_enabled\'))modules.registrationForm=collectRegistrationFormSettings();','onSettingsSaved:refreshCoserOverview']){
     const line=raw.split('\n').find(l=>l.includes(needle));
     assert.ok(line&&admin.includes(line),needle);
    }

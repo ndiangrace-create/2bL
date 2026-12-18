@@ -17,7 +17,7 @@ if [[ "$packaged" == 1 ]]; then
   [[ -f REVIEW-BUNDLE.txt && -f worker.js && -f reviewed-main/worker.js && -f reviewed-integrated-main/admin.html ]]
   grep -qx 'NOT DEPLOYABLE - SYNTHETIC DATA ONLY' REVIEW-BUNDLE.txt
   grep -qx 'worker-main=a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c' REVIEW-BUNDLE.txt
-  grep -qx 'static-main=d454eca3d6aaafaa9f1aafee6c7f88190758e3f5' REVIEW-BUNDLE.txt
+  grep -qx 'static-main=9cfaaddc74141f94ed402b4120c3cbd6bd04c792' REVIEW-BUNDLE.txt
   grep -Eq '^feature=[a-f0-9]{40}$' REVIEW-BUNDLE.txt
 else
   root="$(git rev-parse --show-toplevel)"
@@ -57,7 +57,7 @@ else
   git archive "$feature" | tar -x -C "$tmp"
   mkdir "$tmp/reviewed-main" "$tmp/reviewed-integrated-main"
   git archive a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c | tar -x -C "$tmp/reviewed-main"
-  git archive d454eca3d6aaafaa9f1aafee6c7f88190758e3f5 | tar -x -C "$tmp/reviewed-integrated-main"
+  git archive 9cfaaddc74141f94ed402b4120c3cbd6bd04c792 | tar -x -C "$tmp/reviewed-integrated-main"
 fi
 cd "$tmp/friendly-alliance"
 npm ci --ignore-scripts --no-audit --no-fund

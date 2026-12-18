@@ -507,7 +507,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    console.log('2BL isolated scaled map '+JSON.stringify({stores:350,photos:700,matched:125,samples}));
   }finally{
    sql("delete from friendly_alliance.stores where slug like 'load-fixture-%'");
-   assert.match(sql("select count(*) from friendly_alliance.stores where slug like 'load-fixture-%'"),/^\\s*0\\s*$/m);
+   assert.match(sql("select count(*) from friendly_alliance.stores where slug like 'load-fixture-%'"),/^\s*0\s*$/m);
   }
  }
 
