@@ -2,15 +2,29 @@
 # Manual local review only. Never connects to a deployed database or runs publisher cron.
 set -euo pipefail
 smoke=0
-case "$#:${1:-}" in
-  0:) ;;
-  1:--smoke) smoke=1 ;;
-  *) echo "Usage: bash friendly-alliance/run-local-review.sh [--smoke]" >&2; exit 2;;
-esac
-root="$(git rev-parse --show-toplevel)"
-cd "$root"
-feature="$(git rev-parse HEAD)"
-git merge-base --is-ancestor f57289cf8733b374be13a80170293f65fc0d5c54 "$feature"
+packaged=0
+for arg in "$@"; do
+  case "$arg" in
+    --smoke) [[ "$smoke" == 0 ]] || exit 2; smoke=1;;
+    --packaged) [[ "$packaged" == 0 ]] || exit 2; packaged=1;;
+    *) echo "Usage: bash friendly-alliance/run-local-review.sh [--packaged] [--smoke]" >&2; exit 2;;
+  esac
+done
+if [[ "$packaged" == 1 ]]; then
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+  cd "$root"
+  # Explicit packaged mode accepts only the CI archive layout, without Git history.
+  [[ -f REVIEW-BUNDLE.txt && -f worker.js && -f reviewed-main/worker.js && -f reviewed-integrated-main/admin.html ]]
+  grep -qx 'NOT DEPLOYABLE - SYNTHETIC DATA ONLY' REVIEW-BUNDLE.txt
+  grep -qx 'worker-main=a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c' REVIEW-BUNDLE.txt
+  grep -qx 'static-main=d454eca3d6aaafaa9f1aafee6c7f88190758e3f5' REVIEW-BUNDLE.txt
+  grep -Eq '^feature=[a-f0-9]{40}$' REVIEW-BUNDLE.txt
+else
+  root="$(git rev-parse --show-toplevel)"
+  cd "$root"
+  feature="$(git rev-parse HEAD)"
+  git merge-base --is-ancestor f57289cf8733b374be13a80170293f65fc0d5c54 "$feature"
+fi
 command -v docker >/dev/null
 # Never use a remote Docker daemon for a loopback-only review.
 if [[ -n "${DOCKER_CONTEXT:-}" ]]; then
@@ -35,10 +49,16 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # Recreate clean, pinned checkouts without altering the user's working tree.
-git archive "$feature" | tar -x -C "$tmp"
-mkdir "$tmp/reviewed-main" "$tmp/reviewed-integrated-main"
-git archive a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c | tar -x -C "$tmp/reviewed-main"
-git archive d454eca3d6aaafaa9f1aafee6c7f88190758e3f5 | tar -x -C "$tmp/reviewed-integrated-main"
+if [[ "$packaged" == 1 ]]; then
+  # Never copy an existing node_modules or user-created database state.
+  tar -cf - worker.js friendly-alliance reviewed-main reviewed-integrated-main | tar -xf - -C "$tmp"
+  rm -rf -- "$tmp/friendly-alliance/node_modules"
+else
+  git archive "$feature" | tar -x -C "$tmp"
+  mkdir "$tmp/reviewed-main" "$tmp/reviewed-integrated-main"
+  git archive a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c | tar -x -C "$tmp/reviewed-main"
+  git archive d454eca3d6aaafaa9f1aafee6c7f88190758e3f5 | tar -x -C "$tmp/reviewed-integrated-main"
+fi
 cd "$tmp/friendly-alliance"
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build:map-assets

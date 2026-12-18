@@ -173,7 +173,7 @@ jobs:
           docker rm -f alliance-postgrest || true
   local-review-launcher:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -196,6 +196,18 @@ jobs:
           bash -n friendly-alliance/run-local-review.sh
           xvfb-run -a bash friendly-alliance/run-local-review.sh --smoke
           test -s "$POSTGREST_REVIEW_SCREENSHOT"
+      - name: Build and test portable archive without Git history or P0 candidates
+        run: |
+          set -euo pipefail
+          bash -n friendly-alliance/build-local-review-package.sh
+          bash friendly-alliance/build-local-review-package.sh "$RUNNER_TEMP/2bl-portable-review.tar.gz"
+          mkdir "$RUNNER_TEMP/2bl-portable-review"
+          tar -xzf "$RUNNER_TEMP/2bl-portable-review.tar.gz" -C "$RUNNER_TEMP/2bl-portable-review"
+          cd "$RUNNER_TEMP/2bl-portable-review"
+          test -z "$(find . -name .git -o -name 'p0-*' -o -name 'bundle-rpc-*')"
+          export POSTGREST_REVIEW_SCREENSHOT="$RUNNER_TEMP/2bl-portable-review.png"
+          xvfb-run -a bash friendly-alliance/run-local-review.sh --packaged --smoke
+          test -s "$POSTGREST_REVIEW_SCREENSHOT"
       - name: Verify disposable Docker cleanup
         if: always()
         run: |
@@ -207,5 +219,14 @@ jobs:
         with:
           name: 2bl-headed-local-review-screenshot-NOT-DEPLOYABLE
           path: ${{ runner.temp }}/2bl-local-review.png
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: 2bl-portable-local-review-NOT-DEPLOYABLE
+          path: |
+            ${{ runner.temp }}/2bl-portable-review.tar.gz
+            ${{ runner.temp }}/2bl-portable-review.png
           if-no-files-found: error
           retention-days: 14

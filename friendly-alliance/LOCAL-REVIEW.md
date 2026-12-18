@@ -3,6 +3,13 @@
 本機啟動器是測試候選，不是公開試用網址。使用真實一次性 PostgreSQL/PostgREST、共同 Worker、打包前後台模組；登入、Turnstile、AI、地圖圖磚、社群帳號／封面仍是測試替身。不開放其他主辦登入，不會發文、付款或接觸正式資料。所有對外網址僅在專用瀏覽器內攔截；不要將瀏覽器網址複製到日常瀏覽器。
 
 ## 啟動
+下載同一版 GitHub CI 的 `2bl-portable-local-review-NOT-DEPLOYABLE` 附件、解開外層 ZIP 及內層 tar.gz，可直接在解壓縮資料夾執行：
+```sh
+bash friendly-alliance/run-local-review.sh --packaged
+```
+不需要 Git 或 GitHub 登入；仍需桌面 Linux／WSL／macOS、本機 Docker、Node 22、Chromium 系統依賴及下載公開依賴的網路。此包僅含鎖定來源、合成測試資料和驗收工具，不含 Git 歷史或獨立 P0 候選。它不是手機可直接開啟的網址，也不會啟用正式環境。
+
+### 開發者原始碼方式
 需要桌面 Linux 或支援圖形介面的 WSL/macOS、Git、Node 22、Docker、Chromium 系統依賴。先取得本分支與兩個已鎖定 main commit 的完整 Git 物件。從工作分支乾淨提交執行：
 ```sh
 bash friendly-alliance/run-local-review.sh
