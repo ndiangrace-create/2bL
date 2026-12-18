@@ -27,17 +27,30 @@ async function reviewQueueCall({endpoint,session,action,details={},signal}){
  if(!r.ok||x?.ok!==true)throw Error(x?.error||'無法讀取或更新幻日祭報名');
  return x;
 }
-export async function readCoserReviewQueue({endpoint,session,signal}){
- if(!authForMode({...session(),mode:'admin'}))return [];
- const x=await reviewQueueCall({endpoint,session,action:'coserAdminRoster',signal});
+async function readOriginalCoserRoster(options){
+ if(!authForMode({...options.session(),mode:'admin'}))return [];
+ const x=await reviewQueueCall({...options,action:'coserAdminRoster'});
  if(!Array.isArray(x.entries))throw Error('幻日祭名單格式錯誤');
  const seen=new Set();
- return x.entries.flatMap(row=>{
-  if(!row||row.status!=='pending'||typeof row.receipt!=='string'||!receiptId.test(row.receipt)||!Object.hasOwn(names,row.kind))return [];
+ return x.entries.filter(row=>{
+  if(!row||!Object.hasOwn(statuses,row.status)||typeof row.receipt!=='string'||!receiptId.test(row.receipt)||!Object.hasOwn(names,row.kind))return false;
+  const key=row.receipt.toLowerCase()+':'+row.kind;
+  if(seen.has(key))return false;
+  seen.add(key);
+  return true;
+ });
+}
+export async function readCoserReviewCounts(options){
+ const entries=await readOriginalCoserRoster(options);
+ return {receipts:new Set(entries.map(row=>row.receipt.toLowerCase())).size,
+   pending:entries.filter(row=>row.status==='pending').length,
+   accepted:entries.filter(row=>row.status==='accepted').length};
+}
+export async function readCoserReviewQueue(options){
+ const entries=await readOriginalCoserRoster(options);
+ return entries.filter(row=>row.status==='pending').map(row=>{
   const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
-  if(seen.has(id))return [];
-  seen.add(id);
-  return [{id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核'}];
+  return {id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核'};
  });
 }
 export async function saveCoserQueueReview({endpoint,session,receipt,kind,status,note}){
