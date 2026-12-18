@@ -119,10 +119,35 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await d.getByLabel('我已核對這個網址，可供品牌使用').check();
     await d.getByRole('button',{name:'記錄表單已核對'}).click();
     await d.getByText('寄賣表單已核對',{exact:true}).waitFor();
+    // Simulate a second authorized reviewer using the same real HTTP/RPC
+    // boundary, not a fake response or a direct database revision mutation.
+    const storeId=await d.getByRole('button',{name:name+'｜臺中市',exact:true}).getAttribute('data-store-id');
+    const external=await page.evaluate(async ({auth,storeId,api})=>{
+      const call=async (action,payload)=>fetch(api+'/friendly-alliance/admin?tenant=tuibile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,email:auth.email,token:auth.token,payload})}).then(r=>r.json());
+      const fresh=await call('readFriendlyStoreAdmin',{storeId});
+      if(!fresh.ok)return fresh;
+      return call('reviewFriendlyStore',{storeId,revision:fresh.store.revision,reviewAction:'public_consent',change:{consent:true,note:'Synthetic second reviewer confirmation'}});
+    },{auth,storeId,api});
+    assert.equal(external.ok,true);
+    await d.getByLabel('定位緯度').fill('24.15');
+    await d.getByLabel('定位經度').fill('120.68');
+    await d.getByRole('button',{name:'核准上地圖'}).click();
+    await d.getByText(/請重新讀取並核對最新店家資料/).waitFor();
+    assert.equal(await d.getByRole('button',{name:'核准上地圖'}).isDisabled(),true);
+    await checkPending(name);
+    await d.getByRole('button',{name:'重新讀取店家（放棄未儲存修改）'}).click();
+    await d.getByText('待審核｜已記錄公開同意',{exact:true}).waitFor();
+    await d.getByLabel('定位緯度').fill('91');
+    await d.getByLabel('定位經度').fill('120.68');
+    await d.getByRole('button',{name:'核准上地圖'}).click();
+    await d.getByText('定位座標超出範圍，請重新核對。',{exact:true}).waitFor();
     await d.getByLabel('定位緯度').fill('24.15');
     await d.getByLabel('定位經度').fill('120.68');
     await d.getByRole('button',{name:'核准上地圖'}).click();
     await d.getByText('合作中｜已記錄公開同意',{exact:true}).waitFor();
+    assert.equal(await d.getByLabel('顯示狀態').inputValue(),'active');
+    assert.equal(await d.getByLabel('定位緯度').getAttribute('readonly'),'');
+    assert.equal(await d.getByRole('button',{name:name+'｜臺中市',exact:true}).getAttribute('aria-current'),'true');
     const slug=await checkActive(name,applicationUrl);
     await d.getByRole('button',{name:'預覽社群宣傳素材'}).click();
     const draft=d.getByLabel('社群宣傳文案預覽');

@@ -193,15 +193,34 @@ export function mountStoreAdmin(root,{call}){
     const posLat=field('input'),posLon=field('input'),note=field('input');
     const label=(txt,input)=>{const wrapper=field('label',txt);wrapper.append(input);return wrapper;};
     posLat.type=posLon.type='number';posLat.step=posLon.step='any';posLat.value=s.latitude??'';posLon.value=s.longitude??'';
+    // Active coordinates cannot be changed by the status RPC. Make the
+    // existing pause → correct → approve path explicit instead of silently
+    // accepting unsaved input while a shop is already public.
+    posLat.min='-90';posLat.max='90';posLon.min='-180';posLon.max='180';
+    posLat.readOnly=posLon.readOnly=s.status==='active';
+    const locationHint=field('p',s.status==='active'?'目前定位已公開；如需更正，請先暫停下架，再修改定位及核准上架。':'請核對店家地址及地圖定位，核准後才會公開。');
     const control=field('div');let saving=false;
+    const reload=button('重新讀取店家（放棄未儲存修改）',()=>void showDetail(id));
+    reload.hidden=true;
     const save=async(action,change)=>{
       if(saving)return;
       saving=true;for(const b of control.querySelectorAll('button'))b.disabled=true;
       const result=await request('reviewFriendlyStore',{storeId:id,revision:s.revision,reviewAction:action,change});
-      if(seq!==reviewView)return;
-      if(result?.ok){await load();await showDetail(id);return;}
-      saving=false;for(const b of control.querySelectorAll('button'))b.disabled=false;
-      msg.textContent=result?.error||'儲存未完成';
+      if(seq!==reviewView||!root.isConnected)return;
+      if(result?.ok&&Object.hasOwn(stateNames,result.storeStatus)&&result.revision===s.revision+1){
+        // Follow the saved status, not the old queue, and don't reopen a
+        // stale detail if the owner changes queues during the list refresh.
+        picker.value=result.storeStatus;
+        const refreshed=load(),refreshView=reviewView;
+        await refreshed;
+        if(root.isConnected&&reviewView===refreshView)await showDetail(id);
+        return;
+      }
+      const mustReload=result?.status===409||result?.status===503||!Number.isInteger(result?.status)||result?.ok===true;
+      saving=mustReload;
+      for(const b of control.querySelectorAll('button'))b.disabled=mustReload;
+      reload.hidden=false;
+      msg.textContent=(result?.error||'無法確認儲存結果')+(mustReload?'。請重新讀取並核對最新店家資料，避免重送舊審核。':'');
     };
     const consent=s.consent?'記錄撤回公開同意':'記錄公開同意';
     control.append(button(consent,()=>{
@@ -212,6 +231,7 @@ export function mountStoreAdmin(root,{call}){
       control.append(button(to==='active'?'核准上地圖':to==='paused'?'暫停下架':stateNames[to],()=>{
         if(to==='active'&&!s.consent){msg.textContent='尚未取得公開同意，請先記錄同意來源；店家不會上架。';note.focus();return;}
         if(to==='active'&&(!posLat.value||!posLon.value)){msg.textContent='請先填寫店家定位。';return;}
+        if(to==='active'&&(!posLat.checkValidity()||!posLon.checkValidity()||!Number.isFinite(Number(posLat.value))||!Number.isFinite(Number(posLon.value)))){msg.textContent='定位座標超出範圍，請重新核對。';return;}
         void save('status',{status:to,...(note.value.trim()?{note:note.value}:{}),
           ...(to==='active'?{latitude:Number(posLat.value),longitude:Number(posLon.value)}:{})});
       }));
@@ -291,7 +311,7 @@ export function mountStoreAdmin(root,{call}){
     detail.replaceChildren(field('h3',s.name),field('p',stateNames[s.status]+'｜'+(s.consent?'已記錄公開同意':'未記錄公開同意')),
       field('p',[s.city,s.address].filter(Boolean).join(' ')),
       field('p',[s.contact?.owner_name,s.contact?.phone,s.contact?.email,s.contact?.line_id].filter(Boolean).join('｜')),
-      storeReviewSummary(s),photoInfo,label('定位緯度',posLat),label('定位經度',posLon),label('同意來源或審核備註',note),control,msg);
+      storeReviewSummary(s),photoInfo,label('定位緯度',posLat),label('定位經度',posLon),locationHint,label('同意來源或審核備註',note),control,msg,reload);
   };
   async function load(append=false){
     const seq=++queueId, storeStatus=picker.value;
