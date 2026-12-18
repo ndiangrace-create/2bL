@@ -3,7 +3,7 @@ import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
 const sourceNames={application:'店家自行申請',manual:'管理員手動新增',import:'批次匯入'};
-const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
+const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
@@ -247,6 +247,20 @@ export function mountStoreAdmin(root,{call}){
           void save('verify_consignment_url',{url:consignment.application_url});
         }));
     }
+    if(consignment&&s.status!=='active'){
+      const newUrl=field('input');newUrl.type='url';newUrl.maxLength=1500;newUrl.value=consignment.application_url||'';
+      const confirmed=field('input');confirmed.type='checkbox';
+      const correction=field('details');
+      correction.append(field('summary','更正寄賣報名網址'),field('p','僅更正店家原有的外部報名網址；留空可移除。儲存後舊核對失效，須另行核對新網址，且不會自動上架。'),
+        label('新的寄賣報名網址',newUrl),label('確認更正並取消原網址核對',confirmed),button('儲存寄賣網址更正',()=>{
+          const url=newUrl.value.trim();
+          if(url&&!validStoreUrl(url)){msg.textContent='寄賣網址請用有效 HTTPS 網址，不可含登入資訊。';return;}
+          if(url===(consignment.application_url||'')){msg.textContent='網址尚未更改。';return;}
+          if(!confirmed.checked||!note.value.trim()){msg.textContent='請填寫審核備註並確認更正。';return;}
+          void save('correct_consignment_url',{url,note:note.value});
+        }));
+      control.append(correction);
+    }else if(consignment)control.append(field('p','若要更正寄賣網址，請先暫停下架。'));
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
       const draftView=field('div');

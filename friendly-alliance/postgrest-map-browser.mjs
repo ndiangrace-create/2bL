@@ -92,7 +92,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await noPrivate();
    },
    async storeLifecycle({auth,checkPending,checkActive,checkPaused,checkImport,checkImportedPublic}){
-    const name='Browser Store Lifecycle',applicationUrl='https://example.invalid/browser-store-form';
+    const name='Browser Store Lifecycle';let applicationUrl='https://example.invalid/browser-store-form';
     await page.goto(origin+'/alliance/');
     await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();
     await page.getByRole('button',{name:'完成測試驗證'}).waitFor();
@@ -191,10 +191,24 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env}){
     await page.goto(origin+'/alliance/');
     await page.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
     assert.equal(await page.getByRole('heading',{name,exact:true}).count(),0);
-    // Restore, withdraw consent and re-approve through the actual UI and DB.
+    // Correct the original external link while private, then explicitly verify again.
     d=await openAdmin();
     await d.getByLabel('顯示狀態').selectOption('paused');
     await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
+    await d.getByText('更正寄賣報名網址',{exact:true}).click();
+    const updatedUrl=applicationUrl+'-corrected';
+    await d.getByLabel('新的寄賣報名網址').fill(updatedUrl);
+    await d.getByLabel('同意來源或審核備註').fill('Synthetic correction note');
+    await d.getByLabel('確認更正並取消原網址核對').check();
+    await d.getByRole('button',{name:'儲存寄賣網址更正'}).click();
+    await d.getByText('寄賣表單尚未核對',{exact:true}).waitFor();
+    assert.equal(await d.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),updatedUrl);
+    await checkPaused(name);
+    await d.getByLabel('我已核對這個網址，可供品牌使用').check();
+    await d.getByRole('button',{name:'記錄表單已核對'}).click();
+    await d.getByText('寄賣表單已核對',{exact:true}).waitFor();
+    applicationUrl=updatedUrl;
+    // Restore, withdraw consent and re-approve through the actual UI and DB.
     await d.getByLabel('定位緯度').fill('24.15');
     await d.getByLabel('定位經度').fill('120.68');
     await d.getByRole('button',{name:'核准上地圖'}).click();

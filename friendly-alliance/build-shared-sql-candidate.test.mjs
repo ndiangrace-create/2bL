@@ -90,3 +90,35 @@ test('location migration participates in the same atomic package; final RPC coll
  assert.equal(await value(db,"select count(*)::int v from pg_trigger where tgname='friendly_own_location_invalidate'"),0);
  assert.equal(await value(db,"select to_regprocedure('public.friendly_own_location_read(text,text)') is null v"),true);
 });
+
+test('external consignment correction is revision-locked, private and requires fresh verification',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);await db.exec(sql);
+ const id='11111111-1111-4111-8111-111111111111',actor='22222222-2222-4222-8222-222222222222';
+ const old='https://example.invalid/old',next='https://example.invalid/new';
+ await db.query("insert into friendly_alliance.offers(store_id,kind,application_url,application_verified_url,application_verified_at) values($1,'consignment',$2,$2,now())",[id,old]);
+ const correct=async(rev,url,note='fixture correction')=>(await db.query("select public.friendly_correct_store_consignment('tuibile',$1,$2,$3,$4) v",[actor,id,rev,{url,note}])).rows[0].v;
+ const review=async(rev,action,change)=>(await db.query("select public.friendly_review_store('tuibile',$1,$2,$3,$4,$5) v",[actor,id,rev,action,change])).rows[0].v;
+ const role=async(name,fn)=>{await db.exec('set role '+name);try{return await fn();}finally{await db.exec('reset role');}};
+ for(const r of ['anon','authenticated'])await role(r,()=>assert.rejects(correct(1,next),/permission denied/));
+ assert.equal((await role('service_role',()=>correct(1,next))).outcome,'invalid_transition');
+ assert.equal((await review(1,'status',{status:'paused'})).revision,2);
+ assert.equal((await correct(1,next)).outcome,'stale');
+ await assert.rejects(correct(2,'https://user@example.invalid'),/invalid correction/);
+ await assert.rejects(correct(2,next,''),/invalid correction/);
+ await assert.rejects(correct(2,old),/unchanged URL/);
+ assert.equal((await role('service_role',()=>correct(2,next))).revision,3);
+ const row=async()=>(await db.query('select application_url,application_verified_url,application_verified_at from friendly_alliance.offers where store_id=$1',[id])).rows[0];
+ assert.deepEqual(await row(),{application_url:next,application_verified_url:null,application_verified_at:null});
+ assert.equal((await review(3,'verify_consignment_url',{url:old})).outcome,'link_changed');
+ assert.equal((await review(3,'status',{status:'active'})).revision,4);
+ const map=async()=>(await db.query("select public.friendly_map_page('','','','','existing',null,10) v")).rows[0].v;
+ assert.ok(!JSON.stringify(await map()).includes(next),'unverified URL must stay private even after approval');
+ assert.equal((await review(4,'status',{status:'paused'})).revision,5);
+ assert.equal((await correct(5,old)).revision,6);
+ assert.deepEqual(await row(),{application_url:old,application_verified_url:null,application_verified_at:null});
+ assert.equal((await review(6,'verify_consignment_url',{url:old})).revision,7);
+ assert.equal((await review(7,'status',{status:'active'})).revision,8);
+ assert.ok(JSON.stringify(await map()).includes(old));
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_consignment_url'"),2);
+ await retained(db);
+});

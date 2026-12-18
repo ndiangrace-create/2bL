@@ -2,7 +2,7 @@
 // existing Worker authorization function and verified origin at integration.
 const tenant = 'tuibile';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const actions = new Set(['status','verify_consignment_url','public_consent']);
+const actions = new Set(['status','verify_consignment_url','public_consent','correct_consignment_url']);
 const statuses = new Set(['pending','discussing','active','paused']);
 
 export async function authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization,platformOnly=false,includePlatformCapability=false}) {
@@ -29,9 +29,10 @@ export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,
     !body.change||typeof body.change!=='object'||Array.isArray(body.change))
     return {ok:false,status:400,error:'請重新確認審核資料'};
   try {
-    const r=await dbRpc(env,'friendly_review_store',{
+    const correcting=body.reviewAction==='correct_consignment_url';
+    const r=await dbRpc(env,correcting?'friendly_correct_store_consignment':'friendly_review_store',{
       p_tenant:tenant,p_actor:auth.staffId,p_store:body.storeId,
-      p_expected_revision:body.revision,p_action:body.reviewAction,p_change:body.change
+      p_expected_revision:body.revision,...(correcting?{}:{p_action:body.reviewAction}),p_change:body.change
     });
     if(r?.outcome==='saved'&&statuses.has(r.status)&&r.revision===body.revision+1)
       return {ok:true,status:200,storeStatus:r.status,revision:r.revision};
