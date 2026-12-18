@@ -69,7 +69,9 @@ net="$(docker network create --label com.2bl.local-review=true "2bl-review-$(bas
 pg="$(docker run -d --label com.2bl.local-review=true --network "$net" --network-alias pg -e POSTGRES_PASSWORD=isolated-test-only -e POSTGRES_DB=alliance_isolated postgres:16)"
 ready=false
 for i in {1..60}; do
- if docker exec "$pg" pg_isready -U postgres -d alliance_isolated >/dev/null 2>&1; then ready=true; break; fi
+ # The official PostgreSQL image starts a temporary socket-only server during init.
+ # Require an authenticated TCP query against the final server, not that temporary socket.
+ if docker exec -e PGPASSWORD=isolated-test-only "$pg" psql -h 127.0.0.1 -X -w -At -U postgres -d alliance_isolated -c 'select 1' 2>/dev/null | grep -qx '1'; then ready=true; break; fi
  sleep 1
 done
 [[ "$ready" == true ]] || { echo "Disposable PostgreSQL not ready" >&2; exit 1; }
