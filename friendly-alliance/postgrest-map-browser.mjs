@@ -664,6 +664,35 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      assert.equal(await importDialog.getByRole('button',{name:'確認匯入'}).isEnabled(),true);
      await checkImportFresh();
     }
+    // Exercise expanded manual intake against the real owner RPC and read
+    // the actual pending detail. This fixture is distinct from user CSV samples.
+    const manual=importDialog.locator('#manual-form');
+    await manual.locator('[name=name]').fill('隔離驗收手動完整店家');
+    await manual.locator('[name=city]').selectOption('臺中市');
+    await manual.locator('[name=address]').fill('隔離手動測試地址');
+    await manual.getByText('補充店家資料與合作方式（選填）',{exact:true}).click();
+    await manual.locator('[name=hours]').fill('10:00–18:00');
+    await manual.locator('[name=store_type]').fill('選物店');
+    await manual.locator('[name=description]').fill('合成公開店家介紹');
+    await manual.locator('[name=website]').fill('https://example.invalid/manual-site');
+    await manual.locator('[name=owner_name]').fill('合成負責人');
+    await manual.locator('[name=email]').fill('manual@example.invalid');
+    await manual.locator('[name=phone]').fill('0900000000');
+    await manual.locator('[name=line_id]').fill('fixture-manual-line');
+    await manual.locator('[name=categories]').fill('紙品、手作');
+    await manual.locator('[name=private_terms]').fill('PRIVATE MANUAL TERMS');
+    await manual.locator('[name=kinds][value=popup]').check();
+    await manual.locator('[name=consignment_url]').fill('https://example.invalid/manual-form');
+    await manual.getByRole('button',{name:'新增為待審店家'}).click();
+    await manual.getByText('已新增為待審店家，尚未上地圖。',{exact:true}).waitFor();
+    await importDialog.getByRole('button',{name:'隔離驗收手動完整店家｜臺中市',exact:true}).click();
+    const manualDetail=importDialog.locator('#store-detail');
+    await manualDetail.getByText('店家類型：選物店',{exact:true}).waitFor();
+    for(const value of ['10:00–18:00','合成公開店家介紹','紙品、手作','合成負責人','manual@example.invalid','fixture-manual-line','PRIVATE MANUAL TERMS','商品寄賣','快閃活動']){
+     assert.ok((await manualDetail.innerText()).includes(value),'missing manual intake field '+value);
+    }
+    await manualDetail.getByText('待審核｜未記錄公開同意',{exact:true}).waitFor();
+    await checkImportFresh();
     await page.getByRole('button',{name:'返回系統設定'}).click();
     await page.getByRole('button',{name:'月串市集管理'}).click();
     const openOwn=async()=>{
