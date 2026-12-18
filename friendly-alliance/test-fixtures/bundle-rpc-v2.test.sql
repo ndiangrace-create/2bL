@@ -31,6 +31,16 @@ begin
     (jsonb_build_array(a,b||'{"amount":"NaN"}'::jsonb),'new-row-finance-invalid'),
     (jsonb_build_array(a,b-'total_amount'),'new-row-finance-invalid'),
     (jsonb_build_array(a,b||'{"paid_amount":"0"}'::jsonb),'new-row-finance-invalid'),
+    (jsonb_build_array(a,b||'{"event_id":"WRONG"}'::jsonb),'event-binding-changed'),
+    (jsonb_build_array(a,b||'{"checkin_status":"已報到"}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"clear_status":"已清場"}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"deposit_refunded":"已退押金"}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"stall_number":"A01"}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"seat_choice_status":"locked"}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"seat_choice_intent":"unknown"}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"invoice_status":"已開立"}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"reminder_sent":true}'::jsonb),'new-row-lifecycle-invalid'),
+    (jsonb_build_array(a,b||'{"checkin_status":null}'::jsonb),'new-row-lifecycle-invalid'),
     (jsonb_build_array(a,b||'{"stall_count":0}'::jsonb),'row-identity-invalid'),
     (jsonb_build_array(a,b||'{"session_id":"A"}'::jsonb),'duplicate-input'),
     (jsonb_build_array(a,b||'{"id":"R1"}'::jsonb),'duplicate-input'),
@@ -57,13 +67,22 @@ begin
   result:=public.create_bundle_registrations_atomic_v2_candidate('fixture','G1',rows,'[]');
   if result->>'code' is distinct from 'bundle-inactive' then raise exception 'Inactive bundle accepted';end if;n:=n+1;
   update public.session_bundles set active=true;
+  update public.sessions set event_id='EVENT_NEW' where id='B';
+  result:=public.create_bundle_registrations_atomic_v2_candidate('fixture','G1',rows,'[]');
+  if result->>'code' is distinct from 'event-binding-changed' or exists(select 1 from public.registrations)
+     or exists(select 1 from public.sessions where current_count<>0) then raise exception 'Changed event binding accepted: %',result;end if;n:=n+1;
+  update public.sessions set event_id=' null ' where id='B';
   -- Force second insert NOT NULL failure: first insert and both capacity writes must roll back.
   result:=public.create_bundle_registrations_atomic_v2_candidate('fixture','G1',jsonb_build_array(a,b-'equipment_json'),'[]');
   if result->>'code' is distinct from 'transaction-rejected' or exists(select 1 from public.registrations)
      or exists(select 1 from public.sessions where current_count<>0) then raise exception 'Partial transaction';end if;n:=n+1;
   result:=public.create_bundle_registrations_atomic_v2_candidate('fixture','G1',rows,'[]');
   if result->>'ok' is distinct from 'true' or (select count(*) from public.registrations)<>2
-     or exists(select 1 from public.registrations where payment_terms_snapshot<>'{}'::jsonb)
+     or exists(select 1 from public.registrations where payment_terms_snapshot<>'{}'::jsonb
+        or event_id is not null or checkin_status is distinct from '未報到'
+        or clear_status is distinct from '未清場' or deposit_refunded is distinct from '未退押金'
+        or stall_number is distinct from '' or seat_choice_status is distinct from 'pending'
+        or seat_choice_intent is distinct from 'auto' or invoice_status is distinct from '' or reminder_sent is distinct from false)
      or (select sum(current_count) from public.sessions)<>2 then raise exception 'Valid bundle failed: %',result;end if;n:=n+1;
   result:=public.create_bundle_registrations_atomic_v2_candidate('fixture','G2',
      jsonb_build_array(a||'{"id":"R3","bundle_group_id":"G2"}',b||'{"id":"R4","bundle_group_id":"G2"}'),'[]');

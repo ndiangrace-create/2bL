@@ -26,6 +26,7 @@ declare
   v_selected jsonb;
   v_day_limit bigint;
   v_day_used bigint;
+  v_event_id text;
 begin
   if nullif(btrim(p_tenant_id),'') is null or nullif(btrim(p_bundle_group_id),'') is null then
     return jsonb_build_object('ok',false,'code','identity-required');
@@ -76,6 +77,17 @@ begin
          (case when (r->>'total_amount')::numeric=0 then '免費' else '未繳費' end)
        or coalesce(r->>'review_status','') not in ('待審核','已錄取')
     then return jsonb_build_object('ok',false,'code','new-row-finance-invalid'); end if;
+    -- Canonical initial states match the reviewed public registration Worker.
+    -- Missing optional fields use defaults; explicit contradictory fields fail.
+    if exists(select 1 from (values
+      ('checkin_status','未報到'),('clear_status','未清場'),
+      ('deposit_refunded','未退押金'),('stall_number',''),('seat_choice_status','pending')
+    ) as initial(field,expected) where r ? initial.field
+      and (r->>initial.field) is distinct from initial.expected)
+      or (r ? 'seat_choice_intent' and coalesce(r->>'seat_choice_intent','') not in ('auto','paid'))
+      or (r ? 'invoice_status' and (r->>'invoice_status' is null or r->>'invoice_status' not in ('','待開立')))
+      or (r ? 'reminder_sent' and r->'reminder_sent' is distinct from 'false'::jsonb)
+    then return jsonb_build_object('ok',false,'code','new-row-lifecycle-invalid'); end if;
   end loop;
   select array_agg(x->>'session_id' order by x->>'session_id'),array_agg(x->>'id' order by x->>'id')
     into v_actual,v_ids from jsonb_array_elements(p_rows) x;
@@ -105,6 +117,12 @@ begin
     order by id for update;
   for r in select value from jsonb_array_elements(p_rows) loop
     select * into strict s from public.sessions where tenant_id=p_tenant_id and id=r->>'session_id';
+    -- Match main cleanEventId and recheck the event binding under the lock.
+    v_event_id:=nullif(btrim(s.event_id),'');
+    if lower(v_event_id) in ('0','null','undefined') then v_event_id:=null; end if;
+    if r->>'event_id' is distinct from v_event_id then
+      return jsonb_build_object('ok',false,'code','event-binding-changed');
+    end if;
     if coalesce(s.force_cancel,false) or btrim(coalesce(s.status,'')) in
       ('關閉','已關閉','停用','封存','已封存','取消','已取消','已截止') then
       return jsonb_build_object('ok',false,'code','session-closed');
@@ -243,12 +261,12 @@ begin
       v_reg.total_amount,
       v_reg.addon_amount,
       v_reg.paid_amount,
-      v_reg.checkin_status,
-      v_reg.clear_status,
-      v_reg.deposit_refunded,
-      v_reg.stall_number,
-      v_reg.seat_choice_intent,
-      v_reg.seat_choice_status,
+      '未報到',
+      '未清場',
+      '未退押金',
+      '',
+      coalesce(v_reg.seat_choice_intent,'auto'),
+      'pending',
       v_reg.selected_dates_json,
       v_reg.addon_qty_json,
       v_reg.tax_id,
@@ -256,8 +274,8 @@ begin
       v_reg.invoice_type,
       v_reg.invoice_email,
       v_reg.invoice_carrier,
-      v_reg.invoice_status,
-      v_reg.reminder_sent,
+      coalesce(v_reg.invoice_status,''),
+      false,
       v_reg.created_at,
       v_reg.agreement_accepted,
       v_reg.agreement_viewed

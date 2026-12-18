@@ -153,8 +153,8 @@ jobs:
           grant usage on schema public to service_role,anon,authenticated;
           grant select,update on public.sessions,public.session_bundles to service_role;
           grant select,insert on public.registrations to service_role;
-          insert into public.sessions(id,tenant_id,max_stalls) values
-            ('HTTP_A','httpfixture',2),('HTTP_B','httpfixture',2);
+          insert into public.sessions(id,tenant_id,max_stalls,event_id) values
+            ('HTTP_A','httpfixture',2,'HTTP_EVENT_A'),('HTTP_B','httpfixture',2,'HTTP_EVENT_B');
           insert into public.session_bundles values ('HTTP_PAIR','httpfixture','HTTP_A,HTTP_B',true);
           SQL
           docker run -d --name bundle-postgrest-isolated --network host \
@@ -198,7 +198,8 @@ jobs:
           else: raise AssertionError('P0 PostgREST RPC unavailable')
           assert state()==[0,0,0,0]
           a={'id':'HTTP_R1','tenant_id':'httpfixture','session_id':'HTTP_A','bundle_id':'HTTP_PAIR','bundle_group_id':'HTTP_G','email':'synthetic-http@example.invalid','phone':'0912345678','equipment_json':{},'custom_fields_json':{},'participants_json':{},'addon_qty_json':{},'selected_dates_json':[],'stall_count':1,'deposit':500,'review_status':'待審核','payment_status':'未繳費','amount':1150,'total_amount':1150,'addon_amount':0,'paid_amount':0,'reminder_sent':False,'created_at':'2027-01-01T00:00:00Z','agreement_accepted':True,'agreement_viewed':True}
-          b={**a,'id':'HTTP_R2','session_id':'HTTP_B'}
+          a={**a,'event_id':'HTTP_EVENT_A'}
+          b={**a,'id':'HTTP_R2','session_id':'HTTP_B','event_id':'HTTP_EVENT_B'}
           args={**empty,'p_rows':[a,b]}
           for role in [None,'anon','authenticated']:
               status,body=call(args,role)
@@ -212,6 +213,13 @@ jobs:
               ({**args,'p_merges':[{'id':'old'}]},'merge-review-required'),
               ({**args,'p_rows':[a,{k:v for k,v in b.items() if k!='equipment_json'}]},'transaction-rejected'),
               ({**args,'p_rows':[a,{**b,'paid_amount':1}]},'row-identity-invalid'),
+              ({**args,'p_rows':[a,{**b,'event_id':'HTTP_EVENT_A'}]},'event-binding-changed'),
+              ({**args,'p_rows':[a,{k:v for k,v in b.items() if k!='event_id'}]},'event-binding-changed'),
+              *[({**args,'p_rows':[a,{**b,**change}]},'new-row-lifecycle-invalid') for change in [
+                  {'checkin_status':'已報到'},{'clear_status':'已清場'},{'deposit_refunded':'已退押金'},
+                  {'stall_number':'A01'},{'seat_choice_status':'locked'},{'seat_choice_intent':'unknown'},
+                  {'invoice_status':'已開立'},{'reminder_sent':True},{'checkin_status':None}
+              ]],
               *[({**args,'p_rows':[a,{**b,**change}]},'new-row-finance-invalid') for change in [
                   {'payment_status':'已繳費'},{'payment_status':'免費'},{'review_status':'已取消'},
                   {'amount':-1,'total_amount':-1},{'total_amount':1151},{'deposit':-1},
@@ -238,7 +246,9 @@ jobs:
           status,body=call(free_args,'service_role')
           assert status==200 and body.get('ok') is True and body.get('created')==2,(status,body)
           assert state()==[4,4,2300,0]
-          print('Independent candidate HTTP: role denial, named parameters, merge rejection, rollback, finance consistency, paid-amount rejection, paid-due and free success, replay passed')
+          query="select count(*) from public.registrations r join public.sessions s on r.session_id=s.id and r.tenant_id=s.tenant_id where r.tenant_id='httpfixture' and r.event_id=s.event_id and r.checkin_status='未報到' and r.clear_status='未清場' and r.deposit_refunded='未退押金' and r.stall_number='' and r.seat_choice_status='pending' and r.seat_choice_intent='auto' and r.invoice_status='' and not r.reminder_sent"
+          assert subprocess.check_output(['docker','exec',os.environ['TEST_DB_CONTAINER'],'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','bundle_rpc_isolated','-c',query],text=True).strip()=='4'
+          print('Independent candidate HTTP: event binding, canonical lifecycle, role denial, named parameters, merge rejection, rollback, finance consistency, paid-amount rejection, paid-due and free success, replay passed')
           PY
       - name: Start loopback-only PostgREST (synthetic credentials, no external database)
         run: |
