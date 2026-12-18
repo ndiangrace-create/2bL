@@ -54,6 +54,13 @@ test('combined static package retains reviewed venue assets and resolves both ma
    const expected=(await readFile(new URL('site/apply.html',import.meta.url),'utf8')).replace(/src="apply\.js\?v=[a-zA-Z0-9-]+"/g,'src="apply.js?v='+createHash('sha256').update(js).digest('hex')+'"');
    assert.equal(actual.toString(),expected);
    assert.notDeepEqual(actual,original);
+  }else if(p==='alliance/admin/store-import-preview.mjs'){
+   assert.deepEqual(actual,await readFile(new URL('admin/store-import-preview.mjs',import.meta.url)));
+   assert.notDeepEqual(actual,original,'must not ship the old intake parser');
+   const {parseStoreCsv,previewStoreRows}=await import(new URL('file://'+join(out,'public',p)).href);
+   const [valid,invalid]=previewStoreRows(parseStoreCsv('店名,縣市,地址,場地照片連結\n甲,臺中市,測試甲,https://example.invalid/photo\n乙,臺中市,測試乙,http://example.invalid/photo'),()=> 'fixture');
+   assert.equal(valid.request.shop.venue_photo_url,'https://example.invalid/photo');
+   assert.equal(invalid.request,null);
   }else if(p.endsWith('/shared.css'))assert.ok(actual.subarray(0,original.length).equals(original));
   else if(p.endsWith('/admin-host.mjs')||p.endsWith('/store-admin.mjs')){
    assert.deepEqual(actual,await readFile(new URL('admin/'+p.split('/').at(-1),import.meta.url)));
