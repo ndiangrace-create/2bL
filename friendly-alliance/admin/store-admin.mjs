@@ -160,6 +160,7 @@ export function mountStoreAdmin(root,{call}){
     previewRows=[];preview.replaceChildren();confirmation.disabled=true;
     const selectedFile=file.files?.[0];
     if(!selectedFile){importStatus.textContent='';return;}
+    importStatus.textContent='正在讀取新名單，尚未儲存。';
     try{
       const excel=/\.xlsx$/i.test(selectedFile.name);
       if(!excel&&!/\.csv$/i.test(selectedFile.name))throw new Error('請選 Excel (.xlsx) 或 UTF-8 CSV。');
