@@ -2,7 +2,7 @@
 -- Audited profile, offer and private contact corrections; never changes intake receipts, photo objects or legacy booking.
 begin;
 alter table friendly_alliance.review_log drop constraint review_log_action_check,
- add constraint review_log_action_check check (action in ('status','verify_consignment_url','intake_manual','intake_import','public_consent','correct_consignment_url','correct_profile','correct_offer','correct_contact'));
+ add constraint review_log_action_check check (action in ('status','verify_consignment_url','intake_manual','intake_import','public_consent','correct_consignment_url','correct_profile','correct_offer','correct_contact','remove_offer'));
 
 create function public.friendly_correct_store_profile(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_change jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
@@ -214,4 +214,55 @@ end;
 $$;
 revoke all on function public.friendly_correct_store_contact(text,uuid,uuid,integer,jsonb) from public,anon,authenticated;
 grant execute on function public.friendly_correct_store_contact(text,uuid,uuid,integer,jsonb) to service_role;
+-- Retire an offer from active projections, retaining the original private record.
+create table friendly_alliance.retired_offers (
+ id bigint generated always as identity primary key,
+ store_id uuid not null references friendly_alliance.stores(id),
+ actor_id uuid not null, kind text not null, offer_snapshot jsonb not null,
+ review_revision integer not null, retired_at timestamptz not null default now()
+);
+alter table friendly_alliance.retired_offers enable row level security;
+revoke all on friendly_alliance.retired_offers from public,anon,authenticated,service_role;
+create function public.friendly_remove_store_offer(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_change jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+declare
+ item friendly_alliance.stores%rowtype;
+ retired friendly_alliance.offers%rowtype;
+ kind_value text; note_value text; revision integer;
+begin
+ if p_tenant is distinct from 'tuibile' or p_actor is null or p_store is null
+  or p_expected_revision is null or p_expected_revision<0 or p_expected_revision>=2147483647
+  or jsonb_typeof(p_change) is distinct from 'object' or octet_length(p_change::text)>4000
+  or (p_change-array['kind','note','confirmed'])<>'{}'::jsonb
+  or jsonb_typeof(p_change->'kind') is distinct from 'string'
+  or jsonb_typeof(p_change->'note') is distinct from 'string'
+  or p_change->'confirmed' is distinct from 'true'::jsonb
+  or length(p_change->>'note')>760 then
+  raise exception using errcode='22023',message='invalid offer retirement';
+ end if;
+ kind_value:=p_change->>'kind'; note_value:=nullif(btrim(p_change->>'note'),'');
+ if kind_value not in ('consignment','rental','residency','popup','workshop','cross_promotion') or note_value is null then
+  raise exception using errcode='22023',message='invalid retirement kind or note';
+ end if;
+ select s.* into item from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store for update;
+ if not found then return jsonb_build_object('outcome','not_found'); end if;
+ if item.review_revision<>p_expected_revision then return jsonb_build_object('outcome','stale'); end if;
+ if item.status='active' then return jsonb_build_object('outcome','invalid_transition'); end if;
+ select o.* into retired from friendly_alliance.offers o where o.store_id=p_store and o.kind=kind_value for update;
+ if not found then raise exception using errcode='22023',message='offer does not exist'; end if;
+ if (select count(*) from friendly_alliance.offers where store_id=p_store)<=1 then
+  return jsonb_build_object('outcome','last_offer');
+ end if;
+ insert into friendly_alliance.retired_offers(store_id,actor_id,kind,offer_snapshot,review_revision)
+ values(p_store,p_actor,kind_value,to_jsonb(retired),item.review_revision+1);
+ delete from friendly_alliance.offers where id=retired.id and store_id=p_store;
+ update friendly_alliance.stores s set public_consent=false,review_revision=s.review_revision+1
+  where s.id=p_store returning s.review_revision into revision;
+ insert into friendly_alliance.review_log(store_id,actor_id,previous_status,next_status,note,action)
+ values(p_store,p_actor,item.status,item.status,kind_value||': '||note_value,'remove_offer');
+ return jsonb_build_object('outcome','saved','status',item.status,'revision',revision);
+end;
+$$;
+revoke all on function public.friendly_remove_store_offer(text,uuid,uuid,integer,jsonb) from public,anon,authenticated;
+grant execute on function public.friendly_remove_store_offer(text,uuid,uuid,integer,jsonb) to service_role;
 commit;

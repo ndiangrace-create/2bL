@@ -3,7 +3,7 @@ import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
 const sourceNames={application:'店家自行申請',manual:'管理員手動新增',import:'批次匯入'};
-const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',correct_offer:'合作條件更正',correct_contact:'私人聯絡資料更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
+const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',correct_offer:'合作條件更正',correct_contact:'私人聯絡資料更正',remove_offer:'停止合作方式',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
@@ -317,7 +317,20 @@ export function mountStoreAdmin(root,{call}){
         void save('correct_offer',{kind:kind.value,...change,once_per_brand:once.checked,note:note.value});
       }));
       control.append(editor);
-    }else control.append(field('p','若要新增或編輯合作方式，請先暫停下架。'));
+      if((s.offers||[]).length>1){
+        const removal=field('details'),selected=field('select'),confirmed=field('input');
+        confirmed.type='checkbox';
+        for(const o of s.offers)selected.append(new Option(collaborationNames[o.kind]||o.kind,o.kind));
+        selected.addEventListener('change',()=>{confirmed.checked=false;});
+        removal.append(field('summary','停止指定合作方式'),field('p','僅停止選定方式，原條件與網址留在私人歷史紀錄。若停止寄賣，原寄賣連結也將不再公開。其他合作方式與店家資料保留；重新取得公開同意後才可上架。'),
+          label('要停止的合作方式',selected),label('確認停止所選合作方式並重新取得公開同意',confirmed),
+          button('儲存停止合作方式',()=>{
+            if(!confirmed.checked||!note.value.trim()||note.value.length>760){msg.textContent='請填寫760字內審核備註並確認停止合作方式。';return;}
+            void save('remove_offer',{kind:selected.value,note:note.value,confirmed:true});
+          }));
+        control.append(removal);
+      }else if((s.offers||[]).length===1)control.append(field('p','至少保留一種合作方式；可先新增替代方式再停止原方式。'));
+    }else control.append(field('p','若要新增、編輯或停止合作方式，請先暫停下架。'));
     if(s.status!=='active'){
       const editor=field('details'),inputs={};
       editor.append(field('summary','更正私人聯絡資料'),field('p','僅供管理員使用。可留空移除過時聯絡方式或照片連結；不公開、不改店家公開資料、照片授權或原寄賣連結。'));

@@ -210,3 +210,33 @@ test('private contact correction is revision-locked, owner-only and never publis
  assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_contact'"),1);
  assert.equal(await value(db,"select count(*)::int v from public.sessions where id='old-booking-session'"),1);
 });
+
+test('retiring a cooperation type archives private history, requires consent, preserves other offers and rejects stale or last-offer removal',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);await db.exec(sql);
+ const id='11111111-1111-4111-8111-111111111111',actor='22222222-2222-4222-8222-222222222222';
+ await db.query("insert into friendly_alliance.offers(store_id,kind,application_url,application_verified_url,application_verified_at) values($1,'consignment','https://example.invalid/form','https://example.invalid/form',now())",[id]);
+ await db.query("insert into friendly_alliance.offers(store_id,kind,public_terms,private_terms,benefit) values($1,'rental','retired public terms','RETIRED PRIVATE TERMS','retired discount')",[id]);
+ const change={kind:'rental',note:'retirement audit',confirmed:true};
+ const remove=async(rev,c=change)=>(await db.query("select public.friendly_remove_store_offer('tuibile',$1,$2,$3,$4) v",[actor,id,rev,c])).rows[0].v;
+ const review=async(rev,action,c)=>(await db.query("select public.friendly_review_store('tuibile',$1,$2,$3,$4,$5) v",[actor,id,rev,action,c])).rows[0].v;
+ const role=async(name,fn)=>{await db.exec('set role '+name);try{return await fn();}finally{await db.exec('reset role');}};
+ for(const r of ['anon','authenticated'])await role(r,()=>assert.rejects(remove(1),/permission denied/));
+ assert.equal((await role('service_role',()=>remove(1))).outcome,'invalid_transition');
+ assert.equal((await review(1,'status',{status:'paused'})).revision,2);
+ await assert.rejects(remove(2,{...change,confirmed:false}),/invalid offer retirement/);
+ assert.equal((await role('service_role',()=>remove(2))).revision,3);
+ assert.equal((await remove(2)).outcome,'stale');
+ assert.equal((await remove(3,{...change,kind:'consignment'})).outcome,'last_offer');
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.retired_offers"),1);
+ assert.equal(await value(db,"select offer_snapshot->>'private_terms' v from friendly_alliance.retired_offers"),'RETIRED PRIVATE TERMS');
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='remove_offer'"),1);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.offers where kind='rental'"),0);
+ assert.equal(await value(db,"select application_verified_url v from friendly_alliance.offers where kind='consignment'"),'https://example.invalid/form');
+ assert.equal((await review(3,'status',{status:'active'})).outcome,'missing_public_requirements');
+ assert.equal((await review(3,'public_consent',{consent:true,note:'renewed'})).revision,4);
+ assert.equal((await review(4,'status',{status:'active'})).revision,5);
+ const map=JSON.stringify(await value(db,"select public.friendly_map_page('','','','','existing',null,10) v"));
+ assert.match(map,/example.invalid\/form/);
+ assert.doesNotMatch(map,/retired public terms|RETIRED PRIVATE TERMS|retired discount|retirement audit/);
+ await retained(db);
+});
