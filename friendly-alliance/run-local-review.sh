@@ -39,7 +39,11 @@ tmp="$(mktemp -d)"
 net=""
 pg=""
 rest=""
+photoPg=""
+photoApi=""
 cleanup(){
+  if [[ -n "$photoApi" ]]; then docker rm -fv "$photoApi" >/dev/null 2>&1 || true; fi
+  if [[ -n "$photoPg" ]]; then docker rm -fv "$photoPg" >/dev/null 2>&1 || true; fi
   if [[ -n "$rest" ]]; then docker rm -fv "$rest" >/dev/null 2>&1 || true; fi
   if [[ -n "$pg" ]]; then docker rm -fv "$pg" >/dev/null 2>&1 || true; fi
   if [[ -n "$net" ]]; then docker network rm "$net" >/dev/null 2>&1 || true; fi
@@ -91,5 +95,24 @@ rest="$(docker run -d --label com.2bl.local-review=true --network "$net" -p 127.
  -e PGRST_JWT_SECRET=isolated-postgrest-test-secret-not-production postgrest/postgrest:v12.2.3)"
 # Abort if Docker did not actually bind the port; do not talk to another process.
 [[ "$(docker port "$rest" 3000/tcp)" == "127.0.0.1:53000" ]]
-TEST_DB_CONTAINER="$pg" POSTGREST_BROWSER_MAIN="$tmp/reviewed-integrated-main" POSTGREST_REVIEW_MODE=1 POSTGREST_REVIEW_SMOKE="$smoke" \
+# Same private Storage API version and file backend as the successful real HTTP CI.
+# Independent disposable DB, no published database port, no host storage mount.
+photoPg="$(docker run -d --label com.2bl.local-review=true --network "$net" --network-alias photo-db -e POSTGRES_PASSWORD=isolated-photo-only postgres:16)"
+photoReady=false
+for i in {1..60}; do
+ if docker exec -e PGPASSWORD=isolated-photo-only "$photoPg" psql -h 127.0.0.1 -X -w -At -U postgres -d postgres -c 'select 1' 2>/dev/null | grep -qx '1'; then photoReady=true; break; fi
+ sleep 1
+done
+[[ "$photoReady" == true ]] || { echo "Disposable photo PostgreSQL not ready" >&2; exit 1; }
+photoApi="$(docker run -d --label com.2bl.local-review=true --network "$net" \
+ -p 127.0.0.1:53002:5000 \
+ -e DATABASE_URL=postgres://postgres:isolated-photo-only@photo-db:5432/postgres \
+ -e DB_INSTALL_ROLES=true \
+ -e AUTH_JWT_SECRET=isolated-postgrest-test-secret-not-production \
+ -e PGRST_JWT_SECRET=isolated-postgrest-test-secret-not-production \
+ -e STORAGE_BACKEND=file -e FILE_STORAGE_BACKEND_PATH=/tmp/storage \
+ -e GLOBAL_S3_BUCKET=isolated-photo-bucket -e REGION=local \
+ -e TENANT_ID=isolated -e FILE_SIZE_LIMIT=2000000 supabase/storage-api:v1.29.0)"
+[[ "$(docker port "$photoApi" 5000/tcp)" == "127.0.0.1:53002" ]]
+ALLIANCE_REAL_STORAGE_TEST=1 TEST_DB_CONTAINER="$pg" POSTGREST_BROWSER_MAIN="$tmp/reviewed-integrated-main" POSTGREST_REVIEW_MODE=1 POSTGREST_REVIEW_SMOKE="$smoke" \
  node --test --test-concurrency=1 friendly-alliance/postgrest-integration.test.mjs

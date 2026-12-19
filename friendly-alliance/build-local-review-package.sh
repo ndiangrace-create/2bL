@@ -38,7 +38,8 @@ cat > "$tmp/START-HERE.txt" <<'TEXT'
 在桌面 Linux／WSL／macOS 終端機進入此資料夾：
 bash friendly-alliance/run-local-review.sh --packaged
 需預先安裝本機 Docker、Node.js 22、Chromium 系統依賴；不需要 Git 或 GitHub 登入。
-只使用一次性測試資料，不可填真實個資，亦不可複製驗收網址到日常瀏覽器。
+啟動器使用一次性 PostgreSQL、PostgREST 及私人 Storage 容器（需可下載 Docker 映像）。
+只使用一次性測試資料與合成照片，不可填真實個資，亦不可複製驗收網址到日常瀏覽器。
 TEXT
 tar -czf "$output" -C "$tmp" .
 test -s "$output"

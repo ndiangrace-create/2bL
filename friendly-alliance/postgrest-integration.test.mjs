@@ -52,13 +52,14 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const coverBytes=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=','base64');
  const fixturePhotoPaths=new Set([[scheduleStore,coverId],[reviewStoreId,reviewCoverId]].map(([store,photo])=>'/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+store+'/'+photo+'.webp'));
  let storageReads=0,storageMode='valid';const uploadedPhotos=new Map();let storageWrites=0,storageDeletes=0,uploadFault='none';
- // Only the CI runner opts into real private Storage. No configurable external endpoint.
+ // CI and the disposable desktop launcher use real private Storage. No configurable external endpoint.
  const useRealStorage=process.env.ALLIANCE_REAL_STORAGE_TEST==='1';
+ if(interactive)assert.ok(useRealStorage,'desktop review requires disposable real Storage');
  const storageLocal='http://127.0.0.1:53002';
  const storageFetch=(path,init)=>realFetch(storageLocal+path,{...init,signal:AbortSignal.timeout(8000),redirect:'error'});
  const storageHeaders={Authorization:'Bearer '+dbToken,apikey:dbToken};
  if(useRealStorage){
-  assert.equal(interactive,false);
+  // Desktop and CI must use the same real private Storage assertions.
   let available=false;
   for(let i=0;i<60;i++){
    try{const r=await storageFetch('/status');await r.body?.cancel();if(r.ok){available=true;break;}}catch{}
