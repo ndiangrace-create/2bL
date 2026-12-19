@@ -17,10 +17,14 @@ const replacements=[
  ...['pricing-rpc-binding.mjs','solo-pricing-rpc.mjs','solo-entry.mjs','bind-contest-finance.mjs','contest-native-finance.mjs','contest-payment-view.mjs'].map(name=>[name,combined,name]),
 ];
 for(const [from,path,to] of replacements)copyFileSync(resolve(fixture,from),resolve(path,to));
-const source=readFileSync(resolve(root,'worker.js'),'utf8');
+const source=readFileSync(resolve(root,'worker.js'),'utf8').replace("from './lib/admin-authorization.js'","from '../../lib/admin-authorization.js'");
 const patched=resolve(native,'.contest-public-base-fixture.mjs');
 writeFileSync(patched,patchContestFinanceNative(source)+originalTransferProfileExport);
 const verifier=resolve(native,'verify-retained-routes.mjs');
 const check=readFileSync(verifier,'utf8');
 if(!check.includes('coserNativeDbRpc'))throw Error('retained route verifier baseline changed');
+const oldPaths="['coserPhoto','coserSubmit','coserDuoProof','coserDuoConfirm']";
+if(!check.includes(oldPaths))throw Error('expected closed original routes');
+writeFileSync(verifier,check.replace(oldPaths,
+ "['coserPhoto','coserSubmit','coserDuoProof','coserDuoConfirm','coserPaymentRead','coserPaymentReport']").replace('closedPostPaths:4','closedPostPaths:6'));
 execFileSync(process.execPath,[verifier,patched],{cwd:native,stdio:'inherit',timeout:90000});
