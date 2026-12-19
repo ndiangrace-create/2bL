@@ -24,8 +24,8 @@ while IFS= read -r -d '' path; do
 done < <(git ls-tree -r -z --name-only "$feature" -- friendly-alliance)
 git archive "$feature" -- "${files[@]}" | tar -x -C "$tmp"
 git archive a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c -- worker.js lib/admin-authorization.js supabase/ai_social_scheduler.sql supabase/20260819210736_add_threads_social_scheduler.sql supabase/20260820183000_social_scheduler_destinations_references.sql | tar -x -C "$tmp/reviewed-main"
-git archive 9cfaaddc74141f94ed402b4120c3cbd6bd04c792 -- alliance admin.html index.html social.html coser-staff-ui.mjs coser-export.mjs | tar -x -C "$tmp/reviewed-integrated-main"
-printf '%s\n' 'NOT DEPLOYABLE - SYNTHETIC DATA ONLY' "feature=$feature" 'worker-main=a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c' 'static-main=9cfaaddc74141f94ed402b4120c3cbd6bd04c792' > "$tmp/REVIEW-BUNDLE.txt"
+git archive d1ee6f2467febbed59c8b81efe2333dc8d0df52f -- alliance admin.html index.html social.html coser-staff-ui.mjs coser-export.mjs | tar -x -C "$tmp/reviewed-integrated-main"
+printf '%s\n' 'NOT DEPLOYABLE - SYNTHETIC DATA ONLY' "feature=$feature" 'worker-main=a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c' 'static-main=d1ee6f2467febbed59c8b81efe2333dc8d0df52f' > "$tmp/REVIEW-BUNDLE.txt"
 test -f "$tmp/friendly-alliance/run-local-review.sh"
 test -f "$tmp/friendly-alliance/postgrest-integration.test.mjs"
 # The combined Worker is imported from reviewed-main; retain its relative authorization module.

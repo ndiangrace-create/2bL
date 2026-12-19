@@ -35,6 +35,18 @@ test('combined static package retains reviewed venue assets and resolves both ma
     const line=raw.split('\n').find(l=>l.includes(needle));
     assert.ok(line&&admin.includes(line),needle);
    }
+   // Preserve the latest main attachment reviewer as one complete, unchanged block.
+   const attachmentStart='const coserTodoAttachmentRequests=new WeakMap();';
+   const attachmentEnd='function renderCoserTodoRow(r){';
+   const attachmentBlock=body=>{
+    const start=body.indexOf(attachmentStart),end=body.indexOf(attachmentEnd,start);
+    assert.ok(start>=0&&end>start,'missing Coser attachment reviewer');
+    return body.slice(start,end);
+   };
+   assert.equal(attachmentBlock(admin),attachmentBlock(raw));
+   for(const needle of ['coser-staff-ui.mjs?todo=3','查看報名資料與','coser-todo-attachment','r.availability.join','r.experience']){
+    assert.ok(raw.includes(needle)&&admin.includes(needle),needle);
+   }
    for(const needle of ['const dateLine=(Array.isArray(s.dates)','activityLine:dateLine+','escape(api.activityLine']){
     const line=front.split('\n').find(l=>l.includes(needle));
     assert.ok(line&&packaged.includes(line),needle);
