@@ -17,7 +17,8 @@ export const migrations=Object.freeze({
  'store-profile-correction.candidate.sql':'a1648167c4c687ea93ffb36eef8077dbe4a5221a',
  'public-map-indexes.candidate.sql':'83fddf7253b1e3528e69c27a6d5c592acd52a152',
  'store-offer-import.candidate.sql':'fb1219b284c85ac62615cb7e79f50c7199afbe94',
- 'store-photo-consent.candidate.sql':'f68b4d81be156815c439095bd31f76601ccf30ab'
+ 'store-photo-consent.candidate.sql':'f68b4d81be156815c439095bd31f76601ccf30ab',
+ 'store-photo-upload.candidate.sql':'69b1568ea58c02ba9721311cd41a610a7388de8a'
 });
 const blob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 export async function buildSharedSqlCandidate(){

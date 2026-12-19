@@ -43,7 +43,7 @@ export async function buildSharedWorker({mainSource,candidateSource}){
   " if(!map&&!owner&&!apply&&!photo&&!market&&!reconcile)return null;",
   " if(url.origin!==origin)return reply({ok:false,error:'找不到服務'},404);",
   " if(reconcile)return handleSocialReconcile({request,env,dbGet,socialRequireOwner});",
-  " if(owner)return handleFriendlyOwner({env,request,loadFreshAdminAuthorization,dbRpc,dbGet,resolvePhoto:friendlyPhotoResolver(env),readManagedPhoto:key=>readPrivatePhoto(env,key,getSecret(env),request.signal)});",
+  " if(owner)return handleFriendlyOwner({env,request,loadFreshAdminAuthorization,dbRpc,dbGet,resolvePhoto:friendlyPhotoResolver(env),readManagedPhoto:key=>readPrivatePhoto(env,key,getSecret(env),request.signal),writeManagedPhoto:(key,bytes)=>writePrivatePhoto(env,key,bytes,getSecret(env),request.signal)});",
   " if(apply)return handleFriendlyApplication({env,request,dbRpc});",
   " if(photo)return handleFriendlyPhoto({env,request,url,dbRpc,getSecret});",
   " if(market)return handleMarketIntel({env,request,loadFreshAdminAuthorization,dbRpc,workersAIJson,registrationAvailability});",

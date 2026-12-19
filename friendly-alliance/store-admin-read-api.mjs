@@ -64,3 +64,54 @@ export async function previewFriendlyStorePhoto({env,body,loadFreshAdminAuthoriz
     return {ok:true,status:200,photoId,revision:body.revision,base64:btoa(binary)};
   }catch{return unavailable;}
 }
+
+// Owner-only upload, never a public grant or client-provided storage path.
+export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthorization,dbRpc,readManagedPhoto,writeManagedPhoto}){
+ const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+ if(!auth.ok)return auth;
+ const invalid={ok:false,status:400,error:'請確認照片格式及入庫備註'};
+ const failed={ok:false,status:503,error:'無法確認照片入庫，請重新讀取店家並核對紀錄'};
+ if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||!Number.isSafeInteger(body.revision)||
+  body.revision<0||body.revision>=2147483647||body.confirmed!==true||typeof body.note!=='string'||
+  !body.note.trim()||body.note.length>760||typeof body.base64!=='string'||body.base64.length>266668||
+  !/^[A-Za-z0-9+/]+={0,2}$/.test(body.base64)||
+  Object.keys(body).some(k=>!['_tenantId','email','token','storeId','revision','note','confirmed','base64'].includes(k)))return invalid;
+ let bytes;
+ try{
+  const binary=atob(body.base64);
+  if(btoa(binary)!==body.base64||binary.length<20||binary.length>200000)return invalid;
+  bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+  if(binary.slice(0,4)!=='RIFF'||binary.slice(8,12)!=='WEBP'||new DataView(bytes.buffer).getUint32(4,true)!==bytes.length-8)return invalid;
+ }catch{return invalid;}
+ if(env.FRIENDLY_PHOTOS_ENABLED!=='true'||env.FRIENDLY_PHOTO_UPLOAD_ENABLED!=='true'||
+  typeof writeManagedPhoto!=='function'||typeof readManagedPhoto!=='function')return failed;
+ const storeId=body.storeId.toLowerCase(),stale={ok:false,status:409,error:'資料已更新，請重新讀取店家'};
+ const check=async()=>{
+  const r=await readFriendlyStoreAdmin({env,body:{...body,storeId},loadFreshAdminAuthorization,dbRpc});
+  if(!r.ok)return r;
+  if(r.store.revision!==body.revision)return stale;
+  if(r.store.status==='active')return {ok:false,status:409,error:'請先暫停店家再新增私人照片'};
+  if(!Array.isArray(r.store.photos)||r.store.photos.length>=12)return {ok:false,status:422,error:'每間店家最多12張入庫照片'};
+  return {ok:true};
+ };
+ try{
+  const first=await check();if(!first.ok)return first;
+  const id=crypto.randomUUID(),key='tuibile/'+storeId+'/'+id+'.webp';
+  if(!await writeManagedPhoto(key,bytes))return failed;
+  const read=await readManagedPhoto(key);
+  if(!(read instanceof Uint8Array)||read.length!==bytes.length||!read.every((b,i)=>b===bytes[i]))return failed;
+  const last=await check();if(!last.ok)return last;
+  const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+  if(!fresh.ok)return fresh;
+  // Uncertain storage/SQL result may leave an unreferenced private object.
+  // Never delete on an ambiguous SQL result.
+  const r=await dbRpc(env,'friendly_register_private_photo',{p_tenant:'tuibile',p_actor:fresh.staffId,p_store:storeId,
+    p_expected_revision:body.revision,p_photo:id,p_note:body.note.trim()});
+  if(r?.outcome==='saved'&&r.photo_id===id&&states.has(r.status)&&r.revision===body.revision+1)
+   return {ok:true,status:200,storeStatus:r.status,revision:r.revision,photoId:id};
+  if(r?.outcome==='stale'||r?.outcome==='invalid_transition')return stale;
+  if(r?.outcome==='not_found')return {ok:false,status:404,error:'查無此店家'};
+  if(r?.outcome==='photo_limit')return {ok:false,status:422,error:'每間店家最多12張入庫照片'};
+  return failed;
+ }catch{return failed;}
+}

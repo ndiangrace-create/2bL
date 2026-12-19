@@ -48,6 +48,18 @@ async function readPrivatePhoto(env,key,secret,requestSignal){
      new DataView(data.buffer).getUint32(4,true)!==bytes-8)return null;
   return data;
 }
+// Server-only immutable upload, never a signed or public URL.
+async function writePrivatePhoto(env,key,bytes,secret,requestSignal){
+  const root=new URL(env.SUPABASE_URL),parts=key.split('/');
+  if(root.protocol!=='https:'||root.username||root.password||root.pathname!=='/'||root.search||root.hash||
+     typeof secret!=='string'||!secret||parts.length!==3||!photoKey(key,parts[1],parts[0])||
+     !(bytes instanceof Uint8Array)||bytes.length<20||bytes.length>200000)return false;
+  const url=new URL('/storage/v1/object/'+photoBucket+'/'+key,root);
+  const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+secret,apikey:secret,'Content-Type':'image/webp','x-upsert':'false','Cache-Control':'max-age=0'},
+    body:bytes,redirect:'error',cache:'no-store',signal:AbortSignal.any([requestSignal,AbortSignal.timeout(8000)])});
+  await r.body?.cancel();
+  return r.ok;
+}
 async function handleFriendlyPhoto({env,request,url,dbRpc,getSecret}){
   const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff',
     'Cross-Origin-Resource-Policy':'cross-origin','Content-Security-Policy':"default-src 'none'"};

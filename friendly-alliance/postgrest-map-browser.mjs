@@ -192,6 +192,25 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     }
     await noPrivate();
    },
+   async uploadPrivatePhoto({auth,storeId,bytes}){
+    await page.goto(origin+'/alliance/ci-admin.html');
+    await page.evaluate(async auth=>{
+     const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
+     await openStoreAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+    },auth);
+    const d=page.getByRole('dialog',{name:'友善店家管理'});
+    await d.getByLabel('顯示狀態').selectOption('paused');
+    await d.locator('button[data-store-id="'+storeId+'"]').click();
+    await d.getByText('新增私人店家照片',{exact:true}).click();
+    await d.getByLabel('選擇店家照片檔案').setInputFiles({name:'fixture.webp',mimeType:'image/webp',buffer:bytes});
+    await d.getByLabel('照片入庫備註').fill('Synthetic upload consent pending');
+    await d.getByLabel('確認僅私人入庫').check();
+    await d.getByRole('button',{name:'上傳私人照片'}).click();
+    await d.getByLabel('已入庫照片識別碼').waitFor();
+    await d.getByRole('button',{name:'查看私人照片（僅管理員）'}).click();
+    const img=d.getByRole('img',{name:'僅管理員可見的店家照片'});
+    await img.waitFor();await img.evaluate(i=>i.decode());assert.equal(await img.evaluate(i=>i.naturalWidth),12);
+   },
    async reviewPhotoConsent({auth,storeId,name,photoId,coverUrl}){
     const open=async state=>{
      await page.goto(origin+'/alliance/ci-admin.html');

@@ -51,7 +51,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const reviewStoreName='隔離驗收社群素材店家';
  const coverBytes=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=','base64');
  const fixturePhotoPaths=new Set([[scheduleStore,coverId],[reviewStoreId,reviewCoverId]].map(([store,photo])=>'/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+store+'/'+photo+'.webp'));
- let storageReads=0,storageMode='valid';
+ let storageReads=0,storageMode='valid';const uploadedPhotos=new Map();let storageWrites=0;
  const seen=[];
  let challengeChecks=0,allowApplication=true,challengeValid=true;
  Object.assign(env,{FRIENDLY_APPLICATION_ENABLED:'true',FRIENDLY_TURNSTILE_SITE_KEY:'fixture-site-key',FRIENDLY_TURNSTILE_SECRET:'fixture-secret',
@@ -68,6 +68,20 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   }
   assert.equal(u.origin,fixtureOrigin);
   if(u.pathname.startsWith('/storage/')){
+   const uploadPrefix='/storage/v1/object/friendly-alliance-photos/tuibile/';
+   const getPrefix='/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/';
+   if(init.method==='POST'){
+    assert.ok(u.pathname.startsWith(uploadPrefix));assert.match(u.pathname.slice(uploadPrefix.length),/^[a-f0-9-]{36}\/[a-f0-9-]{36}\.webp$/);
+    assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
+    assert.equal(init.headers['x-upsert'],'false');assert.equal(init.headers['Content-Type'],'image/webp');
+    const key=getPrefix+u.pathname.slice(uploadPrefix.length);
+    assert.ok(!uploadedPhotos.has(key));uploadedPhotos.set(key,Buffer.from(init.body));storageWrites++;
+    return Response.json({Key:'synthetic-private'});
+   }
+   if(uploadedPhotos.has(u.pathname)){
+    assert.equal(init.method,'GET');assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
+    const data=uploadedPhotos.get(u.pathname);return new Response(data,{headers:{'Content-Type':'image/webp','Content-Length':String(data.length)}});
+   }
    assert.ok(fixturePhotoPaths.has(u.pathname),'unexpected fixture photo');assert.equal(u.search,'');
    assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
    assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
@@ -667,6 +681,36 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  }
  // The endpoint is observational: no post, attempt or audit rows are changed.
  assert.equal(snapshot(),beforeSocial);
+ // Private upload: real SQL registration, synthetic immutable storage transport.
+ const uploadStore=randomUUID(),uploadName='隔離驗收照片上傳店家';
+ sql(`insert into friendly_alliance.stores(id,tenant_id,source,name,city,address,slug,status,public_consent,review_revision)
+ values('${uploadStore}','tuibile','manual','${uploadName}','臺中市','Upload fixture address','upload-photo-fixture','paused',true,0);
+ insert into friendly_alliance.offers(store_id,kind) values('${uploadStore}','rental');`);
+ const uploadInput={storeId:uploadStore,revision:0,base64:coverBytes.toString('base64'),note:'Synthetic upload consent pending',confirmed:true};
+ const writesBefore=storageWrites;
+ assert.equal((await manage('uploadFriendlyStorePhoto',uploadInput)).status,503);
+ env.FRIENDLY_PHOTO_UPLOAD_ENABLED='true';
+ assert.equal((await manage('uploadFriendlyStorePhoto',uploadInput,'invalid.token.signature')).status,403);
+ assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,revision:1})).status,409);
+ assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,base64:'invalid'})).status,400);
+ assert.equal(storageWrites,writesBefore);
+ const privateRpc={p_tenant:'tuibile',p_actor:'12345678-1234-4234-8234-123456789abc',p_store:uploadStore,p_expected_revision:0,p_photo:randomUUID(),p_note:'fixture'};
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_register_private_photo',privateRpc,role)).status));
+ if(mapBrowser)await mapBrowser.uploadPrivatePhoto({auth,storeId:uploadStore,bytes:coverBytes});
+ else {
+  const added=await manage('uploadFriendlyStorePhoto',uploadInput);assert.equal(added.status,200,JSON.stringify(added.json));
+ }
+ assert.equal(storageWrites,writesBefore+1);
+ const privateDetail=await manage('readFriendlyStoreAdmin',{storeId:uploadStore});
+ assert.equal(privateDetail.json.store.revision,1);assert.equal(privateDetail.json.store.photos.length,1);
+ const uploadedId=privateDetail.json.store.photos[0].id;
+ assert.equal(privateDetail.json.store.photos[0].consent,false);
+ assert.equal((await manage('uploadFriendlyStorePhoto',uploadInput)).status,409);
+ assert.equal(storageWrites,writesBefore+1);
+ const preview=await manage('previewFriendlyStorePhoto',{storeId:uploadStore,photoId:uploadedId,revision:1});
+ assert.equal(preview.status,200);assert.ok(preview.json.base64);
+ assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+uploadedId),env,{waitUntil:()=>{}})).status,404);
+ assert.match(sql("select count(*) from friendly_alliance.review_log where store_id='"+uploadStore+"' and action='photo_upload'"),/\b1\b/);
  // A real, manually operable local browser using the same verified Worker and DB.
  // CI exercises the launcher without pausing. Interactive writes are disposable;
  // do not compare their state to the automated assertions that follow.

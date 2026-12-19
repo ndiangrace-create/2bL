@@ -225,10 +225,10 @@ export function mountStoreAdmin(root,{call}){
     const control=field('div');let saving=false;
     const reload=button('重新讀取店家（放棄未儲存修改）',()=>void showDetail(id));
     reload.hidden=true;
-    const save=async(action,change)=>{
+    const save=async(action,change,upload=false)=>{
       if(saving)return;
       saving=true;for(const b of control.querySelectorAll('button'))b.disabled=true;
-      const result=await request('reviewFriendlyStore',{storeId:id,revision:s.revision,reviewAction:action,change});
+      const result=upload?await request('uploadFriendlyStorePhoto',{storeId:id,revision:s.revision,...change}):await request('reviewFriendlyStore',{storeId:id,revision:s.revision,reviewAction:action,change});
       if(seq!==reviewView||!root.isConnected)return;
       if(result?.ok&&Object.hasOwn(stateNames,result.storeStatus)&&result.revision===s.revision+1){
         // Follow the saved status, not the old queue, and don't reopen a
@@ -408,6 +408,37 @@ export function mountStoreAdmin(root,{call}){
       chooser.addEventListener('change',refresh);refresh();
       photoEditor.append(label('已入庫照片識別碼',chooser),status,privateButton,privateView,label('照片授權或撤回依據',reason),label('確認此照片的授權變更',confirm),submit);
     }
+    if(s.status!=='active'){
+      const upload=field('details'),file=field('input'),why=field('input'),ack=field('input');
+      file.type='file';file.accept='image/jpeg,image/png,image/webp';why.maxLength=760;ack.type='checkbox';
+      upload.append(field('summary','新增私人店家照片'),field('p','每次一張 JPG、PNG 或 WebP，原檔最多10 MB；在裝置內轉為最長邊1280px、200 KB以下的 WebP。先私人入庫，再逐張預覽及授權；不會自動公開。'),label('選擇店家照片檔案',file),label('照片入庫備註',why),label('確認僅私人入庫',ack));
+      const uploadButton=button('上傳私人照片',async()=>{
+        if(saving||uploadButton.disabled)return;
+        const chosen=file.files?.[0],reason=why.value.trim();
+        if(!chosen||!['image/jpeg','image/png','image/webp'].includes(chosen.type)||chosen.size>10000000||!reason||!ack.checked){msg.textContent='請選擇10 MB內照片、填寫備註及確認私人入庫。';return;}
+        uploadButton.disabled=true;
+        let image;
+        try{
+          image=await createImageBitmap(chosen);
+          if(!image.width||!image.height||image.width*image.height>25000000)throw Error('dimensions');
+          const ratio=Math.min(1,1280/Math.max(image.width,image.height)),canvas=field('canvas');
+          canvas.width=Math.max(1,Math.round(image.width*ratio));canvas.height=Math.max(1,Math.round(image.height*ratio));
+          canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+          let blob;
+          for(const q of [0.82,0.65,0.48,0.32]){
+            blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',q));
+            if(blob?.type==='image/webp'&&blob.size<=200000)break;
+          }
+          if(!blob||blob.type!=='image/webp'||blob.size>200000)throw Error('compression');
+          const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';
+          for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+          if(seq!==reviewView||!root.isConnected||saving)return;
+          await save('photo_upload',{base64:btoa(binary),note:reason,confirmed:true},true);
+        }catch{if(seq===reviewView&&root.isConnected)msg.textContent='照片無法轉檔，請改用較小的 JPG、PNG 或 WebP。';}
+        finally{image?.close();if(!saving)uploadButton.disabled=false;}
+      });
+      upload.append(uploadButton);photoEditor.append(upload);
+    }else photoEditor.append(field('p','新增私人照片前請先暫停店家。'));
     control.append(photoEditor);
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
