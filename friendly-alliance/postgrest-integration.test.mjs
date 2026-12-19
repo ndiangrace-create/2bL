@@ -205,7 +205,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   t.after(()=>mapBrowser.close());
   const receipt=await mapBrowser.applyStore(application.application);
   assert.match(receipt,/^[a-f0-9-]{36}$/i);
-  assert.match(sql("select count(*) from friendly_alliance.intake_receipts where source='application' and request_id='"+receipt+"';"),/\b1\b/);
+  assert.match(sql("select count(*) from friendly_alliance.intake_receipts where source='application' and request_id='"+receipt+"';"),/^ *1 *$/m);
  }else{
   for(let i=0;i<2;i++){const res=await submit();assert.equal(res.status,202,JSON.stringify(res.json));assert.deepEqual(res.json,{accepted:true});}
  }
