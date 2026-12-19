@@ -198,7 +198,17 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  allowApplication=true;challengeValid=false;assert.equal((await submit()).status,422);assert.equal(challengeChecks,1);
  assert.deepEqual((await manage('readFriendlyStoreAdmin')).json.rows,[]);
  challengeValid=true;
- for(let i=0;i<2;i++){const res=await submit();assert.equal(res.status,202,JSON.stringify(res.json));assert.deepEqual(res.json,{accepted:true});}
+ // The real mobile application now creates the very same store exercised by
+ // the remaining integrated admin, photo, map and social lifecycle tests.
+ const mapBrowser=process.env.POSTGREST_BROWSER_MAIN?await openPostgrestMapBrowser({mainRoot:process.env.POSTGREST_BROWSER_MAIN,worker,env,coverIds:[coverId,reviewCoverId]}):null;
+ if(mapBrowser){
+  t.after(()=>mapBrowser.close());
+  const receipt=await mapBrowser.applyStore(application.application);
+  assert.match(receipt,/^[a-f0-9-]{36}$/i);
+  assert.match(sql("select count(*) from friendly_alliance.intake_receipts where source='application' and request_id='"+receipt+"';"),/\b1\b/);
+ }else{
+  for(let i=0;i<2;i++){const res=await submit();assert.equal(res.status,202,JSON.stringify(res.json));assert.deepEqual(res.json,{accepted:true});}
+ }
  assert.equal(challengeChecks,3);
  const pending=await manage('readFriendlyStoreAdmin');assert.equal(pending.status,200,JSON.stringify(pending.json));
  assert.equal(pending.json.rows.length,1);const shop=pending.json.rows[0];
@@ -218,8 +228,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  card=await req(shopMap);assert.ok(card.json.stores[0].offers.some(o=>o.application_url===application.application.consignment_url));
  // The current-main packaged UI consumes the same real database rows.
  // Only the mapping tiles are synthetic; the Worker and all data are real.
- const mapBrowser=process.env.POSTGREST_BROWSER_MAIN?await openPostgrestMapBrowser({mainRoot:process.env.POSTGREST_BROWSER_MAIN,worker,env,coverIds:[coverId,reviewCoverId]}):null;
- if(mapBrowser){t.after(()=>mapBrowser.close());await mapBrowser.store({slug,name:shop.name,applicationUrl:application.application.consignment_url});}
+ if(mapBrowser)await mapBrowser.store({slug,name:shop.name,applicationUrl:application.application.consignment_url});
  const beforePreview=sql("select jsonb_build_array((select count(*) from public.social_campaigns),(select count(*) from public.social_posts),(select count(*) from public.social_publish_attempts),(select count(*) from public.audit_logs))::text");
  const preview=await manage('previewFriendlySocialDraft',{storeId:shop.id,revision:2});
  assert.equal(preview.status,200,JSON.stringify(preview.json));

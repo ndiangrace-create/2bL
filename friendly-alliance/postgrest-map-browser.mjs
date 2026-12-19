@@ -52,7 +52,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   const page=await context.newPage();
   const errors=[];
-  let manualResponseLoss=null;
+  let manualResponseLoss=null,applicationCapture=null;
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
@@ -87,6 +87,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     headers.set('CF-Connecting-IP','192.0.2.1');
     const response=await worker.fetch(new Request(url,{method:req.method(),headers,...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
     const payload=req.method()==='POST'?req.postDataJSON():null;
+    if(applicationCapture&&url.pathname==='/friendly-shops/apply'&&req.method()==='POST'){
+     const capture=applicationCapture;
+     capture.push({payload,status:response.status,body:await response.clone().json()});
+     // Drop the first successful response only after the real DB committed.
+     // The applicant must retain fields, reverify and reuse the request ID.
+     if(capture.length===1&&response.status===202)return route.abort('failed');
+    }
     if(manualResponseLoss&&url.pathname==='/friendly-alliance/admin'&&payload?.action==='addFriendlyStoreRows'&&payload.payload?.source==='manual'){
      const loss=manualResponseLoss;manualResponseLoss=null;
      const body=await response.json();
@@ -112,6 +119,48 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   await page.context().routeWebSocket('**/*',ws=>ws.close());
   const noPrivate=async()=>assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE STORE NOTE|PRIVATE OWNER|PRIVATE TERMS|PRIVATE SOURCE EVIDENCE|PRIVATE OWN NOTE|private-store@example/);
   return {
+   async applyStore(application){
+    await page.goto(origin+'/alliance/');
+    await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();
+    const proof=page.getByRole('button',{name:'完成測試驗證'});
+    const submit=page.getByRole('button',{name:'送出加入申請'});
+    await proof.waitFor();
+    assert.equal(await submit.isEnabled(),false);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    for(const field of ['name','address','owner_name','email','venue_photo_url','private_terms']){
+     await page.locator('[name='+field+']').fill(application[field]);
+    }
+    await page.locator('[name=city]').selectOption(application.city);
+    for(const kind of application.kinds)await page.locator('[name=kinds][value='+kind+']').check();
+    await page.locator('[name=consignment_url]').fill(application.consignment_url);
+    await page.locator('[name=public_consent][value='+(application.public_consent?'yes':'no')+']').check();
+    const capture=[];
+    applicationCapture=capture;
+    try{
+     await proof.click();
+     await submit.click();
+     await page.getByText('尚未收到送出確認，資料仍保留在這頁。請驗證後再試。',{exact:true}).waitFor();
+     assert.equal(capture.length,1);
+     assert.equal(capture[0].status,202);
+     assert.deepEqual(capture[0].body,{accepted:true});
+     assert.equal(await page.locator('[name=name]').inputValue(),application.name);
+     assert.equal(await page.locator('[name=private_terms]').inputValue(),application.private_terms);
+     assert.equal(await page.locator('[name=venue_photo_url]').inputValue(),application.venue_photo_url);
+     assert.equal(await submit.isEnabled(),false);
+     await proof.click();
+     await submit.click();
+     await page.getByRole('heading',{name:'已收到店家加入申請'}).waitFor();
+     assert.equal(capture.length,2);
+     assert.equal(capture[1].status,202);
+     assert.deepEqual(capture[1].body,{accepted:true});
+     assert.match(capture[0].payload.request_id,/^[a-f0-9-]{36}$/i);
+     assert.deepEqual(capture[0].payload,capture[1].payload,'retry must preserve exact submission');
+     for(const [key,value] of Object.entries(application))assert.deepEqual(capture[0].payload.application[key],value,key);
+     assert.equal(await page.locator('#applyForm').isVisible(),false);
+     console.log('2BL isolated mobile recruitment: committed response loss, verified retry, same receipt');
+     return capture[0].payload.request_id;
+    }finally{applicationCapture=null;}
+   },
    async store({slug,name,applicationUrl}){
     const started=performance.now();
     await page.goto(origin+'/alliance/?shop='+encodeURIComponent(slug));
