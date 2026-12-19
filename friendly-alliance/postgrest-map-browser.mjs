@@ -766,10 +766,18 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await page.getByRole('button',{name:'店家管理',exact:true}).click();
     const importDialog=page.getByRole('dialog',{name:'友善店家管理'});
     await importDialog.waitFor();
-    for(const sample of downloaded){
+    const expectedNames=['隔離驗收匯入甲','Excel 紙品店','隔離驗收完整優惠店'];
+    for(const [i,sample] of downloaded.entries()){
      await importDialog.locator('#store-file').setInputFiles({name:sample.name,mimeType:sample.type,buffer:sample.bytes});
+     // Two XLSX files have identical counts. Wait for the new file's unique
+     // preview row, not the previous file's unchanged status text.
+     await importDialog.locator('#import-preview').getByText(expectedNames[i],{exact:false}).waitFor();
      await importDialog.getByText(sample.preview,{exact:true}).waitFor();
-     assert.equal(await importDialog.getByRole('button',{name:'確認匯入'}).isEnabled(),true);
+     assert.equal(await importDialog.getByRole('button',{name:'確認匯入'}).isEnabled(),true,sample.name);
+     if(i===2){
+      await importDialog.locator('#import-preview').getByText('寄賣｜合作條件預覽',{exact:true}).click();
+      await importDialog.locator('#import-preview').getByText('團友優惠：兩個月租金折抵100元',{exact:true}).waitFor();
+     }
      await checkImportFresh();
     }
     // Exercise expanded manual intake against the real owner RPC and read
