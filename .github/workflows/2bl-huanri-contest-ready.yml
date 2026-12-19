@@ -1,0 +1,30 @@
+name: 2BL 全國賽準備切換驗收版
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "只建立新版，不切流量及收費"
+        required: true
+        type: choice
+        options: [verified-inactive-only]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ready an inactive copy of the tested exact Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          STAGE_ONLY: ${{ inputs.mode }}
+        run: node verification/huanri-contest-pricing/stage-ready-run.mjs
