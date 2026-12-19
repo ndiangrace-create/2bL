@@ -87,6 +87,30 @@ export async function readFriendlyPhotoUploadAttempts({env,body,loadFreshAdminAu
  }catch{return unavailable;}
 }
 
+// Owner-only cross-store pending journal; paginated, read-only.
+export async function readFriendlyPhotoUploadOverview({env,body,loadFreshAdminAuthorization,dbRpc}){
+ const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+ if(!auth.ok)return auth;
+ const after=body.after??null,limit=body.limit??20;
+ if((after!==null&&(typeof after!=='string'||!uuid.test(after)))||!Number.isInteger(limit)||limit<1||limit>50||
+  Object.keys(body).some(k=>!['_tenantId','email','token','after','limit'].includes(k)))return bad;
+ try{
+  const r=await dbRpc(env,'friendly_photo_upload_overview',{p_tenant:'tuibile',p_after:after?.toLowerCase()??null,p_limit:limit+1});
+  if(!Array.isArray(r?.rows)||r.rows.length>limit+1)return unavailable;
+  const rows=[];let previous=after?.toLowerCase()??'';
+  for(const x of r.rows){
+   if(typeof x?.store_id!=='string'||!uuid.test(x.store_id)||x.store_id<=previous||
+    !Number.isSafeInteger(x.pending)||x.pending<1||typeof x.oldest_at!=='string'||!Number.isFinite(Date.parse(x.oldest_at))||
+    (x.status===null?x.name!==null:(!states.has(x.status)||typeof x.name!=='string')))return unavailable;
+   previous=x.store_id;
+   rows.push({storeId:x.store_id,name:x.name,storeStatus:x.status,pending:x.pending,oldestAt:x.oldest_at});
+  }
+  const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+  if(!fresh.ok)return fresh;
+  return {ok:true,status:200,rows:rows.slice(0,limit),nextCursor:rows.length>limit?rows[limit-1].storeId:null};
+ }catch{return unavailable;}
+}
+
 // Owner-only upload, never a public grant or client-provided storage path.
 export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthorization,dbRpc,readManagedPhoto,writeManagedPhoto,removeUnregisteredPhoto}){
  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});

@@ -146,6 +146,38 @@ export function mountStoreAdmin(root,{call}){
   const request=async (action,payload)=>{
     try{return await call(action,payload);}catch{return {ok:false,error:'連線未完成，請再試一次'};}
   };
+  // Explicit read-only query; no bulk deletion or implicit changes to the detail form.
+  const overview=field('details'),overviewRows=field('div'),overviewStatus=field('p');
+  overviewStatus.setAttribute('role','status');
+  overview.append(field('summary','跨店照片待核對總覽（僅管理員）'),
+   field('p','僅顯示仍待核對的店家。可能仍在處理或結果不明，不能據此刪除照片。店家已不存在也會保留紀錄。'));
+  let overviewCursor=null,overviewLoading=false;
+  const readOverview=async(append=false)=>{
+    if(overviewLoading)return;
+    overviewLoading=true;overviewRead.disabled=overviewMore.disabled=true;
+    if(!append){overviewCursor=null;overviewRows.replaceChildren();}
+    overviewStatus.textContent='讀取中…';
+    const r=await request('readFriendlyPhotoUploadOverview',{after:overviewCursor});
+    if(!root.isConnected)return;
+    overviewLoading=false;overviewRead.disabled=overviewMore.disabled=false;
+    if(!r?.ok||!Array.isArray(r.rows)){
+      overviewStatus.textContent=r?.error||'無法讀取跨店對帳';overviewMore.hidden=!overviewCursor;return;
+    }
+    overviewCursor=r.nextCursor;
+    for(const x of r.rows){
+      const entry=field('div'),date=new Date(x.oldestAt);
+      const oldest=Number.isFinite(+date)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'short'}).format(date):'時間未確認';
+      entry.append(field('p',(x.name??'店家已不存在')+'｜待核對 '+x.pending+' 筆'),
+       field('p','店家識別碼：'+x.storeId+'｜'+(stateNames[x.storeStatus]||'無店家資料')+'｜最早：'+oldest+'（台灣時間）'));
+      overviewRows.append(entry);
+    }
+    overviewMore.hidden=!overviewCursor;
+    overviewStatus.textContent=overviewRows.childElementCount?'已列出 '+overviewRows.childElementCount+' 間待核對店家'+(overviewCursor?'，可繼續載入':''):'目前沒有待核對店家。';
+  };
+  const overviewRead=button('讀取跨店照片待核對',()=>void readOverview());
+  const overviewMore=button('載入更多待核對店家',()=>void readOverview(true));overviewMore.hidden=true;
+  overview.append(overviewRead,overviewStatus,overviewRows,overviewMore);
+  queueStatus.insertAdjacentElement('beforebegin',overview);
   const templates=field('div');
   const downloadTemplate=(name,text)=>{
     const href=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/csv;charset=utf-8'}));

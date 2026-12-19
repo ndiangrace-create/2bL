@@ -766,6 +766,30 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   assert.ok([401,403,404].includes((await direct('/rpc/friendly_begin_photo_upload',{p_tenant:'tuibile',p_store:uploadStore,p_actor:privateRpc.p_actor,p_expected_revision:3,p_photo:randomUUID()},role)).status));
   assert.ok([401,403,404].includes((await direct('/rpc/friendly_mark_photo_upload_removed',{p_tenant:'tuibile',p_store:uploadStore,p_photo:uploadedId},role)).status));
  }
+ // Cross-store journal: unresolved attempts on a removed/missing store remain visible.
+ const orphanStore=randomUUID(),orphanPhoto=randomUUID();
+ sql(`insert into friendly_alliance.photo_upload_attempts(photo_id,store_id,actor_id,tenant_id,expected_revision)
+ values('${orphanPhoto}','${orphanStore}','${privateRpc.p_actor}','tuibile',0);`);
+ const overview=await manage('readFriendlyPhotoUploadOverview',{});
+ assert.equal(overview.status,200,JSON.stringify(overview.json));
+ assert.equal(overview.json.rows.find(x=>x.storeId===uploadStore)?.pending,1);
+ assert.equal(overview.json.rows.find(x=>x.storeId===uploadStore)?.name,uploadName);
+ assert.deepEqual(overview.json.rows.find(x=>x.storeId===orphanStore)?.storeStatus,null);
+ assert.equal(overview.json.rows.find(x=>x.storeId===orphanStore)?.name,null);
+ assert.doesNotMatch(JSON.stringify(overview.json),/object_path|actor_id|photoId|tuibile\\//);
+ const firstPage=await manage('readFriendlyPhotoUploadOverview',{limit:1});
+ assert.equal(firstPage.status,200);assert.equal(firstPage.json.rows.length,1);
+ assert.equal(firstPage.json.nextCursor,firstPage.json.rows[0].storeId);
+ const secondPage=await manage('readFriendlyPhotoUploadOverview',{limit:1,after:firstPage.json.nextCursor});
+ assert.equal(secondPage.status,200);assert.equal(secondPage.json.rows.length,1);
+ assert.ok(secondPage.json.rows[0].storeId>firstPage.json.rows[0].storeId);
+ assert.equal((await manage('readFriendlyPhotoUploadOverview',{after:'bad'})).status,400);
+ assert.equal((await manage('readFriendlyPhotoUploadOverview',{limit:51})).status,400);
+ assert.equal((await manage('readFriendlyPhotoUploadOverview',{storeId:uploadStore})).status,400);
+ assert.equal((await manage('readFriendlyPhotoUploadOverview',{},'invalid.token.signature')).status,403);
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_photo_upload_overview',{p_tenant:'tuibile',p_after:null,p_limit:2},role)).status));
+ if(mapBrowser)await mapBrowser.reviewPhotoJournalOverview({auth,name:uploadName});
+ sql("delete from friendly_alliance.photo_upload_attempts where photo_id='"+orphanPhoto+"'");
  // A real, manually operable local browser using the same verified Worker and DB.
  // CI exercises the launcher without pausing. Interactive writes are disposable;
  // do not compare their state to the automated assertions that follow.

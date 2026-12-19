@@ -68,6 +68,29 @@ revoke all on function public.friendly_photo_upload_attempts(text,uuid) from pub
 grant execute on function public.friendly_begin_photo_upload(text,uuid,uuid,integer,uuid) to service_role;
 grant execute on function public.friendly_mark_photo_upload_removed(text,uuid,uuid) to service_role;
 grant execute on function public.friendly_photo_upload_attempts(text,uuid) to service_role;
+-- Owner overview includes pending attempts whose store no longer exists.
+-- Bound the grouped list and never expose actor, object path or private contacts.
+create index photo_upload_attempts_pending_store on friendly_alliance.photo_upload_attempts(tenant_id,store_id,created_at) where state='pending';
+create function public.friendly_photo_upload_overview(p_tenant text,p_after uuid,p_limit integer)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $$
+begin
+ if p_tenant is distinct from 'tuibile' or p_limit is null or p_limit<1 or p_limit>51 then
+  raise exception using errcode='22023',message='invalid photo upload overview query';
+ end if;
+ return jsonb_build_object('rows',(
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.store_id),'[]'::jsonb)
+  from (
+   select a.store_id,s.name,s.status::text as status,count(*) as pending,min(a.created_at) as oldest_at
+   from friendly_alliance.photo_upload_attempts a
+   left join friendly_alliance.stores s on s.id=a.store_id and s.tenant_id=a.tenant_id
+   where a.tenant_id=p_tenant and a.state='pending' and (p_after is null or a.store_id>p_after)
+   group by a.store_id,s.name,s.status order by a.store_id limit p_limit
+  ) x
+ ));
+end;
+$$;
+revoke all on function public.friendly_photo_upload_overview(text,uuid,integer) from public,anon,authenticated;
+grant execute on function public.friendly_photo_upload_overview(text,uuid,integer) to service_role;
 create function public.friendly_register_private_photo(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_photo uuid,p_note text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
 declare item friendly_alliance.stores%rowtype; revision integer; ord integer;

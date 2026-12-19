@@ -215,6 +215,18 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByText('待核對共 0 筆；最多顯示50筆，優先列入待核對紀錄。',{exact:true}).waitFor();
     await d.getByText(/^[a-f0-9-]{36}｜已登記｜/).waitFor();
    },
+   async reviewPhotoJournalOverview({auth,name}){
+    await page.goto(origin+'/alliance/ci-admin.html');
+    await page.evaluate(async auth=>{
+     const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
+     await openStoreAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+    },auth);
+    const d=page.getByRole('dialog',{name:'友善店家管理'});
+    await d.getByText('跨店照片待核對總覽（僅管理員）',{exact:true}).click();
+    await d.getByRole('button',{name:'讀取跨店照片待核對'}).click();
+    await d.getByText(name+'｜待核對 1 筆',{exact:true}).waitFor();
+    await d.getByText('店家已不存在｜待核對 1 筆',{exact:true}).waitFor();
+   },
    async reviewPhotoConsent({auth,storeId,name,photoId,coverUrl}){
     const open=async state=>{
      await page.goto(origin+'/alliance/ci-admin.html');
