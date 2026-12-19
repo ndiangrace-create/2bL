@@ -65,6 +65,28 @@ export async function previewFriendlyStorePhoto({env,body,loadFreshAdminAuthoriz
   }catch{return unavailable;}
 }
 
+// Read-only owner journal: never exposes keys, actors or deletion actions.
+export async function readFriendlyPhotoUploadAttempts({env,body,loadFreshAdminAuthorization,dbRpc}){
+ const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+ if(!auth.ok)return auth;
+ if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||
+  Object.keys(body).some(k=>!['_tenantId','email','token','storeId'].includes(k)))return bad;
+ try{
+  const r=await dbRpc(env,'friendly_photo_upload_attempts',{p_tenant:'tuibile',p_store:body.storeId.toLowerCase()});
+  if(r?.outcome==='not_found')return {ok:false,status:404,error:'查無此店家'};
+  if(r?.outcome!=='found'||!Number.isSafeInteger(r.pending)||r.pending<0||!Array.isArray(r.rows)||r.rows.length>50)return unavailable;
+  const rows=[];
+  for(const x of r.rows){
+   if(typeof x?.photo_id!=='string'||!uuid.test(x.photo_id)||!['pending','registered','removed'].includes(x.state)||
+      typeof x.created_at!=='string'||(x.state==='pending'?x.resolved_at!==null:typeof x.resolved_at!=='string'))return unavailable;
+   rows.push({photoId:x.photo_id,state:x.state,createdAt:x.created_at,resolvedAt:x.resolved_at});
+  }
+  const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+  if(!fresh.ok)return fresh;
+  return {ok:true,status:200,pending:r.pending,rows};
+ }catch{return unavailable;}
+}
+
 // Owner-only upload, never a public grant or client-provided storage path.
 export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthorization,dbRpc,readManagedPhoto,writeManagedPhoto,removeUnregisteredPhoto}){
  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
@@ -94,17 +116,29 @@ export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthoriza
   if(!Array.isArray(r.store.photos)||r.store.photos.length>=12)return {ok:false,status:422,error:'每間店家最多12張入庫照片'};
   return {ok:true};
  };
- let key=null,confirmedWrite=false,registrationStarted=false;
+ let key=null,id=null,confirmedWrite=false,registrationStarted=false;
  // Only this request's newly created, immutable key is eligible for compensation.
  // Never remove after an unknown write result or unknown SQL commit result.
  const compensate=async result=>{
   if(!confirmedWrite||!key)return result;
-  try{if(await removeUnregisteredPhoto(key))return result;}catch{}
+  try{
+   if(await removeUnregisteredPhoto(key)){
+    const marked=await dbRpc(env,'friendly_mark_photo_upload_removed',{p_tenant:'tuibile',p_store:storeId,p_photo:id});
+    if(marked?.outcome==='removed')return result;
+   }
+  }catch{}
   return failed;
  };
  try{
   const first=await check();if(!first.ok)return first;
-  const id=crypto.randomUUID();key='tuibile/'+storeId+'/'+id+'.webp';
+  id=crypto.randomUUID();key='tuibile/'+storeId+'/'+id+'.webp';
+  // An ambiguous start response never writes an object.
+  const started=await dbRpc(env,'friendly_begin_photo_upload',{p_tenant:'tuibile',p_actor:auth.staffId,p_store:storeId,
+    p_expected_revision:body.revision,p_photo:id});
+  if(started?.outcome==='stale')return stale;
+  if(started?.outcome==='not_found')return {ok:false,status:404,error:'查無此店家'};
+  if(started?.outcome==='photo_limit')return {ok:false,status:422,error:'每間店家最多12張入庫照片'};
+  if(started?.outcome!=='started'||started.photo_id!==id)return failed;
   if(!await writeManagedPhoto(key,bytes))return failed;
   confirmedWrite=true;
   const read=await readManagedPhoto(key);

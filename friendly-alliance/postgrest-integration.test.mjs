@@ -751,6 +751,21 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  uploadFault='none';
  assert.equal(uploadedPhotos.size,uploadCount+2);assert.equal(storageDeletes,deletedBefore+2);
  assert.equal((await manage('readFriendlyStoreAdmin',{storeId:uploadStore})).json.store.photos.length,2);
+ // Durable journal records before object I/O and resolves successful SQL atomically.
+ const journal=await manage('readFriendlyPhotoUploadAttempts',{storeId:uploadStore});
+ assert.equal(journal.status,200,JSON.stringify(journal.json));
+ assert.equal(journal.json.pending,1);
+ assert.equal(journal.json.rows.filter(x=>x.state==='registered').length,2);
+ assert.equal(journal.json.rows.filter(x=>x.state==='removed').length,2);
+ assert.equal(journal.json.rows.filter(x=>x.state==='pending').length,1);
+ assert.doesNotMatch(JSON.stringify(journal.json),/object_path|actor_id|tuibile\//);
+ assert.equal((await manage('readFriendlyPhotoUploadAttempts',{storeId:uploadStore},'invalid.token.signature')).status,403);
+ assert.equal((await manage('readFriendlyPhotoUploadAttempts',{storeId:uploadStore,photoId:uploadedId})).status,400);
+ for(const role of ['anon','authenticated']){
+  assert.ok([401,403,404].includes((await direct('/rpc/friendly_photo_upload_attempts',{p_tenant:'tuibile',p_store:uploadStore},role)).status));
+  assert.ok([401,403,404].includes((await direct('/rpc/friendly_begin_photo_upload',{p_tenant:'tuibile',p_store:uploadStore,p_actor:privateRpc.p_actor,p_expected_revision:3,p_photo:randomUUID()},role)).status));
+  assert.ok([401,403,404].includes((await direct('/rpc/friendly_mark_photo_upload_removed',{p_tenant:'tuibile',p_store:uploadStore,p_photo:uploadedId},role)).status));
+ }
  // A real, manually operable local browser using the same verified Worker and DB.
  // CI exercises the launcher without pausing. Interactive writes are disposable;
  // do not compare their state to the automated assertions that follow.

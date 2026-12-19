@@ -439,6 +439,20 @@ export function mountStoreAdmin(root,{call}){
       });
       upload.append(uploadButton);photoEditor.append(upload);
     }else photoEditor.append(field('p','新增私人照片前請先暫停店家。'));
+    const journal=field('details'),journalResult=field('div');
+    journal.append(field('summary','照片入庫對帳紀錄（僅管理員）'),field('p','待核對不代表照片遺失或可刪除；可能仍處理中或結果未確認。此處只讀取紀錄，不會刪除照片。'));
+    const readJournal=button('讀取照片對帳紀錄',async()=>{
+      if(saving||readJournal.disabled)return;
+      readJournal.disabled=true;journalResult.replaceChildren(field('p','讀取中…'));
+      const result=await request('readFriendlyPhotoUploadAttempts',{storeId:id});
+      if(seq!==reviewView||!root.isConnected||saving)return;
+      readJournal.disabled=false;
+      if(!result?.ok||!Array.isArray(result.rows)){journalResult.replaceChildren(field('p',result?.error||'無法讀取對帳紀錄'));return;}
+      const names={pending:'待核對',registered:'已登記',removed:'已確認補償'};
+      journalResult.replaceChildren(field('p','待核對共 '+result.pending+' 筆；最多顯示50筆，優先列入待核對紀錄。'));
+      for(const row of result.rows)journalResult.append(field('p',row.photoId+'｜'+(names[row.state]||'未知')+'｜'+row.createdAt));
+    });
+    journal.append(readJournal,journalResult);photoEditor.append(journal);
     control.append(photoEditor);
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
