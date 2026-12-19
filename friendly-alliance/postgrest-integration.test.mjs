@@ -52,6 +52,36 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const coverBytes=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=','base64');
  const fixturePhotoPaths=new Set([[scheduleStore,coverId],[reviewStoreId,reviewCoverId]].map(([store,photo])=>'/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+store+'/'+photo+'.webp'));
  let storageReads=0,storageMode='valid';const uploadedPhotos=new Map();let storageWrites=0,storageDeletes=0,uploadFault='none';
+ // Only the CI runner opts into real private Storage. No configurable external endpoint.
+ const useRealStorage=process.env.ALLIANCE_REAL_STORAGE_TEST==='1';
+ const storageLocal='http://127.0.0.1:53002';
+ const storageFetch=(path,init)=>realFetch(storageLocal+path,{...init,signal:AbortSignal.timeout(8000),redirect:'error'});
+ const storageHeaders={Authorization:'Bearer '+dbToken,apikey:dbToken};
+ if(useRealStorage){
+  assert.equal(interactive,false);
+  let available=false;
+  for(let i=0;i<60;i++){
+   try{const r=await storageFetch('/status');await r.body?.cancel();if(r.ok){available=true;break;}}catch{}
+   await delay(1000);
+  }
+  assert.ok(available,'disposable Supabase Storage API did not start');
+  const bucket=await storageFetch('/bucket',{method:'POST',headers:{...storageHeaders,'Content-Type':'application/json'},body:JSON.stringify({id:'friendly-alliance-photos',name:'friendly-alliance-photos',public:false,file_size_limit:2000000,allowed_mime_types:['image/webp']})});
+  assert.ok(bucket.ok,'private bucket creation: '+bucket.status+' '+await bucket.text());
+  for(const path of fixturePhotoPaths){
+   const target=path.replace('/storage/v1/object/authenticated/','/object/');
+   const created=await storageFetch(target,{method:'POST',headers:{...storageHeaders,'Content-Type':'image/webp','x-upsert':'false'},body:coverBytes});
+   assert.ok(created.ok,'seed private fixture: '+created.status+' '+await created.text());
+   const duplicate=await storageFetch(target,{method:'POST',headers:{...storageHeaders,'Content-Type':'image/webp','x-upsert':'false'},body:coverBytes});
+   assert.ok(!duplicate.ok,'existing object must not be overwritten');await duplicate.body?.cancel();
+   for(const role of ['anon','authenticated']){
+    const denied=await storageFetch(path.slice('/storage/v1'.length),{headers:{Authorization:'Bearer '+roleToken(role)}});
+    assert.ok(!denied.ok,'private image must not be accessible by '+role);await denied.body?.cancel();
+   }
+   const publicDenied=await storageFetch(target.replace('/object/','/object/public/'));
+   assert.ok(!publicDenied.ok,'private bucket must not expose a public object');await publicDenied.body?.cancel();
+  }
+  console.log('Disposable Supabase Storage: private bucket, real seed, immutable duplicate and role denial verified');
+ }
  const seen=[];
  let challengeChecks=0,allowApplication=true,challengeValid=true;
  Object.assign(env,{FRIENDLY_APPLICATION_ENABLED:'true',FRIENDLY_TURNSTILE_SITE_KEY:'fixture-site-key',FRIENDLY_TURNSTILE_SECRET:'fixture-secret',
@@ -75,6 +105,13 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     const key=getPrefix+u.pathname.slice(uploadPrefix.length);
     assert.ok(uploadedPhotos.has(key));assert.ok(!fixturePhotoPaths.has(key));
     if(uploadFault==='delete-fails')return new Response(null,{status:503});
+    if(useRealStorage){
+     const deleted=await storageFetch(u.pathname.slice('/storage/v1'.length),init);
+     if(!deleted.ok)return deleted;
+     const missing=await storageFetch(key.slice('/storage/v1'.length),{headers:storageHeaders});
+     assert.ok(!missing.ok,'compensated object must no longer be readable');await missing.body?.cancel();
+     uploadedPhotos.delete(key);storageDeletes++;return deleted;
+    }
     uploadedPhotos.delete(key);storageDeletes++;return Response.json({message:'deleted'});
    }
    if(init.method==='POST'){
@@ -82,13 +119,25 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
     assert.equal(init.headers['x-upsert'],'false');assert.equal(init.headers['Content-Type'],'image/webp');
     const key=getPrefix+u.pathname.slice(uploadPrefix.length);
-    assert.ok(!uploadedPhotos.has(key));uploadedPhotos.set(key,Buffer.from(init.body));storageWrites++;
+    assert.ok(!uploadedPhotos.has(key));
+    if(useRealStorage){
+     const response=await storageFetch(u.pathname.slice('/storage/v1'.length),init);
+     if(!response.ok)return response;
+     uploadedPhotos.set(key,Buffer.from(init.body));storageWrites++;return response;
+    }
+    uploadedPhotos.set(key,Buffer.from(init.body));storageWrites++;
     return Response.json({Key:'synthetic-private'});
    }
    if(uploadedPhotos.has(u.pathname)){
     assert.equal(init.method,'GET');assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
     if(uploadFault==='read-fails'||uploadFault==='delete-fails')return new Response(null,{status:503});
-    const data=uploadedPhotos.get(u.pathname);return new Response(data,{headers:{'Content-Type':'image/webp','Content-Length':String(data.length)}});
+    const data=uploadedPhotos.get(u.pathname);
+    if(useRealStorage){
+     const response=await storageFetch(u.pathname.slice('/storage/v1'.length),init);
+     if(response.ok)assert.deepEqual(Buffer.from(await response.clone().arrayBuffer()),data,'stored bytes must match uploaded bytes');
+     return response;
+    }
+    return new Response(data,{headers:{'Content-Type':'image/webp','Content-Length':String(data.length)}});
    }
    assert.ok(fixturePhotoPaths.has(u.pathname),'unexpected fixture photo');assert.equal(u.search,'');
    assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
@@ -99,6 +148,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    if(storageMode==='withdraw'){
     sql("update friendly_alliance.photos set public_consent=false where id='"+coverId+"'");
    }
+   if(useRealStorage)return storageFetch(u.pathname.slice('/storage/v1'.length),init);
    return new Response(coverBytes,{headers:{'Content-Type':'image/webp','Content-Length':String(coverBytes.length)}});
   }
   assert.ok(u.pathname.startsWith('/rest/v1/'));
