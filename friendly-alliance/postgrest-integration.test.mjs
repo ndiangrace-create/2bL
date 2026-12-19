@@ -776,7 +776,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal(overview.json.rows.find(x=>x.storeId===uploadStore)?.name,uploadName);
  assert.deepEqual(overview.json.rows.find(x=>x.storeId===orphanStore)?.storeStatus,null);
  assert.equal(overview.json.rows.find(x=>x.storeId===orphanStore)?.name,null);
- assert.doesNotMatch(JSON.stringify(overview.json),/object_path|actor_id|photoId|tuibile\\//);
+ assert.doesNotMatch(JSON.stringify(overview.json),/object_path|actor_id|photoId|tuibile\//);
  const firstPage=await manage('readFriendlyPhotoUploadOverview',{limit:1});
  assert.equal(firstPage.status,200);assert.equal(firstPage.json.rows.length,1);
  assert.equal(firstPage.json.nextCursor,firstPage.json.rows[0].storeId);
