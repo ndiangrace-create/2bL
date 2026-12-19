@@ -114,9 +114,15 @@ begin
   update public.sessions set payment_profile_id='PROFILE-FIXTURE' where (tenant_id,id)=(t,s);
   a:=public.coser_prepare_native_transfer(t,s,singlerid,'solo','fixture-solo','PROFILE-WRONG',wrong_profile);
   if a->>'code' is distinct from 'profile-changed' then raise exception 'wrong merchant allowed %',a;end if;
-  a:=public.coser_prepare_native_transfer(t,s,singlerid,'solo','fixture-solo','PROFILE-FIXTURE',cost_profile);
-  if a->>'ok' is distinct from 'true' then raise exception 'original balance record failed %',a;end if;
-  charge:=a->>'id';
+  a:=public.coser_review_native_transfer(t,s,singlerid,'solo','accepted','accepted',actor,'','PROFILE-WRONG',wrong_profile);
+  if a->>'code' is distinct from 'finance-not-ready' or exists(select 1 from public.registrations)
+  then raise exception 'review was not atomic when owner profile mismatched %',a;end if;
+  a:=public.coser_review_native_transfer(t,s,singlerid,'solo','accepted','accepted',actor,'','PROFILE-FIXTURE',cost_profile);
+  if a->>'ok' is distinct from 'true' then raise exception 'original review and balance failed %',a;end if;
+  charge:=(public.coser_read_native_charge(t,s,singlerid,'solo','fixture-solo'))->>'id';
+  if charge is null then raise exception 'original balance was not linked';end if;
+  a:=public.coser_read_owned_contest_fee(t,s,singlerid,'solo','other');
+  if a is not null then raise exception 'other owner could read amount';end if;
   a:=public.coser_prepare_native_transfer(t,s,singlerid,'solo','fixture-solo','PROFILE-FIXTURE',cost_profile);
   if a->>'id' is distinct from charge or (select count(*) from public.registrations)<>1
   then raise exception 'repeated balance opened duplicate %',a;end if;
@@ -141,6 +147,9 @@ begin
   then raise exception 'reconciliation values wrong %',a;end if;
   a:=public.coser_confirm_native_transfer(t,s,charge);
   if a->>'replayed' is distinct from 'true' then raise exception 'confirmed retry duplicated %',a;end if;
+  a:=public.coser_review_native_transfer(t,s,singlerid,'solo','accepted','rejected',actor,'','PROFILE-FIXTURE',cost_profile);
+  if a->>'code' is distinct from 'finance-review-required'
+  then raise exception 'review status overwrote the confirmed payment %',a;end if;
  end;
 end $$;
 rollback;

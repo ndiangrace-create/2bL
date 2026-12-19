@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           schema=coser-protected-candidate/schema
           f=verification/huanri-contest-pricing
-          for file in "$f/isolated-fixture-bootstrap.sql" "$f/isolated-native-finance-fixture.sql" "$schema/closed-install.sql" "$schema/photo-link.sql" "$f/isolated-fixture-predecessor.sql" "$schema/photographer.sql" "$f/pricing-settings.candidate.sql" "$f/pricing-receive.candidate.sql" "$f/solo-intake.candidate.sql" "$f/pricing-review.candidate.sql" "$f/solo-checkin.candidate.sql" "$f/solo-door-profile.candidate.sql" "$f/contest-finance-link.candidate.sql" "$f/contest-native-transfer.candidate.sql" "$f/isolated-fixture-assert.sql"; do
+          for file in "$f/isolated-fixture-bootstrap.sql" "$f/isolated-native-finance-fixture.sql" "$schema/closed-install.sql" "$schema/photo-link.sql" "$f/isolated-fixture-predecessor.sql" "$schema/photographer.sql" "$f/pricing-settings.candidate.sql" "$f/pricing-receive.candidate.sql" "$f/solo-intake.candidate.sql" "$f/pricing-review.candidate.sql" "$f/solo-checkin.candidate.sql" "$f/solo-door-profile.candidate.sql" "$f/contest-finance-link.candidate.sql" "$f/contest-native-transfer.candidate.sql" "$f/contest-review-finance.candidate.sql" "$f/isolated-fixture-assert.sql"; do
             echo "::group::$file"
             psql -X -v ON_ERROR_STOP=1 -f "$file"
             echo "::endgroup::"
@@ -55,6 +55,9 @@ jobs:
         run: |
           set -euo pipefail
           chrome="$(command -v google-chrome || command -v chromium)"
-          "$chrome" --headless --no-sandbox --disable-gpu --disable-background-networking --no-first-run --window-size=390,844 --virtual-time-budget=5000 --dump-dom "file://$PWD/verification/huanri-contest-pricing/mobile-pricing-fixture.html" > /tmp/huanri-fixture-dom.html
+          for fixture in mobile-pricing-fixture mobile-payment-fixture; do
+          "$chrome" --headless --no-sandbox --disable-gpu --disable-background-networking --no-first-run --window-size=390,844 --virtual-time-budget=5000 --dump-dom "file://$PWD/verification/huanri-contest-pricing/$fixture.html" > /tmp/huanri-fixture-dom.html
           grep -oE 'data-(result|detail)="[^"]*"' /tmp/huanri-fixture-dom.html
           grep -q 'data-result="pass"' /tmp/huanri-fixture-dom.html
+
+          done
