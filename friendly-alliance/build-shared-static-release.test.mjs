@@ -44,10 +44,10 @@ test('combined static package retains reviewed venue assets and resolves both ma
     return body.slice(start,end);
    };
    assert.equal(attachmentBlock(admin),attachmentBlock(raw));
-   for(const needle of ['coser-staff-ui.mjs?todo=3','查看報名資料與','coser-todo-attachment','r.availability.join','r.experience']){
+   for(const needle of ['coser-staff-ui.mjs?todo=huanri-pricing','r.contestFeeTwd','不代表已付款','查看報名資料與','coser-todo-attachment','r.availability.join','r.experience']){
     assert.ok(raw.includes(needle)&&admin.includes(needle),needle);
    }
-   for(const needle of ['const dateLine=(Array.isArray(s.dates)','activityLine:dateLine+','escape(api.activityLine']){
+   for(const needle of ['const dateLine=(Array.isArray(s.dates)','activityLine:dateLine+','escape(api.activityLine','function renderCoserSolo()','async function appendContestPayments(','data-contest-total','priceRevision']){
     const line=front.split('\n').find(l=>l.includes(needle));
     assert.ok(line&&packaged.includes(line),needle);
    }

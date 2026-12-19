@@ -7,11 +7,11 @@ export const reviewedAdminBlob='d2407b69555d2f71facd4924fc4d22eb1f600d9a';
 export function gitBlob(source){return createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex');}
 function once(s,a,b){if(s.split(a).length!==2)throw Error('Admin anchor mismatch');return s.replace(a,()=>b);}
 // Keep the stable default. Opt in explicitly to a reviewed current-main candidate.
-export const reviewedIntegratedMain='d1ee6f2467febbed59c8b81efe2333dc8d0df52f';
+export const reviewedIntegratedMain='d2f7e1425161dcfbe5232999040b4aa242c35f04';
 export const reviewedAdminBaselines=Object.freeze({
  [reviewedAdminCommit]:reviewedAdminBlob,
  'f1f9fbcca71b5812254ef78b0d5972f85937ad73':'54bcc55a657b8feabe7cc17a0bb05bc45dab030c',
- [reviewedIntegratedMain]:'d7295cd19c16b241618bf7e6738a108bfc7db13a'
+ [reviewedIntegratedMain]:'42ba3a1c4440b1ad5d4d34c97a8af8a12bd782ac'
 });
 export function patchMarketAdmin(source,{reviewedCommit=reviewedAdminCommit}={}){
  if(!Object.hasOwn(reviewedAdminBaselines,reviewedCommit)||gitBlob(source)!==reviewedAdminBaselines[reviewedCommit])throw Error('Admin source differs from reviewed main');
