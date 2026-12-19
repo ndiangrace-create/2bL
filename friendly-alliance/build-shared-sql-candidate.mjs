@@ -15,7 +15,8 @@ export const migrations=Object.freeze({
  'market-intel/own-session-location.candidate.sql':'ee7f9bd2d3e71a3bdd42fc33b2d929eabc80dc7c',
  'store-consignment-correction.candidate.sql':'3b7ad459f7cb97162be351ef425b1ffce6c75d1c',
  'store-profile-correction.candidate.sql':'a1648167c4c687ea93ffb36eef8077dbe4a5221a',
- 'public-map-indexes.candidate.sql':'83fddf7253b1e3528e69c27a6d5c592acd52a152'
+ 'public-map-indexes.candidate.sql':'83fddf7253b1e3528e69c27a6d5c592acd52a152',
+ 'store-offer-import.candidate.sql':'fb1219b284c85ac62615cb7e79f50c7199afbe94'
 });
 const blob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 export async function buildSharedSqlCandidate(){

@@ -240,3 +240,27 @@ test('retiring a cooperation type archives private history, requires consent, pr
  assert.doesNotMatch(map,/retired public terms|RETIRED PRIVATE TERMS|retired discount|retirement audit/);
  await retained(db);
 });
+
+test('owner import stores independent offer details atomically without changing older receipts or granting consent',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);
+ const actor='22222222-2222-4222-8222-222222222222',oldId='33333333-3333-4333-8333-333333333333',newId='44444444-4444-4444-8444-444444444444';
+ const old={request_id:oldId,shop:{name:'Old receipt shop',city:'臺中市',address:'Old receipt address',kinds:['rental']}};
+ const add=async rows=>(await db.query("select public.friendly_add_store_rows('tuibile',$1,'import',$2) v",[actor,rows])).rows[0].v.rows;
+ assert.equal((await add([old]))[0].outcome,'added');
+ await db.exec(sql);
+ assert.equal((await add([old]))[0].outcome,'replayed');
+ const fresh={request_id:newId,shop:{name:'New offer shop',city:'臺中市',address:'New offer address',kinds:['consignment','rental'],consignment_url:'https://example.invalid/apply',private_terms:'general private',public_consent:true,offer_details:{consignment:{private_terms:'secret consignment',public_terms:'public consignment',benefit:'discount',benefit_start:'2020-01-01',benefit_end:'2099-01-01',once_per_brand:true},rental:{public_terms:'public rental'}}}};
+ const invalid={request_id:'55555555-5555-4555-8555-555555555555',shop:{...fresh.shop,name:'Invalid offer shop',offer_details:{popup:{benefit:'wrong kind'}}}};
+ assert.deepEqual((await add([fresh,invalid])).map(x=>x.outcome),['added','invalid']);
+ assert.equal((await add([fresh]))[0].outcome,'replayed');
+ assert.equal((await add([{...fresh,shop:{...fresh.shop,offer_details:{rental:{benefit:'changed'}}}}]))[0].outcome,'invalid');
+ const s=(await db.query("select id,status,public_consent,review_revision from friendly_alliance.stores where name='New offer shop'")).rows[0];
+ assert.equal(s.status,'pending');assert.equal(s.public_consent,false);assert.equal(s.review_revision,0);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.stores where name='Invalid offer shop'"),0);
+ const offers=(await db.query("select kind,private_terms,public_terms,benefit,once_per_brand,application_url,application_verified_url from friendly_alliance.offers where store_id=$1 order by kind",[s.id])).rows;
+ assert.deepEqual(offers,[{kind:'consignment',private_terms:'secret consignment',public_terms:'public consignment',benefit:'discount',once_per_brand:true,application_url:'https://example.invalid/apply',application_verified_url:null},{kind:'rental',private_terms:'general private',public_terms:'public rental',benefit:null,once_per_brand:false,application_url:null,application_verified_url:null}]);
+ const other={...fresh.shop,name:'Manual injection'};
+ const manual=(await db.query("select public.friendly_add_store_rows('tuibile',$1,'manual',$2) v",[actor,[{request_id:'66666666-6666-4666-8666-666666666666',shop:other}]])).rows[0].v;
+ assert.equal(manual.rows[0].outcome,'invalid');
+ assert.equal(await value(db,"select venue_photo_url v from friendly_alliance.contacts where store_id='11111111-1111-4111-8111-111111111111'"),'https://example.org/photo');
+});

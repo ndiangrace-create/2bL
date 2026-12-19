@@ -328,7 +328,12 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     assert.ok(await findStore(name,'active'));
     const card=await publicStore(name);assert.ok(card);
     assert.ok(!JSON.stringify(card).includes(phone),'imported private telephone must not leak');
-    if(url)assert.ok(card.offers.some(o=>o.application_url===url));
+    if(url){
+     assert.ok(card.offers.some(o=>o.application_url===url));
+     assert.ok(card.offers.some(o=>o.kind==='consignment'&&o.benefit==='Imported discount'&&o.public_terms==='Public import terms'));
+     assert.ok(card.offers.some(o=>o.kind==='rental'&&o.public_terms==='Public rental import'));
+     assert.doesNotMatch(JSON.stringify(card),/PRIVATE IMPORT OFFER/);
+    }
     return card.slug;
    }
   });

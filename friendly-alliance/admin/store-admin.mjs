@@ -1,4 +1,4 @@
-import {parseStoreCsv,previewStoreRows,storeCities,validStoreUrl} from './store-import-preview.mjs';
+import {parseStoreCsv,previewStoreRows,storeCities,validStoreUrl,headerTemplate,offerHeaderTemplate} from './store-import-preview.mjs';
 import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
@@ -146,6 +146,15 @@ export function mountStoreAdmin(root,{call}){
   const request=async (action,payload)=>{
     try{return await call(action,payload);}catch{return {ok:false,error:'連線未完成，請再試一次'};}
   };
+  const templates=field('div');
+  const downloadTemplate=(name,text)=>{
+    const href=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/csv;charset=utf-8'}));
+    const link=field('a');link.href=href;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
+  };
+  templates.append(button('下載基本 CSV 範本',()=>downloadTemplate('2BL-店家名單.csv',headerTemplate)),
+    button('下載含各合作優惠 CSV 範本',()=>downloadTemplate('2BL-店家名單含合作優惠.csv',offerHeaderTemplate)),
+    field('p','合作優惠須使用對應合作方式欄名；日期填 YYYY-MM-DD，限一次填是或否。所有匯入均為待審，不會自動公開。'));
+  file.insertAdjacentElement('afterend',templates);
   file.addEventListener('change',async()=>{
     const seq=++fileId;
     previewRows=[];preview.replaceChildren();confirmation.disabled=true;
@@ -158,7 +167,17 @@ export function mountStoreAdmin(root,{call}){
       const rows=previewStoreRows(excel?await readRosterXlsx(selectedFile):parseStoreCsv(await selectedFile.text()));
       if(seq!==fileId)return;
       previewRows=rows;
-      for(const r of rows)preview.append(field('li','第 '+r.line+' 行｜'+(r.name||'未填店名')+'｜'+(r.issues.join('、')||r.city)));
+      for(const r of rows){
+        const li=field('li','第 '+r.line+' 行｜'+(r.name||'未填店名')+'｜'+(r.issues.join('、')||r.city));
+        for(const [kind,offer] of Object.entries(r.request?.shop.offer_details||{})){
+          const summary=field('details');summary.append(field('summary',collaborationNames[kind]+'｜合作條件預覽'));
+          for(const [key,label] of Object.entries({private_terms:'私人條件（不公開）',public_terms:'公開說明',benefit:'團友優惠',benefit_start:'優惠開始日',benefit_end:'優惠結束日',once_per_brand:'每品牌限一次'})){
+            if(Object.hasOwn(offer,key))summary.append(field('p',label+'：'+(typeof offer[key]==='boolean'?(offer[key]?'是':'否'):offer[key]));
+          }
+          li.append(summary);
+        }
+        preview.append(li);
+      }
       const n=rows.filter(r=>r.request).length;
       importStatus.textContent='可匯入 '+n+' 筆，需修正 '+(rows.length-n)+' 筆。尚未儲存。';
       confirmation.disabled=!n;
@@ -167,6 +186,9 @@ export function mountStoreAdmin(root,{call}){
   confirmation.addEventListener('click',async()=>{
     const batch=previewRows.filter(r=>r.request);
     if(importing||!batch.length)return;
+    if(new TextEncoder().encode(JSON.stringify(batch.map(x=>x.request))).length>290000){
+      importStatus.textContent='名單內容過多，請拆成較小的檔案再匯入；本次尚未儲存。';return;
+    }
     importing=true;file.disabled=true;confirmation.disabled=true;
     const r=await request('addFriendlyStoreRows',{source:'import',rows:batch.map(x=>x.request)});
     importing=false;file.disabled=false;

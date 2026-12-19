@@ -45,3 +45,12 @@ test('real roster labels map without silently dropping populated unsupported col
   a.equal(preview('店名,縣市,地址,\n甲,臺中市,測試,漏掉標題')[0].request,null);
   a.throws(()=>preview('店名,店家名稱,縣市,地址\n甲,乙,臺中市,測試'),/重複/);
 });
+
+test('explicit per-kind offers preserve distinct private and public terms and reject ambiguous data',()=>{
+ const header='店名,縣市,地址,合作方式,寄賣團友優惠,寄賣優惠開始日,寄賣優惠結束日,寄賣每品牌限一次,格位出租私人條件,格位出租公開說明';
+ const [ok,wrongKind,badDate,reverse,noBenefit,badBool]=preview(header+'\n甲,臺中市,甲址,寄賣、格位出租,折100,2027-01-01,2027-02-28,是,PRIVATE,公開租格\n乙,臺中市,乙址,寄賣,折100,,,,PRIVATE,\n丙,臺中市,丙址,寄賣,折100,2027-02-29,,, ,\n丁,臺中市,丁址,寄賣,折100,2027-02-28,2027-01-01,,,\n戊,臺中市,戊址,寄賣,,2027-01-01,,,,\n己,臺中市,己址,寄賣,折100,,,不知道,,');
+ a.deepEqual(ok.request.shop.offer_details,{consignment:{benefit:'折100',benefit_start:'2027-01-01',benefit_end:'2027-02-28',once_per_brand:true},rental:{private_terms:'PRIVATE',public_terms:'公開租格'}});
+ for(const bad of [wrongKind,badDate,reverse,noBenefit,badBool])a.equal(bad.request,null);
+ const [plain]=preview('店名,縣市,地址,合作方式,寄賣團友優惠\n甲,臺中市,甲址,寄賣,');
+ a.ok(!Object.hasOwn(plain.request.shop,'offer_details'));
+});

@@ -383,11 +383,15 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.equal(await page.getByRole('heading',{name,exact:true}).count(),0);
     d=await openAdmin();
     for(const f of [
-     {name:'名單.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,電話,合作方式,寄賣報名連結\nBrowser CSV Shop,台中市,CSV Fixture Address,0912345678,寄賣,https://example.invalid/import-consignment\n缺地址,澎湖縣,,,,\n'),shop:'Browser CSV Shop',phone:'0912345678',url:'https://example.invalid/import-consignment'},
+     {name:'名單.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,電話,合作方式,寄賣報名連結,寄賣私人條件,寄賣公開說明,寄賣團友優惠,寄賣優惠開始日,寄賣優惠結束日,寄賣每品牌限一次,格位出租公開說明\nBrowser CSV Shop,台中市,CSV Fixture Address,0912345678,寄賣、格位出租,https://example.invalid/import-consignment,PRIVATE IMPORT OFFER,Public import terms,Imported discount,2020-01-01,2099-01-01,是,Public rental import\n缺地址,澎湖縣,,,,,,,,,,,\n'),shop:'Browser CSV Shop',phone:'0912345678',url:'https://example.invalid/import-consignment'},
      {name:'名單.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:xlsxFixture,shop:'Excel 紙品店',phone:'0910123456'}
     ]){
      await d.locator('#store-file').setInputFiles({name:f.name,mimeType:f.mimeType,buffer:f.buffer});
      await d.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。').waitFor();
+     if(f.url){
+      await d.getByText('商品寄賣｜合作條件預覽',{exact:true}).click();
+      await d.getByText('團友優惠：Imported discount',{exact:true}).waitFor();
+     }
      await checkImport(f.shop,false);
      await d.getByRole('button',{name:'確認匯入'}).click();
      await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).waitFor();
@@ -401,6 +405,12 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      await d.getByText('匯入處理完畢。已新增 0 筆待審店家；已有店家 1 筆；已處理 0 筆；需修正 1 筆。',{exact:true}).waitFor();
      await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).click();
      await d.getByText(f.phone,{exact:true}).waitFor();
+     if(f.url){
+      await d.getByText('合作條件（不公開）：PRIVATE IMPORT OFFER',{exact:true}).waitFor();
+      await d.getByText('團友優惠：Imported discount',{exact:true}).waitFor();
+      await d.getByText('公開合作說明：Public rental import',{exact:true}).waitFor();
+      await d.getByText('每品牌限一次（資格核銷尚未提供）',{exact:true}).waitFor();
+     }
      await d.getByLabel('定位緯度').fill('24.15');
      await d.getByLabel('定位經度').fill('120.68');
      await d.getByRole('button',{name:'核准上地圖'}).click();
@@ -425,7 +435,12 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      await page.goto(origin+'/alliance/?shop='+encodeURIComponent(importedSlug));
      await page.getByRole('heading',{name:f.shop,exact:true}).waitFor();
      assert.ok(!(await page.locator('body').innerText()).includes(f.phone));
-     if(f.url)assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),f.url);
+     if(f.url){
+      assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),f.url);
+      await page.getByText(/Imported discount/).waitFor();
+      await page.getByText(/Public rental import/).waitFor();
+      assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE IMPORT OFFER/);
+     }
      d=await openAdmin();
      await d.getByLabel('顯示狀態').selectOption('active');
      await d.getByRole('button',{name:f.shop+'｜臺中市',exact:true}).click();

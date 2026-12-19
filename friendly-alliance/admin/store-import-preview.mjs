@@ -13,6 +13,12 @@ const kinds={寄賣:'consignment',格位出租:'rental',品牌進駐:'residency'
 // unsupported columns must be corrected rather than silently losing data.
 const ignoredPublicationHeaders=new Set(['status','public_consent','狀態','公開同意']);
 const allowedKinds=new Set(Object.values(kinds));
+// Explicit per-kind headers; never guess which offer a generic benefit applies to.
+const offerLabels={寄賣:'consignment',格位出租:'rental',品牌進駐:'residency',快閃:'popup',手作課程:'workshop',異業合作:'cross_promotion'};
+const offerFields={私人條件:'private_terms',公開說明:'public_terms',團友優惠:'benefit',優惠開始日:'benefit_start',優惠結束日:'benefit_end',每品牌限一次:'once_per_brand'};
+const offerHeaders=Object.fromEntries(Object.entries(offerLabels).flatMap(([label,kind])=>Object.entries(offerFields).map(([suffix,key])=>[label+suffix,{kind,key}])));
+const isoDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!v.startsWith('0000')&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const booleanValue=v=>['是','true','1'].includes(v.toLowerCase())?true:['否','false','0'].includes(v.toLowerCase())?false:null;
 const cities=new Set('臺北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 臺中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 臺南市 高雄市 屏東縣 宜蘭縣 花蓮縣 臺東縣 澎湖縣 金門縣 連江縣'.split(' '));
 export const storeCities=[...cities];
 export function validStoreUrl(value){
@@ -22,6 +28,7 @@ export function validStoreUrl(value){
 const required=['name','city','address'];
 const byteLimit=250000, rowLimit=100;
 export const headerTemplate=Object.keys(fields).map(h=>h==='LINE_ID'?'LINE ID':h).join(',')+'\r\n';
+export const offerHeaderTemplate=headerTemplate.trimEnd()+','+Object.keys(offerHeaders).join(',')+'\r\n';
 const strip=(s)=>s.replace(/^\uFEFF/,'');
 const key=(s)=>s.normalize('NFKC').replace(/\s+/gu,'').replace(/台/gu,'臺').toLowerCase();
 
@@ -59,14 +66,14 @@ export function previewStoreRows(rows,randomId=()=>crypto.randomUUID()) {
   const labels=rows[0].cells.map(raw=>strip(String(raw??'')).trim());
   const cols=labels.map(h=>{
     const canonical=Object.hasOwn(aliases,h)?aliases[h]:h;
-    return Object.hasOwn(fields,canonical)?fields[canonical]:null;
+    return Object.hasOwn(fields,canonical)?fields[canonical]:Object.hasOwn(offerHeaders,canonical)?'offer:'+canonical:null;
   });
   const named=cols.filter(x=>typeof x==='string');
   if(!required.every(x=>named.includes(x)))throw new Error('標題列必須有「店名、縣市、地址」。');
   if(new Set(named).size!==named.length)throw new Error('標題列有重複的欄位，請先刪掉重複欄。');
   const seen=new Set();
   return rows.slice(1).map(({line,cells})=>{
-    const issues=[],shop={};
+    const issues=[],shop={},details={};
     if(cells.slice(cols.length).some(x=>String(x??'').trim()))issues.push('資料超出標題欄位');
     cols.forEach((col,i)=>{
       const raw=cells[i];
@@ -80,7 +87,16 @@ export function previewStoreRows(rows,randomId=()=>crypto.randomUUID()) {
         issues.push(col==='phone'?'電話請設為文字，保留開頭的 0':'欄位請以文字儲存');return;
       }
       const val=raw.trim(); if(!val)return;
-      if(col==='kinds'||col==='categories'){
+      if(col.startsWith('offer:')){
+        const {kind,key}=offerHeaders[col.slice(6)];
+        const detail=details[kind]??(details[kind]={});
+        if(key==='once_per_brand'){
+          const bool=booleanValue(val);if(bool===null)issues.push(labels[i]+'請填是或否');else detail[key]=bool;
+        }else if(key==='benefit_start'||key==='benefit_end'){
+          if(!isoDate(val))issues.push(labels[i]+'請填有效的 YYYY-MM-DD');else detail[key]=val;
+        }else if(val.length>1800)issues.push(labels[i]+'超過 1800 字');
+        else detail[key]=val;
+      }else if(col==='kinds'||col==='categories'){
         shop[col]=[...new Set(val.split(/[、;,，；|]/u).map(x=>x.trim()).filter(Boolean).map(x=>col==='kinds'?(Object.hasOwn(kinds,x)?kinds[x]:x):x))];
       }else shop[col]=val;
     });
@@ -98,6 +114,16 @@ export function previewStoreRows(rows,randomId=()=>crypto.randomUUID()) {
       if(['website','consignment_url','venue_photo_url'].includes(field)&&!validStoreUrl(value))
         issues.push('網址須使用 HTTPS，且不含登入資訊');
     }
+    for(const [kind,detail] of Object.entries(details)){
+      const label=Object.keys(offerLabels).find(x=>offerLabels[x]===kind);
+      if(!shop.kinds?.includes(kind))issues.push('請在合作方式加入「'+label+'」才能匯入其合作條件');
+      if(detail.benefit_start&&detail.benefit_end&&detail.benefit_start>detail.benefit_end)
+        issues.push(label+'優惠開始日不可晚於結束日');
+      if(!detail.benefit&&(detail.benefit_start||detail.benefit_end||detail.once_per_brand))
+        issues.push(label+'請先填團友優惠內容');
+    }
+    if(Object.keys(details).length)shop.offer_details=details;
+    if(new TextEncoder().encode(JSON.stringify(shop)).length>38000)issues.push('店家資料過多，請縮短合作內容');
     const identity=[shop.city,shop.name,shop.address].map(x=>key(x??'')).join('|');
     // A malformed first row must not suppress a later valid row.
     if(!issues.length){if(seen.has(identity))issues.push('同份名單內重複');else seen.add(identity);}
