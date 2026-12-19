@@ -665,7 +665,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    assert.equal(sql("select to_jsonb(s) from public.sessions s where id='REVIEW-own-fixture'"),originalOwn,'map-only management must not change original registration row');
   };
   const checkImportFresh=()=>{
-   assert.match(sql("select count(*) from friendly_alliance.stores where tenant_id='tuibile' and name in ('隔離驗收匯入甲','隔離驗收匯入乙','隔離驗收缺地址')") ,/^\s*0\s*$/m);
+   assert.match(sql("select count(*) from friendly_alliance.stores where tenant_id='tuibile' and name in ('隔離驗收匯入甲','隔離驗收匯入乙','隔離驗收缺地址','隔離驗收完整優惠店','隔離驗收優惠錯誤店')") ,/^\s*0\s*$/m);
    assert.match(sql("select count(*) from friendly_alliance.stores where tenant_id='tuibile' and name='Excel 紙品店'") ,/^\s*1\s*$/m);
   };
   try{await mapBrowser.manualReview({auth,platformAuth:{email:superEmail,token:superToken},source,events,ownSession,checkOwn,interactive,reviewStoreName,checkReviewFresh,checkImportFresh});}

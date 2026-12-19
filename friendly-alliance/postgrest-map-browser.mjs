@@ -14,12 +14,13 @@ import {offerHeaderTemplate} from './admin/store-import-preview.mjs';
 // Full-width Excel fixture, using the actual downloadable offer header. All
 // values are explicitly text except the intentionally invalid numeric phone.
 // A tiny stored-ZIP writer avoids adding another spreadsheet dependency to CI.
-function fullOfferXlsx(){
+function fullOfferXlsx({manual=false}={}){
  const headers=offerHeaderTemplate.trimEnd().split(',');
  const values={'店名':'Browser Excel Offer Shop','縣市':'台中市','地址':'Excel Offer Fixture Address','電話':'0912345679','合作方式':'寄賣、格位出租','寄賣報名連結':'https://example.invalid/excel-import-consignment','寄賣私人條件':'PRIVATE IMPORT OFFER','寄賣公開說明':'Public import terms','寄賣團友優惠':'Imported discount','寄賣優惠開始日':'2020-01-01','寄賣優惠結束日':'2099-01-01','寄賣每品牌限一次':'是','格位出租公開說明':'Public rental import'};
+ if(manual)Object.assign(values,{'店名':'隔離驗收完整優惠店','地址':'隔離驗收完整優惠地址','電話':'0912345680','寄賣報名連結':'https://example.invalid/review-offer-original','寄賣私人條件':'PRIVATE REVIEW OFFER','寄賣公開說明':'合成寄賣公開說明','寄賣團友優惠':'兩個月租金折抵100元','格位出租公開說明':'合成格位公開說明'});
  const col=n=>{let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
  const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
- const rows=[headers,headers.map(h=>values[h]??''),headers.map(h=>h==='店名'?'Invalid Excel Offer Shop':h==='縣市'?'澎湖縣':h==='地址'?'Invalid Excel Address':h==='電話'?912345678:'')];
+ const rows=[headers,headers.map(h=>values[h]??''),headers.map(h=>h==='店名'?(manual?'隔離驗收優惠錯誤店':'Invalid Excel Offer Shop'):h==='縣市'?'澎湖縣':h==='地址'?'Invalid Excel Address':h==='電話'?912345678:'')];
  const data=rows.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>{const ref=col(j)+(i+1);return typeof v==='number'?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t>'+esc(v)+'</t></is></c>';}).join('')+'</row>').join('');
  const s='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships';
  const files={
@@ -708,13 +709,14 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     const reviewCsv=Buffer.from('\uFEFF店名,縣市,地址,Email,合作方式,寄賣報名連結\r\n隔離驗收匯入甲,台中市,測試地址甲,review-import-a@example.invalid,寄賣,https://example.invalid/review-import-a\r\n隔離驗收匯入乙,高雄市,測試地址乙,review-import-b@example.invalid,格位出租,\r\n隔離驗收缺地址,澎湖縣,,,,\r\n');
     const samples=[
      {id:'download-csv',name:'2BL-review-fresh.csv',type:'text/csv',bytes:Array.from(reviewCsv),preview:'可匯入 2 筆，需修正 1 筆。尚未儲存。'},
-     {id:'download-xlsx',name:'2BL-review-existing.xlsx',type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',bytes:Array.from(xlsxFixture),preview:'可匯入 1 筆，需修正 1 筆。尚未儲存。'}
+     {id:'download-xlsx',name:'2BL-review-existing.xlsx',type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',bytes:Array.from(xlsxFixture),preview:'可匯入 1 筆，需修正 1 筆。尚未儲存。'},
+     {id:'download-offer-xlsx',name:'2BL-review-full-offers.xlsx',type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',bytes:Array.from(fullOfferXlsx({manual:true})),preview:'可匯入 1 筆，需修正 1 筆。尚未儲存。'}
     ];
     await checkImportFresh();
     await page.goto(origin+'/alliance/ci-admin.html');
     await page.evaluate(({auth,platformAuth,source,events,ownSession,reviewStoreName,samples})=>{
      document.title='2BL 隔離驗收｜非正式網站';
-     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>批次匯入驗收</h2><p>先下載測試名單，再由「店家管理」選擇檔案。CSV 有 2 筆新店及 1 筆缺地址，Excel 有 1 筆既有店及 1 筆需修正；重複匯入不應新增。未確認不會收件。</p><p><a id="download-csv">下載測試 CSV</a>　<a id="download-xlsx">下載測試 Excel</a></p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button> <button id="copy-first">複製第 1 段</button> <button id="copy-second">複製第 2 段</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
+     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>批次匯入驗收</h2><p>先下載測試名單，再由「店家管理」選擇檔案。CSV 有 2 筆新店及 1 筆缺地址，Excel 有 1 筆既有店及 1 筆需修正；重複匯入不應新增。未確認不會收件。</p><p><a id="download-csv">下載測試 CSV</a>　<a id="download-xlsx">下載測試 Excel</a></p><p><a id="download-offer-xlsx">下載完整合作優惠 Excel（1 筆新店、1 筆錯誤）</a></p><p>完整優惠範例：匯入「隔離驗收完整優惠店」，預覽展開核對寄賣與格位條件；確認收件後重匯不得新增。核對原寄賣網址 https://example.invalid/review-offer-original，填座標（24.1、120.6）、記錄公開同意並核准。地圖應顯示兩個月租金折抵100元及公開說明，不得顯示 PRIVATE REVIEW OFFER；再暫停下架。限一次為註記，沒有核銷。</p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button> <button id="copy-first">複製第 1 段</button> <button id="copy-second">複製第 2 段</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
      const sampleText=events.map(e=>e.evidence).join('\n\n');
      document.querySelector('#sample').textContent=[source,sampleText].join('\n\n');
      document.querySelector('#social-sample').textContent='開啟社群素材與審核排程，選擇合作中店家「'+reviewStoreName+'」。此店家已有測試授權封面，尚未建立草稿，可實際複製文案、儲存、審核及建立隔離排程；不會發布。';
