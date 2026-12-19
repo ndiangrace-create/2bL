@@ -1,0 +1,30 @@
+name: 2BL 幻日祭全國賽現役版本驗收
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '583c2fba0a0216fe5d3db65680528af4bea6f77f'
+          path: candidate
+          persist-credentials: false
+      - name: Install locked verifier dependencies without production credentials
+        run: npm ci --prefix candidate/coser-protected-candidate --ignore-scripts --no-audit --no-fund
+      - name: Verify candidate built from live version, without publishing
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node verification/huanri-contest-pricing/protected-current-build.mjs
