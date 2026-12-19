@@ -101,6 +101,46 @@ begin
   jsonb_build_object('solo',jsonb_build_object('rule_version','fixture-rule','summary','New price fixture','protected_ref',refs)),last);
  if (a->>'contestTotal')::int is distinct from 180 then raise exception 'new solo amount bad %',a;end if;
  if (select contest_fee_twd from public.coser_entry where receipt_id=singlerid and kind='solo') is distinct from 150
- then raise exception 'previous solo was repriced';end if;
+ then raise exception 'previous solo was repriced';end if; 
+ -- Native ledger fixture: these are original finance table names and record shapes,
+ -- with no production profile/contact data or bank connection.
+ declare
+  charge text; test_tx constant uuid:='e65b6a56-6f08-42a3-9bbd-43d0b0aa1881';
+  cost_profile constant jsonb:='{"payment_profile_id":"PROFILE-FIXTURE","allowed_methods":{"bank":true},"bank_account":{"name":"Synthetic"}}';
+  wrong_profile constant jsonb:='{"payment_profile_id":"PROFILE-WRONG","allowed_methods":{"bank":true}}';
+ begin
+  insert into public.members(tenant_id,member_id,email,phone,name) values(t,'fixture-solo','solo@example.invalid','0900000000','Fixture');
+  insert into public.payment_profiles values('PROFILE-FIXTURE',t,'{"bank":true}',true,true), ('PROFILE-WRONG',t,'{"bank":true}',true,false);
+  update public.sessions set payment_profile_id='PROFILE-FIXTURE' where (tenant_id,id)=(t,s);
+  a:=public.coser_prepare_native_transfer(t,s,singlerid,'solo','fixture-solo','PROFILE-WRONG',wrong_profile);
+  if a->>'code' is distinct from 'profile-changed' then raise exception 'wrong merchant allowed %',a;end if;
+  a:=public.coser_prepare_native_transfer(t,s,singlerid,'solo','fixture-solo','PROFILE-FIXTURE',cost_profile);
+  if a->>'ok' is distinct from 'true' then raise exception 'original balance record failed %',a;end if;
+  charge:=a->>'id';
+  a:=public.coser_prepare_native_transfer(t,s,singlerid,'solo','fixture-solo','PROFILE-FIXTURE',cost_profile);
+  if a->>'id' is distinct from charge or (select count(*) from public.registrations)<>1
+  then raise exception 'repeated balance opened duplicate %',a;end if;
+  if exists(select 1 from public.registrations where id=charge and (stall_count<>0 or deposit<>0))
+  then raise exception 'contest ledger touched stall or deposit';end if;
+  a:=public.coser_confirm_native_transfer(t,s,charge);
+  if a->>'code' is distinct from 'not-reported' then raise exception 'confirmed with no report';end if;
+  a:=public.coser_report_native_transfer(t,s,singlerid,'solo','other-member',test_tx,'12345');
+  if a->>'ok'='true' then raise exception 'wrong owner was allowed';end if;
+  a:=public.coser_report_native_transfer(t,s,singlerid,'solo','fixture-solo',test_tx,'12345');
+  if a->>'status' is distinct from 'reported' then raise exception 'original transfer report failed %',a;end if;
+  a:=public.coser_report_native_transfer(t,s,singlerid,'solo','fixture-solo',test_tx,'12345');
+  if a->>'replayed' is distinct from 'true' or (select count(*) from public.payments)<>1
+  then raise exception 'transfer retry duplicated %',a;end if;
+  a:=public.coser_read_native_charge(t,s,singlerid,'solo','fixture-solo');
+  if a->>'reportStatus' is distinct from 'pending' or (a->>'settledTwd')::int is distinct from 0
+  then raise exception 'reported money misclassified as settled %',a;end if;
+  a:=public.coser_confirm_native_transfer(t,s,charge);
+  if a->>'ok' is distinct from 'true' then raise exception 'original reconciliation failed %',a;end if;
+  a:=public.coser_read_native_charge(t,s,singlerid,'solo','fixture-solo');
+  if (a->>'settledTwd')::int is distinct from 150 or (select count(*) from public.payments where status='已確認' and amount=150)<>1
+  then raise exception 'reconciliation values wrong %',a;end if;
+  a:=public.coser_confirm_native_transfer(t,s,charge);
+  if a->>'replayed' is distinct from 'true' then raise exception 'confirmed retry duplicated %',a;end if;
+ end;
 end $$;
 rollback;
