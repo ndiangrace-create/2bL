@@ -707,8 +707,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal(privateDetail.json.store.photos[0].consent,false);
  assert.equal((await manage('uploadFriendlyStorePhoto',uploadInput)).status,409);
  assert.equal(storageWrites,writesBefore+1);
- const preview=await manage('previewFriendlyStorePhoto',{storeId:uploadStore,photoId:uploadedId,revision:1});
- assert.equal(preview.status,200);assert.ok(preview.json.base64);
+ const uploadedPreview=await manage('previewFriendlyStorePhoto',{storeId:uploadStore,photoId:uploadedId,revision:1});
+ assert.equal(uploadedPreview.status,200);assert.ok(uploadedPreview.json.base64);
  assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+uploadedId),env,{waitUntil:()=>{}})).status,404);
  assert.match(sql("select count(*) from friendly_alliance.review_log where store_id='"+uploadStore+"' and action='photo_upload'"),/\b1\b/);
  // A real, manually operable local browser using the same verified Worker and DB.
