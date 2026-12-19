@@ -91,7 +91,7 @@ revoke all on function public.friendly_correct_store_profile(text,uuid,uuid,inte
 grant execute on function public.friendly_correct_store_profile(text,uuid,uuid,integer,jsonb) to service_role;
 -- Revision-locked per-kind edit. Never change the separate verified URL.
 create function public.friendly_correct_store_offer(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_change jsonb)
-returns jsonb language plpgsql security definer set search_path=pg_catalog as $
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
 declare
  item friendly_alliance.stores%rowtype;
  k text; v text; kind_value text; note_value text;
@@ -124,7 +124,7 @@ begin
  once_value:=(p_change->>'once_per_brand')::boolean;
  foreach k in array array['benefit_start','benefit_end'] loop
   v:=p_change->>k;
-  if v<>'' and v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} then
+  if v<>'' and v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
    raise exception using errcode='22023',message='invalid benefit date';
   end if;
  end loop;
@@ -157,7 +157,7 @@ begin
  values(p_store,p_actor,item.status,item.status,note_value,'correct_offer');
  return jsonb_build_object('outcome','saved','status',item.status,'revision',revision);
 end;
-$;
+$$;
 revoke all on function public.friendly_correct_store_offer(text,uuid,uuid,integer,jsonb) from public,anon,authenticated;
 grant execute on function public.friendly_correct_store_offer(text,uuid,uuid,integer,jsonb) to service_role;
 commit;
