@@ -7,13 +7,17 @@ const key=()=>new URLSearchParams({tenant:TENANT});
 const contact=['phone','email','line_id'];
 const texts=['name','city','address','store_type','hours','description','website','owner_name','phone','email','line_id','private_terms'];
 const tsScript='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=twoBlFriendlyProofReady';
-let widget, proof='', busy=false, delivered=false, attempt, starting=false, submitError=false;
+let widget, proof='', busy=false, delivered=false, attempt, starting=false, submitError=false, uncertain=false;
 for(const city of CITIES)element('city').add(new Option(city,city));
 function message(text,error=false,focus=false){
   status.textContent=text;status.classList.toggle('error',error);
   if(focus)status.focus({preventScroll:true});
 }
-function sync(){submit.disabled=busy||delivered||!proof;}
+function sync(){
+  fields.disabled=busy||uncertain;
+  id('uncertainNotice').hidden=!uncertain||delivered;
+  submit.disabled=busy||delivered||!proof;
+}
 function consignment(){
   const selected=form.querySelector('[name=kinds][value=consignment]').checked;
   element('consignment_url').disabled=!selected;
@@ -124,14 +128,30 @@ function validate(){
   a.public_consent=consent==='yes';
   return a;
 }
+// Only structured rejections known to happen before the intake RPC can
+// release an initial attempt. A prior ambiguous attempt remains locked even
+// when a later retry is rejected by validation, verification or rate limits.
+async function postApplication(payload){
+  const res=await fetch(API+'/apply?'+key(),{method:'POST',cache:'no-store',credentials:'omit',
+    referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(payload),signal:AbortSignal.timeout(18000)});
+  const data=await res.json().catch(()=>null);
+  if(res.status===202&&data?.accepted===true)return;
+  const error=new Error(typeof data?.error==='string'?data.error:'尚未收到送出確認，資料仍保留在這頁。請驗證後再試。');
+  error.definiteRejection=[400,403,404,405,413,415,422,429].includes(res.status)&&data?.ok===false&&typeof data.error==='string';
+  throw error;
+}
 form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy||delivered||!proof)return;
-  const application=validate();
+  // Disabled fieldsets are excluded from FormData. Retry an uncertain
+  // submission from its exact in-memory snapshot, not a new form read.
+  const application=uncertain?attempt.application:validate();
   if(!application)return;
   const identity=JSON.stringify(application);
-  if(!attempt||attempt.identity!==identity)attempt={identity,id:crypto.randomUUID()};
+  if(!attempt||attempt.identity!==identity)attempt={identity,id:crypto.randomUUID(),application};
   const turnstile_token=proof;
-  submitError=false;busy=true;fields.disabled=true;sync();message('送出中…');
+  let postStarted=false;
+  submitError=false;busy=true;sync();message('送出中…');
   try{
     // Recheck readiness for long-lived direct form visits before sending any
     // personal fields. The Worker still enforces readiness at POST time.
@@ -143,17 +163,17 @@ form.addEventListener('submit',async e=>{
       widgetGeneration++;proof='';resetProof.hidden=true;retry.hidden=false;message('申請驗證設定已變更，資料仍保留。請重試連線。',true,true);return;
     }
     if(proof!==turnstile_token){message('驗證已變更，請重新確認後送出。',true,true);return;}
-    const data=await readData(API+'/apply?'+key(),{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({request_id:attempt.id,turnstile_token,application}),signal:AbortSignal.timeout(18000)});
-    if(data.accepted!==true)throw new Error('沒有收到送出確認，請稍後再試。');
-    delivered=true;attempt=null;form.reset();form.hidden=true;
+    postStarted=true;
+    await postApplication({request_id:attempt.id,turnstile_token,application:attempt.application});
+    delivered=true;uncertain=false;attempt=null;form.reset();form.hidden=true;
     id('received').hidden=false;id('received').focus();
   }catch(error){
     submitError=true;proof='';
+    if(postStarted&&!error.definiteRejection)uncertain=true;
     const fallback='尚未收到送出確認，資料仍保留在這頁。請驗證後再試。';
     resetProof.hidden=false;
     resetVerification();
-    message(error.name==='AbortError'||error.name==='TimeoutError'||error instanceof TypeError?fallback:error.message,true,true);
-  }finally{busy=false;fields.disabled=false;sync();}
+    message(error.definiteRejection?error.message:fallback,true,true);
+  }finally{busy=false;sync();}
 });
 start();

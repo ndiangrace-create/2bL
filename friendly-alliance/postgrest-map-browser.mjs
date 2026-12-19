@@ -146,6 +146,9 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      assert.equal(await page.locator('[name=name]').inputValue(),application.name);
      assert.equal(await page.locator('[name=private_terms]').inputValue(),application.private_terms);
      assert.equal(await page.locator('[name=venue_photo_url]').inputValue(),application.venue_photo_url);
+     assert.equal(await page.locator('#uncertainNotice').isVisible(),true);
+     for(const field of ['name','private_terms','venue_photo_url','consignment_url','email','public_consent'])
+      assert.equal(await page.locator('[name='+field+']').first().isEnabled(),false,'ambiguous receipt must lock '+field);
      assert.equal(await submit.isEnabled(),false);
      await proof.click();
      await submit.click();

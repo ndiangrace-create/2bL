@@ -26,7 +26,7 @@ test('390px store application from real map, natural retry and private review qu
    FRIENDLY_APPLICATION_LIMITER:{limit:async()=>({success:true})}};
  const errors=[],seen=[];
  page.on('pageerror',e=>errors.push(String(e)));
- let ackLost=true;
+ let ackLost=true,verdictOk=true;
  const rpc=new Map([['friendly_submit_store_application',3],['friendly_map_page',7]]);
  const dbRpc=async(_,n,p)=>{
    a.ok(rpc.has(n));
@@ -53,7 +53,7 @@ test('390px store application from real map, natural retry and private review qu
    const headers=new Headers(req.headers());headers.set('CF-Connecting-IP','192.0.2.1');
    const body=req.postData();
    const response=await handleFriendlyApplication({env,request:new Request(u,{method:req.method(),headers,body:body??undefined}),
-    dbRpc,verifyFetch:async()=>Response.json({success:true,hostname:'2b-love.com',action:'friendly_store_application'})});
+    dbRpc,verifyFetch:async()=>Response.json({success:verdictOk,hostname:'2b-love.com',action:'friendly_store_application'})});
    if(req.method()==='POST'){
      seen.push(JSON.parse(body));
      if(ackLost&&response.status===202){ackLost=false;return route.abort();}
@@ -89,13 +89,36 @@ test('390px store application from real map, natural retry and private review qu
  a.equal(seen.length,0);
  a.equal(await page.getByLabel('店家名稱（必填）').inputValue(),'手機合成店');
  env.FRIENDLY_APPLICATION_ENABLED='true';
+ verdictOk=false;
+ await page.getByRole('button',{name:'送出加入申請'}).click();
+ await page.getByText('驗證未通過或已過期，請重新驗證。').waitFor();
+ a.equal(await page.locator('[name=private_terms]').isEnabled(),true);
+ a.equal(await page.locator('#uncertainNotice').isVisible(),false);
+ a.equal((await db.query('select count(*)::int n from friendly_alliance.stores')).rows[0].n,0);
+ await page.locator('[name=private_terms]').fill('確認拒絕後可修改');
+ verdictOk=true;
+ await page.getByRole('button',{name:'完成測試驗證'}).click();
  await page.getByRole('button',{name:'送出加入申請'}).click();
  await page.getByText('尚未收到送出確認，資料仍保留在這頁。請驗證後再試。').waitFor();
  a.equal(await page.getByLabel('店家名稱（必填）').inputValue(),'手機合成店');
+ a.equal(await page.locator('#uncertainNotice').isVisible(),true);
+ a.equal(await page.locator('[name=private_terms]').isEnabled(),false);
+ a.equal(await page.locator('[name=private_terms]').inputValue(),'確認拒絕後可修改');
+ // A later definite rejection does not resolve an earlier ambiguous receipt.
+ verdictOk=false;
+ await page.getByRole('button',{name:'完成測試驗證'}).click();
+ await page.getByRole('button',{name:'送出加入申請'}).click();
+ await page.getByText('驗證未通過或已過期，請重新驗證。').waitFor();
+ a.equal(await page.locator('[name=private_terms]').isEnabled(),false);
+ a.equal(await page.locator('#uncertainNotice').isVisible(),true);
+ verdictOk=true;
  await page.getByRole('button',{name:'完成測試驗證'}).click();
  await page.getByRole('button',{name:'送出加入申請'}).click();
  await page.getByRole('heading',{name:'已收到店家加入申請'}).waitFor();
- a.equal(seen.length,2);a.equal(seen[0].request_id,seen[1].request_id);
+ a.equal(seen.length,4);
+ a.notEqual(seen[0].request_id,seen[1].request_id);
+ a.deepEqual(seen[1],seen[2]);a.deepEqual(seen[1],seen[3]);
+ a.equal((await db.query("select private_terms from friendly_alliance.offers")).rows[0].private_terms,'確認拒絕後可修改');
  a.deepEqual((await db.query("select name,status from friendly_alliance.stores")).rows,[{name:'手機合成店',status:'pending'}]);
  await page.goto('https://2b-love.com/alliance/');
  await page.getByText('目前尚無公開店家。').waitFor();
