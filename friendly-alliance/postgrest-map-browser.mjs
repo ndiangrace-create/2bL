@@ -192,6 +192,44 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     }
     await noPrivate();
    },
+   async reviewPhotoConsent({auth,storeId,name,photoId,coverUrl}){
+    const open=async state=>{
+     await page.goto(origin+'/alliance/ci-admin.html');
+     await page.evaluate(async auth=>{
+      const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
+      await openStoreAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+     },auth);
+     const d=page.getByRole('dialog',{name:'友善店家管理'});
+     await d.getByLabel('顯示狀態').selectOption(state);
+     await d.locator('button[data-store-id="'+storeId+'"]').click();
+     await d.getByRole('heading',{name:'個別照片公開授權'}).waitFor();
+     return d;
+    };
+    const change=async d=>{
+     await d.getByLabel('已入庫照片識別碼').selectOption(photoId);
+     await d.getByLabel('照片授權或撤回依據').fill('Synthetic owner verified photo consent');
+     await d.getByLabel('確認此照片的授權變更').check();
+     await d.getByRole('button',{name:'儲存照片授權紀錄'}).click();
+    };
+    let d=await open('active');await change(d);
+    await d.getByText('目前照片未授權；須先核對照片 ID 及權利人同意，店家暫停後才能新增授權。',{exact:true}).waitFor();
+    await page.goto(origin+'/alliance/?shop=test-store');
+    await page.getByRole('heading',{name,exact:true}).waitFor();
+    await page.getByText('尚無店面照片',{exact:true}).waitFor();
+    assert.equal(await page.locator('#cards article .photos img').count(),0);
+    d=await open('active');await d.getByRole('button',{name:'暫停下架'}).click();
+    await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
+    await change(d);
+    await d.getByText('目前照片已授權；儲存將撤回此照片公開授權。',{exact:true}).waitFor();
+    await d.getByRole('button',{name:'核准上地圖'}).click();
+    await d.getByText('合作中｜已記錄公開同意',{exact:true}).waitFor();
+    await page.goto(origin+'/alliance/?shop=test-store');
+    await page.getByRole('heading',{name,exact:true}).waitFor();
+    const img=page.locator('#cards article .photos img');await img.waitFor();
+    assert.equal(await img.getAttribute('src'),coverUrl);
+    await page.waitForFunction(()=>document.querySelector('#cards article .photos img')?.naturalWidth===12);
+    await noPrivate();
+   },
    async storeLifecycle({auth,checkPending,checkActive,checkPaused,checkImport,checkImportedPublic}){
     const name='Browser Store Lifecycle';let applicationUrl='https://example.invalid/browser-store-form';
     await page.goto(origin+'/alliance/');

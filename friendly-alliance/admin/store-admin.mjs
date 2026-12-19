@@ -3,7 +3,7 @@ import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
 const sourceNames={application:'店家自行申請',manual:'管理員手動新增',import:'批次匯入'};
-const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',correct_offer:'合作條件更正',correct_contact:'私人聯絡資料更正',remove_offer:'停止合作方式',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
+const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',correct_offer:'合作條件更正',correct_contact:'私人聯絡資料更正',remove_offer:'停止合作方式',photo_consent:'個別照片授權',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
@@ -371,6 +371,28 @@ export function mountStoreAdmin(root,{call}){
       }));
       control.append(editor);
     }else control.append(field('p','若要更正私人聯絡資料，請先暫停下架。'));
+    // Managed photo grants and withdrawals are separate from the private
+    // application photo link. Never disclose the storage object path.
+    const photoEditor=field('section');
+    photoEditor.append(field('h4','個別照片公開授權'));
+    const managed=Array.isArray(s.photos)?s.photos.filter(p=>typeof p.id==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.id)&&typeof p.consent==='boolean'):[];
+    if(!managed.length)photoEditor.append(field('p','尚無已入庫照片；私人場地照片連結不會自動公開。'));
+    else {
+      const chooser=field('select');
+      for(const p of managed){const option=field('option',p.id+'｜'+(p.consent?'已授權':'未授權'));option.value=p.id;chooser.append(option);}
+      const status=field('p'),reason=field('input'),confirm=field('input');reason.maxLength=800;confirm.type='checkbox';
+      const current=()=>managed.find(p=>p.id===chooser.value);
+      const submit=button('儲存照片授權紀錄',()=>{
+        const p=current();if(!p)return;
+        if(!reason.value.trim()||!confirm.checked){msg.textContent='請填寫照片授權或撤回依據，並勾選確認。';return;}
+        if(!p.consent&&s.status==='active'){msg.textContent='新增公開授權前請先暫停店家。';return;}
+        void save('photo_consent',{photo_id:p.id,consent:!p.consent,note:reason.value,confirmed:true});
+      });
+      const refresh=()=>{const p=current();status.textContent=p.consent?'目前照片已授權；儲存將撤回此照片公開授權。':'目前照片未授權；須先核對照片 ID 及權利人同意，店家暫停後才能新增授權。';confirm.checked=false;reason.value='';};
+      chooser.addEventListener('change',refresh);refresh();
+      photoEditor.append(label('已入庫照片識別碼',chooser),status,label('照片授權或撤回依據',reason),label('確認此照片的授權變更',confirm),submit);
+    }
+    control.append(photoEditor);
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
       const draftView=field('div');

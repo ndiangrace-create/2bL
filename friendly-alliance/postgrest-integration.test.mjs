@@ -292,6 +292,30 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   assert.match(sql("select count(*) from friendly_alliance.social_daily_reservations where attempt_id='"+attemptId+"'"),/\b0\b/);
   assert.throws(()=>sql("update public.social_posts set status='scheduled' where id='"+schedulePid+"'"),/alliance_review_required/,'stale review must also fail the deferred schedule guard');
  }finally{cleanupClaim('cancelled');}
+ // New audited photo consent flow: only managed IDs are disclosed to owners.
+ const photoAdmin=await manage('readFriendlyStoreAdmin',{storeId:scheduleStore});
+ assert.equal(photoAdmin.status,200);assert.deepEqual(photoAdmin.json.store.photos,[{id:coverId,consent:true,sort_order:0}]);
+ assert.doesNotMatch(JSON.stringify(photoAdmin.json.store.photos),/object_path|tuibile\//);
+ const photoChange={photo_id:coverId,consent:false,note:'Synthetic photo withdrawal',confirmed:true};
+ const photoRpc={p_tenant:'tuibile',p_actor:'12345678-1234-4234-8234-123456789abc',p_store:scheduleStore,p_expected_revision:5,p_change:photoChange};
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_review_photo_consent',photoRpc,role)).status));
+ assert.equal((await correctScheduleStore(4,'photo_consent',photoChange)).status,409);
+ assert.equal((await correctScheduleStore(5,'photo_consent',{...photoChange,confirmed:false})).status,400);
+ assert.equal((await correctScheduleStore(5,'photo_consent',{...photoChange,photo_id:reviewCoverId})).status,400);
+ if(mapBrowser){
+  await mapBrowser.reviewPhotoConsent({auth,storeId:scheduleStore,name:'Test Store',photoId:coverId,coverUrl});
+ }else{
+  assert.equal((await correctScheduleStore(5,'photo_consent',photoChange)).json.revision,6);
+  const before=storageReads;assert.equal((await getPhoto()).status,404);assert.equal(storageReads,before);
+  assert.equal((await correctScheduleStore(6,'photo_consent',{...photoChange,consent:true})).status,409);
+  assert.equal((await correctScheduleStore(6,'status',{status:'paused'})).json.revision,7);
+  assert.equal((await correctScheduleStore(7,'photo_consent',{...photoChange,consent:true})).json.revision,8);
+  assert.equal((await getPhoto()).status,404);
+  assert.equal((await correctScheduleStore(8,'status',{status:'active',latitude:24,longitude:120})).json.revision,9);
+ }
+ assert.equal((await getPhoto()).status,200);
+ assert.equal((await manage('readFriendlyStoreAdmin',{storeId:scheduleStore})).json.store.revision,9);
+ assert.match(sql("select count(*) from friendly_alliance.review_log where store_id='"+scheduleStore+"' and action='photo_consent'"),/\b2\b/);
  const batch={source:'import',rows:[
   {request_id:randomUUID(),shop:{name:'Import Test Shop',city:'臺中市',address:'Import Test Address',phone:'0900000000'}},
   {request_id:randomUUID(),shop:{name:'Invalid Test Shop',city:'Invalid',address:'Invalid Test Address'}},
