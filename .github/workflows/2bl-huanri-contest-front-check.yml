@@ -1,0 +1,19 @@
+name: 2BL 全國賽前後台上線核對
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare published bytes, normal links and current intake before opening pricing
+        run: node verification/huanri-contest-pricing/verify-published-front.mjs
