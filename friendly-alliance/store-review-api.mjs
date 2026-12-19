@@ -28,8 +28,8 @@ export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,
     body.revision<0||body.revision>=2147483647||!actions.has(body.reviewAction)||
     !body.change||typeof body.change!=='object'||Array.isArray(body.change))
     return {ok:false,status:400,error:'請重新確認審核資料'};
+  const correctionRpc=body.reviewAction==='correct_consignment_url'?'friendly_correct_store_consignment':body.reviewAction==='correct_profile'?'friendly_correct_store_profile':body.reviewAction==='correct_offer'?'friendly_correct_store_offer':body.reviewAction==='correct_contact'?'friendly_correct_store_contact':body.reviewAction==='remove_offer'?'friendly_remove_store_offer':body.reviewAction==='photo_consent'?'friendly_review_photo_consent':null;
   try {
-    const correctionRpc=body.reviewAction==='correct_consignment_url'?'friendly_correct_store_consignment':body.reviewAction==='correct_profile'?'friendly_correct_store_profile':body.reviewAction==='correct_offer'?'friendly_correct_store_offer':body.reviewAction==='correct_contact'?'friendly_correct_store_contact':body.reviewAction==='remove_offer'?'friendly_remove_store_offer':body.reviewAction==='photo_consent'?'friendly_review_photo_consent':null;
     const r=await dbRpc(env,correctionRpc||'friendly_review_store',{
       p_tenant:tenant,p_actor:auth.staffId,p_store:body.storeId,
       p_expected_revision:body.revision,...(correctionRpc?{}:{p_action:body.reviewAction}),p_change:body.change
@@ -46,7 +46,18 @@ export async function reviewFriendlyStore({env,body,loadFreshAdminAuthorization,
       default: return {ok:false,status:503,error:'暫時無法儲存店家審核'};
     }
   } catch(e) {
-    if(e?.code==='22023') return {ok:false,status:400,error:'請重新確認審核資料'};
+    // The pinned main dbRpc wraps the PostgREST JSON in Error.message.
+    // Decode only the exact expected review RPC prefix and SQLSTATE; never
+    // expose raw database messages or classify transport failures as bad input.
+    let code=e?.code;
+    if(code===undefined && typeof e?.message==='string'){
+      const rpc=correctionRpc||'friendly_review_store';
+      const prefix='DB RPC '+rpc+': ';
+      if(e.message.startsWith(prefix)){
+        try{code=JSON.parse(e.message.slice(prefix.length))?.code;}catch{}
+      }
+    }
+    if(code==='22023') return {ok:false,status:400,error:'請重新確認審核資料'};
     return {ok:false,status:503,error:'暫時無法儲存店家審核'};
   }
 }
