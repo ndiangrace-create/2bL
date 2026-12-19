@@ -172,7 +172,7 @@ export function mountStoreAdmin(root,{call}){
         for(const [kind,offer] of Object.entries(r.request?.shop.offer_details||{})){
           const summary=field('details');summary.append(field('summary',collaborationNames[kind]+'｜合作條件預覽'));
           for(const [key,label] of Object.entries({private_terms:'私人條件（不公開）',public_terms:'公開說明',benefit:'團友優惠',benefit_start:'優惠開始日',benefit_end:'優惠結束日',once_per_brand:'每品牌限一次'})){
-            if(Object.hasOwn(offer,key))summary.append(field('p',label+'：'+(typeof offer[key]==='boolean'?(offer[key]?'是':'否'):offer[key]));
+            if(Object.hasOwn(offer,key))summary.append(field('p',label+'：'+(typeof offer[key]==='boolean'?(offer[key]?'是':'否'):offer[key])));
           }
           li.append(summary);
         }
