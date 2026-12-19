@@ -5133,7 +5133,7 @@ async function refreshCoserTodoCounts(){
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=3');
+    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
     if(current())elements.forEach((el,i)=>el.textContent=[n.receipts+' 筆',n.pending+' 項',n.accepted+' 項'][i]);
@@ -5155,7 +5155,7 @@ async function loadTodos(){
   $('todoThemeFilterBar').replaceChildren();
   AdminTodoAllRows=[];
   const coser=ownerCanReadCoserQueue(owner)
-    ? import('./coser-staff-ui.mjs?todo=3').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
+    ? import('./coser-staff-ui.mjs?todo=huanri-pricing').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
     : Promise.resolve({rows:[]});
   try{
     let rows=await api({action:'getTodos'}).catch(()=>null);
@@ -5178,7 +5178,7 @@ async function reviewCoserTodo(id,status,btn){
   const card=btn.closest('article');
   card?.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=3');
+    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
     const current=coserAdminSession();
     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
     await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
@@ -5205,7 +5205,7 @@ async function toggleCoserTodoAttachment(id,details){
   const current=()=>!controller.signal.aborted&&details.isConnected&&details.open&&AdminState.currentPage==='todos'&&sameOwner();
   pane.textContent='正在讀取附件…';
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=3');
+    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
     if(!current())return;
     const result=await m.readCoserReviewAttachment({endpoint:API,session:()=>owner,receipt:row.receipt,kind:row.coserKind,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
     if(!current())return;
@@ -5240,6 +5240,7 @@ function renderCoserTodoRow(r){
     +'<div class="todo-session-title">'+safe(r.sessionName)+'</div>'
     +'<div class="todo-brand-row"><span class="todo-brand-name">'+safe(r.brandName)+'</span></div>'
     +'<div class="todo-contact-line">收件編號 '+safe(r.receipt)+'</div>'
+    +(['solo','duo'].includes(r.coserKind)&&Number.isSafeInteger(r.contestFeeTwd)&&r.contestFeeTwd>=0&&r.contestFeeTwd<=1000000?'<div class="todo-contact-line">'+(r.contestFeeTwd===0?'報名費：免費':'報名費：NT$ '+r.contestFeeTwd.toLocaleString('zh-TW')+'（不代表已付款）')+'</div>':'')
     +'<details style="margin:.6rem 0;overflow-wrap:anywhere" ontoggle="toggleCoserTodoAttachment(\''+attr(r.id)+'\',this)">'
     +'<summary style="cursor:pointer;color:#254471;font-weight:700;padding:.55rem 0">查看報名資料與'+(r.coserKind==='photographer'?'作品集':'照片')+'</summary>'
     +'<div>報名內容：'+safe(r.brandName)+'</div>'

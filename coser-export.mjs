@@ -1,7 +1,7 @@
 /* Portable, no-net, no-dependency XLSX export using STORE-compressed OOXML ZIP entries. */
-const TYPES = {duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
+const TYPES = {solo:'幻日祭 Coser 全國賽單人組',duo:'幻日祭 Coser 全國賽雙人組',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
 const STATUS = {pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
-const TYPES_CN = [['duo',TYPES.duo],['talent',TYPES.talent],['debut',TYPES.debut],['photographer',TYPES.photographer]];
+const TYPES_CN = [['solo',TYPES.solo],['duo',TYPES.duo],['talent',TYPES.talent],['debut',TYPES.debut],['photographer',TYPES.photographer]];
 const utf8 = new TextEncoder();
 const xml = v => String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const prefix='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -49,16 +49,19 @@ function worksheet(entries, onsite, withCounts=false, kind=null) {
   const rows=entries.map((e,i)=>{
     const display=scalar(e.displayName??e.participantDisplay??e.publicName??e.publicDisplayName)||scalar(e.contact?.nickname)||(onsite?'':scalar(e.contact?.name));
     const when=timestamp(e.registeredAt??e.submittedAt??e.createdAt??e.registrationTimestamp??e.timestamp);
-    return [numberOrBlank(e.sequence) || i+1,scalar(e.receipt),display,TYPES[e.kind],STATUS[e.status]??'未設定',when,numberOrBlank(e.stageOrder??e.stage_order),checkIn(e),scalar(onsite?(e.onsiteSummary??e.summary):e.summary),...(!onsite?[httpsPhotoLink(e.externalPhotoUrl),e.kind==='photographer'&&Array.isArray(e.availability)?e.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)).join('、'):'',e.kind==='photographer'?scalar(e.experience):'']:[])];
+    return [numberOrBlank(e.sequence) || i+1,scalar(e.receipt),display,TYPES[e.kind],STATUS[e.status]??'未設定',when,numberOrBlank(e.stageOrder??e.stage_order),checkIn(e),scalar(onsite?(e.onsiteSummary??e.summary):e.summary),...(!onsite?[httpsPhotoLink(e.externalPhotoUrl),e.kind==='photographer'&&Array.isArray(e.availability)?e.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)).join('、'):'',e.kind==='photographer'?scalar(e.experience):'', ['solo','duo'].includes(e.kind)&&Number.isSafeInteger(e.contestFeeTwd)&&e.contestFeeTwd>=0&&e.contestFeeTwd<=1000000?e.contestFeeTwd:'']:[])];
   });
   const summary=withCounts?[[],['送件份數',new Set(entries.map(e=>scalar(e.receipt)).filter(Boolean)).size],['申請項數',entries.length],['錄取項數',entries.filter(e=>e.status==='accepted').length]]:[];
   if(!onsite&&kind==='photographer')return rawWorksheet(
     [headers[0],headers[1],headers[2],headers[4],headers[5],'可出勤日期','攝影經歷','攝影作品集連結'],
     [8,34,23,13,23,28,44,44],rows.map(r=>[r[0],r[1],r[2],r[4],r[5],r[10],r[11],r[9]]));
+  if(!onsite&&['solo','duo'].includes(kind))return rawWorksheet(
+    [headers[0],headers[1],headers[2],headers[4],headers[5],headers[6],headers[7],headers[8],'出角照片連結','報名費（元，非實收）'],
+    [8,34,23,13,23,12,14,43,43,23],rows.map(r=>[...r.slice(0,3),...r.slice(4,10),r[12]]));
   if(!onsite&&kind)return rawWorksheet(
     [headers[0],headers[1],headers[2],headers[4],headers[5],headers[6],headers[7],headers[8],'出角照片連結'],
     [8,34,23,13,23,12,14,43,43],rows.map(r=>[...r.slice(0,3),...r.slice(4,10)]));
-  return rawWorksheet(onsite?headers:[...headers,'出角照片／攝影作品集連結','可出勤日期','攝影經歷'],onsite?widths:[...widths,52,27,45],rows,summary);
+  return rawWorksheet(onsite?headers:[...headers,'出角照片／攝影作品集連結','可出勤日期','攝影經歷','報名費（元，非實收）'],onsite?widths:[...widths,52,27,45,23],rows,summary);
 }
 function rawWorksheet(headers,widths,rows,summary=[]){
   const end=String.fromCharCode(64+headers.length)+(rows.length+1);
