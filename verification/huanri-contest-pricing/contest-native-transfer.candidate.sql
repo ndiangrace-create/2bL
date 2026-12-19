@@ -72,9 +72,9 @@ begin
  end if;
  if reg.payment_status<>'未繳費' or (reg.payment_profile_snapshot::jsonb->'allowed_methods'->>'bank') is distinct from 'true'
  then return jsonb_build_object('ok',false,'code','method-unavailable');end if;
- insert into public.payments(id,tenant_id,session_id,registration_id,email,amount,method,trade_no,status,
+ insert into public.payments(id,tenant_id,session_id,reg_id,registration_id,email,amount,method,trade_no,status,
     payment_profile_id,payment_profile_snapshot,created_at)
- values(native_pay_id,p_t,p_s,reg.id,reg.email,e.contest_fee_twd,'匯款',p_last5,'待確認',
+ values(native_pay_id,p_t,p_s,reg.id,reg.id,reg.email,e.contest_fee_twd,'匯款',p_last5,'待確認',
     reg.payment_profile_id,reg.payment_profile_snapshot,clock_timestamp());
  update public.registrations x set payment_status='付款待確認',payment_method='匯款',payment_last5=p_last5
  where (x.tenant_id,x.session_id,x.id)=(p_t,p_s,reg.id);

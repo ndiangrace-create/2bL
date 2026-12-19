@@ -9,6 +9,6 @@ alter table public.registrations add column id text primary key,add column event
  add column created_at timestamptz,add column payment_method text,add column payment_last5 text,add column paid_at timestamptz;
 create table public.members(tenant_id text,member_id text,email text,phone text,name text,primary key(tenant_id,member_id));
 create table public.payment_profiles(id text primary key,tenant_id text not null,allowed_methods jsonb,is_enabled boolean,is_default boolean);
-create table public.payments(id text primary key,tenant_id text,session_id text,registration_id text references public.registrations(id),
+create table public.payments(id text primary key,tenant_id text,session_id text,reg_id text references public.registrations(id),registration_id text,
  email text,amount integer,method text,trade_no text,status text,payment_profile_id text,
  payment_profile_snapshot jsonb,created_at timestamptz,paid_at timestamptz);
