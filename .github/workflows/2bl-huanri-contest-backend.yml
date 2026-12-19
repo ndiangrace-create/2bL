@@ -1,0 +1,31 @@
+name: 2BL 幻日祭全國賽後端切換（不啟用價格）
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "已獲全國賽部署授權；只切後端且費用保持關閉"
+        required: true
+        type: choice
+        options: [huanri-contest-only-fees-still-off]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Promote only the verified exact Worker and restore on regression
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          HUANRI_APPROVED_SCOPE: ${{ inputs.scope }}
+          HUANRI_APPROVED_WORKER_VERSION: '39c63cde-4ac0-4f65-a0d8-2f2f28b06ca2'
+        run: node verification/huanri-contest-pricing/switch-prechecked-worker.mjs
