@@ -369,6 +369,11 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await page.getByRole('heading',{name,exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     assert.doesNotMatch(await page.locator('body').innerText(),/Synthetic public rental terms|Synthetic rental benefit|PRIVATE OFFER FIXTURE|Synthetic retire rental/);
+    // Public navigation destroys the previous admin dialog; reopen and read the current record.
+    d=await openAdmin();
+    await d.getByLabel('顯示狀態').selectOption('active');
+    await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
+    await d.getByText('合作中｜已記錄公開同意',{exact:true}).waitFor();
     await d.getByRole('button',{name:'暫停下架'}).click();
     await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
     await checkPaused(name);
