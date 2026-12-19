@@ -1,6 +1,6 @@
 import {downloadCoserWorkbook,httpsPhotoLink} from './coser-export.mjs';
 export const COSER_WORKSPACE='SES_46f5567c897d42a181d6';
-const names={duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
+const names={solo:'幻日祭 Coser 全國賽｜單人組',duo:'幻日祭 Coser 全國賽｜雙人組',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
 const statuses={pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
 const node=(tag,text='',classes='')=>{const n=document.createElement(tag);n.textContent=text;if(classes)n.className=classes;return n};
 const button=(text,call)=>{const b=node('button',text,'btn secondary');b.type='button';b.addEventListener('click',call);return b};
@@ -52,6 +52,7 @@ export async function readCoserReviewQueue(options){
   const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
   return {id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核',
    registeredAt:typeof row.registeredAt==='string'?row.registeredAt:'',
+   ...(['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000?{contestFeeTwd:row.contestFeeTwd}:{}),
    ...(row.kind==='photographer'?{availability:Array.isArray(row.availability)?row.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)):[],experience:typeof row.experience==='string'?row.experience:''}:{})};
  });
 }
@@ -132,7 +133,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  pane.append(settingsPanel);
  function settingsInputs(config){
   const box=node('article');
-  box.append(node('h3','四項報名設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白。這一區請按「儲存四項報名設定」，不必再按下方的場次儲存。'));
+  box.append(node('h3','報名項目設定'),node('p','時間以台灣時間為準。各項名稱、名額與規則可分開改。名額留白不限，開始與截止時間都可各自留白。這一區按「儲存報名項目設定」即可。'));
   const row=(label,input)=>{const l=node('label',label,'co-flow');l.append(input);return l;};
   const accept=node('input');accept.type='checkbox';accept.checked=config.accepting===true;
   const taipei=v=>v?new Date(Date.parse(v)+8*3600000).toISOString().slice(0,16):'';
@@ -140,7 +141,19 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   start.type=end.type='datetime-local';start.value=taipei(config.startAt);end.value=taipei(config.endAt);
   box.append(row('允許對外收件',accept),row('開始收件',start),row('截止收件',end));
   const fields={};
-  for(const k of ['debut','talent','duo','photographer']){
+  const feeFields={};
+  if(config.competitionFees && typeof config.competitionFees==='object'){
+   const pricing=node('fieldset');
+   pricing.append(node('legend','全國賽報名費'),node('p','改價只影響之後送出的報名；已送出的金額不變。填 0 表示免費。'));
+   for(const [kind,label] of [['solo','單人組報名費（元／人）'],['duo','雙人組報名費（元／組）']]){
+    const val=config.competitionFees[kind];
+    if(!Number.isSafeInteger(val)||val<0||val>1000000)throw Error('無法確認已儲存的全國賽費用，請重新載入設定');
+    const input=node('input');input.type='number';input.inputMode='numeric';input.min='0';input.max='1000000';input.step='1';input.required=true;input.value=String(val);
+    pricing.append(row(label,input));feeFields[kind]=input;
+   }
+   box.append(pricing);
+  }
+  for(const k of ['debut','talent',...(config.options?.solo?['solo']:[]),'duo','photographer']){
    const section=node('fieldset'),legend=node('legend',names[k]);
    const option=config.options?.[k]??{}, on=node('input'),displayName=node('input'),capacity=node('input'),rule=node('textarea','','co-notes');
    on.type='checkbox';on.checked=option.accepting===true;capacity.type='number';capacity.min='1';capacity.max='10000';capacity.step='1';capacity.value=option.capacity??'';
@@ -155,7 +168,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    }
    box.append(section);fields[k]={on,displayName,capacity,rule,dates};
   }
-  box.append(button('儲存四項報名設定',()=>task(async()=>{
+  box.append(button('儲存報名項目設定',()=>task(async()=>{
    if(!configure())throw Error('目前登入沒有修改報名設定的權限');
    const options={};
    for(const [k,f] of Object.entries(fields)){
@@ -171,7 +184,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    }
    if(start.value&&end.value&&start.value>=end.value)throw Error('請填有效的起訖時間。');
    const toIso=x=>x?x+':00+08:00':null;
-   const g=await call('coserOrganizerSaveSettings',{revision:config.revision,accepting:accept.checked,startAt:toIso(start.value),endAt:toIso(end.value),options});
+   const competitionFees=Object.keys(feeFields).length?{}:null;
+   for(const [kind,input] of Object.entries(feeFields)){
+    const n=Number(input.value);
+    if(!/^\d{1,7}$/.test(input.value)||!Number.isSafeInteger(n)||n<0||n>1000000)throw Error('全國賽報名費不可留白，請填寫 0 或正整數。');
+    competitionFees[kind]=n;
+   }
+   const g=await call('coserOrganizerSaveSettings',{revision:config.revision,accepting:accept.checked,startAt:toIso(start.value),endAt:toIso(end.value),options,...(competitionFees?{competitionFees}:{})});
    settingsInputs(g);notice('報名設定已儲存。');if(settingsOnly)void onSettingsSaved?.();
   })),button('重新載入設定',()=>task(async()=>settingsInputs(await call('coserOrganizerSettings')))));
   settingsPanel.replaceChildren(box);
@@ -227,6 +246,8 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    const card=node('article');card.dataset.coserKind=row.kind;
    const meta=names[row.kind]+'｜'+statuses[row.status]+(onsite?(row.checkedInAt?'｜已報到':'｜未報到'):'');
    card.append(node('div',meta),node('h3',row.summary||(row.kind==='photographer'?'攝影師申請':'未填演出摘要')),node('p','收件編號 '+row.receipt));
+   if(!onsite&&['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000)
+    card.append(node('p',row.contestFeeTwd===0?'報名費：免費':'報名費：NT$ '+row.contestFeeTwd.toLocaleString('zh-TW')+'（收件金額，不代表已付款）'));
    if(row.kind==='photographer'){
     if(!onsite&&typeof row.experience==='string'&&row.experience)card.append(node('p','攝影經歷：'+row.experience));
     if(!onsite&&Array.isArray(row.availability))card.append(node('p','可出勤：'+row.availability.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、')));
@@ -264,12 +285,36 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
       group.append(confirm);card.append(group);
      }
     }
+    let soloId,soloSign;
+    const soloDetails=row.kind==='solo'?identityDetails.get(row.receipt):null;
+    if(row.kind==='solo'){
+     card.append(button(soloDetails?'隱藏單人核對資料':'查看單人核對資料',()=>task(async()=>{
+      if(soloDetails){identityDetails.delete(row.receipt);notice('已隱藏核對資料。');return;}
+      const x=await call('coserSoloDoorDetails',target);
+      if(closed)return;
+      identityDetails.clear();identityDetails.set(row.receipt,x.player);notice('');
+     })));
+     if(soloDetails)card.append(node('p',soloDetails.name+(soloDetails.minor?'｜未成年，依主辦通知核對家長或法定代理人同意':'｜成年')));
+    }
+    if(row.kind==='solo'&&!row.checkedInAt){
+     card.append(node('p','請核對選手本人證件並請本人親簽。不要輸入或留存證件號碼或影本。'));
+     soloId=node('input');soloSign=node('input');
+     for(const [field,label] of [[soloId,'已當面核對本人證件'],[soloSign,'已確認本人親簽']]){
+      field.type='checkbox';const line=node('label',label,'co-flow');line.prepend(field);card.append(line);
+     }
+    }
     const checkin=button(row.checkedInAt?'撤銷報到':'確認報到',()=>task(async()=>{
-     await call('coserCheckin',{...target,checked:!row.checkedInAt});rows=[];
+     const soloConfirm=row.kind==='solo'?{idChecked:soloId?.checked===true,paperSigned:soloSign?.checked===true}:{};
+     if(row.kind==='solo'&&!row.checkedInAt&&!(soloDetails&&soloConfirm.idChecked&&soloConfirm.paperSigned)){notice('請先確認證件及本人簽名。',true);return;}
+     await call('coserCheckin',{...target,checked:!row.checkedInAt,...soloConfirm});rows=[];
      try{await load();notice(row.checkedInAt?'已撤銷報到。':'已報到。');}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
     }));
     checkin.disabled=row.kind==='duo'&&!row.checkedInAt&&!(row.door?.player1Verified&&row.door?.player2Verified);
-    if(checkin.disabled) card.append(node('p','兩位選手都完成核對與親簽後，才能確認整組報到。'));
+    if(soloId&&soloSign){
+     const update=()=>checkin.disabled=!(soloDetails&&soloId.checked&&soloSign.checked);
+     soloId.addEventListener('change',update);soloSign.addEventListener('change',update);update();
+    }
+    if(row.kind==='duo'&&checkin.disabled) card.append(node('p','兩位選手都完成核對與親簽後，才能確認整組報到。'));
     card.append(checkin);
    }else{
     const photo=photoViews.get(target.kind+':'+target.receipt);
