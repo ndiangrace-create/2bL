@@ -58,8 +58,16 @@ begin
  if has_function_privilege('anon','public.coser_priced_receive(text,text,text,uuid,text,jsonb,uuid)','EXECUTE')
  or has_function_privilege('service_role','public.coser_team_once_submit_core(text,text,text,uuid,text,jsonb)','EXECUTE')
  then raise exception 'private route became broadly executable';end if;
+ if public.coser_open_solo_door_profile(t,s,singlerid,actor) is not null
+ then raise exception 'nonaccepted solo details exposed';end if;
  a:=public.coser_review(t,s,singlerid,'solo','pending','accepted',actor,'');
  if a->>'ok' is distinct from 'true' then raise exception 'solo accepted failed %',a;end if;
+ a:=public.coser_open_solo_door_profile(t,s,singlerid,actor);
+ if a->>'memberId' is distinct from 'fixture-solo' or a->'sealed' is distinct from marker
+ or public.coser_open_solo_door_profile('other',s,singlerid,actor) is not null
+ then raise exception 'onsite accepted projection missing tenant scope';end if;
+ if public.coser_review_open_photo(t,s,singlerid,'solo',actor)->>'externalPhotoUrl' is distinct from photo
+ then raise exception 'native solo review link missing';end if;
  a:=public.coser_solo_checkin(t,s,singlerid,true,true,false);
  if a->>'code' is distinct from 'solo_door_required' then raise exception 'solo signature gate missing';end if;
  a:=public.coser_solo_checkin(t,s,singlerid,true,true,true);
