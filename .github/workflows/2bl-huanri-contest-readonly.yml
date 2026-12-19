@@ -1,0 +1,33 @@
+# Proposal: place into protected main only after release approval.
+# Never build or write; only prove the currently active 2bl-v7 source revision.
+name: 2BL 幻日祭現役 Worker 唯讀比對
+on:
+  workflow_dispatch:
+    inputs:
+      expected_prefix:
+        description: "已在 Cloudflare 看過的現役版本前 8 碼"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  read:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recheck that audit cannot write production
+        run: node --test verification/huanri-contest-pricing/protected-live-audit.test.mjs
+      - name: Read current version fingerprint and check it is still active
+        env:
+          EXPECTED_WORKER_PREFIX: ${{ inputs.expected_prefix }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node verification/huanri-contest-pricing/protected-live-audit.mjs
