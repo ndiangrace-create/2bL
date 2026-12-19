@@ -414,11 +414,20 @@ export function mountStoreAdmin(root,{call}){
       const shop=row.request.shop;
       const key=JSON.stringify(shop);
       if(pending?.key!==key)pending={key,id:crypto.randomUUID()};
-      submit.disabled=true;
-      const r=await request('addFriendlyStoreRows',{source:'manual',rows:[{request_id:pending.id,shop}]});
-      submit.disabled=false;
+      // Freeze the submitted snapshot until its result is known. In-flight
+      // edits would otherwise be silently erased by reset() after success.
+      const controls=[...manualForm.querySelectorAll('input,select,textarea,button')].map(el=>[el,el.disabled]);
+      for(const [el] of controls)el.disabled=true;
+      manualStatus.textContent='正在儲存店家資料…';
+      let r;
+      try{r=await request('addFriendlyStoreRows',{source:'manual',rows:[{request_id:pending.id,shop}]});}
+      finally{for(const [el,disabled] of controls)el.disabled=disabled;}
+      if(!root.isConnected)return;
       if(!r?.ok){manualStatus.textContent=r?.error||'儲存沒有完成，請再試一次。';return;}
-      const outcome=r.rows?.[0]?.outcome;
+      if(!Array.isArray(r.rows)||r.rows.length!==1||r.rows[0]?.row!==1||!Object.hasOwn(outcomes,r.rows[0]?.outcome)){
+        manualStatus.textContent='無法確認是否儲存，資料仍保留，請再試一次。';return;
+      }
+      const outcome=r.rows[0].outcome;
       if(outcome==='invalid'){manualStatus.textContent='請重新檢查店名、縣市、地址與連結。';return;}
       if(!['added','duplicate','replayed'].includes(outcome)){manualStatus.textContent='無法確認是否儲存，請再試一次。';return;}
       manualStatus.textContent=outcome==='added'?'已新增為待審店家，尚未上地圖。':outcomes[outcome]+'。';

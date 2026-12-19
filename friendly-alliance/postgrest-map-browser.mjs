@@ -19,6 +19,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   const page=await context.newPage();
   const errors=[];
+  let manualResponseLoss=null;
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
@@ -49,6 +50,15 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     const headers=new Headers(req.headers());
     headers.set('CF-Connecting-IP','192.0.2.1');
     const response=await worker.fetch(new Request(url,{method:req.method(),headers,...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
+    const payload=req.method()==='POST'?req.postDataJSON():null;
+    if(manualResponseLoss&&url.pathname==='/friendly-alliance/admin'&&payload?.action==='addFriendlyStoreRows'&&payload.payload?.source==='manual'){
+     const loss=manualResponseLoss;manualResponseLoss=null;
+     const body=await response.json();
+     // The actual Worker and DB have committed; only the browser response is lost.
+     loss.first={status:response.status,body,requestId:payload.payload.rows[0].request_id};
+     await loss.gate;
+     return route.abort('failed');
+    }
     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
    }
    if(['/market-intel/preview','/market-intel/stage','/market-intel/inbox','/market-intel/review','/market-intel/own-location-read','/market-intel/own-location-review'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
@@ -684,9 +694,32 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await manual.locator('[name=private_terms]').fill('PRIVATE MANUAL TERMS');
     await manual.locator('[name=kinds][value=popup]').check();
     await manual.locator('[name=consignment_url]').fill('https://example.invalid/manual-form');
+    let releaseLoss;
+    const loss={gate:new Promise(resolve=>{releaseLoss=resolve;}),first:null};
+    manualResponseLoss=loss;
+    try{
+     await manual.getByRole('button',{name:'新增為待審店家'}).click();
+     await manual.getByText('正在儲存店家資料…',{exact:true}).waitFor();
+     assert.equal(await manual.locator('[name=name]').isDisabled(),true);
+     assert.equal(await manual.locator('[name=private_terms]').isDisabled(),true);
+     assert.equal(await manual.locator('[name=kinds][value=popup]').isDisabled(),true);
+     assert.equal(await manual.locator('[name=city]').isDisabled(),true);
+    }finally{releaseLoss();}
+    await manual.getByText('連線未完成，請再試一次',{exact:true}).waitFor();
+    assert.equal(loss.first?.status,200);
+    assert.deepEqual(loss.first?.body?.rows,[{row:1,outcome:'added'}]);
+    assert.equal(await manual.locator('[name=name]').inputValue(),'隔離驗收手動完整店家');
+    assert.equal(await manual.locator('[name=private_terms]').inputValue(),'PRIVATE MANUAL TERMS');
+    assert.equal(await manual.locator('[name=kinds][value=popup]').isChecked(),true);
+    assert.equal(await manual.locator('[name=name]').isEnabled(),true);
+    const retry=page.waitForRequest(req=>req.method()==='POST'&&new URL(req.url()).pathname==='/friendly-alliance/admin'&&req.postDataJSON()?.action==='addFriendlyStoreRows');
     await manual.getByRole('button',{name:'新增為待審店家'}).click();
-    await manual.getByText('已新增為待審店家，尚未上地圖。',{exact:true}).waitFor();
-    await importDialog.getByRole('button',{name:'隔離驗收手動完整店家｜臺中市',exact:true}).click();
+    assert.equal((await retry).postDataJSON().payload.rows[0].request_id,loss.first.requestId);
+    await manual.getByText('已處理。',{exact:true}).waitFor();
+    const manualRow=importDialog.getByRole('button',{name:'隔離驗收手動完整店家｜臺中市',exact:true});
+    await manualRow.waitFor();
+    assert.equal(await manualRow.count(),1);
+    await manualRow.click();
     const manualDetail=importDialog.locator('#store-detail');
     await manualDetail.getByText('店家類型：選物店',{exact:true}).waitFor();
     // PostgreSQL intake normalizes and sorts categories. Assert the exact
