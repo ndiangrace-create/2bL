@@ -1,0 +1,60 @@
+name: Huanri contest pricing isolated evidence
+on:
+  push:
+    branches: ['verify/huanri-contest-pricing']
+    paths:
+      - '.github/workflows/huanri-contest-pricing-isolated.yml'
+      - 'verification/huanri-contest-pricing/**'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: huanri_fixture
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-local-ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d huanri_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate original 2BL schema with fabricated entries only
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: synthetic-local-ci
+          PGDATABASE: huanri_fixture
+        run: |
+          set -euo pipefail
+          schema=coser-protected-candidate/schema
+          f=verification/huanri-contest-pricing
+          for file in "$f/isolated-fixture-bootstrap.sql" "$schema/closed-install.sql" "$schema/photo-link.sql" "$schema/photographer.sql" "$f/pricing-settings.candidate.sql" "$f/pricing-receive.candidate.sql" "$f/solo-intake.candidate.sql" "$f/pricing-review.candidate.sql" "$f/isolated-fixture-assert.sql"; do
+            echo "::group::$file"
+            psql -X -v ON_ERROR_STOP=1 -f "$file"
+            echo "::endgroup::"
+          done
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read prices and toggle both groups in an isolated mobile-width browser
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome || command -v chromium)"
+          "$chrome" --headless --no-sandbox --disable-gpu --disable-background-networking --no-first-run --window-size=390,844 --virtual-time-budget=5000 --dump-dom "file://$PWD/verification/huanri-contest-pricing/mobile-pricing-fixture.html" > /tmp/huanri-fixture-dom.html
+          grep -oE 'data-(result|detail)="[^"]*"' /tmp/huanri-fixture-dom.html
+          grep -q 'data-result="pass"' /tmp/huanri-fixture-dom.html

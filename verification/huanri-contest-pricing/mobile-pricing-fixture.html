@@ -1,0 +1,440 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body><main></main><script>(()=>{
+const categoryNames=Object.freeze({duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀'});
+
+function parseCoserPhotoUrl(raw){
+ if(typeof raw!=='string')return '';
+ const value=raw.trim();
+ if(value.length>1200||!/^https:\/\//i.test(value)||/[\s\u0000-\u001f\u007f\\]/u.test(value))return '';
+ try{
+  const u=new URL(value);
+  if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.includes('.')||u.href.length>1200)return '';
+  return u.href;
+ }catch{return '';}
+}
+function photographerDates(c){
+ return Array.isArray(c?.availableDates)?[...new Set(c.availableDates.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d))].sort():[];
+}
+function photographerConfigured(c){return typeof c?.version==='string'&&Boolean(c.version.trim())&&typeof c.rule==='string'&&Boolean(c.rule.trim())&&photographerDates(c).length>0;}
+function coserPrice(raw){
+ const amount=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000;
+ const v=raw?.competitionPricing;
+ return v?.active===true&&typeof v.revision==='string'&&v.revision&&amount(v.solo)&&amount(v.duo)?v:null;
+}
+const coserPriceTitle=n=>n===0?'免費':'NT$ '+n.toLocaleString('zh-TW');
+function createCoserClient(api,{readToken,onLogin}={}){
+  const id='SES_46f5567c897d42a181d6';
+  const envelope={tenant:'tuibile',sessionId:id};
+  const kinds=['duo','solo','talent','debut','photographer'];
+  const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
+  return {
+    onLogin,
+    duo(action,payload){
+      const memberToken=readToken();
+      if(!memberToken)return Promise.resolve({ok:false,error:'請先登入自己的 2BL 帳號'});
+      return api(action,{...envelope,...payload,memberToken});
+    },
+    async publicSettings(){
+      const cfg=await api('coserSettings',envelope);
+      const on=cfg?.readiness;
+      const ready=on?.enabled===true&&on.identity===true&&on.receive===true&&on.photoLinks===true;
+      const price=coserPrice(cfg);
+      const activeKinds=kinds.filter(k=>k!=='solo'||price);
+      const opts=Object.fromEntries(activeKinds.map(k=>{
+        const s=cfg?.[k]??{};
+        const contest=k==='solo'||k==='duo';
+        return [k,{...s,...(contest&&price?{displayFee:price[k]}:{}),open:ready&&(!contest||cfg?.competitionPricing?.active!==true||price!==null)&&(k!=='photographer'||photographerConfigured(s))&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true)&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
+      }));
+      let mine=null;
+      const memberToken=readToken();
+      if(ready&&memberToken){
+        try{const [m,native]=await Promise.all([
+          api('coserMine',{...envelope,memberToken}),
+          api('memberSession',{memberToken,tenant:'tuibile'})
+        ]);
+        if(Array.isArray(m?.entries)&&native?.member&&!native.error){
+          const rows=m.entries.filter(x=>kinds.includes(x.kind)&&['pending','supplement','accepted'].includes(x.status)&&uuid(x.receipt));
+          const p=native.member;
+          mine={accountKey:String(p.id??p.member_id??p.email??'').trim().toLowerCase(),contact:{name:p.name??p.real_name??p.display_name??'',nickname:p.nickname??p.display_name??p.brand_name??'',phone:p.phone??'',email:p.email??''},existing:Object.fromEntries(rows.map(x=>[x.kind,x]))};
+        }}catch{}
+      }
+      return {...opts,competitionPricing:price,authReady:!ready||!!mine,duoReady:ready&&on.protectedProofs===true&&on.teamOnce===true,contact:mine?.contact??null,accountKey:mine?.accountKey??'',existing:mine?.existing??{}};
+    },
+    async submit(input){
+      const memberToken=readToken();
+      if(!memberToken)return {ok:false,error:'請先登入 2BL 會員'};
+      const keys=Object.keys(input.entries);
+      const latest=await api('coserSettings',envelope);
+      const ready=latest?.readiness;
+      if(ready?.enabled!==true||ready?.identity!==true||ready?.photoLinks!==true||ready?.receive!==true)return {ok:false,error:'報名暫未開放，已保留你填的資料'};
+      if(keys.some(k=>k==='solo'||k==='duo')&&(input.priceRevision||latest?.competitionPricing?.active===true)){
+        const currentPrice=coserPrice(latest);
+        if(!currentPrice||input.priceRevision!==currentPrice.revision)
+         return {ok:false,code:'price-changed',error:'報名費已更新，請核對後再送出'};
+      }
+      if(keys.includes('duo')){
+        if(ready.protectedProofs!==true||ready.teamOnce!==true)return {ok:false,error:'暫未開放雙人賽確認'};
+      }
+      for(const k of keys){
+        const item=latest[k];
+        if(k==='photographer'){
+         const dates=input.entries[k]?.availability;
+         if(!photographerConfigured(item)||!Array.isArray(dates)||!dates.length||new Set(dates).size!==dates.length||!dates.every(d=>photographerDates(item).includes(d)))return {ok:false,error:'請重新確認可出勤的活動日期'};
+        }
+        if(item?.open!==true)return {ok:false,error:'所選項目尚未開放或已額滿'};
+        if(item.version!==input.agreements[k])return {ok:false,error:'報名規範已更新，請先重新閱讀'};
+      }
+      const entries=structuredClone(input.entries);
+      for(const k of keys){
+        if(!kinds.includes(k))return {ok:false,error:'找不到所選項目'};
+        if(k==='duo'&&entries.duo.photoMode==='later'){entries.duo.photoUrl='';continue;}
+        const photoUrl=parseCoserPhotoUrl(entries[k].photoUrl);
+        if(!photoUrl)return {ok:false,error:'請貼上有效的 HTTPS 照片或相簿連結'};
+        entries[k].photoUrl=photoUrl;
+      }
+      return api('coserSubmit',{...envelope,memberToken,...input,entries});
+    }
+  };
+}
+// Scope: public performance details only. Personal information belongs in the independent signer panel.
+function renderDuoStage(){
+ return `<p>每隊一份。兩位選手各自確認後，由發起人送出。</p>
+ ${input('team','隊名（選填）','text','maxlength="160"')}
+ ${select('primary','主要聯絡人',[['1','選手 1（發起人）'],['2','選手 2（隊友）']])}
+ ${select('workType','作品類型',[['animation','動畫'],['manga','漫畫'],['game','遊戲'],['tokusatsu','特攝']])}
+ ${check('nonRestricted','我確認參賽作品不屬於限制級（18 禁）。')}
+ ${input('performance','演出名稱','text','required maxlength="180"')}${area('intro','演出簡介')}
+ <div class="split">${input('setup','布置、定位（秒）','number','required min="0" max="240" step="1"')}${input('show','演出（秒）','number','required min="1" max="240" step="1"')}${input('clear','撤收、離台（秒）','number','required min="0" max="240" step="1"')}</div><output data-time>合計 0／240 秒</output>
+ ${select('props','道具與助手',[['none','沒有'],['yes','有']])}${toggle('props',['yes',area('propsDetail','道具尺寸、數量與協助事項')])}
+ ${select('audio','播放 MP3',[['none','不需要'],['mp3','需要']])}${toggle('audio',['mp3',area('audioDetail','曲目與起播提示')+'<p>音檔於入圍後依公告期限另交。</p>'])}
+ ${select('photoMode','參賽主題定裝照',[['now','本次提供連結'],['later','另行協調補件']])}
+ ${toggle('photoMode',['now',photoLink('costumePhotoUrl','定裝照連結')])}
+ ${toggle('photoMode',['later',input('photoExpected','預計補交日期','date')])}
+ <div data-duo-participation></div>`;
+}
+
+// Same application as the two shows; this team section is not a separate registration URL.
+const COSER_TEAM_FIELDS=[
+ ['name','姓名'],['alias','暱稱'],['birth','出生日期','date'],
+ ['mobile','手機','tel'],['email','電子信箱','email'],['work','作品名稱'],['character','角色名稱']
+];
+function renderDuoTeamOnce(){
+ const player=i=>`<fieldset class="team-player"><legend>選手 ${i}${i===1?'（報名代表）':''}</legend>${COSER_TEAM_FIELDS.map(([n,l,t])=>input('team'+i+'_'+n,l,t,'required maxlength="160"')).join('')}
+   ${select('team'+i+'_publicAs','公開稱呼',[['alias','暱稱'],['name','姓名']])}<p data-minor="${i}" hidden>未成年選手：請先讓家長或法定代理人了解活動並同意參賽，報到前請留意主辦通知。</p></fieldset>`;
+ return `<p><strong>先組好隊，再由一位代表一次填入兩位選手資料。</strong>隊友不用另外登入或另外報名。</p>
+ <aside class="coser-door-note"><strong>當天報到：</strong>兩位選手皆須本人到場，出示證件核對並親自簽名。不用在線上填證件字號、上傳證件或簽名；現場不留證件影本。</aside>
+ <p>有未成年選手時，請先讓家長或法定代理人了解活動並同意參賽，報到前留意主辦通知。</p>
+ ${player(1)}${player(2)}`+renderDuoStage().replace('<div data-duo-participation></div>','');
+}
+
+
+function renderCoserSolo(){
+ const player=COSER_TEAM_FIELDS.map(([n,l,t])=>input('solo_'+n,l,t,'required maxlength="160"')).join('');
+ return '<p>一位選手填一份。當天請本人出示證件核對並親簽，不必在線上附證件。</p>'
+   +player+select('solo_publicAs','公開稱呼',[['alias','暱稱'],['name','姓名']])
+   +input('solo_performance','演出名稱','text','required maxlength="180"')+area('solo_intro','演出簡介')
+   +photoLink('solo_photoUrl','定裝照連結');
+}
+const ITEMS={solo:['幻日祭 Coser 全國賽｜單人組','一位選手報名，現場本人核對並親簽。'],duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，活動當天本人親簽。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。'],photographer:['幻日祭官方攝影師','提供作品集與可出勤日期，供主辦審核。']};
+const SAVE='送出我勾選的項目';
+const escape=(x)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const input=(n,l,t='text',more='required')=>`<label>${l}<input name="${n}" type="${t}" ${more}></label>`;
+const select=(n,l,o)=>`<label>${l}<select name="${n}" required><option value="">請選擇</option>${o.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select></label>`;
+const check=(n,l,req='required')=>`<label class="check"><input name="${n}" type="checkbox" ${req}><span>${l}</span></label>`;
+const area=(n,l,req='required')=>`<label>${l}<textarea name="${n}" ${req} rows="3" ${req.includes("maxlength=")?"":"maxlength=\"2500\""}></textarea></label>`;
+const photoLink=(n,l)=>input(n,l,'url','required maxlength="1200" placeholder="https://" inputmode="url" data-coser-photo-link')+
+ '<p class="rules">請貼上 HTTPS 照片或相簿連結，將觀看權限設為「知道連結的人可檢視」。送出前請用無痕視窗測試，確認不用登入也能看見。只放報名用照片，請勿貼證件、簽名或其他個資。</p>';
+const toggle=(n,b)=>`<fieldset class="conditional" data-when="${n}|${b[0]}" hidden disabled>${b[1]}</fieldset>`;
+const names={applicant:'我（選手 1）',partner:'另一位選手（選手 2）'};
+const show=(k)=>`<fieldset data-performer hidden disabled><legend>誰實際上台？</legend>${select(k+'_performer','請選一位選手',Object.entries(names))}</fieldset>
+ <fieldset data-self-only hidden disabled><legend>確認實際上台者</legend><p>這次加報只會登記給目前的報名者。若是另一位選手要上台，請由對方使用自己的會員帳號開啟同一張報名表；雙人賽不必重報。</p>${check(k+'_self','這一項由我本人上台。')}</fieldset>
+ ${input(k+'_character','預計扮演的角色')}${photoLink(k+'_photoUrl','出角照片連結')}${input(k+'_social','粉專或 IG（網址或帳號）')}
+ ${k==='talent'? input(k+'_title','演出名稱')+area(k+'_description','表演內容')+input(k+'_duration','預計表演長度（秒）','number','required min="1" step="1"')+area(k+'_needs','道具、音樂或設備需求（選填）',''):''}`;
+const photographerFields=s=>`<p>沿用會員聯絡資料。不必填寫角色、上台或雙人資料。</p>
+ ${photoLink('photographer_photoUrl','攝影作品集連結')}
+ <fieldset><legend>可出勤日期（可複選，至少選一天）</legend>
+ ${photographerDates(s).map(d=>check('photographer_date_'+d,d,'' )).join('')}
+ </fieldset>${area('photographer_experience','攝影經歷（選填）','maxlength="650"')}`;
+function renderCoserClosed(root,config){
+ const keys=[...(coserPrice(config)?['solo']:[]),'duo','talent','debut',...(photographerConfigured(config?.photographer)?['photographer']:[])];
+ root.innerHTML='<section data-coser-native data-coser-preview><h2>活動與報名項目</h2><p role="status">目前尚未開放報名。以下僅供查看。</p>'+keys.map(k=>{
+  const s=config?.[k]??{};
+  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(s.rule?'<details><summary>查看本項規範</summary><p class="rules">'+escape(s.rule)+'</p></details>':'')+'</section>';
+ }).join('')+'</section>';
+}
+const BANNER="";
+const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+function settingsRow(k,s,old){
+ const available=s.open===true&&!old&&!full(s);
+ const price=Number.isSafeInteger(s.displayFee)?'<small class="coser-fee">'+coserPriceTitle(s.displayFee)+(s.displayFee?(k==='duo'?'／組':'／人'):'')+'</small>':'';
+
+ if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>'+escape(itemLabel(k,s))+'</strong>'+price+'<p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':s.open===true&&full(s)?'已額滿':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
+ const count=old?'已報名':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
+ return `<label class="choice"><input type="checkbox" name="pick_${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}<small>${ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
+}
+const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
+const itemLabel=(k,s)=>typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
+const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${k==='duo'?renderDuoTeamOnce():k==='solo'?renderCoserSolo():k==='photographer'?photographerFields(s):show(k)}</fieldset>`;
+async function mountPublic(root,api){
+ root.innerHTML=BANNER+'<p role="status">載入報名項目…</p>';
+ let config;
+ try{config=await api.publicSettings();}catch{renderCoserClosed(root,{});return;}
+ const keys=Object.keys(ITEMS).filter(k=>(k!=='solo'||coserPrice(config))&&(k!=='photographer'||photographerConfigured(config?.photographer)));
+ if(!keys.some(k=>config?.[k]?.open===true)){renderCoserClosed(root,config);return;}
+ const published=config;
+ const authenticated=config?.authReady===true;
+ const canRegister=keys.some(k=>config[k]?.open===true);
+ const existing=config?.existing??{},lastContact=config?.contact??null;
+ const owner=authenticated?String(config?.accountKey||lastContact?.email||'').trim().toLowerCase():'';
+ if(coserGuestDraft?.owner&&coserGuestDraft.owner!==owner&&owner)clearCoserGuestDraft();
+ const draft=coserGuestDraft&&(!coserGuestDraft.owner||coserGuestDraft.owner===owner)?coserGuestDraft:null;
+ const pricing=coserPrice(published);
+ if(draft&&owner)draft.owner=owner;
+ config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
+ root.innerHTML=BANNER+`<p>${escape(api.activityLine||'')}</p><form autocomplete="off">
+ <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,published[k].rule)+'</div></details>').join('')}
+ </section>
+ ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
+ <fieldset data-agreements hidden disabled><legend>確認各項規範</legend>
+ ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${escape(itemLabel(k,config[k]))}</legend><p class="rules">${escape(config[k].rule)}</p>${check('agree_'+k,'我已閱讀並同意這一項的規範。')}</fieldset>`).join('')}
+ </fieldset>
+ <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'沒有報名雙人賽時，聯絡方式會沿用目前會員資料。':'填好再按送出，屆時才需要登入。登入後會回到本表確認，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
+ </form>`;
+ const headings=root.querySelector('form > section');
+ const out=root.querySelector('form');
+ if(headings&&out){
+  const cards=Array.from(headings.querySelectorAll('.choice'));
+  const publicRules=Array.from(headings.querySelectorAll('details'));
+  for(const [index,k] of keys.entries()){
+   const header=cards[index], fields=out.querySelector('[data-entry="'+k+'"]'), agreement=out.querySelector('[data-agree="'+k+'"]');
+   if(!header)continue;
+   const block=document.createElement('section');block.className='coser-item-block';block.dataset.item=k;
+   header.before(block);block.append(header);
+   const rules=publicRules.find(x=>x.dataset.optionRules===k);
+   if(rules){rules.querySelector('summary').textContent='查看本項規範';block.append(rules);}
+   if(fields){fields.querySelector('legend')?.remove();fields.querySelector('p.rules')?.remove();block.append(fields);}
+   if(agreement){agreement.querySelector('legend')?.remove();agreement.querySelector('p.rules')?.remove();block.append(agreement);}
+  }
+  const div=out.querySelector('[data-agreements]');if(div&&!div.querySelector('input'))div.remove();
+ }
+ const form=root.querySelector('form'), submit=form.querySelector('[type=submit]'), status=form.querySelector('.submit-row [role=status]');
+ const el=n=>form.elements.namedItem(n), val=n=>el(n)?.value??'', marked=n=>!!el(n)?.checked;
+ if(draft){
+  for(const [n,data] of Object.entries(draft.fields)){
+   const field=el(n);if(!field)continue;
+   if(n.startsWith('pick_')&&field.disabled)continue;
+   if(n.startsWith('agree_')&&draft.versions[n.slice(6)]!==config[n.slice(6)]?.version)continue;
+   if(field.type==='checkbox')field.checked=data===true;else if(typeof data==='string')field.value=data;
+  }
+  status.textContent=draft.notice||(draft.priceRevision&&pricing?.revision!==draft.priceRevision?'報名費已更新，請核對新的金額後再送出。':authenticated?'已回到報名表，請核對內容後再按一次送出。':'資料已保留，可以繼續修改。');
+ }
+ const selected=()=>keys.filter(k=>marked('pick_'+k));
+ function keepContestDraft(agreements,notice=''){
+  const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&!x.matches(':disabled')).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
+  coserGuestDraft={fields,versions:agreements,owner,priceRevision:pricing?.revision,notice};
+ }
+ const set=(t,visible)=>{if(!t)return;t.hidden=!visible;t.disabled=!visible;};
+ form.querySelector('[data-reopen-rules]')?.addEventListener('click',()=>{
+  const rules=form.querySelector('[data-duo-rules]');
+  if(rules){rules.open=true;rules.querySelector('summary')?.focus();}
+ });
+ const add=form.querySelector('[data-add]');
+ const teamBtn=form.querySelector('[data-team-once]');
+ teamBtn?.addEventListener('click',()=>{const p=el('pick_duo');if(p.disabled||busy||sent)return;p.checked=!p.checked;teamBtn.textContent=p.checked?'取消這次的雙人隊伍':'填寫雙人隊伍';teamBtn.setAttribute('aria-expanded',String(p.checked));refresh();});
+ add.addEventListener('click',()=>mountPublic(root,api));
+ let busy=false, requestId=crypto.randomUUID(), sent=false, prior='';
+ function refresh(){
+  const picked=selected(), has=k=>picked.includes(k);
+  set(form.querySelector('[data-agreements]'),picked.length>0);
+  for(const k of keys){
+   set(form.querySelector('[data-entry='+k+']'),has(k));set(form.querySelector('[data-agree='+k+']'),has(k));
+   const block=form.querySelector('[data-item="'+k+'"]');
+   if(block){const details=block.querySelector('details');if(details&&has(k)&&block.dataset.active!=='yes')details.open=true;block.dataset.active=has(k)?'yes':'no';}
+  
+  }
+  for(const t of form.querySelectorAll('[data-when]')){
+   const [n,v]=t.dataset.when.split('|');set(t,val(n)===v);
+  }
+  const note=form.querySelector('[data-coser-submit-note]');
+  if(authenticated&&note)note.textContent=has('duo')?'本次聯絡方式以雙人隊伍內選定的主要聯絡人為準。':'本次聯絡方式沿用已登入的 2BL 會員資料。';
+  for(const t of form.querySelectorAll('[data-performer]'))set(t,false);
+  for(const t of form.querySelectorAll('[data-self-only]'))set(t,!has('duo')&&!!existing.duo);
+  if(teamBtn&&has('duo')){teamBtn.textContent='取消這次的雙人隊伍';teamBtn.setAttribute('aria-expanded','true');}
+  if(has('duo'))for(const i of [1,2]){const b=val('team'+i+'_birth'), note=form.querySelector('[data-minor="'+i+'"]');if(note)note.hidden=!(b&&b>'2009-03-13');}
+  const seconds=['setup','show','clear'].reduce((s,n)=>s+Number(val(n)||0),0);
+  const clockLabel=form.querySelector('[data-time]');if(clockLabel)clockLabel.textContent='合計 '+seconds+'／240 秒';
+  el('show')?.setCustomValidity(seconds>240?'整段表演不得超過 240 秒':'');
+  for(const field of form.querySelectorAll('[data-coser-photo-link]')){
+   field.setCustomValidity(field.value&&!parseCoserPhotoUrl(field.value)?'請貼上有效的 HTTPS 照片或相簿連結。':'');
+  }
+  const cost=form.querySelector('[data-contest-total]');
+  const groups=picked.filter(k=>k==='solo'||k==='duo');
+  cost.hidden=!pricing||!groups.length;
+  cost.textContent=pricing&&groups.length?'本次競賽報名費合計：'+coserPriceTitle(groups.reduce((n,k)=>n+pricing[k],0)):'';
+  submit.hidden=!canRegister;submit.disabled=busy||sent||!picked.length;
+ }
+ form.addEventListener('input',refresh);form.addEventListener('change',refresh);refresh();
+ form.addEventListener('submit',async ev=>{
+  ev.preventDefault();if(busy||sent||!selected().length||!form.reportValidity())return;
+  const entries={},agreements={};
+  for(const k of selected()){
+   if(!marked('agree_'+k)){status.textContent='請閱讀並勾選：'+itemLabel(k,config[k])+'的規範。';el('agree_'+k)?.focus();return;}
+   agreements[k]=config[k].version;
+   if(k==='duo'){
+    const d=Object.fromEntries(['team','primary','workType','performance','intro','props','propsDetail','audio','audioDetail','photoMode','photoExpected'].map(n=>[n,val(n)]));
+    d.photoUrl=d.photoMode==='now'?val('costumePhotoUrl').trim():'';
+    entries[k]={...d,players:[1,2].map(i=>Object.fromEntries([...COSER_TEAM_FIELDS.map(([k])=>k),'publicAs'].map(k=>[k,val('team'+i+'_'+k).trim()]))),acceptDoor:marked('agree_duo'),nonRestricted:marked('nonRestricted'),times:Object.fromEntries(['setup','show','clear'].map(n=>[n,val(n)]))};
+   } else if(k==='solo'){
+    const player=Object.fromEntries([...COSER_TEAM_FIELDS.map(([n])=>n),'publicAs'].map(n=>[n,val('solo_'+n).trim()]));
+    entries.solo={players:[player],photoUrl:val('solo_photoUrl').trim(),performance:val('solo_performance').trim(),intro:val('solo_intro').trim()};
+   } else if(k==='photographer'){
+    const availability=photographerDates(config[k]).filter(d=>marked('photographer_date_'+d));
+    if(!availability.length){status.textContent='請至少選擇一天可出勤日期。';el('photographer_date_'+photographerDates(config[k])[0])?.focus();return;}
+    entries[k]={photoUrl:val('photographer_photoUrl').trim(),availability,experience:val('photographer_experience').trim().slice(0,650)};
+   } else {
+    entries[k]={
+     performer:'applicant',character:val(k+'_character'),
+     photoUrl:val(k+'_photoUrl').trim(),social:val(k+'_social'),
+     ...(k==='talent'?{title:val(k+'_title'),description:val(k+'_description'),duration:val(k+'_duration'),needs:val(k+'_needs')}:{})
+    };
+   }
+  }
+  if(!authenticated){
+   keepContestDraft(agreements);api.onLogin?.();return;
+  }
+  const p=entries.duo?.players?.[Number(entries.duo?.primary)-1]??entries.solo?.players?.[0];
+  const source=p?{name:p.name,nickname:p.alias,phone:p.mobile,email:p.email}:lastContact;
+  const contact=Object.fromEntries(['name','nickname','phone','email'].map(k=>[k,String(source?.[k]??'').trim()]));
+  if(!contact.nickname)contact.nickname=contact.name;
+  if(!contact.name||!contact.phone||!contact.email){status.textContent='會員聯絡資料不完整。請到會員資料補上姓名、手機與電子信箱，再回到本表報名。';return;}
+  const priceRevision=pricing&&(entries.solo||entries.duo)?pricing.revision:undefined;
+  const fingerprint=JSON.stringify([contact,entries,agreements,priceRevision]);
+  if(prior&&prior!==fingerprint)requestId=crypto.randomUUID(); prior=fingerprint;
+  busy=true;refresh();status.textContent='正在送出報名…';
+  try{
+   const r=await api.submit({requestId,contact,entries,agreements,...(priceRevision?{priceRevision}:{})});
+   if(r?.code==='price-changed'){
+    keepContestDraft(agreements,'報名費已更新，請核對新金額後再送出。');await mountPublic(root,api);return;
+   }
+   if(r?.ok&&r.receipt){clearCoserGuestDraft();sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k==='talent'||k==='debut').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
+   else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留，可調整勾選後再送。';}
+  }catch{status.textContent='沒有收到確認。資料仍在本頁；如要重試請保留原選項。';}
+  finally{busy=false;refresh();}
+ });
+ return form;
+}
+
+ const coserSessionId='SES_46f5567c897d42a181d6';
+ let coserGuestDraft=null,coserWaitingForLogin=false;
+ function formatCoserRule(kind,value){
+  const text=String(value??'').trim();
+  const title=[['接受動畫','作品與報名資料'],['全隊限 4 分鐘','上台與計時'],['先書審','審核與當天報到']];
+  const chunks = (value)=>value.split(/\n\s*\n/).filter(Boolean);
+  const p=(line)=>'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escape(line)+'</p>';
+  if(kind==='duo'&&text.startsWith('每隊兩人，先組隊')){
+   const anchors=title.map(([word])=>text.indexOf(word));
+   if(anchors[0]>0&&anchors[1]>anchors[0]&&anchors[2]>anchors[1]){
+    const slices=[0,...anchors,text.length];
+    return ['怎麼組隊',...title.map(([,label])=>label)].map((label,index)=>{
+     let part=text.slice(slices[index],slices[index+1]).trim();
+     if(index===1){
+      const setup=text.indexOf('使用 MP3');
+      const photo=text.indexOf('請提供定裝照片連結');
+      if(setup>anchors[1]&&photo>setup&&photo<anchors[2]){
+       part+=' '+text.slice(setup,anchors[2]).trim();
+      }
+     }
+     if(index===2){
+      const setup=text.indexOf('使用 MP3');
+      const photo=text.indexOf('請提供定裝照片連結');
+      if(setup>anchors[1]&&photo>setup&&photo<anchors[2])part=text.slice(anchors[1],setup).trim();
+     }
+     return '<h4 style="margin:0.75em 0 0">'+escape(label)+'</h4>'+p(part);
+    }).join('');
+   }
+  }
+  return chunks(text).flatMap(line=>{
+   if(line.includes('\n')||line.length<90)return [line];
+   const sentences=line.match(/[^。！？]+[。！？]+|[^。！？]+$/g)||[line];
+   const pairs=[];for(let i=0;i<sentences.length;i+=2)pairs.push(sentences.slice(i,i+2).join('').trim());
+   return pairs.filter(Boolean);
+  }).map(p).join('');
+ }
+ function hideCoserLoginGuide(){document.getElementById('coserGuestLoginGuide')?.remove();}
+ function clearCoserGuestDraft(){coserGuestDraft=null;coserWaitingForLogin=false;hideCoserLoginGuide();}
+ window.clearCoserGuestDraft=clearCoserGuestDraft;
+ function returnToCoserDraft(){
+  if(!coserWaitingForLogin||!coserGuestDraft)return false;
+  coserWaitingForLogin=false;hideCoserLoginGuide();void openSession(coserSessionId,{retry:true});return true;
+ }
+ window.resumeCoserGuestDraft=returnToCoserDraft;
+ function askCoserMemberLogin(){
+  coserWaitingForLogin=true;
+  closeRegFormModal({force:true});navTo('member');memberShowLogin();
+  hideCoserLoginGuide();
+  const login=document.getElementById('memberLoginArea');
+  if(!login)return;
+  const guide=document.createElement('div');guide.id='coserGuestLoginGuide';guide.className='mcard';
+  const note=document.createElement('p');note.textContent='請用 2BL 會員的 Email 與手機登入。登入後會回到幻日祭報名表。資料只保留在本次開啟的頁面，請勿重新整理。';
+  const back=document.createElement('button');back.type='button';back.textContent='先不登入，返回報名表';
+  back.addEventListener('click',returnToCoserDraft);guide.append(note,back);login.prepend(guide);
+ }
+ window.mountCoserExperienceInSession=async function(s,root,flow){
+  if(TENANT_ID!=='tuibile'||String(s?.id)!==coserSessionId||!root||!flow||!activeSessionDetailsFlow(flow))return false;
+  if(!['活動報名','體驗活動'].includes(s.type))return false;
+  const flags=registrationFormJson(s.modules??s.modules_json,{});
+  const request=async(action,payload)=>{
+    if(action==='memberSession')return apiPost({action,...payload});
+    if(action==='coserSettings')return api({action,...payload});
+    const endpoint=new URL(API_BASE);endpoint.searchParams.set('action',action);
+    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store'});
+    return response.json();
+  };
+  let header;try{header=await request('coserSettings',{tenant:'tuibile',sessionId:coserSessionId});}catch{}
+  if(!activeSessionDetailsFlow(flow))return true;
+  const opened=flags.coserTeamOnce===true&&header?.readiness?.enabled===true&&header?.readiness?.teamOnce===true&&['duo','solo','talent','debut','photographer'].some(k=>(k!=='solo'||coserPrice(header))&&header?.[k]?.open===true&&(k!=='photographer'||photographerConfigured(header[k])));
+  const legacySubmit=document.getElementById('submitBtn');if(legacySubmit)legacySubmit.style.display='none';
+  if(!opened){renderCoserClosed(root,header);return true;}
+  const node=document.createElement('section');node.dataset.coserNative='';root.replaceChildren(node);
+  const client=createCoserClient(request,{readToken:memberSafeToken,onLogin:askCoserMemberLogin});
+  const dateLine=(Array.isArray(s.dates)?s.dates:[]).map(d=>frontSessionDateText(d,true,true)).filter(Boolean).join('、')||'2027/03/13–14';
+  const where=String(s.venue||s.location||'豐樂公園捷運站外廣場');
+  await mountPublic(node,{...client,activityLine:dateLine+'｜'+where});
+  return true;
+ };
+
+
+(async()=>{
+ const same=(actual,expected)=>{if(actual!==expected)throw Error(JSON.stringify({actual,expected}));};
+ try{
+  const root=document.querySelector('main');
+  const cfg={open:true,version:'v1',rule:'正式規則樣本'};
+  let writes=0;
+  const api=createCoserClient(async action=>{
+   if(action==='coserSettings')return {readiness:{enabled:true,identity:true,receive:true,photoLinks:true,protectedProofs:true,teamOnce:true},solo:cfg,duo:cfg,debut:cfg,talent:cfg,competitionPricing:{active:true,revision:'1',solo:150,duo:300}};
+   writes++;throw Error(action);
+  },{readToken:()=>null});
+  await mountPublic(root,api);
+  const output=root.querySelector('[data-contest-total]');
+  const tick=async key=>{
+   root.querySelector('input[name="pick_'+key+'"]').click();
+   await new Promise(r=>requestAnimationFrame(r));
+  };
+  same(/NT\$ 150／人/.test(root.querySelector('[data-item=solo] label').innerText),true);
+  same(/NT\$ 300／組/.test(root.querySelector('[data-item=duo] label').innerText),true);
+  same(output.hidden,true);
+  await tick('solo'); same(output.hidden,false);
+  same(output.textContent.includes('150'),true);
+  same(root.querySelector('[data-entry=solo]').hidden,false);
+  same(root.querySelector('[data-entry=duo]').hidden,true);
+  await tick('duo');
+  same(output.textContent.includes('450'),true);
+  same(root.querySelector('[data-entry=duo]').hidden,false);
+  await tick('solo');
+  same(output.textContent.includes('300'),true);
+  same(root.querySelector('[data-entry=solo]').hidden,true);
+  same(writes,0);
+  document.body.dataset.result='pass';
+ }catch(e){document.body.dataset.result='fail';document.body.dataset.detail=String(e)+' '+String(e.stack);}
+})();
+})();
+</script>
