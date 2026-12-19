@@ -105,11 +105,11 @@ begin
  -- Native ledger fixture: these are original finance table names and record shapes,
  -- with no production profile/contact data or bank connection.
  declare
-  charge text; test_tx constant uuid:='e65b6a56-6f08-42a3-9bbd-43d0b0aa1881';
+  charge text; duo_charge text; test_tx constant uuid:='e65b6a56-6f08-42a3-9bbd-43d0b0aa1881';
   cost_profile constant jsonb:='{"payment_profile_id":"PROFILE-FIXTURE","allowed_methods":{"bank":true},"bank_account":{"name":"Synthetic"}}';
   wrong_profile constant jsonb:='{"payment_profile_id":"PROFILE-WRONG","allowed_methods":{"bank":true}}';
  begin
-  insert into public.members(tenant_id,member_id,email,phone,name) values(t,'fixture-solo','solo@example.invalid','0900000000','Fixture');
+  insert into public.members(tenant_id,member_id,email,phone,name) values(t,'fixture-solo','solo@example.invalid','0900000000','Fixture'),(t,'fixture-duo','duo@example.invalid','0900000001','Fixture duo'),(t,'fixture-old','old@example.invalid','0900000002','Fixture old');
   insert into public.payment_profiles values('PROFILE-FIXTURE',t,'{"bank":true}',true,true), ('PROFILE-WRONG',t,'{"bank":true}',true,false);
   update public.sessions set payment_profile_id='PROFILE-FIXTURE' where (tenant_id,id)=(t,s);
   a:=public.coser_prepare_native_transfer(t,s,singlerid,'solo','fixture-solo','PROFILE-WRONG',wrong_profile);
@@ -150,6 +150,19 @@ begin
   a:=public.coser_review_native_transfer(t,s,singlerid,'solo','accepted','rejected',actor,'','PROFILE-FIXTURE',cost_profile);
   if a->>'code' is distinct from 'finance-review-required'
   then raise exception 'review status overwrote the confirmed payment %',a;end if;
+  a:=public.coser_review_native_transfer(t,s,oldrid,'duo','pending','accepted',actor,'','PROFILE-FIXTURE',cost_profile);
+  if a->>'ok' is distinct from 'true' or exists(select 1 from public.coser_entry where receipt_id=oldrid and contest_native_reg_id is not null)
+   then raise exception 'legacy free entry was charged %',a;end if;
+  a:=public.coser_review_native_transfer(t,s,rid,'duo','accepted','accepted',actor,'','PROFILE-FIXTURE',cost_profile);
+  if a->>'ok' is distinct from 'true' then raise exception 'duo payment registration failed %',a;end if;
+  duo_charge:=(public.coser_read_native_charge(t,s,rid,'duo','fixture-duo'))->>'id';
+  if duo_charge is null or duo_charge=charge then raise exception 'duo and solo payments collided';end if;
+  a:=public.coser_report_native_transfer(t,s,rid,'duo','fixture-duo',test_tx,'12345');
+  if a->>'status' is distinct from 'reported' then raise exception 'duo transfer failed %',a;end if;
+  a:=public.coser_confirm_native_transfer(t,s,duo_charge);
+  if a->>'ok' is distinct from 'true' or (select count(*) from public.payments where status='已確認')<>2
+     or (select sum(amount) from public.payments where status='已確認')<>450
+  then raise exception 'native sum incorrectly combines charges or old free %',a;end if;
  end;
 end $$;
 rollback;
