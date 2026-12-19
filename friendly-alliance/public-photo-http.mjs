@@ -60,6 +60,18 @@ async function writePrivatePhoto(env,key,bytes,secret,requestSignal){
   await r.body?.cancel();
   return r.ok;
 }
+// Compensation for an exact, server-generated key only. No bucket-wide or SQL deletion.
+// A short independent timeout permits cleanup even if the original client disconnects.
+async function removeUnregisteredPrivatePhoto(env,key,secret){
+  const root=new URL(env.SUPABASE_URL),parts=key.split('/');
+  if(root.protocol!=='https:'||root.username||root.password||root.pathname!=='/'||root.search||root.hash||
+     typeof secret!=='string'||!secret||parts.length!==3||!photoKey(key,parts[1],parts[0]))return false;
+  const url=new URL('/storage/v1/object/'+photoBucket+'/'+key,root);
+  const r=await fetch(url,{method:'DELETE',headers:{Authorization:'Bearer '+secret,apikey:secret},
+    redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  await r.body?.cancel();
+  return r.ok;
+}
 async function handleFriendlyPhoto({env,request,url,dbRpc,getSecret}){
   const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff',
     'Cross-Origin-Resource-Policy':'cross-origin','Content-Security-Policy':"default-src 'none'"};

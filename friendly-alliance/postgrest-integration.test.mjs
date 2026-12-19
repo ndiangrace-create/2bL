@@ -51,7 +51,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const reviewStoreName='隔離驗收社群素材店家';
  const coverBytes=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=','base64');
  const fixturePhotoPaths=new Set([[scheduleStore,coverId],[reviewStoreId,reviewCoverId]].map(([store,photo])=>'/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+store+'/'+photo+'.webp'));
- let storageReads=0,storageMode='valid';const uploadedPhotos=new Map();let storageWrites=0;
+ let storageReads=0,storageMode='valid';const uploadedPhotos=new Map();let storageWrites=0,storageDeletes=0,uploadFault='none';
  const seen=[];
  let challengeChecks=0,allowApplication=true,challengeValid=true;
  Object.assign(env,{FRIENDLY_APPLICATION_ENABLED:'true',FRIENDLY_TURNSTILE_SITE_KEY:'fixture-site-key',FRIENDLY_TURNSTILE_SECRET:'fixture-secret',
@@ -70,6 +70,13 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   if(u.pathname.startsWith('/storage/')){
    const uploadPrefix='/storage/v1/object/friendly-alliance-photos/tuibile/';
    const getPrefix='/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/';
+   if(init.method==='DELETE'){
+    assert.ok(u.pathname.startsWith(uploadPrefix));assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
+    const key=getPrefix+u.pathname.slice(uploadPrefix.length);
+    assert.ok(uploadedPhotos.has(key));assert.ok(!fixturePhotoPaths.has(key));
+    if(uploadFault==='delete-fails')return new Response(null,{status:503});
+    uploadedPhotos.delete(key);storageDeletes++;return Response.json({message:'deleted'});
+   }
    if(init.method==='POST'){
     assert.ok(u.pathname.startsWith(uploadPrefix));assert.match(u.pathname.slice(uploadPrefix.length),/^[a-f0-9-]{36}\/[a-f0-9-]{36}\.webp$/);
     assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
@@ -80,6 +87,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    }
    if(uploadedPhotos.has(u.pathname)){
     assert.equal(init.method,'GET');assert.equal(init.headers.Authorization,'Bearer '+dbToken);assert.equal(init.headers.apikey,dbToken);
+    if(uploadFault==='read-fails'||uploadFault==='delete-fails')return new Response(null,{status:503});
     const data=uploadedPhotos.get(u.pathname);return new Response(data,{headers:{'Content-Type':'image/webp','Content-Length':String(data.length)}});
    }
    assert.ok(fixturePhotoPaths.has(u.pathname),'unexpected fixture photo');assert.equal(u.search,'');
@@ -96,7 +104,16 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   assert.ok(u.pathname.startsWith('/rest/v1/'));
   assert.equal(init.headers.Authorization,'Bearer '+dbToken);
   seen.push(u.pathname);
-  return realFetch(local+u.pathname.slice('/rest/v1'.length)+u.search,{...init,signal:AbortSignal.timeout(10000)});
+  if(u.pathname==='/rest/v1/rpc/friendly_register_private_photo'&&uploadFault==='stale-rpc'){
+   const input=JSON.parse(init.body);
+   assert.match(input.p_store,/^[a-f0-9-]{36}$/);
+   sql("update friendly_alliance.stores set review_revision=review_revision+1 where id='"+input.p_store+"'");
+  }
+  const response=await realFetch(local+u.pathname.slice('/rest/v1'.length)+u.search,{...init,signal:AbortSignal.timeout(10000)});
+  if(u.pathname==='/rest/v1/rpc/friendly_register_private_photo'&&uploadFault==='lost-rpc-response'){
+   assert.equal(response.status,200);const result=await response.json();assert.equal(result.outcome,'saved');throw Error('synthetic lost response after committed SQL');
+  }
+  return response;
  };
  t.after(()=>{globalThis.fetch=realFetch;});
  const base='https://2bl-v7.ndiangrace.workers.dev', origin='https://2b-love.com';
@@ -711,6 +728,29 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal(uploadedPreview.status,200);assert.ok(uploadedPreview.json.base64);
  assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+uploadedId),env,{waitUntil:()=>{}})).status,404);
  assert.match(sql("select count(*) from friendly_alliance.review_log where store_id='"+uploadStore+"' and action='photo_upload'"),/\b1\b/);
+ // Compensation must not touch a registered object, including a committed RPC with lost response.
+ const uploadCount=uploadedPhotos.size,deletedBefore=storageDeletes;
+ uploadFault='read-fails';
+ assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,revision:1})).status,503);
+ assert.equal(uploadedPhotos.size,uploadCount);assert.equal(storageDeletes,deletedBefore+1);
+ uploadFault='stale-rpc';
+ assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,revision:1})).status,409);
+ assert.equal(uploadedPhotos.size,uploadCount);assert.equal(storageDeletes,deletedBefore+2);
+ uploadFault='lost-rpc-response';
+ assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,revision:2})).status,503);
+ uploadFault='none';
+ const recoveredPhotoDetail=await manage('readFriendlyStoreAdmin',{storeId:uploadStore});
+ assert.equal(recoveredPhotoDetail.json.store.revision,3);assert.equal(recoveredPhotoDetail.json.store.photos.length,2);
+ assert.equal(uploadedPhotos.size,uploadCount+1);assert.equal(storageDeletes,deletedBefore+2);
+ for(const p of recoveredPhotoDetail.json.store.photos){
+  assert.equal(p.consent,false);
+  assert.equal((await manage('previewFriendlyStorePhoto',{storeId:uploadStore,photoId:p.id,revision:3})).status,200);
+ }
+ uploadFault='delete-fails';
+ assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,revision:3})).status,503);
+ uploadFault='none';
+ assert.equal(uploadedPhotos.size,uploadCount+2);assert.equal(storageDeletes,deletedBefore+2);
+ assert.equal((await manage('readFriendlyStoreAdmin',{storeId:uploadStore})).json.store.photos.length,2);
  // A real, manually operable local browser using the same verified Worker and DB.
  // CI exercises the launcher without pausing. Interactive writes are disposable;
  // do not compare their state to the automated assertions that follow.

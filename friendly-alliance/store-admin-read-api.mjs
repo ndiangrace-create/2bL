@@ -66,7 +66,7 @@ export async function previewFriendlyStorePhoto({env,body,loadFreshAdminAuthoriz
 }
 
 // Owner-only upload, never a public grant or client-provided storage path.
-export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthorization,dbRpc,readManagedPhoto,writeManagedPhoto}){
+export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthorization,dbRpc,readManagedPhoto,writeManagedPhoto,removeUnregisteredPhoto}){
  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
  if(!auth.ok)return auth;
  const invalid={ok:false,status:400,error:'請確認照片格式及入庫備註'};
@@ -84,7 +84,7 @@ export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthoriza
   if(binary.slice(0,4)!=='RIFF'||binary.slice(8,12)!=='WEBP'||new DataView(bytes.buffer).getUint32(4,true)!==bytes.length-8)return invalid;
  }catch{return invalid;}
  if(env.FRIENDLY_PHOTOS_ENABLED!=='true'||env.FRIENDLY_PHOTO_UPLOAD_ENABLED!=='true'||
-  typeof writeManagedPhoto!=='function'||typeof readManagedPhoto!=='function')return failed;
+  typeof writeManagedPhoto!=='function'||typeof readManagedPhoto!=='function'||typeof removeUnregisteredPhoto!=='function')return failed;
  const storeId=body.storeId.toLowerCase(),stale={ok:false,status:409,error:'資料已更新，請重新讀取店家'};
  const check=async()=>{
   const r=await readFriendlyStoreAdmin({env,body:{...body,storeId},loadFreshAdminAuthorization,dbRpc});
@@ -94,24 +94,33 @@ export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthoriza
   if(!Array.isArray(r.store.photos)||r.store.photos.length>=12)return {ok:false,status:422,error:'每間店家最多12張入庫照片'};
   return {ok:true};
  };
+ let key=null,confirmedWrite=false,registrationStarted=false;
+ // Only this request's newly created, immutable key is eligible for compensation.
+ // Never remove after an unknown write result or unknown SQL commit result.
+ const compensate=async result=>{
+  if(!confirmedWrite||!key)return result;
+  try{if(await removeUnregisteredPhoto(key))return result;}catch{}
+  return failed;
+ };
  try{
   const first=await check();if(!first.ok)return first;
-  const id=crypto.randomUUID(),key='tuibile/'+storeId+'/'+id+'.webp';
+  const id=crypto.randomUUID();key='tuibile/'+storeId+'/'+id+'.webp';
   if(!await writeManagedPhoto(key,bytes))return failed;
+  confirmedWrite=true;
   const read=await readManagedPhoto(key);
-  if(!(read instanceof Uint8Array)||read.length!==bytes.length||!read.every((b,i)=>b===bytes[i]))return failed;
-  const last=await check();if(!last.ok)return last;
+  if(!(read instanceof Uint8Array)||read.length!==bytes.length||!read.every((b,i)=>b===bytes[i]))return compensate(failed);
+  const last=await check();if(!last.ok)return compensate(last);
   const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
-  if(!fresh.ok)return fresh;
-  // Uncertain storage/SQL result may leave an unreferenced private object.
-  // Never delete on an ambiguous SQL result.
+  if(!fresh.ok)return compensate(fresh);
+  registrationStarted=true;
+  // The RPC's documented rejection outcomes imply no photo was registered.
   const r=await dbRpc(env,'friendly_register_private_photo',{p_tenant:'tuibile',p_actor:fresh.staffId,p_store:storeId,
     p_expected_revision:body.revision,p_photo:id,p_note:body.note.trim()});
   if(r?.outcome==='saved'&&r.photo_id===id&&states.has(r.status)&&r.revision===body.revision+1)
    return {ok:true,status:200,storeStatus:r.status,revision:r.revision,photoId:id};
-  if(r?.outcome==='stale'||r?.outcome==='invalid_transition')return stale;
-  if(r?.outcome==='not_found')return {ok:false,status:404,error:'查無此店家'};
-  if(r?.outcome==='photo_limit')return {ok:false,status:422,error:'每間店家最多12張入庫照片'};
+  if(r?.outcome==='stale'||r?.outcome==='invalid_transition')return compensate(stale);
+  if(r?.outcome==='not_found')return compensate({ok:false,status:404,error:'查無此店家'});
+  if(r?.outcome==='photo_limit')return compensate({ok:false,status:422,error:'每間店家最多12張入庫照片'});
   return failed;
- }catch{return failed;}
+ }catch{return registrationStarted?failed:compensate(failed);}
 }
