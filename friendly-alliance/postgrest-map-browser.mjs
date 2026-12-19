@@ -9,6 +9,38 @@ import {fixture as xlsxFixture} from './test-fixtures/roster-xlsx.mjs';
 import {buildSharedStaticRelease} from './build-shared-static-release.mjs';
 import {reviewedIntegratedMain} from './market-intel/patch-admin.mjs';
 
+import {offerHeaderTemplate} from './admin/store-import-preview.mjs';
+
+// Full-width Excel fixture, using the actual downloadable offer header. All
+// values are explicitly text except the intentionally invalid numeric phone.
+// A tiny stored-ZIP writer avoids adding another spreadsheet dependency to CI.
+function fullOfferXlsx(){
+ const headers=offerHeaderTemplate.trimEnd().split(',');
+ const values={'店名':'Browser Excel Offer Shop','縣市':'台中市','地址':'Excel Offer Fixture Address','電話':'0912345679','合作方式':'寄賣、格位出租','寄賣報名連結':'https://example.invalid/excel-import-consignment','寄賣私人條件':'PRIVATE IMPORT OFFER','寄賣公開說明':'Public import terms','寄賣團友優惠':'Imported discount','寄賣優惠開始日':'2020-01-01','寄賣優惠結束日':'2099-01-01','寄賣每品牌限一次':'是','格位出租公開說明':'Public rental import'};
+ const col=n=>{let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
+ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const rows=[headers,headers.map(h=>values[h]??''),headers.map(h=>h==='店名'?'Invalid Excel Offer Shop':h==='縣市'?'澎湖縣':h==='地址'?'Invalid Excel Address':h==='電話'?912345678:'')];
+ const data=rows.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>{const ref=col(j)+(i+1);return typeof v==='number'?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t>'+esc(v)+'</t></is></c>';}).join('')+'</row>').join('');
+ const s='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships';
+ const files={
+  '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+  '_rels/.rels':'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  'xl/workbook.xml':'<workbook xmlns="'+s+'" xmlns:r="'+rel+'"><sheets><sheet name="Roster" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels':'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+  'xl/worksheets/sheet1.xml':'<worksheet xmlns="'+s+'"><dimension ref="A1:'+col(headers.length-1)+'3"/><sheetData>'+data+'</sheetData></worksheet>'
+ };
+ const crc=bytes=>{let c=0xffffffff;for(const b of bytes){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
+ const local=[],central=[];let offset=0;
+ for(const [name,xml] of Object.entries(files)){
+  const n=Buffer.from(name),b=Buffer.from(xml),check=crc(b);
+  const l=Buffer.alloc(30);l.writeUInt32LE(0x04034b50,0);l.writeUInt16LE(20,4);l.writeUInt32LE(check,14);l.writeUInt32LE(b.length,18);l.writeUInt32LE(b.length,22);l.writeUInt16LE(n.length,26);
+  const c=Buffer.alloc(46);c.writeUInt32LE(0x02014b50,0);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt32LE(check,16);c.writeUInt32LE(b.length,20);c.writeUInt32LE(b.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);
+  local.push(l,n,b);central.push(c,n);offset+=l.length+n.length+b.length;
+ }
+ const cd=Buffer.concat(central),end=Buffer.alloc(22),count=Object.keys(files).length;end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(count,8);end.writeUInt16LE(count,10);end.writeUInt32LE(cd.length,12);end.writeUInt32LE(offset,16);
+ return Buffer.concat([...local,cd,end]);
+}
+
 export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]}){
  const dir=await mkdtemp(join(tmpdir(),'2bl-real-map-browser-'));
  let browser;
@@ -384,7 +416,8 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     d=await openAdmin();
     for(const f of [
      {name:'名單.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,電話,合作方式,寄賣報名連結,寄賣私人條件,寄賣公開說明,寄賣團友優惠,寄賣優惠開始日,寄賣優惠結束日,寄賣每品牌限一次,格位出租公開說明\nBrowser CSV Shop,台中市,CSV Fixture Address,0912345678,寄賣、格位出租,https://example.invalid/import-consignment,PRIVATE IMPORT OFFER,Public import terms,Imported discount,2020-01-01,2099-01-01,是,Public rental import\n缺地址,澎湖縣,,,,,,,,,,,\n'),shop:'Browser CSV Shop',phone:'0912345678',url:'https://example.invalid/import-consignment'},
-     {name:'名單.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:xlsxFixture,shop:'Excel 紙品店',phone:'0910123456'}
+     {name:'名單.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:xlsxFixture,shop:'Excel 紙品店',phone:'0910123456'},
+     {name:'含各合作優惠.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:fullOfferXlsx(),shop:'Browser Excel Offer Shop',phone:'0912345679',url:'https://example.invalid/excel-import-consignment'}
     ]){
      await d.locator('#store-file').setInputFiles({name:f.name,mimeType:f.mimeType,buffer:f.buffer});
      await d.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。').waitFor();
