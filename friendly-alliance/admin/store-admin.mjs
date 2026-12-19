@@ -3,7 +3,7 @@ import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
 const sourceNames={application:'店家自行申請',manual:'管理員手動新增',import:'批次匯入'};
-const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',correct_offer:'合作條件更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
+const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',correct_offer:'合作條件更正',correct_contact:'私人聯絡資料更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
@@ -318,6 +318,23 @@ export function mountStoreAdmin(root,{call}){
       }));
       control.append(editor);
     }else control.append(field('p','若要新增或編輯合作方式，請先暫停下架。'));
+    if(s.status!=='active'){
+      const editor=field('details'),inputs={};
+      editor.append(field('summary','更正私人聯絡資料'),field('p','僅供管理員使用。可留空移除過時聯絡方式或照片連結；不公開、不改店家公開資料、照片授權或原寄賣連結。'));
+      for(const [key,caption,max] of [['owner_name','負責人',240],['phone','電話',240],['email','電子郵件',240],['line_id','LINE ID',240],['venue_photo_url','場地照片連結',1500]]){
+        const input=field('input');input.maxLength=max;input.value=s.contact?.[key]||'';
+        if(key==='venue_photo_url')input.type='url';if(key==='phone')input.type='tel';
+        inputs[key]=input;editor.append(label('更正私人'+caption,input));
+      }
+      const agreed=field('input');agreed.type='checkbox';
+      editor.append(label('確認私人聯絡資料更正',agreed),button('儲存私人聯絡資料更正',()=>{
+        const change=Object.fromEntries(Object.entries(inputs).map(([k,input])=>[k,input.value.trim()]));
+        if(change.venue_photo_url&&!validStoreUrl(change.venue_photo_url)){msg.textContent='場地照片連結請使用有效 HTTPS 網址，不可含登入資訊。';return;}
+        if(!agreed.checked||!note.value.trim()){msg.textContent='請填寫審核備註並確認私人資料更正。';return;}
+        void save('correct_contact',{...change,note:note.value});
+      }));
+      control.append(editor);
+    }else control.append(field('p','若要更正私人聯絡資料，請先暫停下架。'));
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
       const draftView=field('div');

@@ -182,3 +182,31 @@ test('offer correction is revision-locked and consent-gated, preserving verified
  assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_offer'"),1);
  await retained(db);
 });
+
+test('private contact correction is revision-locked, owner-only and never publishes contact or venue photo data',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);await db.exec(sql);
+ const id='11111111-1111-4111-8111-111111111111',actor='22222222-2222-4222-8222-222222222222';
+ const change={owner_name:'PRIVATE CONTACT NAME',phone:'0900000000',email:'private-contact@example.invalid',line_id:'private-contact-line',venue_photo_url:'https://example.invalid/private-revised-photo',note:'private contact audit'};
+ const edit=async(rev,c=change)=>(await db.query("select public.friendly_correct_store_contact('tuibile',$1,$2,$3,$4) v",[actor,id,rev,c])).rows[0].v;
+ const review=async(rev,action,c)=>(await db.query("select public.friendly_review_store('tuibile',$1,$2,$3,$4,$5) v",[actor,id,rev,action,c])).rows[0].v;
+ const role=async(name,fn)=>{await db.exec('set role '+name);try{return await fn();}finally{await db.exec('reset role');}};
+ for(const r of ['anon','authenticated'])await role(r,()=>assert.rejects(edit(1),/permission denied/));
+ assert.equal((await role('service_role',()=>edit(1))).outcome,'invalid_transition');
+ assert.equal((await review(1,'status',{status:'paused'})).revision,2);
+ assert.equal((await edit(1)).outcome,'stale');
+ await assert.rejects(edit(2,{...change,venue_photo_url:'http://example.invalid/private'}),/invalid contact photo URL/);
+ await assert.rejects(edit(2,{...change,public_consent:true}),/invalid contact correction/);
+ await assert.rejects(edit(2,{...change,note:''}),/documented contact correction/);
+ await db.query("insert into friendly_alliance.offers(store_id,kind,application_url,application_verified_url,application_verified_at) values($1,'consignment','https://example.invalid/form','https://example.invalid/form',now())",[id]);
+ assert.equal((await role('service_role',()=>edit(2))).revision,3);
+ const contact=(await db.query('select owner_name,phone,email,line_id,venue_photo_url,internal_notes from friendly_alliance.contacts where store_id=$1',[id])).rows[0];
+ const {note,...expected}=change;assert.deepEqual(contact,{...expected,internal_notes:'private note'});
+ await assert.rejects(edit(3),/unchanged contact/);
+ assert.equal(await value(db,"select public_consent v from friendly_alliance.stores where id='"+id+"'"),true);
+ assert.equal((await review(3,'status',{status:'active'})).revision,4);
+ const map=JSON.stringify(await value(db,"select public.friendly_map_page('','','','','existing',null,10) v"));
+ assert.match(map,/example.invalid\/form/);
+ assert.doesNotMatch(map,/PRIVATE CONTACT NAME|0900000000|private-contact|private-revised-photo|private contact audit/);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_contact'"),1);
+ assert.equal(await value(db,"select count(*)::int v from public.sessions where id='old-booking-session'"),1);
+});

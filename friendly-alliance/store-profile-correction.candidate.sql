@@ -1,8 +1,8 @@
 -- Additive candidate: audited correction of private/unlisted public profile.
--- Never modifies contacts, offers, intake receipts, photo objects or legacy booking.
+-- Audited profile, offer and private contact corrections; never changes intake receipts, photo objects or legacy booking.
 begin;
 alter table friendly_alliance.review_log drop constraint review_log_action_check,
- add constraint review_log_action_check check (action in ('status','verify_consignment_url','intake_manual','intake_import','public_consent','correct_consignment_url','correct_profile','correct_offer'));
+ add constraint review_log_action_check check (action in ('status','verify_consignment_url','intake_manual','intake_import','public_consent','correct_consignment_url','correct_profile','correct_offer','correct_contact'));
 
 create function public.friendly_correct_store_profile(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_change jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
@@ -160,4 +160,58 @@ end;
 $$;
 revoke all on function public.friendly_correct_store_offer(text,uuid,uuid,integer,jsonb) from public,anon,authenticated;
 grant execute on function public.friendly_correct_store_offer(text,uuid,uuid,integer,jsonb) to service_role;
+-- Private contact correction: never changes public fields or photo authorization.
+create function public.friendly_correct_store_contact(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_change jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+declare
+ item friendly_alliance.stores%rowtype;
+ old_contact friendly_alliance.contacts%rowtype;
+ fields jsonb:='{}'::jsonb;
+ k text; v text; note_value text; revision integer;
+begin
+ if p_tenant is distinct from 'tuibile' or p_actor is null or p_store is null
+  or p_expected_revision is null or p_expected_revision<0 or p_expected_revision>=2147483647
+  or jsonb_typeof(p_change) is distinct from 'object' or octet_length(p_change::text)>14000
+  or (p_change-array['owner_name','phone','email','line_id','venue_photo_url','note'])<>'{}'::jsonb
+  or jsonb_typeof(p_change->'note') is distinct from 'string' or length(p_change->>'note')>800 then
+  raise exception using errcode='22023',message='invalid contact correction';
+ end if;
+ note_value:=nullif(btrim(p_change->>'note'),'');
+ if note_value is null then raise exception using errcode='22023',message='documented contact correction required'; end if;
+ foreach k in array array['owner_name','phone','email','line_id','venue_photo_url'] loop
+  if jsonb_typeof(p_change->k) is distinct from 'string' then
+   raise exception using errcode='22023',message='invalid contact field';
+  end if;
+  v:=nullif(trim(regexp_replace(p_change->>k,'[[:space:]]+',' ','g')),'');
+  if length(v)>(case when k='venue_photo_url' then 1500 else 240 end) then
+   raise exception using errcode='22023',message='contact field too long';
+  end if;
+  fields:=fields||jsonb_build_object(k,v);
+ end loop;
+ v:=fields->>'venue_photo_url';
+ if v is not null and (v !~ '^https://[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+([/?#][^[:space:][:cntrl:]]*)?$' or strpos(v,chr(92))>0) then
+  raise exception using errcode='22023',message='invalid contact photo URL';
+ end if;
+ select s.* into item from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store for update;
+ if not found then return jsonb_build_object('outcome','not_found'); end if;
+ if item.review_revision<>p_expected_revision then return jsonb_build_object('outcome','stale'); end if;
+ if item.status='active' then return jsonb_build_object('outcome','invalid_transition'); end if;
+ select c.* into old_contact from friendly_alliance.contacts c where c.store_id=p_store;
+ if row(old_contact.owner_name,old_contact.phone,old_contact.email,old_contact.line_id,old_contact.venue_photo_url)
+  is not distinct from row(fields->>'owner_name',fields->>'phone',fields->>'email',fields->>'line_id',fields->>'venue_photo_url') then
+  raise exception using errcode='22023',message='unchanged contact';
+ end if;
+ insert into friendly_alliance.contacts(store_id,owner_name,phone,email,line_id,venue_photo_url)
+ values(p_store,fields->>'owner_name',fields->>'phone',fields->>'email',fields->>'line_id',fields->>'venue_photo_url')
+ on conflict(store_id) do update set owner_name=excluded.owner_name,phone=excluded.phone,email=excluded.email,
+ line_id=excluded.line_id,venue_photo_url=excluded.venue_photo_url;
+ update friendly_alliance.stores s set review_revision=s.review_revision+1
+  where s.id=p_store returning s.review_revision into revision;
+ insert into friendly_alliance.review_log(store_id,actor_id,previous_status,next_status,note,action)
+  values(p_store,p_actor,item.status,item.status,note_value,'correct_contact');
+ return jsonb_build_object('outcome','saved','status',item.status,'revision',revision);
+end;
+$$;
+revoke all on function public.friendly_correct_store_contact(text,uuid,uuid,integer,jsonb) from public,anon,authenticated;
+grant execute on function public.friendly_correct_store_contact(text,uuid,uuid,integer,jsonb) to service_role;
 commit;

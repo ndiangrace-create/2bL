@@ -752,6 +752,18 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      assert.ok((await manualDetail.innerText()).includes(value),'missing manual intake field '+value);
     }
     await manualDetail.getByText('待審核｜未記錄公開同意',{exact:true}).waitFor();
+    await manualDetail.getByText('更正私人聯絡資料',{exact:true}).click();
+    await manualDetail.getByLabel('更正私人電話').fill('0911111111');
+    await manualDetail.getByLabel('更正私人電子郵件').fill('corrected-manual@example.invalid');
+    await manualDetail.getByLabel('更正私人場地照片連結').fill('https://example.invalid/revised-private-venue');
+    await manualDetail.getByLabel('同意來源或審核備註').fill('Synthetic private correction');
+    await manualDetail.getByLabel('確認私人聯絡資料更正').check();
+    await manualDetail.getByRole('button',{name:'儲存私人聯絡資料更正'}).click();
+    await manualDetail.getByText(/0911111111.*corrected-manual@example.invalid/).waitFor();
+    assert.equal(await manualDetail.getByRole('link',{name:'開啟店家提供的場地照片'}).getAttribute('href'),'https://example.invalid/revised-private-venue');
+    assert.equal(await manualDetail.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),'https://example.invalid/manual-form');
+    assert.ok((await manualDetail.innerText()).includes('PRIVATE MANUAL TERMS'));
+    await manualDetail.getByText('待審核｜未記錄公開同意',{exact:true}).waitFor();
     // A populated unsupported column must not be silently discarded or submitted.
     await importDialog.locator('#store-file').setInputFiles({name:'unsupported.csv',mimeType:'text/csv',buffer:Buffer.from('店名,縣市,地址,團友優惠\n隔離驗收不支援欄位,臺中市,測試地址,首月優惠\n')});
     await importDialog.getByText('可匯入 0 筆，需修正 1 筆。尚未儲存。',{exact:true}).waitFor();
