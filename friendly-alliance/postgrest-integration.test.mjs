@@ -296,6 +296,16 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const photoAdmin=await manage('readFriendlyStoreAdmin',{storeId:scheduleStore});
  assert.equal(photoAdmin.status,200);assert.deepEqual(photoAdmin.json.store.photos,[{id:coverId,consent:true,sort_order:0}]);
  assert.doesNotMatch(JSON.stringify(photoAdmin.json.store.photos),/object_path|tuibile\//);
+ const photoPreview={storeId:scheduleStore,photoId:coverId,revision:5};
+ const beforePrivateReads=storageReads;
+ assert.equal((await manage('previewFriendlyStorePhoto',photoPreview,'invalid.token.signature')).status,403);
+ assert.equal((await manage('previewFriendlyStorePhoto',{...photoPreview,photoId:reviewCoverId})).status,404);
+ assert.equal((await manage('previewFriendlyStorePhoto',{...photoPreview,revision:4})).status,409);
+ assert.equal(storageReads,beforePrivateReads);
+ const ownerPhoto=await manage('previewFriendlyStorePhoto',photoPreview);
+ assert.equal(ownerPhoto.status,200,JSON.stringify(ownerPhoto.json));
+ assert.equal(ownerPhoto.json.base64,coverBytes.toString('base64'));
+ assert.ok(!JSON.stringify(ownerPhoto.json).includes('object_path'));
  const photoChange={photo_id:coverId,consent:false,note:'Synthetic photo withdrawal',confirmed:true};
  const photoRpc={p_tenant:'tuibile',p_actor:'12345678-1234-4234-8234-123456789abc',p_store:scheduleStore,p_expected_revision:5,p_change:photoChange};
  for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_review_photo_consent',photoRpc,role)).status));

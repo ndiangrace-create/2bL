@@ -213,6 +213,10 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     };
     let d=await open('active');await change(d);
     await d.getByText('目前照片未授權；須先核對照片 ID 及權利人同意，店家暫停後才能新增授權。',{exact:true}).waitFor();
+    await d.getByRole('button',{name:'查看私人照片（僅管理員）'}).click();
+    const privateImg=d.getByRole('img',{name:'僅管理員可見的店家照片'});
+    await privateImg.waitFor();assert.ok((await privateImg.getAttribute('src')).startsWith('data:image/webp;base64,'));
+    await privateImg.evaluate(img=>img.decode());assert.equal(await privateImg.evaluate(img=>img.naturalWidth),12);
     await page.goto(origin+'/alliance/?shop=test-store');
     await page.getByRole('heading',{name,exact:true}).waitFor();
     await page.getByText('尚無店面照片',{exact:true}).waitFor();

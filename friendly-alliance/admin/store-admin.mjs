@@ -382,15 +382,31 @@ export function mountStoreAdmin(root,{call}){
       for(const p of managed){const option=field('option',p.id+'｜'+(p.consent?'已授權':'未授權'));option.value=p.id;chooser.append(option);}
       const status=field('p'),reason=field('input'),confirm=field('input');reason.maxLength=800;confirm.type='checkbox';
       const current=()=>managed.find(p=>p.id===chooser.value);
+      const privateView=field('div');let previewSeq=0;
+      const privateButton=button('查看私人照片（僅管理員）',async()=>{
+        const p=current();if(!p||saving)return;
+        const ticket=++previewSeq;
+        privateButton.disabled=true;privateView.replaceChildren(field('p','讀取私人照片中…'));
+        const result=await request('previewFriendlyStorePhoto',{storeId:id,photoId:p.id,revision:s.revision});
+        if(ticket!==previewSeq||seq!==reviewView||!root.isConnected||saving)return;
+        privateButton.disabled=false;
+        if(!result?.ok||result.photoId!==p.id||result.revision!==s.revision||typeof result.base64!=='string'||
+          result.base64.length>2666668||!/^[A-Za-z0-9+/]+={0,2}$/.test(result.base64)){
+          privateView.replaceChildren(field('p',result?.error||'無法讀取私人照片'));return;
+        }
+        const img=field('img');img.alt='僅管理員可見的店家照片';img.style.cssText='display:block;max-width:100%;max-height:320px;object-fit:contain';
+        img.onerror=()=>{if(ticket===previewSeq)privateView.replaceChildren(field('p','無法顯示照片，請核對原檔。'));};
+        img.src='data:image/webp;base64,'+result.base64;privateView.replaceChildren(img);
+      });
       const submit=button('儲存照片授權紀錄',()=>{
         const p=current();if(!p)return;
         if(!reason.value.trim()||!confirm.checked){msg.textContent='請填寫照片授權或撤回依據，並勾選確認。';return;}
         if(!p.consent&&s.status==='active'){msg.textContent='新增公開授權前請先暫停店家。';return;}
         void save('photo_consent',{photo_id:p.id,consent:!p.consent,note:reason.value,confirmed:true});
       });
-      const refresh=()=>{const p=current();status.textContent=p.consent?'目前照片已授權；儲存將撤回此照片公開授權。':'目前照片未授權；須先核對照片 ID 及權利人同意，店家暫停後才能新增授權。';confirm.checked=false;reason.value='';};
+      const refresh=()=>{previewSeq++;privateView.replaceChildren();privateButton.disabled=false;const p=current();status.textContent=p.consent?'目前照片已授權；儲存將撤回此照片公開授權。':'目前照片未授權；須先核對照片 ID 及權利人同意，店家暫停後才能新增授權。';confirm.checked=false;reason.value='';};
       chooser.addEventListener('change',refresh);refresh();
-      photoEditor.append(label('已入庫照片識別碼',chooser),status,label('照片授權或撤回依據',reason),label('確認此照片的授權變更',confirm),submit);
+      photoEditor.append(label('已入庫照片識別碼',chooser),status,privateButton,privateView,label('照片授權或撤回依據',reason),label('確認此照片的授權變更',confirm),submit);
     }
     control.append(photoEditor);
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.

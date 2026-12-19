@@ -20,9 +20,9 @@ const {authorizeFriendlyStoreOwner,reviewFriendlyStore}=(()=>{
 ${review}
 return {authorizeFriendlyStoreOwner,reviewFriendlyStore};
 })();
-const readFriendlyStoreAdmin=(()=>{
+const {readFriendlyStoreAdmin,previewFriendlyStorePhoto}=(()=>{
 ${read}
-return readFriendlyStoreAdmin;
+return {readFriendlyStoreAdmin,previewFriendlyStorePhoto};
 })();
 const addFriendlyStoreRows=(()=>{
 ${intake}

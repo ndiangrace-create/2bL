@@ -1,9 +1,9 @@
-import {mountStoreAdmin} from './store-admin.mjs?v=20261219-offer-import';
+import {mountStoreAdmin} from './store-admin.mjs?v=20261219-photo-preview';
 
 const allowedOrigin='https://2b-love.com';
 const tenant='tuibile';
 const api='https://2bl-v7.ndiangrace.workers.dev/friendly-alliance/admin?tenant=tuibile';
-const commands=new Set(['readFriendlyStoreAdmin','addFriendlyStoreRows','reviewFriendlyStore','previewFriendlySocialDraft','saveFriendlySocialDraft','readFriendlySocialScheduleOptions','previewFriendlySocialSchedule','scheduleFriendlySocialDraft']);
+const commands=new Set(['readFriendlyStoreAdmin','previewFriendlyStorePhoto','addFriendlyStoreRows','reviewFriendlyStore','previewFriendlySocialDraft','saveFriendlySocialDraft','readFriendlySocialScheduleOptions','previewFriendlySocialSchedule','scheduleFriendlySocialDraft']);
 
 export async function openStoreAdminDialog({getSession}){
   const original=getSession();

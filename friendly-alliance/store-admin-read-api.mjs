@@ -36,3 +36,31 @@ export async function readFriendlyStoreAdmin({env,body,loadFreshAdminAuthorizati
     return e?.code==='22023'?bad:unavailable;
   }
 }
+
+ // Owner-only preview. Never accept a client-supplied storage key or URL.
+export async function previewFriendlyStorePhoto({env,body,loadFreshAdminAuthorization,dbRpc,readManagedPhoto}){
+  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+  if(!auth.ok)return auth;
+  if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||typeof body.photoId!=='string'||!uuid.test(body.photoId)||
+    !Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=2147483647||
+    Object.keys(body).some(k=>!['_tenantId','email','token','storeId','photoId','revision'].includes(k)))return bad;
+  const missing={ok:false,status:404,error:'查無此店家照片'};
+  const stale={ok:false,status:409,error:'資料已更新，請重新讀取店家'};
+  const storeId=body.storeId.toLowerCase(),photoId=body.photoId.toLowerCase();
+  if(typeof readManagedPhoto!=='function'||env.FRIENDLY_PHOTOS_ENABLED!=='true')return unavailable;
+  const check=async()=>{
+    const result=await readFriendlyStoreAdmin({env,body:{...body,storeId},loadFreshAdminAuthorization,dbRpc});
+    if(!result.ok)return result;
+    if(result.store.revision!==body.revision)return stale;
+    return Array.isArray(result.store.photos)&&result.store.photos.some(p=>p.id===photoId)?{ok:true}:missing;
+  };
+  try{
+    const first=await check();if(!first.ok)return first;
+    const bytes=await readManagedPhoto('tuibile/'+storeId+'/'+photoId+'.webp');
+    if(!(bytes instanceof Uint8Array)||bytes.length<20||bytes.length>2000000)return missing;
+    const last=await check();if(!last.ok)return last;
+    let binary='';
+    for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return {ok:true,status:200,photoId,revision:body.revision,base64:btoa(binary)};
+  }catch{return unavailable;}
+}
