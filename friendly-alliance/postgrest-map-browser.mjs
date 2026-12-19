@@ -775,7 +775,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      await importDialog.getByText(sample.preview,{exact:true}).waitFor();
      assert.equal(await importDialog.getByRole('button',{name:'確認匯入'}).isEnabled(),true,sample.name);
      if(i===2){
-      await importDialog.locator('#import-preview').getByText('寄賣｜合作條件預覽',{exact:true}).click();
+      await importDialog.locator('#import-preview').getByText('商品寄賣｜合作條件預覽',{exact:true}).click();
       await importDialog.locator('#import-preview').getByText('團友優惠：兩個月租金折抵100元',{exact:true}).waitFor();
      }
      await checkImportFresh();
