@@ -14,7 +14,7 @@ export const migrations=Object.freeze({
  'social-draft-create.candidate.sql':'e90434dfa879aa8b73644030c2944d0abcc05623',
  'market-intel/own-session-location.candidate.sql':'ee7f9bd2d3e71a3bdd42fc33b2d929eabc80dc7c',
  'store-consignment-correction.candidate.sql':'3b7ad459f7cb97162be351ef425b1ffce6c75d1c',
- 'store-profile-correction.candidate.sql':'960d8b40d3038bae5f0cc490bd97750e7c1f973f',
+ 'store-profile-correction.candidate.sql':'92c4d0d28521e1a082da84e7d95766a05711c93c',
  'public-map-indexes.candidate.sql':'83fddf7253b1e3528e69c27a6d5c592acd52a152'
 });
 const blob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');

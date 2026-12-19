@@ -24,7 +24,7 @@ export function mapResult(result,after=''){
   for(const s of result.stores){
     if(!s||!uuid.test(s.id)||typeof s.name!=='string'||!Number.isFinite(s.latitude)||!Number.isFinite(s.longitude)||Math.abs(s.latitude)>90||Math.abs(s.longitude)>180)throw Error('店家位置無法確認');
     const offers=arr(s.offers).filter(x=>x&&Object.hasOwn(KINDS,x.kind));
-    shops.push({id:s.id,slug:s.slug,name:s.name,city:s.city,address:s.address,lat:s.latitude,lng:s.longitude,details:{photos:arr(s.photos).map(https).filter(Boolean),hours:s.hours,modes:offers.map(x=>KINDS[x.kind]),intro:s.description,goods:arr(s.product_categories),offer:[...new Set(offers.map(x=>x.benefit).filter(Boolean))].join('／'),website:https(s.website),applications:offers.map(x=>({label:KINDS[x.kind]+'申請',url:https(x.application_url)})).filter(x=>x.url)}});
+    shops.push({id:s.id,slug:s.slug,name:s.name,city:s.city,address:s.address,lat:s.latitude,lng:s.longitude,details:{photos:arr(s.photos).map(https).filter(Boolean),hours:s.hours,modes:offers.map(x=>KINDS[x.kind]),intro:s.description,goods:arr(s.product_categories),offer:[...new Set(offers.map(x=>x.benefit).filter(Boolean))].join('／'),collaborationDetails:offers.map(x=>({label:KINDS[x.kind],terms:typeof x.public_terms==='string'?x.public_terms:'',benefit:typeof x.benefit==='string'?x.benefit:''})),website:https(s.website),applications:offers.map(x=>({label:KINDS[x.kind]+'申請',url:https(x.application_url)})).filter(x=>x.url)}});
   }
   return {shops,after:result.next_cursor||null};
 }

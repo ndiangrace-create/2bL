@@ -2,7 +2,7 @@
 -- Never modifies contacts, offers, intake receipts, photo objects or legacy booking.
 begin;
 alter table friendly_alliance.review_log drop constraint review_log_action_check,
- add constraint review_log_action_check check (action in ('status','verify_consignment_url','intake_manual','intake_import','public_consent','correct_consignment_url','correct_profile'));
+ add constraint review_log_action_check check (action in ('status','verify_consignment_url','intake_manual','intake_import','public_consent','correct_consignment_url','correct_profile','correct_offer'));
 
 create function public.friendly_correct_store_profile(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_change jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
@@ -89,4 +89,75 @@ end;
 $$;
 revoke all on function public.friendly_correct_store_profile(text,uuid,uuid,integer,jsonb) from public,anon,authenticated;
 grant execute on function public.friendly_correct_store_profile(text,uuid,uuid,integer,jsonb) to service_role;
+-- Revision-locked per-kind edit. Never change the separate verified URL.
+create function public.friendly_correct_store_offer(p_tenant text,p_actor uuid,p_store uuid,p_expected_revision integer,p_change jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $
+declare
+ item friendly_alliance.stores%rowtype;
+ k text; v text; kind_value text; note_value text;
+ private_value text; public_value text; benefit_value text;
+ start_value date; end_value date; once_value boolean; revision integer;
+begin
+ if p_tenant is distinct from 'tuibile' or p_actor is null or p_store is null
+  or p_expected_revision is null or p_expected_revision<0 or p_expected_revision>=2147483647
+  or jsonb_typeof(p_change) is distinct from 'object' or octet_length(p_change::text)>24000
+  or (p_change-array['kind','private_terms','public_terms','benefit','benefit_start','benefit_end','once_per_brand','note'])<>'{}'::jsonb
+  or jsonb_typeof(p_change->'once_per_brand') is distinct from 'boolean' then
+  raise exception using errcode='22023',message='invalid offer correction';
+ end if;
+ foreach k in array array['kind','private_terms','public_terms','benefit','benefit_start','benefit_end','note'] loop
+  if jsonb_typeof(p_change->k) is distinct from 'string' then
+   raise exception using errcode='22023',message='invalid offer field';
+  end if;
+  v:=p_change->>k;
+  if length(v)>(case when k='note' then 800 when k='kind' then 40 when k in ('benefit_start','benefit_end') then 10 else 1800 end) then
+   raise exception using errcode='22023',message='offer field too long';
+  end if;
+ end loop;
+ kind_value:=p_change->>'kind'; note_value:=nullif(btrim(p_change->>'note'),'');
+ if kind_value not in ('consignment','rental','residency','popup','workshop','cross_promotion') or note_value is null then
+  raise exception using errcode='22023',message='invalid offer kind or missing note';
+ end if;
+ private_value:=nullif(btrim(p_change->>'private_terms'),'');
+ public_value:=nullif(btrim(p_change->>'public_terms'),'');
+ benefit_value:=nullif(btrim(p_change->>'benefit'),'');
+ once_value:=(p_change->>'once_per_brand')::boolean;
+ foreach k in array array['benefit_start','benefit_end'] loop
+  v:=p_change->>k;
+  if v<>'' and v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} then
+   raise exception using errcode='22023',message='invalid benefit date';
+  end if;
+ end loop;
+ begin
+  start_value:=nullif(p_change->>'benefit_start','')::date;
+  end_value:=nullif(p_change->>'benefit_end','')::date;
+ exception when datetime_field_overflow or invalid_datetime_format then
+  raise exception using errcode='22023',message='invalid benefit date';
+ end;
+ if (start_value is not null and end_value is not null and start_value>end_value)
+  or (benefit_value is null and (start_value is not null or end_value is not null or once_value)) then
+  raise exception using errcode='22023',message='invalid benefit period';
+ end if;
+ select s.* into item from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store for update;
+ if not found then return jsonb_build_object('outcome','not_found'); end if;
+ if item.review_revision<>p_expected_revision then return jsonb_build_object('outcome','stale'); end if;
+ if item.status='active' then return jsonb_build_object('outcome','invalid_transition'); end if;
+ if exists(select 1 from friendly_alliance.offers o where o.store_id=p_store and o.kind=kind_value
+  and row(o.private_terms,o.public_terms,o.benefit,o.benefit_start,o.benefit_end,o.once_per_brand)
+  is not distinct from row(private_value,public_value,benefit_value,start_value,end_value,once_value)) then
+  raise exception using errcode='22023',message='unchanged offer';
+ end if;
+ insert into friendly_alliance.offers(store_id,kind,private_terms,public_terms,benefit,benefit_start,benefit_end,once_per_brand)
+ values(p_store,kind_value,private_value,public_value,benefit_value,start_value,end_value,once_value)
+ on conflict(store_id,kind) do update set private_terms=excluded.private_terms,public_terms=excluded.public_terms,
+ benefit=excluded.benefit,benefit_start=excluded.benefit_start,benefit_end=excluded.benefit_end,once_per_brand=excluded.once_per_brand;
+ update friendly_alliance.stores s set public_consent=false,review_revision=s.review_revision+1
+  where s.id=p_store returning s.review_revision into revision;
+ insert into friendly_alliance.review_log(store_id,actor_id,previous_status,next_status,note,action)
+ values(p_store,p_actor,item.status,item.status,note_value,'correct_offer');
+ return jsonb_build_object('outcome','saved','status',item.status,'revision',revision);
+end;
+$;
+revoke all on function public.friendly_correct_store_offer(text,uuid,uuid,integer,jsonb) from public,anon,authenticated;
+grant execute on function public.friendly_correct_store_offer(text,uuid,uuid,integer,jsonb) to service_role;
 commit;

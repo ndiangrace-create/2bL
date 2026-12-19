@@ -3,7 +3,7 @@ import {readRosterXlsx} from './xlsx-preview.mjs';
 const stateNames={pending:'待審核',discussing:'洽談中',active:'合作中',paused:'暫停'};
 const collaborationNames={consignment:'商品寄賣',rental:'格位出租',residency:'品牌進駐',popup:'快閃活動',workshop:'課程或體驗',cross_promotion:'跨店合作'};
 const sourceNames={application:'店家自行申請',manual:'管理員手動新增',import:'批次匯入'};
-const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
+const reviewNames={status:'狀態調整',verify_consignment_url:'寄賣網址核對',correct_consignment_url:'寄賣網址更正',correct_profile:'公開資料更正',correct_offer:'合作條件更正',public_consent:'公開同意紀錄',intake_manual:'手動收件',intake_import:'批次收件'};
 const outcomes={added:'已新增',duplicate:'已有店家，不覆寫',invalid:'資料需修正',replayed:'已處理'};
 const nextStates={pending:['discussing','active','paused'],discussing:['active','paused'],active:['paused'],paused:['discussing','active']};
 const field=(tag,text)=>{const el=document.createElement(tag); if(text!=null)el.textContent=text; return el;};
@@ -288,6 +288,36 @@ export function mountStoreAdmin(root,{call}){
       }));
       control.append(editor);
     }else control.append(field('p','若要更正店家公開資料，請先暫停下架。'));
+
+    if(s.status!=='active'){
+      const editor=field('details');
+      editor.append(field('summary','編輯各合作方式'),field('p','每次新增或編輯一種合作方式。私人條件不公開；公開說明與優惠須重新取得公開同意。原寄賣網址及核對不變。'));
+      const kind=field('select');
+      for(const [key,caption] of Object.entries(collaborationNames))kind.append(new Option(caption,key));
+      const inputs={};
+      editor.append(label('編輯合作類型',kind));
+      for(const [key,caption] of [['private_terms','合作私人條件'],['public_terms','合作公開說明'],['benefit','合作團友優惠'],['benefit_start','優惠開始日'],['benefit_end','優惠結束日']]){
+        const input=field(key.startsWith('benefit_')?'input':'textarea');
+        if(key.startsWith('benefit_'))input.type='date';else input.maxLength=1800;
+        inputs[key]=input;editor.append(label(caption,input));
+      }
+      const once=field('input'),agreed=field('input');once.type=agreed.type='checkbox';
+      const populate=()=>{
+        const o=(s.offers||[]).find(x=>x.kind===kind.value)||{};
+        for(const [k,input] of Object.entries(inputs))input.value=o[k]||'';
+        once.checked=o.once_per_brand===true;agreed.checked=false;
+      };
+      kind.addEventListener('change',populate);populate();
+      editor.append(label('每品牌限一次（僅記錄條件，尚無資格核銷）',once),label('確認合作更正並重新取得公開同意',agreed),button('儲存合作方式更正',()=>{
+        const change=Object.fromEntries(Object.entries(inputs).map(([k,input])=>[k,input.value.trim()]));
+        if((change.benefit_start&&change.benefit_end&&change.benefit_start>change.benefit_end)||(!change.benefit&&(change.benefit_start||change.benefit_end||once.checked))){
+          msg.textContent='請確認團友優惠及有效日期。';return;
+        }
+        if(!agreed.checked||!note.value.trim()){msg.textContent='請填寫審核備註並確認合作更正。';return;}
+        void save('correct_offer',{kind:kind.value,...change,once_per_brand:once.checked,note:note.value});
+      }));
+      control.append(editor);
+    }else control.append(field('p','若要新增或編輯合作方式，請先暫停下架。'));
     // Preview first. Only explicit platform-admin confirmation creates an unscheduled draft.
     if(s.status==='active'&&s.consent){
       const draftView=field('div');

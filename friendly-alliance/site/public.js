@@ -62,7 +62,7 @@ function render(kind='all',fit=true){
   detail.append(node('h3',shop.name),node('p',shop.city+'｜'+shop.address));
   if(d.hours)detail.append(node('p','營業時間：'+d.hours));if(d.modes.length)detail.append(node('p',d.modes.join(' ・ ')));
   if(d.intro)detail.append(node('p',d.intro));if(d.goods.length)detail.append(node('p','商品類別：'+d.goods.join('、')));
-  if(d.offer)detail.append(node('p','團友優惠：'+d.offer,'notice'));
+  for(const o of d.collaborationDetails||[]){if(o.terms)detail.append(node('p',o.label+'：'+o.terms));if(o.benefit)detail.append(node('p',o.label+'團友優惠：'+o.benefit,'notice'));}
   detail.append(link('導航',nav(shop),'action'));if(d.website)detail.append(link('店家網站',d.website));for(const x of d.applications)detail.append(link(x.label,x.url));
   card.append(photo,detail);return {card,pin:marker(shop,card,cards,'shop')};
  });

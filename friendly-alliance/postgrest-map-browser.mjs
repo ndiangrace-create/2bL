@@ -292,6 +292,22 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByLabel('同意來源或審核備註').fill('Synthetic corrected profile consent');
     await d.getByRole('button',{name:'記錄公開同意'}).click();
     await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
+
+    await d.getByText('編輯各合作方式',{exact:true}).click();
+    await d.getByLabel('編輯合作類型').selectOption('rental');
+    await d.getByLabel('合作私人條件').fill('PRIVATE OFFER FIXTURE');
+    await d.getByLabel('合作公開說明').fill('Synthetic public rental terms');
+    await d.getByLabel('合作團友優惠').fill('Synthetic rental benefit');
+    await d.getByLabel('同意來源或審核備註').fill('Synthetic offer review');
+    await d.getByLabel('確認合作更正並重新取得公開同意').check();
+    await d.getByRole('button',{name:'儲存合作方式更正'}).click();
+    await d.getByText('合作條件（不公開）：PRIVATE OFFER FIXTURE',{exact:true}).waitFor();
+    await d.getByText('團友優惠：Synthetic rental benefit',{exact:true}).waitFor();
+    await d.getByText('暫停｜未記錄公開同意',{exact:true}).waitFor();
+    await checkPaused(name);
+    await d.getByLabel('同意來源或審核備註').fill('Synthetic renewed offer consent');
+    await d.getByRole('button',{name:'記錄公開同意'}).click();
+    await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
     // Restore, withdraw consent and re-approve through the actual UI and DB.
     await d.getByLabel('定位緯度').fill('24.15');
     await d.getByLabel('定位經度').fill('120.68');
@@ -304,6 +320,9 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     await page.getByText(/Browser Store Corrected Address/).first().waitFor();
     await page.getByText(/11:00–19:00/).first().waitFor();
+    await page.getByText('格位出租：Synthetic public rental terms',{exact:true}).waitFor();
+    await page.getByText('格位出租團友優惠：Synthetic rental benefit',{exact:true}).waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE OFFER FIXTURE|Synthetic offer review/);
     assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example|PRIVATE BROWSER TERMS|Synthetic browser consent withdrawal|Synthetic corrected profile/);
     d=await openAdmin();
     await d.getByLabel('顯示狀態').selectOption('active');

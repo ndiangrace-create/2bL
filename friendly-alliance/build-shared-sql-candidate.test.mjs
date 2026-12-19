@@ -155,3 +155,30 @@ test('public profile correction retains identity, private data and offers and re
  assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_profile'"),1);
  await retained(db);
 });
+
+test('offer correction is revision-locked and consent-gated, preserving verified links',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);await db.exec(sql);
+ const id='11111111-1111-4111-8111-111111111111',actor='22222222-2222-4222-8222-222222222222';
+ await db.query("insert into friendly_alliance.offers(store_id,kind,application_url,application_verified_url,application_verified_at) values($1,'consignment','https://example.invalid/form','https://example.invalid/form',now())",[id]);
+ const change={kind:'rental',private_terms:'SECRET OFFER',public_terms:'public terms',benefit:'discount',benefit_start:'2027-01-01',benefit_end:'2027-03-01',once_per_brand:true,note:'private offer audit'};
+ const edit=async(rev,c=change)=>(await db.query("select public.friendly_correct_store_offer('tuibile',$1,$2,$3,$4) v",[actor,id,rev,c])).rows[0].v;
+ const review=async(rev,action,c)=>(await db.query("select public.friendly_review_store('tuibile',$1,$2,$3,$4,$5) v",[actor,id,rev,action,c])).rows[0].v;
+ const role=async(name,fn)=>{await db.exec('set role '+name);try{return await fn();}finally{await db.exec('reset role');}};
+ for(const r of ['anon','authenticated'])await role(r,()=>assert.rejects(edit(1),/permission denied/));
+ assert.equal((await role('service_role',()=>edit(1))).outcome,'invalid_transition');
+ assert.equal((await review(1,'status',{status:'paused'})).revision,2);
+ assert.equal((await edit(1)).outcome,'stale');
+ await assert.rejects(edit(2,{...change,benefit_end:'2026-12-31'}),/invalid benefit period/);
+ await assert.rejects(edit(2,{...change,benefit_start:'2027-02-30'}),/invalid benefit date/);
+ await assert.rejects(edit(2,{...change,application_url:'https://example.invalid/other'}),/invalid offer correction/);
+ assert.equal((await role('service_role',()=>edit(2))).revision,3);
+ assert.equal((await review(3,'status',{status:'active'})).outcome,'missing_public_requirements');
+ assert.equal((await review(3,'public_consent',{consent:true,note:'renewed'})).revision,4);
+ assert.equal((await review(4,'status',{status:'active'})).revision,5);
+ const map=JSON.stringify(await value(db,"select public.friendly_map_page('','','','','existing',null,10) v"));
+ assert.match(map,/public terms/);assert.match(map,/discount/);assert.ok(map.includes('https://example.invalid/form'));
+ assert.doesNotMatch(map,/SECRET OFFER|private offer audit/);
+ assert.equal(await value(db,"select once_per_brand v from friendly_alliance.offers where kind='rental'"),true);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.review_log where action='correct_offer'"),1);
+ await retained(db);
+});
