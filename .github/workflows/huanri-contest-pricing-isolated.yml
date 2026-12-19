@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           schema=coser-protected-candidate/schema
           f=verification/huanri-contest-pricing
-          for file in "$f/isolated-fixture-bootstrap.sql" "$schema/closed-install.sql" "$schema/photo-link.sql" "$schema/photographer.sql" "$f/pricing-settings.candidate.sql" "$f/pricing-receive.candidate.sql" "$f/solo-intake.candidate.sql" "$f/pricing-review.candidate.sql" "$f/isolated-fixture-assert.sql"; do
+          for file in "$f/isolated-fixture-bootstrap.sql" "$schema/closed-install.sql" "$schema/photo-link.sql" "$f/isolated-fixture-predecessor.sql" "$schema/photographer.sql" "$f/pricing-settings.candidate.sql" "$f/pricing-receive.candidate.sql" "$f/solo-intake.candidate.sql" "$f/pricing-review.candidate.sql" "$f/solo-checkin.candidate.sql" "$f/isolated-fixture-assert.sql"; do
             echo "::group::$file"
             psql -X -v ON_ERROR_STOP=1 -f "$file"
             echo "::endgroup::"

@@ -416,11 +416,11 @@ async function mountPublic(root,api){
   await mountPublic(root,api);
   const output=root.querySelector('[data-contest-total]');
   const tick=async key=>{
-   root.querySelector('input[name="pick_'+key+'"]').click();
+   root.querySelector(key==='duo'?'[data-team-once]':'input[name="pick_'+key+'"]').click();
    await new Promise(r=>requestAnimationFrame(r));
   };
   same(/NT\$ 150／人/.test(root.querySelector('[data-item=solo] label').innerText),true);
-  same(/NT\$ 300／組/.test(root.querySelector('[data-item=duo] label').innerText),true);
+  same(/NT\$ 300／組/.test(root.querySelector('[data-item=duo] .choice').innerText),true);
   same(output.hidden,true);
   await tick('solo'); same(output.hidden,false);
   same(output.textContent.includes('150'),true);
@@ -434,7 +434,7 @@ async function mountPublic(root,api){
   same(root.querySelector('[data-entry=solo]').hidden,true);
   same(writes,0);
   document.body.dataset.result='pass';
- }catch(e){document.body.dataset.result='fail';document.body.dataset.detail=String(e)+' '+String(e.stack);}
+ }catch(e){document.body.dataset.result='fail';document.body.dataset.detail=String(e).slice(0,180);}
 })();
 })();
 </script>
