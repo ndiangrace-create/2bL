@@ -4,7 +4,7 @@ do $$
 declare
  t constant text := 'tuibile'; s constant text := 'SES_46f5567c897d42a181d6';
  actor constant text := 'synthetic_fixture';
- oldrid uuid; rid uuid; v uuid; a jsonb; refs uuid; item jsonb; last uuid;
+ oldrid uuid; rid uuid; singlerid uuid; v uuid; a jsonb; refs uuid; item jsonb; last uuid; opts jsonb;
  marker constant jsonb := '{"keyId":"synthetic","expiry":1,"iv":"fixture","cipher":"fixture"}';
  legacy_req constant uuid:='ec686ed4-730b-43f6-90b5-e21ee8703401';
  duo_req constant uuid:='ec686ed4-730b-43f6-90b5-e21ee8703402';
@@ -46,6 +46,7 @@ begin
  a:=public.coser_priced_receive(t,s,'fixture-solo',solo_req,repeat('c',64),
   jsonb_build_object('solo',jsonb_build_object('rule_version','fixture-rule','summary','Fixture single','protected_ref',refs)),v);
  if (a->>'contestTotal')::int is distinct from 150 then raise exception 'new solo submit %',a;end if;
+ singlerid:=(a->>'receipt')::uuid;
  if (select count(*) from public.coser_entry) is distinct from 3::bigint or
   (select sum(case when kind='duo' then 2 else 1 end) from public.coser_entry) is distinct from 5::bigint or
   (select sum(contest_fee_twd) from public.coser_entry) is distinct from 450::bigint or
@@ -54,12 +55,44 @@ begin
  a:=public.coser_wire_staff_roster(t,s,false);
  if not jsonb_path_exists(a,'$.entries[*] ? (@.kind == "solo" && @.contestFeeTwd == 150)') or a::text like '%solo_private_profile%'
  then raise exception 'review projection missing or too broad';end if;
- update public.coser_event_config set contest_duo_fee=310,settings_revision=gen_random_uuid()
- where (tenant_id,session_id)=(t,s) returning settings_revision into last;
+ if has_function_privilege('anon','public.coser_priced_receive(text,text,text,uuid,text,jsonb,uuid)','EXECUTE')
+ or has_function_privilege('service_role','public.coser_team_once_submit_core(text,text,text,uuid,text,jsonb)','EXECUTE')
+ then raise exception 'private route became broadly executable';end if;
+ a:=public.coser_review(t,s,singlerid,'solo','pending','accepted',actor,'');
+ if a->>'ok' is distinct from 'true' then raise exception 'solo accepted failed %',a;end if;
+ a:=public.coser_solo_checkin(t,s,singlerid,true,true,false);
+ if a->>'code' is distinct from 'solo_door_required' then raise exception 'solo signature gate missing';end if;
+ a:=public.coser_solo_checkin(t,s,singlerid,true,true,true);
+ if a->>'ok' is distinct from 'true' then raise exception 'one confirmed solo player should check in';end if;
+ a:=public.coser_review(t,s,rid,'duo','pending','accepted',actor,'');
+ if a->>'ok' is distinct from 'true' then raise exception 'duo accepted failed %',a;end if;
+ a:=public.coser_duo_door_confirm(t,s,rid,1,true);
+ if a->>'ok' is distinct from 'true' then raise exception 'duo first player confirm failed %',a;end if;
+ a:=public.coser_update_stage_or_checkin(t,s,rid,'duo','checkin',null,true);
+ if a->>'code' is distinct from 'duo_door_required' then raise exception 'duo second confirmation missing %',a;end if;
+ a:=public.coser_duo_door_confirm(t,s,rid,2,true);
+ a:=public.coser_update_stage_or_checkin(t,s,rid,'duo','checkin',null,true);
+ if a->>'ok' is distinct from 'true' then raise exception 'duo confirmations failed %',a;end if;
+ a:=public.coser_wire_staff_roster(t,s,true);
+ if a::text like '%contestFeeTwd%' then raise exception 'onsite must omit financial data';end if;
+ opts:=(public.coser_pricing_settings_read(t,s)->'options')-'photographer';
+ a:=public.coser_pricing_settings_save(t,s,v,true,clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',
+  (select jsonb_object_agg(key,value-'availableDates') from jsonb_each(opts)), '{"solo":180,"duo":300}');
+ if a->>'ok' is distinct from 'true' then raise exception 'original organizer settings update failed %',a;end if;
+ last:=(a->>'revision')::uuid;
+ if (public.coser_pricing_read_public(t,s)->'competitionPricing'->>'solo')::int is distinct from 180
+ then raise exception 'changed solo price was not visible';end if;
  a:=public.coser_priced_receive(t,s,'fixture-duo',duo_req,repeat('b',64),item,v);
  if (a->>'receipt')::uuid is distinct from rid or (a->>'contestTotal')::int is distinct from 300 or a->>'replayed' is distinct from 'true'
  then raise exception 'repeat lost historical snapshot %',a;end if;
  a:=public.coser_priced_receive(t,s,'fixture-next',test_req,repeat('d',64),item,v);
  if a->>'code' is distinct from 'price-changed' or last=v then raise exception 'stale price allowed %',a;end if;
+ refs:=public.coser_stage_solo_protected(t,s,'fixture-next',test_req,repeat('d',64),
+  jsonb_build_object('stageName','New price fixture','externalPhotoUrl',photo),marker,clock_timestamp()+interval '1 day');
+ a:=public.coser_priced_receive(t,s,'fixture-next',test_req,repeat('d',64),
+  jsonb_build_object('solo',jsonb_build_object('rule_version','fixture-rule','summary','New price fixture','protected_ref',refs)),last);
+ if (a->>'contestTotal')::int is distinct from 180 then raise exception 'new solo amount bad %',a;end if;
+ if (select contest_fee_twd from public.coser_entry where receipt_id=singlerid and kind='solo') is distinct from 150
+ then raise exception 'previous solo was repriced';end if;
 end $$;
 rollback;

@@ -415,21 +415,21 @@ async function mountPublic(root,api){
   },{readToken:()=>null});
   await mountPublic(root,api);
   const output=root.querySelector('[data-contest-total]');
-  const tick=async key=>{
+  const tick=key=>{
    root.querySelector(key==='duo'?'[data-team-once]':'input[name="pick_'+key+'"]').click();
-   await new Promise(r=>requestAnimationFrame(r));
+
   };
   same(/NT\$ 150／人/.test(root.querySelector('[data-item=solo] label').innerText),true);
   same(/NT\$ 300／組/.test(root.querySelector('[data-item=duo] .choice').innerText),true);
   same(output.hidden,true);
-  await tick('solo'); same(output.hidden,false);
+  tick('solo'); same(output.hidden,false);
   same(output.textContent.includes('150'),true);
   same(root.querySelector('[data-entry=solo]').hidden,false);
   same(root.querySelector('[data-entry=duo]').hidden,true);
-  await tick('duo');
+  tick('duo');
   same(output.textContent.includes('450'),true);
   same(root.querySelector('[data-entry=duo]').hidden,false);
-  await tick('solo');
+  tick('solo');
   same(output.textContent.includes('300'),true);
   same(root.querySelector('[data-entry=solo]').hidden,true);
   same(writes,0);
