@@ -487,12 +487,14 @@ async function mountPublic(root,api){
   await mountPublic(root,api);
   same(root.innerText.includes('僅測試銀行'),false);
   const panel=root.querySelector('main > section details')||root.querySelector('section details');
-  panel.open=true;panel.dispatchEvent(new Event('toggle'));
-  await Promise.resolve();await Promise.resolve();
-  if(!panel.innerText.includes('應繳 NT$ 150'))throw Error('missing price '+panel.innerText);
+  const waitForText=(part)=>new Promise((resolve,reject)=>{
+   let timer;const check=()=>{if(panel.innerText.includes(part)){observer.disconnect();clearTimeout(timer);resolve();}};
+   const observer=new MutationObserver(check);observer.observe(panel,{subtree:true,childList:true,characterData:true});
+   timer=setTimeout(()=>{observer.disconnect();reject(Error('missing '+part+' '+panel.innerText));},1600);check();
+  });
+  const amountReady=waitForText('應繳 NT$ 150');panel.open=true;await amountReady;
   const transfer=panel.querySelector('input'),send=panel.querySelector('button');
-  transfer.value='12345';send.click();
-  await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  const reportReady=waitForText('等主辦核對入帳');transfer.value='12345';send.click();await reportReady;
   same(sends,1);same(reads,2);
   same(panel.innerText.includes('等主辦核對入帳'),true);
   same(panel.querySelectorAll('button').length,0);

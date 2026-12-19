@@ -61,3 +61,14 @@ jobs:
           grep -q 'data-result="pass"' /tmp/huanri-fixture-dom.html
 
           done
+
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm ci --prefix coser-protected-candidate --ignore-scripts --no-audit --no-fund
+      - name: Run original Worker regression against synthetic routes
+        run: node verification/huanri-contest-pricing/verify-contest-worker-fixture.mjs
