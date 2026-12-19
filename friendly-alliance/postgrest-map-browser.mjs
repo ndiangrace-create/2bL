@@ -75,7 +75,9 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
    // No browser-side cover bypass: exercise the actual Worker, authorization
    // RPC and private-storage adapter, preserving the binary response.
    // New uploads receive fresh UUIDs; the real Worker decides public eligibility.
-   if(/^\/friendly-alliance\/photo\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(url.pathname)&&url.search===''&&req.method()==='GET'){
+    // A fresh social review includes a 32-hex cache-busting nonce. Forward it
+    // unchanged to the real Worker; all other query strings remain blocked.
+   if(/^\/friendly-alliance\/photo\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(url.pathname)&&(url.search===''||/^\?review=[a-f0-9]{32}$/.test(url.search))&&req.method()==='GET'){
     const response=await worker.fetch(new Request(url,{headers:req.headers()}),env,{waitUntil:()=>{}});
     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
    }
