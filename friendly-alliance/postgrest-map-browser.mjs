@@ -210,6 +210,10 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByRole('button',{name:'查看私人照片（僅管理員）'}).click();
     const img=d.getByRole('img',{name:'僅管理員可見的店家照片'});
     await img.waitFor();await img.evaluate(i=>i.decode());assert.equal(await img.evaluate(i=>i.naturalWidth),12);
+    await d.getByText('照片入庫對帳紀錄（僅管理員）',{exact:true}).click();
+    await d.getByRole('button',{name:'讀取照片對帳紀錄'}).click();
+    await d.getByText('待核對共 0 筆；最多顯示50筆，優先列入待核對紀錄。',{exact:true}).waitFor();
+    await d.getByText(/^[a-f0-9-]{36}｜已登記｜/).waitFor();
    },
    async reviewPhotoConsent({auth,storeId,name,photoId,coverUrl}){
     const open=async state=>{
