@@ -225,7 +225,17 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const truncated=Buffer.from(coverBytes);truncated.writeUInt32LE(0xffffffff,16);
  const animation=Buffer.from(coverBytes);animation.write('ANIM',12,'ascii');
  const trailing=Buffer.concat([coverBytes,Buffer.from('JUNK0000')]);trailing.writeUInt32LE(trailing.length-8,4);
- for(const bytes of [giant,truncated,animation,trailing]){
+ // The browser emits VP8X + ICCP + VP8/VP8L. Reject mismatched flags,
+ // missing, malformed or duplicated ICC profiles without relaxing other checks.
+ const chunk=(type,body)=>{const h=Buffer.alloc(8);h.write(type,0,'ascii');h.writeUInt32LE(body.length,4);return Buffer.concat([h,body,Buffer.alloc(body.length&1)]);};
+ const riff=(...parts)=>{const v=Buffer.concat([Buffer.from('RIFF0000WEBP'),...parts]);v.writeUInt32LE(v.length-8,4);return v;};
+ const canvas=Buffer.from([0x20,0,0,0,11,0,0,11,0,0]);
+ const profile=Buffer.alloc(132);profile.writeUInt32BE(profile.length,0);profile.write('RGB ',16,'ascii');profile.write('acsp',36,'ascii');
+ const badProfile=Buffer.from(profile);badProfile.writeUInt32BE(131,0);
+ const extended=chunk('VP8X',canvas),icc=chunk('ICCP',profile),coded=coverBytes.subarray(12);
+ const missingIcc=riff(extended,coded),malformedIcc=riff(extended,chunk('ICCP',badProfile),coded);
+ const duplicateIcc=riff(extended,icc,icc,coded),unexpectedIcc=riff(icc,coded);
+ for(const bytes of [giant,truncated,animation,trailing,missingIcc,malformedIcc,duplicateIcc,unexpectedIcc]){
   const request_id=randomUUID();
   const rejection=await req(intake,{...application,request_id,photo_base64:bytes.toString('base64')},{'CF-Connecting-IP':'192.0.2.1'});
   assert.equal(rejection.status,400,JSON.stringify(rejection.json));assert.equal(challengeChecks,0);

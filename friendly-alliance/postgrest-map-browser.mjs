@@ -140,7 +140,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     try{
      await proof.click();
      await submit.click();
-     await page.getByText('尚未收到送出確認，資料仍保留在這頁。請驗證後再試。',{exact:true}).waitFor();
+     await page.getByText('尚未收到送出確認，資料仍保留在這頁。請驗證後再試。',{exact:true}).waitFor().catch(error=>{throw new Error('Recruitment receipt-loss scenario failed; captured HTTP statuses: '+capture.map(x=>x.status).join(','),{cause:error});});
      assert.equal(capture.length,1);
      assert.equal(capture[0].status,202);
      assert.deepEqual(capture[0].body,{accepted:true});

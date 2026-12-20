@@ -16,15 +16,20 @@ function validApplicationPhoto(value){
   if(d.getUint32(4,true)!==bytes.length-8)return false;
   const u24=p=>bytes[p]+256*bytes[p+1]+65536*bytes[p+2];
   const bounded=(w,h)=>w>=1&&h>=1&&w<=1280&&h<=1280;
-  let canvas=null,alpha=false,image=null;
+  let canvas=null,alpha=false,icc=false,image=null;
   for(let p=12;p<bytes.length;){
    if(p+8>bytes.length||image)return false;
    const type=raw.slice(p,p+4),n=d.getUint32(p+4,true),s=p+8,end=s+n,next=end+(n&1);
    if(next>bytes.length||(n&1&&bytes[end]!==0))return false;
    if(type==='VP8X'){
-    if(p!==12||n!==10||(bytes[s]&~0x10)!==0||bytes[s+1]||bytes[s+2]||bytes[s+3])return false;
-    canvas={w:1+u24(s+4),h:1+u24(s+7),alpha:!!(bytes[s]&0x10)};
+    if(p!==12||n!==10||(bytes[s]&~0x30)!==0||bytes[s+1]||bytes[s+2]||bytes[s+3])return false;
+    canvas={w:1+u24(s+4),h:1+u24(s+7),alpha:!!(bytes[s]&0x10),icc:!!(bytes[s]&0x20)};
     if(!bounded(canvas.w,canvas.h))return false;
+   }else if(type==='ICCP'){
+    // Chromium canvas exports a bounded RGB ICC color profile, even for sRGB.
+    // Accept it only once, before alpha/image, with a consistent ICC header.
+    if(!canvas?.icc||icc||alpha||n<132||n>16384||d.getUint32(s,false)!==n||raw.slice(s+16,s+20)!=='RGB '||raw.slice(s+36,s+40)!=='acsp')return false;
+    icc=true;
    }else if(type==='ALPH'){
     if(!canvas?.alpha||alpha||n<2)return false;
     alpha=true;
@@ -41,7 +46,7 @@ function validApplicationPhoto(value){
    }else return false;
    p=next;
   }
-  return !!image&&bounded(image.w,image.h)&&(!canvas||(canvas.w===image.w&&canvas.h===image.h));
+  return !!image&&bounded(image.w,image.h)&&(!canvas||(canvas.w===image.w&&canvas.h===image.h&&canvas.icc===icc));
  }catch{return false;}
 }
 const uuidV4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
