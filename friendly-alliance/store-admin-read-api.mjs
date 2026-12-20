@@ -69,21 +69,28 @@ export async function previewFriendlyStorePhoto({env,body,loadFreshAdminAuthoriz
 export async function readFriendlyPhotoUploadAttempts({env,body,loadFreshAdminAuthorization,dbRpc}){
  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
  if(!auth.ok)return auth;
+ const paged=Object.hasOwn(body,'pendingAfter'),after=body.pendingAfter;
  if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||
-  Object.keys(body).some(k=>!['_tenantId','email','token','storeId'].includes(k)))return bad;
+  (paged&&after!==null&&(typeof after!=='string'||!uuid.test(after)))||
+  Object.keys(body).some(k=>!['_tenantId','email','token','storeId','pendingAfter'].includes(k)))return bad;
  try{
-  const r=await dbRpc(env,'friendly_photo_upload_attempts',{p_tenant:'tuibile',p_store:body.storeId.toLowerCase()});
+  const params={p_tenant:'tuibile',p_store:body.storeId.toLowerCase()};
+  const r=paged?await dbRpc(env,'friendly_pending_photo_upload_page',{...params,p_after:after?.toLowerCase()??null}):
+   await dbRpc(env,'friendly_photo_upload_attempts',params);
   if(r?.outcome==='not_found')return {ok:false,status:404,error:'查無此店家'};
-  if(r?.outcome!=='found'||!Number.isSafeInteger(r.pending)||r.pending<0||!Array.isArray(r.rows)||r.rows.length>50)return unavailable;
-  const rows=[];
+  if(r?.outcome!=='found'||!Number.isSafeInteger(r.pending)||r.pending<0||!Array.isArray(r.rows)||r.rows.length>(paged?51:50))return unavailable;
+  const rows=[];let previous=after?.toLowerCase()??'';
   for(const x of r.rows){
    if(typeof x?.photo_id!=='string'||!uuid.test(x.photo_id)||!['pending','registered','removed'].includes(x.state)||
       typeof x.created_at!=='string'||(x.state==='pending'?x.resolved_at!==null:typeof x.resolved_at!=='string'))return unavailable;
+   if(paged&&(x.state!=='pending'||x.photo_id<=previous))return unavailable;
+   previous=x.photo_id;
    rows.push({photoId:x.photo_id,state:x.state,createdAt:x.created_at,resolvedAt:x.resolved_at});
   }
   const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
   if(!fresh.ok)return fresh;
-  return {ok:true,status:200,pending:r.pending,rows};
+  return paged?{ok:true,status:200,pending:r.pending,rows:rows.slice(0,50),nextCursor:rows.length>50?rows[49].photoId:null}:
+   {ok:true,status:200,pending:r.pending,rows};
  }catch{return unavailable;}
 }
 

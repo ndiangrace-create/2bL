@@ -146,9 +146,9 @@ export function mountStoreAdmin(root,{call}){
   const request=async (action,payload)=>{
     try{return await call(action,payload);}catch{return {ok:false,error:'連線未完成，請再試一次'};}
   };
-  const journalRows=(target,result,storeId)=>{
+  const journalRows=(target,result,storeId,paged=false,after=null)=>{
     const names={pending:'待核對',registered:'已登記',removed:'已確認補償'};
-    target.replaceChildren(field('p','待核對共 '+result.pending+' 筆；最多顯示50筆，優先列入待核對紀錄。'));
+    target.replaceChildren(field('p',paged?'目前待核對共 '+result.pending+' 筆；本頁 '+result.rows.length+' 筆（依識別碼排序）。':'待核對共 '+result.pending+' 筆；最多顯示50筆，優先列入待核對紀錄。'));
     for(const row of result.rows){
       const entry=field('div'),out=field('p');out.setAttribute('role','status');
       entry.append(field('p',row.photoId+'｜'+(names[row.state]||'未知')+'｜'+row.createdAt));
@@ -166,6 +166,28 @@ export function mountStoreAdmin(root,{call}){
         entry.append(check,out);
       }
       target.append(entry);
+    }
+    if(paged||result.pending>result.rows.filter(x=>x.state==='pending').length){
+      const navigation=field('div'),status=field('p');status.setAttribute('role','status');
+      let busy=false;
+      const load=async(cursor,mode=true)=>{
+        if(busy)return;busy=true;
+        for(const b of navigation.querySelectorAll('button'))b.disabled=true;
+        status.textContent='讀取中…';
+        const r=await request('readFriendlyPhotoUploadAttempts',mode?{storeId,pendingAfter:cursor}:{storeId});
+        if(!navigation.isConnected)return;
+        busy=false;for(const b of navigation.querySelectorAll('button'))b.disabled=false;
+        if(!r?.ok||!Array.isArray(r.rows)){status.textContent=r?.error||'無法讀取對帳紀錄';return;}
+        journalRows(target,r,storeId,mode,cursor);
+      };
+      if(!paged)navigation.append(button('分頁查看全部待核對',()=>load(null)));
+      else {
+        if(result.nextCursor)navigation.append(button('下一頁待核對',()=>load(result.nextCursor)));
+        if(after!==null)navigation.append(button('回第一頁待核對',()=>load(null)));
+        navigation.append(button('返回近期對帳紀錄',()=>load(null,false)),
+          field('p','每頁即時讀取；如有新收件或狀態變動，請回第一頁重新核對。'));
+      }
+      navigation.append(status);target.append(navigation);
     }
   };
   // Explicit read-only query; no bulk deletion or implicit changes to the detail form.

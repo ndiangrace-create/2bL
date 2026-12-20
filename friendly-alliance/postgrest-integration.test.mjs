@@ -895,7 +895,26 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  if(mapBrowser)await mapBrowser.reviewPhotoJournalOverview({auth,name:uploadName});
  assert.equal(snapshotJournal(),beforeObservation);assert.equal(storageDeletes,beforeDeletes);assert.equal(storageWrites,beforeWrites);
  console.log('Read-only journal observation: private object, missing orphan, registered link, role denial and no mutation verified.');
- sql("delete from friendly_alliance.photo_upload_attempts where photo_id='"+orphanPhoto+"'");
+ // Verify all pending attempts are reachable, including a missing store.
+ const extraIds=Array.from({length:54},()=>randomUUID());
+ sql("insert into friendly_alliance.photo_upload_attempts(photo_id,store_id,actor_id,tenant_id,expected_revision) values "+
+  extraIds.map(id=>"('"+id+"','"+orphanStore+"','"+privateRpc.p_actor+"','tuibile',0)").join(','));
+ const expectedPending=[orphanPhoto,...extraIds].sort();
+ const page1=await manage('readFriendlyPhotoUploadAttempts',{storeId:orphanStore,pendingAfter:null});
+ assert.equal(page1.status,200,JSON.stringify(page1.json));assert.equal(page1.json.pending,55);
+ assert.deepEqual(page1.json.rows.map(x=>x.photoId),expectedPending.slice(0,50));
+ assert.equal(page1.json.nextCursor,expectedPending[49]);
+ const page2=await manage('readFriendlyPhotoUploadAttempts',{storeId:orphanStore,pendingAfter:page1.json.nextCursor});
+ assert.equal(page2.status,200);assert.deepEqual(page2.json.rows.map(x=>x.photoId),expectedPending.slice(50));
+ assert.equal(page2.json.nextCursor,null);
+ assert.doesNotMatch(JSON.stringify([page1.json,page2.json]),/object_path|actor_id|tuibile\//);
+ assert.equal((await manage('readFriendlyPhotoUploadAttempts',{storeId:orphanStore,pendingAfter:'invalid'})).status,400);
+ assert.equal((await manage('readFriendlyPhotoUploadAttempts',{storeId:orphanStore,pendingAfter:null},'invalid.token.signature')).status,403);
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_pending_photo_upload_page',{p_tenant:'tuibile',p_store:orphanStore,p_after:null},role)).status));
+ const pendingSnapshot=snapshotJournal();
+ if(mapBrowser)await mapBrowser.reviewLargePhotoJournal({auth,firstId:expectedPending[0],lastId:expectedPending[54]});
+ assert.equal(snapshotJournal(),pendingSnapshot);
+ sql("delete from friendly_alliance.photo_upload_attempts where store_id='"+orphanStore+"'");
  if(mapBrowser){
   await mapBrowser.uploadedPhotoPublication({auth,storeId:uploadStore,name:uploadName,photoId:uploadedId,slug:'upload-photo-fixture'});
   assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+uploadedId),env,{waitUntil:()=>{}})).status,404);

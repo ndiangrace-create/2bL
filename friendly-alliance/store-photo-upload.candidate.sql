@@ -142,4 +142,26 @@ end;
 $$;
 revoke all on function public.friendly_inspect_photo_upload(text,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.friendly_inspect_photo_upload(text,uuid,uuid) to service_role;
+-- Complete pending-only review; keep the existing recent-history query.
+create index photo_upload_attempts_pending_photo on friendly_alliance.photo_upload_attempts(tenant_id,store_id,photo_id) where state='pending';
+create function public.friendly_pending_photo_upload_page(p_tenant text,p_store uuid,p_after uuid)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $$
+begin
+ if p_tenant is distinct from 'tuibile' or p_store is null then
+  raise exception using errcode='22023',message='invalid pending photo upload query';
+ end if;
+ if not exists(select 1 from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store)
+ and not exists(select 1 from friendly_alliance.photo_upload_attempts a where a.tenant_id=p_tenant and a.store_id=p_store) then
+  return jsonb_build_object('outcome','not_found');
+ end if;
+ return jsonb_build_object('outcome','found','pending',
+  (select count(*) from friendly_alliance.photo_upload_attempts a where a.tenant_id=p_tenant and a.store_id=p_store and a.state='pending'),
+  'rows',(select coalesce(jsonb_agg(to_jsonb(x) order by x.photo_id),'[]'::jsonb) from
+    (select a.photo_id,a.state,a.created_at,a.resolved_at from friendly_alliance.photo_upload_attempts a
+     where a.tenant_id=p_tenant and a.store_id=p_store and a.state='pending'
+     and (p_after is null or a.photo_id>p_after) order by a.photo_id limit 51) x));
+end;
+$$;
+revoke all on function public.friendly_pending_photo_upload_page(text,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.friendly_pending_photo_upload_page(text,uuid,uuid) to service_role;
 commit;

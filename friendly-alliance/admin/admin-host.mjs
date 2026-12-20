@@ -1,4 +1,4 @@
-import {mountStoreAdmin} from './store-admin.mjs?v=20261220-photo-inspection';
+import {mountStoreAdmin} from './store-admin.mjs?v=20261220-photo-pending-pages';
 
 const allowedOrigin='https://2b-love.com';
 const tenant='tuibile';

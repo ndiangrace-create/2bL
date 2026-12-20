@@ -336,6 +336,32 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await orphan.getByRole('button',{name:'核對私人儲存'}).click();
     await orphan.getByText('私人儲存讀取未確認｜資料庫未登記｜店家已不存在｜待核對。僅供核對，不代表可刪除。',{exact:true}).waitFor();
    },
+   async reviewLargePhotoJournal({auth,firstId,lastId}){
+     await page.goto(origin+'/alliance/ci-admin.html');
+     await page.evaluate(async auth=>{
+      const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
+      await openStoreAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+     },auth);
+     const d=page.getByRole('dialog',{name:'友善店家管理'});
+     await d.getByText('跨店照片待核對總覽（僅管理員）',{exact:true}).click();
+     await d.getByRole('button',{name:'讀取跨店照片待核對'}).click();
+     const row=d.getByText('店家已不存在｜待核對 55 筆',{exact:true}).locator('..');
+     await row.getByRole('button',{name:'讀取此店家照片紀錄'}).click();
+     await row.getByRole('button',{name:'分頁查看全部待核對'}).click();
+     await row.getByText('目前待核對共 55 筆；本頁 50 筆（依識別碼排序）。',{exact:true}).waitFor();
+     assert.equal(await row.getByText(firstId+'｜待核對｜',{exact:false}).count(),1);
+     assert.equal(await row.getByRole('button',{name:'核對私人儲存'}).count(),50);
+     await row.getByRole('button',{name:'下一頁待核對'}).click();
+     await row.getByText('目前待核對共 55 筆；本頁 5 筆（依識別碼排序）。',{exact:true}).waitFor();
+     assert.equal(await row.getByText(lastId+'｜待核對｜',{exact:false}).count(),1);
+     assert.equal(await row.getByRole('button',{name:'下一頁待核對'}).count(),0);
+     await row.getByText(lastId+'｜待核對｜',{exact:false}).locator('..').getByRole('button',{name:'核對私人儲存'}).click();
+     await row.getByText('私人儲存讀取未確認｜資料庫未登記｜店家已不存在｜待核對。僅供核對，不代表可刪除。',{exact:true}).waitFor();
+     await row.getByRole('button',{name:'回第一頁待核對'}).click();
+     await row.getByText('目前待核對共 55 筆；本頁 50 筆（依識別碼排序）。',{exact:true}).waitFor();
+     await row.getByRole('button',{name:'返回近期對帳紀錄'}).click();
+     await row.getByText('待核對共 55 筆；最多顯示50筆，優先列入待核對紀錄。',{exact:true}).waitFor();
+   },
    async reviewPhotoConsent({auth,storeId,name,photoId,coverUrl}){
     const open=async state=>{
      await page.goto(origin+'/alliance/ci-admin.html');
