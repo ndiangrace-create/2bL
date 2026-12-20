@@ -264,3 +264,31 @@ test('owner import stores independent offer details atomically without changing 
  assert.equal(manual.rows[0].outcome,'invalid');
  assert.equal(await value(db,"select venue_photo_url v from friendly_alliance.contacts where store_id='11111111-1111-4111-8111-111111111111'"),'https://example.org/photo');
 });
+
+test('private recruitment attachment is atomic, replay-bound and never attached to existing shop',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);await db.exec(sql);
+ const original='UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=';
+ const changed=Buffer.from(original,'base64');changed[changed.length-1]=1;
+ const application={name:'Private attachment fixture',city:'臺中市',address:'Attachment address',owner_name:'Fixture',email:'fixture@example.invalid',public_consent:true,kinds:['rental']};
+ const receipt='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',second='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ const call=(key,app=application,photo=original)=>db.query('select public.friendly_submit_store_application_photo($1,$2,$3,$4) v',['tuibile',key,JSON.stringify(app),photo]).then(r=>r.rows[0].v);
+ await assert.rejects(call(receipt,application,'YQ=='),/invalid attachment/);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.intake_receipts"),0);
+ assert.deepEqual(await call(receipt),{accepted:true});
+ assert.deepEqual(await call(receipt),{accepted:true});
+ await assert.rejects(call(receipt,application,changed.toString('base64')),/attachment receipt mismatch/);
+ await assert.rejects(call(receipt,{...application,name:'Changed'},original),/request ID already used/);
+ assert.deepEqual(await call(second),{accepted:true});
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.application_photo_receipts"),2);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.application_photo_receipts where photo_bytes is not null"),1);
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.stores where source='application'"),1);
+ const id=await value(db,"select id v from friendly_alliance.stores where source='application'");
+ const read=async rev=>(await db.query('select public.friendly_read_application_photo($1,$2,$3) v',['tuibile',id,rev])).rows[0].v;
+ assert.deepEqual(await read(0),{outcome:'found',base64:original,revision:0});
+ assert.deepEqual(await read(1),{outcome:'stale'});
+ for(const fn of ['public.friendly_submit_store_application_photo(text,uuid,jsonb,text)','public.friendly_read_application_photo(text,uuid,integer)']){
+  assert.equal(await value(db,"select has_function_privilege('service_role','"+fn+"','EXECUTE') v"),true);
+  for(const role of ['anon','authenticated'])assert.equal(await value(db,"select has_function_privilege('"+role+"','"+fn+"','EXECUTE') v"),false);
+ }
+ assert.equal(await value(db,"select count(*)::int v from friendly_alliance.photos where store_id='"+id+"'"),0);
+});

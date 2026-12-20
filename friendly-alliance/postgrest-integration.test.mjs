@@ -217,6 +217,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal(oversize.status,413);assert.deepEqual(oversize.json,{ok:false,error:'申請資料總量過大，請縮短簡介、合作條件或照片連結後再送出'});
  assert.equal(challengeChecks,0);
  assert.match(sql("select count(*) from friendly_alliance.intake_receipts where request_id='"+tooLarge.request_id+"';"),/^ *0 *$/m);
+ const badPhoto=await req(intake,{...application,photo_base64:'not-a-photo'},{'CF-Connecting-IP':'192.0.2.1'});
+ assert.equal(badPhoto.status,400);assert.equal(challengeChecks,0);
  challengeValid=false;assert.equal((await submit()).status,422);assert.equal(challengeChecks,1);
  assert.deepEqual((await manage('readFriendlyStoreAdmin')).json.rows,[]);
  challengeValid=true;
@@ -247,6 +249,10 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.match(sql("select count(*) from friendly_alliance.application_photo_receipts where store_id='"+shop.id+"';"),/^ *1 *$/m);
  for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_read_application_photo',{p_tenant:'tuibile',p_store:shop.id,p_revision:0},role)).status));
  assert.doesNotMatch(JSON.stringify(detail.json),/base64|photo_bytes/);
+ env.FRIENDLY_APPLICATION_PHOTO_ENABLED='false';
+ assert.deepEqual((await manage('readFriendlyApplicationPhoto',{storeId:shop.id,revision:0})).json,attachment.json);
+ env.FRIENDLY_APPLICATION_PHOTO_ENABLED='true';
+ if(mapBrowser)await mapBrowser.reviewApplicationPhoto({auth,storeId:shop.id,base64:attachment.json.base64});
  const slug=detail.json.store.slug,shopMap=map+'&slug='+encodeURIComponent(slug);
  assert.equal((await req(shopMap)).status,404);
  const storeReview=(revision,reviewAction,change)=>manage('reviewFriendlyStore',{storeId:shop.id,revision,reviewAction,change});

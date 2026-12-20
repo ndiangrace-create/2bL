@@ -224,7 +224,7 @@ export async function readFriendlyApplicationPhoto({env,body,loadFreshAdminAutho
  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});if(!auth.ok)return auth;
  if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||!Number.isSafeInteger(body.revision)||body.revision<0||
  Object.keys(body).some(k=>!['_tenantId','email','token','storeId','revision'].includes(k)))return bad;
- if(env.FRIENDLY_APPLICATION_PHOTO_ENABLED!=='true')return {ok:true,status:200,found:false};
+ // Intake may be disabled while administrators still need to review earlier attachments.
  try{
   const result=await dbRpc(env,'friendly_read_application_photo',{p_tenant:'tuibile',p_store:body.storeId.toLowerCase(),p_revision:body.revision});
   const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});if(!fresh.ok)return fresh;
