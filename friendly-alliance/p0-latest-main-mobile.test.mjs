@@ -25,7 +25,8 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
  assert.equal(guarded.slice(guarded.indexOf(tail)),front.slice(start));
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
- const writes=[],readOnlyPosts=[];
+ const writes=[],readOnlyPosts=[],bundlePosts=[];
+ let bundleFixture=false;
  const origin='https://fixture.invalid';
  await page.route('**/*',route=>{
   const req=route.request(),url=new URL(req.url());
@@ -40,12 +41,25 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
     readOnlyPosts.push(body.action);
     return route.fulfill({json:{frames:[]},headers:{'access-control-allow-origin':'*'}});
    }
+   // Allow only the exact synthetic bundle submit payloads during the final
+   // browser regression. The request is never forwarded to the Worker.
+   if(bundleFixture&&req.method()==='POST'&&url.origin==='https://2bl-v7.ndiangrace.workers.dev'&&url.pathname==='/'&&
+      url.searchParams.size===1&&/^\d+$/.test(url.searchParams.get('_t')||'')&&
+      body?.tenant==='tuibile'&&body.action==='registerBundle'&&
+      ['P0-LOSS','P0-PARTIAL','P0-PREFLIGHT'].includes(body.bundleId)&&body.sessionId==='SYNTHETIC-RENDER'&&
+      body.email==='p0-bundle@example.invalid'&&body.phone==='0912345678'){
+    bundlePosts.push({bundleId:body.bundleId,sessionId:body.sessionId,dates:body.selectedDates});
+    if(body.bundleId==='P0-LOSS')return route.abort('failed');
+    if(body.bundleId==='P0-PREFLIGHT'&&bundlePosts.filter(p=>p.bundleId===body.bundleId).length===1)
+      return route.fulfill({json:{error:'找不到套組'},headers:{'access-control-allow-origin':'*'}});
+    return route.fulfill({json:{success:true,bundleGroupId:'SYNTHETIC-GROUP',count:1,mergedCount:0,registrations:[{id:'SYNTHETIC-R1',sessionId:body.sessionId}],merged:[]},headers:{'access-control-allow-origin':'*'}});
+   }
    writes.push({method:req.method(),action:typeof body?.action==='string'?body.action:'unknown'});return route.abort();
   }
   if(url.origin===origin&&url.pathname==='/')return route.fulfill({body:guarded,contentType:'text/html; charset=utf-8'});
   if(url.hostname!=='2bl-v7.ndiangrace.workers.dev')return route.abort();
   const action=url.searchParams.get('action');
-  return route.fulfill({json:action==='frontBootstrap'?{events:[],sessions:[],tenant:{name:'隔離驗收'}}:action==='getBundlesPublic'?[]:{},headers:{'access-control-allow-origin':'*'}});
+  return route.fulfill({json:action==='frontBootstrap'?{events:[],sessions:[],tenant:{name:'隔離驗收'}}:['getBundlesPublic','getMyRegs'].includes(action)?[]:{},headers:{'access-control-allow-origin':'*'}});
  });
  await page.goto(origin+'/?tenant=tuibile');
  await page.waitForFunction(()=>typeof updateFee==='function'&&typeof ST==='object');
@@ -128,6 +142,42 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
   if(!eq)assert.deepEqual(state.equip,{});
   if(!ad)assert.deepEqual(state.addon,{});
  }
+ // The real submit button, submitReg, apiPost and bundle guard must agree.
+ // No registration is created: each narrowly scoped request is intercepted.
+ // Do not infer a two-leg success from a valid-looking one-leg response.
+ bundleFixture=true;
+ for(const bundleId of ['P0-LOSS','P0-PARTIAL','P0-PREFLIGHT']){
+  await render({equipment:false,addons:false},false);
+  await page.evaluate(bundleId=>{
+   const s=ST.currentSession;
+   ST.bundles=[{id:bundleId,bundlePrice:1300,sessions:[{id:s.id,name:s.name},{id:'SYNTHETIC-SECOND',name:'隔離第二場'}]}];
+   ST.bundleAddon=bundleId;
+   ST._agreementRequired=false;
+   for(const [id,v] of Object.entries({f_email:'p0-bundle@example.invalid',f_phone:'0912345678',f_name:'隔離測試',f_brand:'隔離品牌'})){
+    const el=document.getElementById(id);if(!el)throw Error('Missing form field '+id);el.value=v;
+   }
+  },bundleId);
+  await page.locator('#dynForm #dp_0').check();
+  const submit=page.locator('#submitBtn');
+  const prior=bundlePosts.length;
+  await submit.click();
+  if(bundleId==='P0-PREFLIGHT'){
+   await page.waitForFunction(()=>document.getElementById('formError')?.innerText.includes('找不到套組')&&ST.__submitting===false);
+   assert.equal(bundlePosts.length,prior+1);
+   await submit.click();
+  }
+  await page.waitForFunction(()=>document.getElementById('formError')?.innerText.includes('勿重複報名或付款')&&ST.__submitting===false);
+  const count=prior+(bundleId==='P0-PREFLIGHT'?2:1);
+  assert.equal(bundlePosts.length,count);
+  assert.deepEqual(bundlePosts.at(-1),{bundleId,sessionId:'SYNTHETIC-RENDER',dates:['2027-01-16']});
+  assert.equal(await submit.textContent(),'送出報名');
+  // The real form stays usable, but retrying the same bundle must not POST.
+  await submit.click();
+  await page.waitForFunction(()=>document.getElementById('formError')?.innerText.includes('勿重複報名或付款')&&ST.__submitting===false);
+  assert.equal(bundlePosts.length,count,'Ambiguous bundle response must block a repeat POST in this browser session');
+ }
+ assert.equal(bundlePosts.length,4);
+ bundleFixture=false;
  assert.deepEqual(readOnlyPosts,['listActivePhotoFrames'],'Only the exact bootstrap read-only POST fixture is allowed');
  assert.deepEqual(writes,[],'No write or unknown request allowed');
 });
