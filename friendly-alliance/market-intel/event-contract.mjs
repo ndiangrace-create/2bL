@@ -47,6 +47,29 @@ export function splitPastedMonth(source){
  if(chunks.join('\n\n')!==source)throw Error('source changed');
  return chunks;
 }
+export function planPastedMonth(source){
+ const bytes=s=>new TextEncoder().encode(s).length;
+ if(typeof source!=='string'||!source.trim()||source.length>240000||bytes(source)>240000)throw Error('month limit');
+ const parts=source.split(/\n\n(?=[^\n]*\S)/);
+ const chunks=[];let chunk='',size=0;
+ for(const p of parts){
+  const n=bytes(p);
+  if(!p.trim()||n>12000)throw Error('segment limit');
+  if(chunk&&size+2+n>12000){chunks.push(chunk);chunk='';size=0;}
+  if(chunk){chunk+='\n\n';size+=2;}
+  chunk+=p;size+=n;
+ }
+ if(chunk)chunks.push(chunk);
+ const batches=[];let current=[],total=0;
+ for(const c of chunks){
+  const n=bytes(c);
+  if(current.length===4||total+(current.length?2:0)+n>40000){batches.push(current);current=[];total=0;}
+  total+=(current.length?2:0)+n;current.push(c);
+ }
+ if(current.length)batches.push(current);
+ if(batches.flat().join('\n\n')!==source)throw Error('source changed');
+ return batches;
+}
 // Deterministic local fallback. No guessed dates, locations, links or auto-approval.
 export function manualDrafts(chunks){
  const labels=new Map([['活動名稱','name'],['市集名稱','name'],['主辦單位','organizer'],['縣市','city'],['地址','address'],['活動地址','address'],['開始日期','start_date'],['結束日期','end_date'],['招募截止','deadline'],['原報名網址','application_url'],['報名網址','application_url'],['費用','fee'],['攤位費','fee'],['類別','categories']]);

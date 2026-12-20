@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dateOnly,eventRange,previewBatch,publicEvent,manualDrafts,splitPastedMonth} from './event-contract.mjs';
+import {dateOnly,eventRange,previewBatch,publicEvent,manualDrafts,splitPastedMonth,planPastedMonth} from './event-contract.mjs';
 const now=new Date('2027-01-03T16:00:00Z'),url='https://www.facebook.com/groups/example/posts/123/';
 const e={name:'測試市集',organizer:'測試主辦',city:'臺中市',address:'測試路1號',start_date:'2027-01-09',end_date:'2027-01-10',deadline:'2027-01-07',application_url:'https://example.org/form',evidence:'測試市集 1月9日至10日',phone:'private'};
 const input={source_kind:'original',thread_month:'2027-01',thread_url:url,source_text:e.evidence,events:[e]};
@@ -65,4 +65,12 @@ test('one-paste passages preserve exact source and existing UTF-8 limits',()=>{
  const extra='第一段\n\n\n  第二段\n\n第三段';
  assert.equal(splitPastedMonth(extra).join('\n\n'),extra);
  for(const value of ['', '字'.repeat(4001),Array(5).fill('字'.repeat(2000)).join('\n\n'),Array(4).fill('字'.repeat(4000)).join('\n\n')])assert.throws(()=>splitPastedMonth(value));
+});
+
+test('long month plan keeps every byte, order and existing per-request limits',()=>{
+ const raw=Array.from({length:9},(_,i)=>String(i)+'字'.repeat(3000)).join('\n\n');
+ const batches=planPastedMonth(raw);assert.equal(batches.length,3);assert.equal(batches.flat().join('\n\n'),raw);
+ for(const batch of batches){assert.ok(batch.length<=4);assert.ok(Buffer.byteLength(batch.join('\n\n'))<=40000);assert.ok(batch.every(c=>Buffer.byteLength(c)<=12000));}
+ assert.deepEqual(planPastedMonth('甲\n\n乙'),[['甲\n\n乙']]);
+ for(const s of ['', '字'.repeat(4001),Array(21).fill('字'.repeat(3999)).join('\n\n')])assert.throws(()=>planPastedMonth(s));
 });

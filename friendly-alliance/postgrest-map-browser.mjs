@@ -774,6 +774,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     let d=await openAdmin();
     await d.getByLabel('串文月份').fill(events[0].start_date.slice(0,7));
     await d.getByLabel('Facebook 月串原始網址').fill(source);
+    const longOriginal=Array.from({length:5},(_,i)=>String(i)+'字'.repeat(3000)).join('\n\n');
+    await d.getByLabel('公開活動原文').fill(longOriginal);
+    await d.getByRole('button',{name:'長月串分批整理'}).click();
+    await d.getByText(/整月分批：第 1 \/ 2 批；尚待核對或送件/).waitFor();
+    await checkPending(false);
+    await d.getByRole('button',{name:'結束分批並取回剩餘原文'}).click();
+    assert.equal(await d.getByLabel('公開活動原文').inputValue(),longOriginal);
     await d.getByLabel('公開活動原文').fill(events.map(e=>e.evidence).join('\n\n'));
     await d.getByRole('button',{name:'整批貼上後分段',exact:true}).click();
     await d.getByText(/已分為 2 段，原文完整保留/).waitFor();
