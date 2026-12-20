@@ -94,16 +94,20 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
  // Exercise the actual rendered registration form and its real click handlers,
  // not only the synthetic fee DOM above. No submission or payment is made.
  await page.evaluate(()=>document.getElementById('p0-quote-fixture')?.remove());
- const render=async(modules,open)=>page.evaluate(({modules,open})=>{
-  ST.member=null;ST.memberEmail='';ST.bundles=[];ST.bundleAddon='';
+ const render=async(modules,open,bundleId=null)=>page.evaluate(({modules,open,bundleId})=>{
+  // Seed member before rendering: delayed preFillMemberFields uses this source.
+  ST.member=bundleId?{email:'p0-bundle@example.invalid',phone:'0912345678',name:'隔離測試',brand:'隔離品牌'}:null;
+  ST.memberEmail=ST.member?.email||'';ST.bundles=[];ST.bundleAddon='';
   ST.currentSession={id:'SYNTHETIC-RENDER',name:'隔離報價表',type:'市集場次',
     agreementRequired:false,fee:1300,deposit:500,maxStalls:3,
     dates:[{date:'2027-01-16',fee:750},{date:'2027-01-17',fee:750}],
     modules,equip:{桌:{open,incl:1,price:50}},addons:[{name:'測試加購',open,price:20}]};
+  if(bundleId)ST.bundles=[{id:bundleId,bundlePrice:1300,sessions:[{id:ST.currentSession.id,name:ST.currentSession.name},{id:'SYNTHETIC-SECOND',name:'隔離第二場'}]}];
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById('regFormModal').classList.add('active');
+  document.getElementById('formError').style.display='none';
   renderDynFormFull(ST.currentSession);
- },{modules,open});
+ },{modules,open,bundleId});
  const actualTotal=async n=>assert.equal(await page.locator('#dynForm #feeTotal').textContent(),'NT$'+n.toLocaleString('zh-TW'));
  const count=async(sel,n)=>assert.equal(await page.locator(sel).count(),n);
  await render({equipment:true,addons:true},'true');
@@ -147,33 +151,33 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
  // Do not infer a two-leg success from a valid-looking one-leg response.
  bundleFixture=true;
  for(const bundleId of ['P0-LOSS','P0-PARTIAL','P0-PREFLIGHT']){
-  await render({equipment:false,addons:false},false);
-  await page.evaluate(bundleId=>{
-   const s=ST.currentSession;
-   ST.bundles=[{id:bundleId,bundlePrice:1300,sessions:[{id:s.id,name:s.name},{id:'SYNTHETIC-SECOND',name:'隔離第二場'}]}];
-   ST.bundleAddon=bundleId;
-   ST._agreementRequired=false;
-   for(const [id,v] of Object.entries({f_email:'p0-bundle@example.invalid',f_phone:'0912345678',f_name:'隔離測試',f_brand:'隔離品牌'})){
-    const el=document.getElementById(id);if(!el)throw Error('Missing form field '+id);el.value=v;
-   }
-  },bundleId);
+  await render({equipment:false,addons:false},false,bundleId);
   await page.locator('#dynForm #dp_0').check();
+  await page.locator('#dynForm .bundleAddonChk').check();
+  assert.equal(await page.evaluate(()=>ST.bundleAddon),bundleId);
+  assert.deepEqual(await page.evaluate(()=>['f_email','f_phone','f_name','f_brand'].map(id=>document.getElementById(id)?.value)),['p0-bundle@example.invalid','0912345678','隔離測試','隔離品牌']);
+  assert.equal(await page.evaluate(()=>ST._agreementRequired),false);
   const submit=page.locator('#submitBtn');
   const prior=bundlePosts.length;
+  const expectFormError=async message=>{
+   await page.waitForFunction(()=>ST.__submitting===false&&document.getElementById('formError')?.style.display==='block');
+   const actual=await page.locator('#formError').innerText();
+   assert.ok(actual.includes(message),`${bundleId}: expected ${message}; actual ${actual}; intercepted ${bundlePosts.length-prior}`);
+  };
   await submit.click();
   if(bundleId==='P0-PREFLIGHT'){
-   await page.waitForFunction(()=>document.getElementById('formError')?.innerText.includes('找不到套組')&&ST.__submitting===false);
+   await expectFormError('找不到套組');
    assert.equal(bundlePosts.length,prior+1);
    await submit.click();
   }
-  await page.waitForFunction(()=>document.getElementById('formError')?.innerText.includes('勿重複報名或付款')&&ST.__submitting===false);
+  await expectFormError('勿重複報名或付款');
   const count=prior+(bundleId==='P0-PREFLIGHT'?2:1);
   assert.equal(bundlePosts.length,count);
   assert.deepEqual(bundlePosts.at(-1),{bundleId,sessionId:'SYNTHETIC-RENDER',dates:['2027-01-16']});
   assert.equal(await submit.textContent(),'送出報名');
   // The real form stays usable, but retrying the same bundle must not POST.
   await submit.click();
-  await page.waitForFunction(()=>document.getElementById('formError')?.innerText.includes('勿重複報名或付款')&&ST.__submitting===false);
+  await expectFormError('勿重複報名或付款');
   assert.equal(bundlePosts.length,count,'Ambiguous bundle response must block a repeat POST in this browser session');
  }
  assert.equal(bundlePosts.length,4);
