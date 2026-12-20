@@ -25,11 +25,23 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
  assert.equal(guarded.slice(guarded.indexOf(tail)),front.slice(start));
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
- const writes=[];
+ const writes=[],readOnlyPosts=[];
  const origin='https://fixture.invalid';
  await page.route('**/*',route=>{
   const req=route.request(),url=new URL(req.url());
-  if(req.method()!=='GET'){writes.push(req.method());return route.abort();}
+  if(req.method()!=='GET'){
+   // The reviewed homepage boot loads public photo-frame metadata through
+   // a legacy POST read action. Only mock its exact harmless payload; never
+   // forward it, and keep rejecting every mutation or unknown POST.
+   let body;try{body=req.postDataJSON()}catch{}
+   if(req.method()==='POST'&&url.origin==='https://2bl-v7.ndiangrace.workers.dev'&&url.pathname==='/'&&
+      url.searchParams.size===1&&/^\d+$/.test(url.searchParams.get('_t')||'')&&
+      body&&Object.keys(body).sort().join(',')==='action,tenant'&&body.action==='listActivePhotoFrames'&&body.tenant==='tuibile'){
+    readOnlyPosts.push(body.action);
+    return route.fulfill({json:{frames:[]},headers:{'access-control-allow-origin':'*'}});
+   }
+   writes.push({method:req.method(),action:typeof body?.action==='string'?body.action:'unknown'});return route.abort();
+  }
   if(url.origin===origin&&url.pathname==='/')return route.fulfill({body:guarded,contentType:'text/html; charset=utf-8'});
   if(url.hostname!=='2bl-v7.ndiangrace.workers.dev')return route.abort();
   const action=url.searchParams.get('action');
@@ -64,5 +76,6 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
   assert.equal(result.equipHidden,!eq);assert.equal(result.addonHidden,!ad);
   assert.ok(result.detail.includes(money(1250+eq+ad)));
  }
- assert.deepEqual(writes,[],'No write request allowed');
+ assert.deepEqual(readOnlyPosts,['listActivePhotoFrames'],'Only the exact bootstrap read-only POST fixture is allowed');
+ assert.deepEqual(writes,[],'No write or unknown request allowed');
 });
