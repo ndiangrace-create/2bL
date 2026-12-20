@@ -76,6 +76,61 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
   assert.equal(result.equipHidden,!eq);assert.equal(result.addonHidden,!ad);
   assert.ok(result.detail.includes(money(1250+eq+ad)));
  }
+
+ // Exercise the actual rendered registration form and its real click handlers,
+ // not only the synthetic fee DOM above. No submission or payment is made.
+ await page.evaluate(()=>document.getElementById('p0-quote-fixture')?.remove());
+ const render=async(modules,open)=>page.evaluate(({modules,open})=>{
+  ST.member=null;ST.memberEmail='';ST.bundles=[];ST.bundleAddon='';
+  ST.currentSession={id:'SYNTHETIC-RENDER',name:'隔離報價表',type:'市集場次',
+    agreementRequired:false,fee:1300,deposit:500,maxStalls:3,
+    dates:[{date:'2027-01-16',fee:750},{date:'2027-01-17',fee:750}],
+    modules,equip:{桌:{open,incl:1,price:50}},addons:[{name:'測試加購',open,price:20}]};
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.getElementById('regFormModal').classList.add('active');
+  renderDynFormFull(ST.currentSession);
+ },{modules,open});
+ const actualTotal=async n=>assert.equal(await page.locator('#dynForm #feeTotal').textContent(),'NT
+ assert.deepEqual(writes,[],'No write or unknown request allowed');
+});
++n.toLocaleString('zh-TW'));
+ const count=async(sel,n)=>assert.equal(await page.locator(sel).count(),n);
+ await render({equipment:true,addons:true},'true');
+ await count('#dynForm #registrationPaidEquipment',1);
+ await count('#dynForm #registrationPaidAddons',1);
+ assert.ok((await page.locator('#dynForm [data-registration-date-price="0"]').textContent()).includes('NT$750'));
+ await page.locator('#dynForm #dp_0').check();
+ await actualTotal(1250);
+ await page.getByRole('button',{name:'增加額外桌',exact:true}).click();
+ await page.getByRole('button',{name:'增加測試加購',exact:true}).click();
+ await actualTotal(1320);
+ assert.equal(await page.locator('#dynForm #eq_num_桌').textContent(),'1');
+ await page.locator('#dynForm #dp_1').check();
+ await actualTotal(1870);
+ await page.locator('#dynForm button[onclick="adjStall(1)"]').click();
+ await actualTotal(3170);
+ assert.equal(await page.locator('#dynForm #stallDisplay').textContent(),'2');
+ assert.equal(await page.locator('#dynForm #eq_num_桌').textContent(),'1');
+ assert.equal(await page.evaluate(()=>ST.equipQty.桌),3);
+ await page.getByRole('button',{name:'減少額外桌',exact:true}).click();
+ await actualTotal(3120);
+ // Re-opening with updated backend switches must remove old controls and
+ // selections while leaving the two-date price and fixed deposit intact.
+ for(const [modules,open,eq,ad] of [
+  [{equipment:false,addons:true},true,0,1],
+  [{equipment:true,addons:false},true,1,0],
+  ['{"equipment":"false","addons":"false"}',true,0,0],
+  [{equipment:true,addons:true},'false',0,0]
+ ]){
+  await render(modules,open);
+  await count('#dynForm #registrationPaidEquipment',eq);
+  await count('#dynForm #registrationPaidAddons',ad);
+  await page.locator('#dynForm #dp_0').check();
+  await actualTotal(1250);
+  const state=await page.evaluate(()=>({equip:ST.equipQty,addon:ST.addonQty}));
+  if(!eq)assert.deepEqual(state.equip,{});
+  if(!ad)assert.deepEqual(state.addon,{});
+ }
  assert.deepEqual(readOnlyPosts,['listActivePhotoFrames'],'Only the exact bootstrap read-only POST fixture is allowed');
  assert.deepEqual(writes,[],'No write or unknown request allowed');
 });
