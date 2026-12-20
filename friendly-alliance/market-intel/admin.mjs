@@ -1,4 +1,4 @@
-import {previewBatch,taipeiDay,manualDrafts} from './event-contract.mjs';
+import {previewBatch,taipeiDay,manualDrafts,splitPastedMonth} from './event-contract.mjs';
 const labels={name:'活動名稱',organizer:'主辦單位',city:'縣市',address:'地址',start_date:'開始日期',end_date:'結束日期',deadline:'招募截止（選填）',application_url:'原報名網址',comment_url:'原串文網址（選填）',fee:'費用（選填）',categories:'類別（逗號分隔）',evidence:'原文證據'};
 const issues={missing_identity_or_location:'名稱／主辦／地址／縣市缺漏',invalid_event_dates:'活動日期錯誤',month_confirmation:'跨月，請核對',application_url_confirmation:'報名網址需確認',evidence_missing:'證據須逐字出現在原文',comment_thread_mismatch:'留言來源不同串文',deadline_confirmation:'截止日期需確認',verify_original_comment:'摘要須回原文核對',possible_duplicate:'可能重複'};
 const blocking=new Set(['missing_identity_or_location','invalid_event_dates','application_url_confirmation','evidence_missing','comment_thread_mismatch','deadline_confirmation']);
@@ -23,6 +23,18 @@ export function mountMarketAdmin(root,{call,getSessions}){
  const rawInputs=[raw,...extraInputs],byteLength=s=>new TextEncoder().encode(s).length;
  source.append(el('legend','1. 月串整理'),label('串文月份',month),label('Facebook 月串原始網址',url),label('文字來源',kind),label('公開活動原文',raw),extra);
  let rows=[],busy=false,generation=0,base=null;
+ const splitPaste=btn('整批貼上後分段',()=>{
+  if(busy||rows.length)return;
+  if(extraInputs.some(n=>n.value.length)){message.textContent='已有其他段落，請先保留或清空，避免覆寫。';return;}
+  let chunks;
+  try{chunks=splitPastedMonth(raw.value);}catch{message.textContent='無法安全分段：請在完整公告間留空白行，每段最多 12 KB、合計 40 KB、最多四段；原文未變更。';return;}
+  if(chunks.length===1){message.textContent='原文可直接整理；如需分段，請在完整公告間留空白行。';return;}
+  rawInputs.forEach((n,i)=>{n.value=chunks[i]??'';});
+  extra.open=true;generation++;base=null;render();
+  message.textContent='已分為 '+chunks.length+' 段，原文完整保留；請核對分段後再整理，尚未送件。';
+ });
+ source.insertBefore(splitPaste,extra);
+ source.insertBefore(el('p','可一次貼上多則公開公告，在完整公告之間留一個空白行，再按「整批貼上後分段」。最多四個處理段落，不等於活動筆數；請核對是否有跨段活動。'),splitPaste);
  const payload=()=>{const chunks=rawInputs.map(n=>n.value).filter(s=>s.trim());return {thread_month:month.value,thread_url:url.value.trim(),source_kind:kind.value,source_text:chunks.join('\n\n'),chunks};};
  const validateSource=b=>{previewBatch({...b,events:[{}]});if(!b.chunks.length||b.chunks.length>4||b.chunks.some(s=>byteLength(s)>12000)||byteLength(b.source_text)>40000)throw Error('source limit');};
  const same=()=>base&&JSON.stringify(payload())===JSON.stringify(base);

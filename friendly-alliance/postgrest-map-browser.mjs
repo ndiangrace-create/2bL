@@ -774,9 +774,12 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     let d=await openAdmin();
     await d.getByLabel('串文月份').fill(events[0].start_date.slice(0,7));
     await d.getByLabel('Facebook 月串原始網址').fill(source);
-    await d.getByLabel('公開活動原文').fill(events[0].evidence);
-    await d.getByText('增加文字段落（最多四段）',{exact:true}).click();
-    await d.getByLabel('第 2 段文字（選填）').fill(events[1].evidence);
+    await d.getByLabel('公開活動原文').fill(events.map(e=>e.evidence).join('\n\n'));
+    await d.getByRole('button',{name:'整批貼上後分段',exact:true}).click();
+    await d.getByText(/已分為 2 段，原文完整保留/).waitFor();
+    assert.equal(await d.getByLabel('公開活動原文').inputValue(),events[0].evidence);
+    assert.equal(await d.getByLabel('第 2 段文字（選填）').inputValue(),events[1].evidence);
+    await checkPending(false);
     await d.getByRole('button',{name:'AI 整理',exact:true}).click();
     if(manualFallback){
      await d.getByText(/可依段落建立人工草稿，不需等待 AI/).waitFor();

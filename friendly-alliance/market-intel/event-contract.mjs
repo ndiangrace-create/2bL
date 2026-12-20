@@ -22,6 +22,31 @@ function thread(s){const v=link(s);if(!v)return null;const u=new URL(v);return [
 const identity=v=>v.normalize('NFKC').toLowerCase().replaceAll('臺','台').replace(/[\s\p{P}]+/gu,'');
 export const eventKey=r=>JSON.stringify([identity(r.name),r.start_date,r.end_date,identity(r.city),identity(r.address)]);
 const cities='台北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 台中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 台南市 高雄市 屏東縣 宜蘭縣 花蓮縣 台東縣 澎湖縣 金門縣 連江縣'.split(' ');
+export function splitPastedMonth(source){
+ const bytes=s=>new TextEncoder().encode(s).length;
+ if(typeof source!=='string'||!source.trim()||source.length>40000||bytes(source)>40000)throw Error('batch limit');
+ // Only split on a literal empty line before a nonempty line. Keep every
+ // character, including additional line breaks and whitespace.
+ const parts=source.split(/\n\n(?=[^\n]*\S)/);
+ if(parts.some(p=>!p.trim()||bytes(p)>12000))throw Error('segment limit');
+ const groups=[];
+ for(const p of parts){
+  const last=groups.at(-1);
+  if(last&&bytes(last.join('\n\n'))+2+bytes(p)<=12000)last.push(p);
+  else groups.push([p]);
+ }
+ if(groups.length>4)throw Error('segment count');
+ // Prefer separate passages for the manual fallback when capacity permits.
+ while(groups.length<Math.min(4,parts.length)){
+  const i=groups.findIndex(g=>g.length>1);
+  if(i<0)break;
+  const tail=groups[i].pop();
+  groups.splice(i+1,0,[tail]);
+ }
+ const chunks=groups.map(g=>g.join('\n\n'));
+ if(chunks.join('\n\n')!==source)throw Error('source changed');
+ return chunks;
+}
 // Deterministic local fallback. No guessed dates, locations, links or auto-approval.
 export function manualDrafts(chunks){
  const labels=new Map([['活動名稱','name'],['市集名稱','name'],['主辦單位','organizer'],['縣市','city'],['地址','address'],['活動地址','address'],['開始日期','start_date'],['結束日期','end_date'],['招募截止','deadline'],['原報名網址','application_url'],['報名網址','application_url'],['費用','fee'],['攤位費','fee'],['類別','categories']]);

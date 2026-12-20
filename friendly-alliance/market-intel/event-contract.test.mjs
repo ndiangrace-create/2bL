@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dateOnly,eventRange,previewBatch,publicEvent,manualDrafts} from './event-contract.mjs';
+import {dateOnly,eventRange,previewBatch,publicEvent,manualDrafts,splitPastedMonth} from './event-contract.mjs';
 const now=new Date('2027-01-03T16:00:00Z'),url='https://www.facebook.com/groups/example/posts/123/';
 const e={name:'測試市集',organizer:'測試主辦',city:'臺中市',address:'測試路1號',start_date:'2027-01-09',end_date:'2027-01-10',deadline:'2027-01-07',application_url:'https://example.org/form',evidence:'測試市集 1月9日至10日',phone:'private'};
 const input={source_kind:'original',thread_month:'2027-01',thread_url:url,source_text:e.evidence,events:[e]};
@@ -52,4 +52,17 @@ test('manual fallback prefills explicit fields, splits labelled entries and neve
  assert.deepEqual(manualDrafts(['前言\n活動名稱：甲\n活動名稱：乙']),[{evidence:'前言\n活動名稱：甲\n活動名稱：乙'}]);
  assert.deepEqual(manualDrafts(['字'.repeat(4001)]),[{evidence:''}]);
  assert.throws(()=>manualDrafts([Array.from({length:101},(_,i)=>'活動名稱：'+i).join('\n')]),/too many/);
+});
+
+test('one-paste passages preserve exact source and existing UTF-8 limits',()=>{
+ const two='第一段\n地址：台中\n\n第二段\n報名網址：https://example.invalid/form';
+ assert.deepEqual(splitPastedMonth(two),two.split('\n\n'));
+ const many=Array.from({length:8},(_,i)=>String(i)+'字'.repeat(1200)).join('\n\n');
+ const chunks=splitPastedMonth(many);
+ assert.equal(chunks.length,4);
+ assert.equal(chunks.join('\n\n'),many);
+ assert.ok(chunks.every(c=>Buffer.byteLength(c)<=12000));
+ const extra='第一段\n\n\n  第二段\n\n第三段';
+ assert.equal(splitPastedMonth(extra).join('\n\n'),extra);
+ for(const value of ['', '字'.repeat(4001),Array(5).fill('字'.repeat(2000)).join('\n\n'),Array(4).fill('字'.repeat(4000)).join('\n\n')])assert.throws(()=>splitPastedMonth(value));
 });
