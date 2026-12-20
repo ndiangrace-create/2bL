@@ -119,7 +119,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   await page.context().routeWebSocket('**/*',ws=>ws.close());
   const noPrivate=async()=>assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE STORE NOTE|PRIVATE OWNER|PRIVATE TERMS|PRIVATE SOURCE EVIDENCE|PRIVATE OWN NOTE|private-store@example/);
   return {
-   async applyStore(application){
+   async applyStore(application,photoBytes){
     await page.goto(origin+'/alliance/');
     await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();
     const proof=page.getByRole('button',{name:'完成測試驗證'});
@@ -134,6 +134,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     for(const kind of application.kinds)await page.locator('[name=kinds][value='+kind+']').check();
     await page.locator('[name=consignment_url]').fill(application.consignment_url);
     await page.locator('[name=public_consent][value='+(application.public_consent?'yes':'no')+']').check();
+    if(photoBytes)await page.locator('[name=application_photo]').setInputFiles({name:'fixture.webp',mimeType:'image/webp',buffer:photoBytes});
     const capture=[];
     applicationCapture=capture;
     try{
@@ -158,6 +159,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      assert.deepEqual(capture[1].body,{accepted:true});
      assert.match(capture[0].payload.request_id,/^[a-f0-9-]{36}$/i);
      assert.deepEqual(capture[0].payload,capture[1].payload,'retry must preserve exact submission');
+     if(photoBytes)assert.equal(Buffer.from(capture[0].payload.photo_base64,'base64').subarray(8,12).toString(),'WEBP');
      for(const [key,value] of Object.entries(application))assert.deepEqual(capture[0].payload.application[key],value,key);
      assert.equal(await page.locator('#applyForm').isVisible(),false);
      console.log('2BL isolated mobile recruitment: committed response loss, verified retry, same receipt');

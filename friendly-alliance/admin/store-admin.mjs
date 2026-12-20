@@ -461,6 +461,21 @@ export function mountStoreAdmin(root,{call}){
     // application photo link. Never disclose the storage object path.
     const photoEditor=field('section');
     photoEditor.append(field('h4','個別照片公開授權'));
+    if(s.source==='application'){
+      const staged=field('details'),view=field('div');
+      staged.append(field('summary','招募申請附檔（僅管理員）'),field('p','申請附檔不會自動公開。確認內容後可下載，再由下方私人照片入庫流程上傳並逐張授權。'));
+      const read=button('查看申請附檔',async()=>{
+        if(saving||read.disabled)return;read.disabled=true;view.replaceChildren(field('p','讀取中…'));
+        const result=await request('readFriendlyApplicationPhoto',{storeId:id,revision:s.revision});
+        if(seq!==reviewView||!root.isConnected||saving)return;read.disabled=false;
+        if(!result?.ok){view.replaceChildren(field('p',result?.error||'無法讀取申請附檔'));return;}
+        if(!result.found){view.replaceChildren(field('p','尚無申請照片附檔'));return;}
+        if(result.revision!==s.revision||typeof result.base64!=='string'||result.base64.length>266668||!/^[A-Za-z0-9+/]+={0,2}$/.test(result.base64)){view.replaceChildren(field('p','無法讀取申請附檔'));return;}
+        const img=field('img');img.alt='私人申請照片';img.style.cssText='display:block;max-width:100%;max-height:320px;object-fit:contain';img.src='data:image/webp;base64,'+result.base64;
+        const download=field('a','下載私人申請照片');download.href=img.src;download.download='application-photo.webp';
+        view.replaceChildren(img,download);
+      });staged.append(read,view);photoEditor.append(staged);
+    }
     const managed=Array.isArray(s.photos)?s.photos.filter(p=>typeof p.id==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.id)&&typeof p.consent==='boolean'):[];
     if(!managed.length)photoEditor.append(field('p','尚無已入庫照片；私人場地照片連結不會自動公開。'));
     else {

@@ -7,7 +7,7 @@ const key=()=>new URLSearchParams({tenant:TENANT});
 const contact=['phone','email','line_id'];
 const texts=['name','city','address','store_type','hours','description','website','owner_name','phone','email','line_id','private_terms'];
 const tsScript='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=twoBlFriendlyProofReady';
-let widget, proof='', busy=false, delivered=false, attempt, starting=false, submitError=false, uncertain=false;
+let widget, proof='', busy=false, delivered=false, attempt, starting=false, submitError=false, uncertain=false,photoEnabled=false;
 for(const city of CITIES)element('city').add(new Option(city,city));
 function message(text,error=false,focus=false){
   status.textContent=text;status.classList.toggle('error',error);
@@ -61,6 +61,7 @@ async function start(){
     if(cfg.ready!==true){notice.textContent='店家申請暫未開放。';retry.hidden=false;return;}
     if(!validConfig(cfg))throw new Error('invalid config');
     form.hidden=false;
+    photoEnabled=cfg.photo_enabled===true;id('applicationPhotoField').hidden=!photoEnabled;element('application_photo').disabled=!photoEnabled;
     notice.textContent='正在載入送出驗證…';
     await loadWidget();
     if(widget!==undefined){window.turnstile.remove(widget);widget=undefined;}
@@ -135,6 +136,18 @@ function validate(){
   if(applicationJsonbBytes(a)>14000){message('申請資料總量過大，請縮短簡介、合作條件或照片連結後再送出。',true,true);return null;}
   return a;
 }
+async function prepareApplicationPhoto(){
+ const chosen=element('application_photo').files?.[0];if(!chosen)return null;
+ if(!photoEnabled||!['image/jpeg','image/png','image/webp'].includes(chosen.type)||chosen.size>10000000)throw Error('photo');
+ let image;try{
+  image=await createImageBitmap(chosen);if(!image.width||!image.height||image.width*image.height>25000000)throw Error('dimensions');
+  const ratio=Math.min(1,1280/Math.max(image.width,image.height)),canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(image.width*ratio));canvas.height=Math.max(1,Math.round(image.height*ratio));canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+  let blob;for(const quality of [0.82,0.65,0.48,0.32]){blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));if(blob?.type==='image/webp'&&blob.size<=200000)break;}
+  if(!blob||blob.type!=='image/webp'||blob.size>200000)throw Error('compression');
+  const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);
+ }finally{image?.close();}
+}
 // Only structured rejections known to happen before the intake RPC can
 // release an initial attempt. A prior ambiguous attempt remains locked even
 // when a later retry is rejected by validation, verification or rate limits.
@@ -154,12 +167,14 @@ form.addEventListener('submit',async e=>{
   // submission from its exact in-memory snapshot, not a new form read.
   const application=uncertain?attempt.application:validate();
   if(!application)return;
-  const identity=JSON.stringify(application);
-  if(!attempt||attempt.identity!==identity)attempt={identity,id:crypto.randomUUID(),application};
   const turnstile_token=proof;
   let postStarted=false;
   submitError=false;busy=true;sync();message('送出中…');
   try{
+    let photo;
+    try{photo=uncertain?attempt.photo:await prepareApplicationPhoto();}catch{message('照片無法轉檔，請改用較小的 JPG、PNG 或 WebP。',true,true);return;}
+    const identity=JSON.stringify([application,photo]);
+    if(!attempt||attempt.identity!==identity)attempt={identity,id:crypto.randomUUID(),application,photo};
     // Recheck readiness for long-lived direct form visits before sending any
     // personal fields. The Worker still enforces readiness at POST time.
     let cfg;
@@ -169,9 +184,10 @@ form.addEventListener('submit',async e=>{
     if(!validConfig(cfg)||cfg.site_key!==widgetSiteKey){
       widgetGeneration++;proof='';resetProof.hidden=true;retry.hidden=false;message('申請驗證設定已變更，資料仍保留。請重試連線。',true,true);return;
     }
+    if(attempt.photo&&cfg.photo_enabled!==true){message('照片送件暫未開放，請保留本頁並重試。',true,true);return;}
     if(proof!==turnstile_token){message('驗證已變更，請重新確認後送出。',true,true);return;}
     postStarted=true;
-    await postApplication({request_id:attempt.id,turnstile_token,application:attempt.application});
+    await postApplication({request_id:attempt.id,turnstile_token,application:attempt.application,...(attempt.photo?{photo_base64:attempt.photo}:{})});
     delivered=true;uncertain=false;attempt=null;form.reset();form.hidden=true;
     id('received').hidden=false;id('received').focus();
   }catch(error){

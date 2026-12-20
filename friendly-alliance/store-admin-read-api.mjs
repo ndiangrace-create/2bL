@@ -217,3 +217,21 @@ export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthoriza
   return failed;
  }catch{return registrationStarted?failed:compensate(failed);}
 }
+
+// Staged public application attachment: private preview/download only.
+// A fresh owner check before and after the read is required.
+export async function readFriendlyApplicationPhoto({env,body,loadFreshAdminAuthorization,dbRpc}){
+ const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});if(!auth.ok)return auth;
+ if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||!Number.isSafeInteger(body.revision)||body.revision<0||
+ Object.keys(body).some(k=>!['_tenantId','email','token','storeId','revision'].includes(k)))return bad;
+ if(env.FRIENDLY_APPLICATION_PHOTO_ENABLED!=='true')return {ok:true,status:200,found:false};
+ try{
+  const result=await dbRpc(env,'friendly_read_application_photo',{p_tenant:'tuibile',p_store:body.storeId.toLowerCase(),p_revision:body.revision});
+  const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});if(!fresh.ok)return fresh;
+  if(result?.outcome==='empty')return {ok:true,status:200,found:false};
+  if(result?.outcome==='not_found')return {ok:false,status:404,error:'查無此店家'};
+  if(result?.outcome==='stale')return {ok:false,status:409,error:'資料已更新，請重新讀取店家'};
+  if(result?.outcome!=='found'||result.revision!==body.revision||typeof result.base64!=='string'||result.base64.length>266668||!/^[A-Za-z0-9+/]+={0,2}$/.test(result.base64))return unavailable;
+  return {ok:true,status:200,found:true,base64:result.base64,revision:result.revision};
+ }catch{return unavailable;}
+}

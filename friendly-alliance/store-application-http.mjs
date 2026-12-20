@@ -4,6 +4,12 @@ const applyAction='friendly_store_application';
 const applyConfigPath='/friendly-shops/apply-config';
 const applySubmitPath='/friendly-shops/apply';
 const maxApplyBytes=16000;
+const maxPhotoApplyBytes=285000;
+function validApplicationPhoto(value){
+ if(typeof value!=='string'||value.length>266668||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return false;
+ try{const raw=atob(value);if(btoa(raw)!==value||raw.length<20||raw.length>200000||raw.slice(0,4)!=='RIFF'||raw.slice(8,12)!=='WEBP')return false;
+ const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));return new DataView(bytes.buffer).getUint32(4,true)===bytes.length-8;}catch{return false;}
+}
 const uuidV4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const scalarFields=new Set('name city address hours store_type description website owner_name phone email line_id consignment_url private_terms venue_photo_url'.split(' '));
 const knownKinds=new Set(['consignment','rental','residency','popup','workshop','cross_promotion']);
@@ -17,17 +23,17 @@ function applySettings(env){
     typeof env.FRIENDLY_APPLICATION_LIMITER?.limit==='function';
 }
 
-async function readApplicationJson(request){
+async function readApplicationJson(request,maxBytes=maxApplyBytes){
   const reader=request.body?.getReader();
   if(!reader)throw new TypeError('missing body');
-  const buf=new Uint8Array(maxApplyBytes);
+  const buf=new Uint8Array(maxBytes);
   let size=0;
   try {
-    if(Number(request.headers.get('Content-Length'))>maxApplyBytes){await reader.cancel();throw new RangeError();}
+    if(Number(request.headers.get('Content-Length'))>maxBytes){await reader.cancel();throw new RangeError();}
     for(;;){
       const {done,value}=await reader.read();
       if(done)break;
-      if(size+value.byteLength>maxApplyBytes){await reader.cancel();throw new RangeError();}
+      if(size+value.byteLength>maxBytes){await reader.cancel();throw new RangeError();}
       buf.set(value,size);size+=value.byteLength;
     }
     return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,size)));
@@ -41,7 +47,7 @@ function applicationJsonbBytes(a){
 }
 function object(x){return !!x&&typeof x==='object'&&!Array.isArray(x);}
 function validApplication(body){
-  if(!object(body)||Object.keys(body).length!==3||typeof body.request_id!=='string'||!uuidV4.test(body.request_id)||
+  if(!object(body)||Object.keys(body).some(k=>!['request_id','turnstile_token','application','photo_base64'].includes(k))||typeof body.request_id!=='string'||!uuidV4.test(body.request_id)||
     typeof body.turnstile_token!=='string'||!body.turnstile_token.trim()||body.turnstile_token.length>2048||!object(body.application))return false;
   const a=body.application;
   for(const [key,value] of Object.entries(a)){
@@ -69,9 +75,9 @@ export async function handleFriendlyApplication({env,request,dbRpc,verifyFetch=g
   headers['Access-Control-Allow-Origin']=applyOrigin;
   if([...url.searchParams.keys()].length!==1||url.searchParams.get('tenant')!==applyTenant)
     return reply({ok:false,error:'找不到申請入口'},404);
-  const ready=applySettings(env);
+  const ready=applySettings(env),photoReady=env.FRIENDLY_APPLICATION_PHOTO_ENABLED==='true';
   if(url.pathname===applyConfigPath&&request.method==='GET')
-    return reply(ready?{ready:true,site_key:env.FRIENDLY_TURNSTILE_SITE_KEY,action:applyAction}:{ready:false},200);
+    return reply(ready?{ready:true,site_key:env.FRIENDLY_TURNSTILE_SITE_KEY,action:applyAction,...(photoReady?{photo_enabled:true}:{})}:{ready:false},200);
   if(url.pathname===applySubmitPath&&request.method==='OPTIONS'&&request.headers.get('Access-Control-Request-Method')==='POST'&&
      (request.headers.get('Access-Control-Request-Headers')??'').split(',').every(h=>!h.trim()||h.trim().toLowerCase()==='content-type')){
     headers['Access-Control-Allow-Methods']='POST, OPTIONS';
@@ -91,9 +97,13 @@ export async function handleFriendlyApplication({env,request,dbRpc,verifyFetch=g
     if(result?.success!==true)return unavailable();
   }catch{return unavailable();}
   let data;
-  try{data=await readApplicationJson(request);}
+  try{data=await readApplicationJson(request,photoReady?maxPhotoApplyBytes:maxApplyBytes);}
   catch(e){return e instanceof RangeError?reply({ok:false,error:'資料超過大小限制'},413):reply({ok:false,error:'無法讀取資料'},400);}
   if(!validApplication(data))return reply({ok:false,error:'請檢查申請資料欄位'},400);
+  const withPhoto=Object.hasOwn(data,'photo_base64');
+  if(withPhoto&&(!photoReady||!validApplicationPhoto(data.photo_base64)))return reply({ok:false,error:'照片未開放或格式不符，請重新選擇照片'},400);
+  const {photo_base64,...plain}=data;
+  if(new TextEncoder().encode(JSON.stringify(plain)).length>maxApplyBytes)return reply({ok:false,error:'資料超過大小限制'},413);
   // The existing intake RPC limits jsonb::text to 14000 bytes. Reject here
   // before verification or intake so the client may safely edit and retry.
   if(applicationJsonbBytes(data.application)>14000)return reply({ok:false,error:'申請資料總量過大，請縮短簡介、合作條件或照片連結後再送出'},413);
@@ -109,8 +119,8 @@ export async function handleFriendlyApplication({env,request,dbRpc,verifyFetch=g
   if(verdict?.success!==true||verdict.hostname!==new URL(applyOrigin).hostname||verdict.action!==applyAction)
     return reply({ok:false,error:'驗證未通過或已過期，請重新驗證'},422);
   try{
-    const result=await dbRpc(env,'friendly_submit_store_application',{
-      p_tenant:applyTenant,p_request_id:data.request_id,p_application:data.application});
+    const result=await dbRpc(env,withPhoto?'friendly_submit_store_application_photo':'friendly_submit_store_application',{
+      p_tenant:applyTenant,p_request_id:data.request_id,p_application:data.application,...(withPhoto?{p_photo_base64:photo_base64}:{})});
     if(result?.accepted!==true)return unavailable();
     return reply({accepted:true},202);
   }catch{return unavailable();}

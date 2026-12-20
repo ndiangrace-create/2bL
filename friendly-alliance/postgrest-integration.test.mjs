@@ -86,7 +86,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  }
  const seen=[];
  let challengeChecks=0,allowApplication=true,challengeValid=true;
- Object.assign(env,{FRIENDLY_APPLICATION_ENABLED:'true',FRIENDLY_TURNSTILE_SITE_KEY:'fixture-site-key',FRIENDLY_TURNSTILE_SECRET:'fixture-secret',
+ Object.assign(env,{FRIENDLY_APPLICATION_ENABLED:'true',FRIENDLY_APPLICATION_PHOTO_ENABLED:'true',FRIENDLY_TURNSTILE_SITE_KEY:'fixture-site-key',FRIENDLY_TURNSTILE_SECRET:'fixture-secret',
   FRIENDLY_APPLICATION_LIMITER:{limit:async({key})=>{assert.equal(key,'friendly-store-application:192.0.2.1');return {success:allowApplication};}}});
  // Supabase prefixes PostgREST with /rest/v1. Translate only that path on loopback.
  // Response bodies, SQL, HTTP statuses and role enforcement remain real.
@@ -193,13 +193,13 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const intake='/friendly-shops/apply?tenant=tuibile';
  const config=await req('/friendly-shops/apply-config?tenant=tuibile',undefined,{Origin:origin});
  assert.equal(config.status,200);
- assert.deepEqual(config.json,{ready:true,site_key:'fixture-site-key',action:'friendly_store_application'});
+ assert.deepEqual(config.json,{ready:true,site_key:'fixture-site-key',action:'friendly_store_application',photo_enabled:true});
  const application={request_id:randomUUID(),turnstile_token:'fixture-challenge',application:{
   name:'Recruitment Test Shop',city:'臺中市',address:'Recruitment Test Address',
   owner_name:'PRIVATE OWNER',email:'private-store@example.invalid',public_consent:true,
   kinds:['consignment','popup'],consignment_url:'https://example.invalid/store-form',
   venue_photo_url:'https://example.invalid/private-venue-photo',private_terms:'PRIVATE TERMS'}};
- const submit=()=>req(intake,application,{'CF-Connecting-IP':'192.0.2.1'});
+ const submit=()=>req(intake,{...application,photo_base64:coverBytes.toString('base64')},{'CF-Connecting-IP':'192.0.2.1'});
  allowApplication=false;assert.equal((await submit()).status,429);assert.equal(challengeChecks,0);
  allowApplication=true;
  // The HTTP envelope is under 16000 bytes but the existing jsonb intake
@@ -225,7 +225,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const mapBrowser=process.env.POSTGREST_BROWSER_MAIN?await openPostgrestMapBrowser({mainRoot:process.env.POSTGREST_BROWSER_MAIN,worker,env,coverIds:[coverId,reviewCoverId]}):null;
  if(mapBrowser){
   t.after(()=>mapBrowser.close());
-  const receipt=await mapBrowser.applyStore(application.application);
+  const receipt=await mapBrowser.applyStore(application.application,coverBytes);
   assert.match(receipt,/^[a-f0-9-]{36}$/i);
   assert.match(sql("select count(*) from friendly_alliance.intake_receipts where source='application' and request_id='"+receipt+"';"),/^ *1 *$/m);
  }else{
@@ -239,6 +239,14 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const detail=await manage('readFriendlyStoreAdmin',{storeId:shop.id});
  assert.equal(detail.status,200);assert.equal(detail.json.store.contact.email,application.application.email);
  assert.equal(detail.json.store.contact.venue_photo_url,application.application.venue_photo_url);
+ const attachment=await manage('readFriendlyApplicationPhoto',{storeId:shop.id,revision:0});
+ assert.equal(attachment.status,200,JSON.stringify(attachment.json));assert.equal(attachment.json.found,true);assert.equal(attachment.json.revision,0);
+ assert.equal(Buffer.from(attachment.json.base64,'base64').subarray(8,12).toString(),'WEBP');
+ assert.equal((await manage('readFriendlyApplicationPhoto',{storeId:shop.id,revision:0},'invalid.token.signature')).status,403);
+ assert.equal((await manage('readFriendlyApplicationPhoto',{storeId:shop.id,revision:1})).status,409);
+ assert.match(sql("select count(*) from friendly_alliance.application_photo_receipts where store_id='"+shop.id+"';"),/^ *1 *$/m);
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_read_application_photo',{p_tenant:'tuibile',p_store:shop.id,p_revision:0},role)).status));
+ assert.doesNotMatch(JSON.stringify(detail.json),/base64|photo_bytes/);
  const slug=detail.json.store.slug,shopMap=map+'&slug='+encodeURIComponent(slug);
  assert.equal((await req(shopMap)).status,404);
  const storeReview=(revision,reviewAction,change)=>manage('reviewFriendlyStore',{storeId:shop.id,revision,reviewAction,change});
