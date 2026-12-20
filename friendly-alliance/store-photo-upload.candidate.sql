@@ -52,7 +52,8 @@ begin
  if p_tenant is distinct from 'tuibile' or p_store is null then
   raise exception using errcode='22023',message='invalid photo upload attempts query';
  end if;
- if not exists(select 1 from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store) then
+ if not exists(select 1 from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store)
+ and not exists(select 1 from friendly_alliance.photo_upload_attempts a where a.tenant_id=p_tenant and a.store_id=p_store) then
   return jsonb_build_object('outcome','not_found');
  end if;
  return jsonb_build_object('outcome','found','pending',
@@ -122,4 +123,23 @@ end;
 $$;
 revoke all on function public.friendly_register_private_photo(text,uuid,uuid,integer,uuid,text) from public,anon,authenticated;
 grant execute on function public.friendly_register_private_photo(text,uuid,uuid,integer,uuid,text) to service_role;
+-- Exact read-only observation of a journaled attempt, including a removed store.
+create function public.friendly_inspect_photo_upload(p_tenant text,p_store uuid,p_photo uuid)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $$
+declare a friendly_alliance.photo_upload_attempts%rowtype;
+begin
+ if p_tenant is distinct from 'tuibile' or p_store is null or p_photo is null then
+  raise exception using errcode='22023',message='invalid photo upload observation';
+ end if;
+ select j.* into a from friendly_alliance.photo_upload_attempts j
+ where j.tenant_id=p_tenant and j.store_id=p_store and j.photo_id=p_photo;
+ if not found then return jsonb_build_object('outcome','not_found'); end if;
+ return jsonb_build_object('outcome','found','state',a.state,
+  'store_exists',exists(select 1 from friendly_alliance.stores s where s.id=p_store and s.tenant_id=p_tenant),
+  'linked',exists(select 1 from friendly_alliance.photos p where p.id=p_photo and p.store_id=p_store
+     and p.object_path=p_tenant||'/'||p_store::text||'/'||p_photo::text||'.webp'));
+end;
+$$;
+revoke all on function public.friendly_inspect_photo_upload(text,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.friendly_inspect_photo_upload(text,uuid,uuid) to service_role;
 commit;

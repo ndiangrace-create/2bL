@@ -1,12 +1,12 @@
 import {previewFriendlySocialDraft,saveFriendlySocialDraft} from './social-preview-api.mjs';
 import {previewFriendlySocialSchedule,scheduleFriendlySocialDraft,readFriendlySocialScheduleOptions} from './social-review-schedule-api.mjs';
-import {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyPhotoUploadAttempts,readFriendlyPhotoUploadOverview} from './store-admin-read-api.mjs';
+import {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyPhotoUploadAttempts,readFriendlyPhotoUploadOverview,inspectFriendlyPhotoUpload} from './store-admin-read-api.mjs';
 import {addFriendlyStoreRows} from './store-admin-intake-api.mjs';
 import {reviewFriendlyStore} from './store-review-api.mjs';
 
 const ownerOrigin='https://2b-love.com';
 const tenantId='tuibile';
-const ownerHandlers=Object.freeze({readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyPhotoUploadAttempts,readFriendlyPhotoUploadOverview,addFriendlyStoreRows,reviewFriendlyStore,previewFriendlySocialDraft,saveFriendlySocialDraft,previewFriendlySocialSchedule,scheduleFriendlySocialDraft,readFriendlySocialScheduleOptions});
+const ownerHandlers=Object.freeze({readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyPhotoUploadAttempts,readFriendlyPhotoUploadOverview,inspectFriendlyPhotoUpload,addFriendlyStoreRows,reviewFriendlyStore,previewFriendlySocialDraft,saveFriendlySocialDraft,previewFriendlySocialSchedule,scheduleFriendlySocialDraft,readFriendlySocialScheduleOptions});
 const bodyLimit=325000;
 
 async function readOwnerRequest(request){

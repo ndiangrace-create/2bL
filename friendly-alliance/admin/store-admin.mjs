@@ -146,6 +146,28 @@ export function mountStoreAdmin(root,{call}){
   const request=async (action,payload)=>{
     try{return await call(action,payload);}catch{return {ok:false,error:'連線未完成，請再試一次'};}
   };
+  const journalRows=(target,result,storeId)=>{
+    const names={pending:'待核對',registered:'已登記',removed:'已確認補償'};
+    target.replaceChildren(field('p','待核對共 '+result.pending+' 筆；最多顯示50筆，優先列入待核對紀錄。'));
+    for(const row of result.rows){
+      const entry=field('div'),out=field('p');out.setAttribute('role','status');
+      entry.append(field('p',row.photoId+'｜'+(names[row.state]||'未知')+'｜'+row.createdAt));
+      if(row.state==='pending'){
+        const check=button('核對私人儲存',async()=>{
+          check.disabled=true;out.textContent='核對中…';
+          const r=await request('inspectFriendlyPhotoUpload',{storeId,photoId:row.photoId});
+          if(!entry.isConnected)return;
+          check.disabled=false;
+          if(!r?.ok||r.photoId!==row.photoId){out.textContent=r?.error||'無法核對';return;}
+          out.textContent=(r.storage==='readable'?'私人儲存可讀取':'私人儲存讀取未確認')+'｜'+
+            (r.linked?'資料庫已登記':'資料庫未登記')+'｜'+(r.storeExists?'店家存在':'店家已不存在')+'｜'+
+            (names[r.state]||'未知')+'。僅供核對，不代表可刪除。';
+        });
+        entry.append(check,out);
+      }
+      target.append(entry);
+    }
+  };
   // Explicit read-only query; no bulk deletion or implicit changes to the detail form.
   const overview=field('details'),overviewRows=field('div'),overviewStatus=field('p');
   overviewStatus.setAttribute('role','status');
@@ -169,6 +191,16 @@ export function mountStoreAdmin(root,{call}){
       const oldest=Number.isFinite(+date)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'short'}).format(date):'時間未確認';
       entry.append(field('p',(x.name??'店家已不存在')+'｜待核對 '+x.pending+' 筆'),
        field('p','店家識別碼：'+x.storeId+'｜'+(stateNames[x.storeStatus]||'無店家資料')+'｜最早：'+oldest+'（台灣時間）'));
+      const results=field('div');
+      const open=button('讀取此店家照片紀錄',async()=>{
+        open.disabled=true;results.replaceChildren(field('p','讀取中…'));
+        const r=await request('readFriendlyPhotoUploadAttempts',{storeId:x.storeId});
+        if(!entry.isConnected)return;
+        open.disabled=false;
+        if(!r?.ok||!Array.isArray(r.rows)){results.replaceChildren(field('p',r?.error||'無法讀取對帳紀錄'));return;}
+        journalRows(results,r,x.storeId);
+      });
+      entry.append(open,results);
       overviewRows.append(entry);
     }
     overviewMore.hidden=!overviewCursor;
@@ -480,9 +512,7 @@ export function mountStoreAdmin(root,{call}){
       if(seq!==reviewView||!root.isConnected||saving)return;
       readJournal.disabled=false;
       if(!result?.ok||!Array.isArray(result.rows)){journalResult.replaceChildren(field('p',result?.error||'無法讀取對帳紀錄'));return;}
-      const names={pending:'待核對',registered:'已登記',removed:'已確認補償'};
-      journalResult.replaceChildren(field('p','待核對共 '+result.pending+' 筆；最多顯示50筆，優先列入待核對紀錄。'));
-      for(const row of result.rows)journalResult.append(field('p',row.photoId+'｜'+(names[row.state]||'未知')+'｜'+row.createdAt));
+      journalRows(journalResult,result,id);
     });
     journal.append(readJournal,journalResult);photoEditor.append(journal);
     control.append(photoEditor);

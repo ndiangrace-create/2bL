@@ -327,6 +327,14 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByRole('button',{name:'讀取跨店照片待核對'}).click();
     await d.getByText(name+'｜待核對 1 筆',{exact:true}).waitFor();
     await d.getByText('店家已不存在｜待核對 1 筆',{exact:true}).waitFor();
+    const row=d.getByText(name+'｜待核對 1 筆',{exact:true}).locator('..');
+    await row.getByRole('button',{name:'讀取此店家照片紀錄'}).click();
+    await row.getByRole('button',{name:'核對私人儲存'}).click();
+    await row.getByText('私人儲存可讀取｜資料庫未登記｜店家存在｜待核對。僅供核對，不代表可刪除。',{exact:true}).waitFor();
+    const orphan=d.getByText('店家已不存在｜待核對 1 筆',{exact:true}).locator('..');
+    await orphan.getByRole('button',{name:'讀取此店家照片紀錄'}).click();
+    await orphan.getByRole('button',{name:'核對私人儲存'}).click();
+    await orphan.getByText('私人儲存讀取未確認｜資料庫未登記｜店家已不存在｜待核對。僅供核對，不代表可刪除。',{exact:true}).waitFor();
    },
    async reviewPhotoConsent({auth,storeId,name,photoId,coverUrl}){
     const open=async state=>{

@@ -87,6 +87,34 @@ export async function readFriendlyPhotoUploadAttempts({env,body,loadFreshAdminAu
  }catch{return unavailable;}
 }
 
+// Exact observation only. A failed read is not proof of absence.
+export async function inspectFriendlyPhotoUpload({env,body,loadFreshAdminAuthorization,dbRpc,readManagedPhoto}){
+ const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+ if(!auth.ok)return auth;
+ if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||typeof body.photoId!=='string'||!uuid.test(body.photoId)||
+  Object.keys(body).some(k=>!['_tenantId','email','token','storeId','photoId'].includes(k)))return bad;
+ if(env.FRIENDLY_PHOTOS_ENABLED!=='true'||typeof readManagedPhoto!=='function')return unavailable;
+ const storeId=body.storeId.toLowerCase(),photoId=body.photoId.toLowerCase();
+ const lookup=()=>dbRpc(env,'friendly_inspect_photo_upload',{p_tenant:'tuibile',p_store:storeId,p_photo:photoId});
+ const valid=r=>r?.outcome==='found'&&['pending','registered','removed'].includes(r.state)&&typeof r.store_exists==='boolean'&&typeof r.linked==='boolean';
+ try{
+  const first=await lookup();
+  if(first?.outcome==='not_found')return {ok:false,status:404,error:'查無此照片入庫紀錄'};
+  if(!valid(first))return unavailable;
+  let storage='unconfirmed';
+  try{
+   const bytes=await readManagedPhoto('tuibile/'+storeId+'/'+photoId+'.webp');
+   if(bytes instanceof Uint8Array&&bytes.length>=20&&bytes.length<=2000000)storage='readable';
+  }catch{}
+  const last=await lookup();
+  const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+  if(!fresh.ok)return fresh;
+  if(!valid(last)||first.state!==last.state||first.store_exists!==last.store_exists||first.linked!==last.linked)
+   return {ok:false,status:409,error:'核對期間資料已更新，請重新讀取紀錄'};
+  return {ok:true,status:200,photoId,state:last.state,storeExists:last.store_exists,linked:last.linked,storage};
+ }catch{return unavailable;}
+}
+
 // Owner-only cross-store pending journal; paginated, read-only.
 export async function readFriendlyPhotoUploadOverview({env,body,loadFreshAdminAuthorization,dbRpc}){
  const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});

@@ -51,6 +51,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const reviewStoreName='隔離驗收社群素材店家';
  const coverBytes=Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvC8ACAAdQsiIXqv+BiOh/AAA=','base64');
  const fixturePhotoPaths=new Set([[scheduleStore,coverId],[reviewStoreId,reviewCoverId]].map(([store,photo])=>'/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+store+'/'+photo+'.webp'));
+ let missingJournalPath=null;
  let storageReads=0,storageMode='valid';const uploadedPhotos=new Map();let storageWrites=0,storageDeletes=0,uploadFault='none';
  // CI and the disposable desktop launcher use real private Storage. No configurable external endpoint.
  const useRealStorage=process.env.ALLIANCE_REAL_STORAGE_TEST==='1';
@@ -139,6 +140,11 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
      return response;
     }
     return new Response(data,{headers:{'Content-Type':'image/webp','Content-Length':String(data.length)}});
+   }
+   if(u.pathname===missingJournalPath){
+    assert.equal(init.method,'GET');assert.equal(init.headers.Authorization,'Bearer '+dbToken);
+    if(useRealStorage)return storageFetch(u.pathname.slice('/storage/v1'.length),init);
+    return new Response(null,{status:404});
    }
    assert.ok(fixturePhotoPaths.has(u.pathname),'unexpected fixture photo');assert.equal(u.search,'');
    assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
@@ -864,7 +870,31 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await manage('readFriendlyPhotoUploadOverview',{storeId:uploadStore})).status,400);
  assert.equal((await manage('readFriendlyPhotoUploadOverview',{},'invalid.token.signature')).status,403);
  for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_photo_upload_overview',{p_tenant:'tuibile',p_after:null,p_limit:2},role)).status));
+ const pendingId=journal.json.rows.find(x=>x.state==='pending').photoId;
+ const orphanJournal=await manage('readFriendlyPhotoUploadAttempts',{storeId:orphanStore});
+ assert.equal(orphanJournal.status,200);assert.equal(orphanJournal.json.rows[0].photoId,orphanPhoto);
+ missingJournalPath='/storage/v1/object/authenticated/friendly-alliance-photos/tuibile/'+orphanStore+'/'+orphanPhoto+'.webp';
+ const observe=(storeId,photoId,token)=>manage('inspectFriendlyPhotoUpload',{storeId,photoId},token);
+ const snapshotJournal=()=>sql("select jsonb_agg(to_jsonb(a) order by photo_id) from friendly_alliance.photo_upload_attempts a");
+ const beforeObservation=snapshotJournal(),beforeDeletes=storageDeletes,beforeWrites=storageWrites;
+ const observed=await observe(uploadStore,pendingId);
+ assert.equal(observed.status,200,JSON.stringify(observed.json));
+ assert.deepEqual(observed.json,{ok:true,status:200,photoId:pendingId,state:'pending',storeExists:true,linked:false,storage:'readable'});
+ const orphanObserved=await observe(orphanStore,orphanPhoto);
+ assert.equal(orphanObserved.status,200,JSON.stringify(orphanObserved.json));
+ assert.deepEqual(orphanObserved.json,{ok:true,status:200,photoId:orphanPhoto,state:'pending',storeExists:false,linked:false,storage:'unconfirmed'});
+ const registeredObserved=await observe(uploadStore,uploadedId);
+ assert.equal(registeredObserved.status,200);assert.equal(registeredObserved.json.linked,true);
+ assert.equal((await observe(uploadStore,orphanPhoto)).status,404);
+ assert.equal((await observe(uploadStore,pendingId,'invalid.token.signature')).status,403);
+ assert.equal((await manage('inspectFriendlyPhotoUpload',{storeId:uploadStore,photoId:pendingId,path:'arbitrary'})).status,400);
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_inspect_photo_upload',{p_tenant:'tuibile',p_store:uploadStore,p_photo:pendingId},role)).status));
+ uploadFault='read-fails';
+ assert.equal((await observe(uploadStore,pendingId)).json.storage,'unconfirmed');
+ uploadFault='none';
  if(mapBrowser)await mapBrowser.reviewPhotoJournalOverview({auth,name:uploadName});
+ assert.equal(snapshotJournal(),beforeObservation);assert.equal(storageDeletes,beforeDeletes);assert.equal(storageWrites,beforeWrites);
+ console.log('Read-only journal observation: private object, missing orphan, registered link, role denial and no mutation verified.');
  sql("delete from friendly_alliance.photo_upload_attempts where photo_id='"+orphanPhoto+"'");
  if(mapBrowser){
   await mapBrowser.uploadedPhotoPublication({auth,storeId:uploadStore,name:uploadName,photoId:uploadedId,slug:'upload-photo-fixture'});
