@@ -829,6 +829,16 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await manage('uploadFriendlyStorePhoto',uploadInput,'invalid.token.signature')).status,403);
  assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,revision:1})).status,409);
  assert.equal((await manage('uploadFriendlyStorePhoto',{...uploadInput,base64:'invalid'})).status,400);
+ // Both public recruitment and private admin upload must reject the same
+ // bounded structural violations before journaling or touching Storage.
+ const uploadJournalBefore=sql("select count(*) from friendly_alliance.photo_upload_attempts where store_id='"+uploadStore+"';");
+ for(const bytes of [giant,truncated,animation,trailing,missingIcc,malformedIcc,duplicateIcc,unexpectedIcc]){
+  const rejected=await manage('uploadFriendlyStorePhoto',{...uploadInput,base64:bytes.toString('base64')});
+  assert.equal(rejected.status,400,JSON.stringify(rejected.json));
+ }
+ assert.equal(sql("select count(*) from friendly_alliance.photo_upload_attempts where store_id='"+uploadStore+"';"),uploadJournalBefore);
+ assert.equal((await manage('readFriendlyStoreAdmin',{storeId:uploadStore})).json.store.revision,0);
+ assert.equal((await manage('readFriendlyStoreAdmin',{storeId:uploadStore})).json.store.photos.length,0);
  assert.equal(storageWrites,writesBefore);
  const privateRpc={p_tenant:'tuibile',p_actor:'12345678-1234-4234-8234-123456789abc',p_store:uploadStore,p_expected_revision:0,p_photo:randomUUID(),p_note:'fixture'};
  for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_register_private_photo',privateRpc,role)).status));

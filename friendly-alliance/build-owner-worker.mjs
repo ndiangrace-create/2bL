@@ -9,6 +9,8 @@ export async function buildOwnerWorker(source){
   const base=await buildMapWorker(source);
   const names=['store-review-api.mjs','store-admin-read-api.mjs','store-admin-intake-api.mjs','store-owner-http.mjs'];
   const raw=await Promise.all(names.map(name=>readFile(new URL(name,import.meta.url),'utf8')));
+  const validation=(await readFile(new URL('store-photo-validation.mjs',import.meta.url),'utf8')).replace(/^export (?=function )/gm,'');
+  if(/^\s*(?:import|export)\s/m.test(validation))throw new Error('Unrecognized photo validation declaration');
   const core=raw.map(s=>s.replace(/^import [^\n]+from '\.\/store-[^'\n]+\.mjs';\n/gm,'')
      .replace(/^export (?=async function )/gm,'')).join('\n');
   if(/^\s*(?:import|export)\s/m.test(core))throw new Error('Unrecognized owner module declaration');
@@ -21,6 +23,7 @@ ${review}
 return {authorizeFriendlyStoreOwner,reviewFriendlyStore};
 })();
 const {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyApplicationPhoto,purgeFriendlyApplicationPhoto}=(()=>{
+${validation}
 ${read}
 return {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyApplicationPhoto,purgeFriendlyApplicationPhoto};
 })();

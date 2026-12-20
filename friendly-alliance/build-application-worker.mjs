@@ -4,7 +4,8 @@ import {buildOwnerWorker} from './build-owner-worker.mjs';
 export async function buildApplicationWorker(source){
   const base=await buildOwnerWorker(source);
   const raw=await readFile(new URL('store-application-http.mjs',import.meta.url),'utf8');
-  const core=raw.replace(/^export (?=async function )/gm,'');
+  const validation=(await readFile(new URL('store-photo-validation.mjs',import.meta.url),'utf8')).replace(/^export (?=function )/gm,'');
+  const core=validation+'\n'+raw.replace(/^import \{validStaticWebPBase64\} from '\.\/store-photo-validation\.mjs';\n/m,'').replace(/^export (?=async function )/gm,'');
   if(/^\s*(?:import|export)\s/m.test(core))throw new Error('Unrecognized application module declaration');
   const anchor='var worker_default = {';
   const route='    const ownerUrl = new URL(request.url);';

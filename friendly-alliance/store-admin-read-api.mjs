@@ -1,4 +1,5 @@
 import {authorizeFriendlyStoreOwner} from './store-review-api.mjs';
+import {validStaticWebPBase64} from './store-photo-validation.mjs';
 const uuid=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const states=new Set(['pending','discussing','active','paused']);
 const sources=new Set(['application','manual','import']);
@@ -157,13 +158,8 @@ export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthoriza
   !body.note.trim()||body.note.length>760||typeof body.base64!=='string'||body.base64.length>266668||
   !/^[A-Za-z0-9+/]+={0,2}$/.test(body.base64)||
   Object.keys(body).some(k=>!['_tenantId','email','token','storeId','revision','note','confirmed','base64'].includes(k)))return invalid;
- let bytes;
- try{
-  const binary=atob(body.base64);
-  if(btoa(binary)!==body.base64||binary.length<20||binary.length>200000)return invalid;
-  bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
-  if(binary.slice(0,4)!=='RIFF'||binary.slice(8,12)!=='WEBP'||new DataView(bytes.buffer).getUint32(4,true)!==bytes.length-8)return invalid;
- }catch{return invalid;}
+ if(!validStaticWebPBase64(body.base64))return invalid;
+ const bytes=Uint8Array.from(atob(body.base64),c=>c.charCodeAt(0));
  if(env.FRIENDLY_PHOTOS_ENABLED!=='true'||env.FRIENDLY_PHOTO_UPLOAD_ENABLED!=='true'||
   typeof writeManagedPhoto!=='function'||typeof readManagedPhoto!=='function'||typeof removeUnregisteredPhoto!=='function')return failed;
  const storeId=body.storeId.toLowerCase(),stale={ok:false,status:409,error:'資料已更新，請重新讀取店家'};
