@@ -276,6 +276,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      assert.equal(await d.getByLabel('已入庫照片識別碼').count(),0);
      await d.getByRole('button',{name:'清除選取的照片'}).click();
      assert.equal(await file.evaluate(f=>f.files.length),0);
+     await select.click();await note.fill('Previous selection');await ack.check();
+     await file.setInputFiles({name:'different-selection.webp',mimeType:'image/webp',buffer:Buffer.from(base64,'base64')});
+     assert.equal(await note.inputValue(),'');assert.equal(await ack.isChecked(),false);
+     await select.click();assert.equal(await file.evaluate(f=>f.files[0]?.name),'different-selection.webp');
+     await d.getByRole('button',{name:'上傳私人照片'}).click();
+     assert.equal(await d.getByLabel('已入庫照片識別碼').count(),0);
+     await d.getByRole('button',{name:'清除選取的照片'}).click();
      await select.click();await note.fill('Synthetic application attachment import');await ack.check();
      await d.getByRole('button',{name:'上傳私人照片'}).click();
      await d.getByLabel('已入庫照片識別碼').waitFor();
@@ -328,7 +335,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByText('待核對共 0 筆；最多顯示50筆，優先列入待核對紀錄。',{exact:true}).waitFor();
     await d.getByText(/^[a-f0-9-]{36}｜已登記｜/).waitFor();
    },
-   async uploadedPhotoPublication({auth,storeId,name,photoId,slug}){
+   async uploadedPhotoPublication({auth,storeId,name,photoId,slug,initialState='paused',applicationUrl}){
     const open=async state=>{
      await page.goto(origin+'/alliance/ci-admin.html');
      await page.evaluate(async auth=>{
@@ -347,9 +354,15 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      await d.getByLabel('確認此照片的授權變更').check();
      await d.getByRole('button',{name:'儲存照片授權紀錄'}).click();
     };
-    let d=await open('paused');
+    let d=await open(initialState);
     await change(d);
     await d.getByText('目前照片已授權；儲存將撤回此照片公開授權。',{exact:true}).waitFor();
+    if(applicationUrl){
+     assert.equal(await d.getByRole('link',{name:'開啟店家自有表單核對'}).getAttribute('href'),applicationUrl);
+     await d.getByLabel('我已核對這個網址，可供品牌使用').check();
+     await d.getByRole('button',{name:'記錄表單已核對'}).click();
+     await d.getByText('寄賣表單已核對',{exact:true}).waitFor();
+    }
     await d.getByLabel('定位緯度').fill('24.15');
     await d.getByLabel('定位經度').fill('120.68');
     await d.getByRole('button',{name:'核准上地圖'}).click();
@@ -361,6 +374,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.equal(await img.getAttribute('src'),api+'/friendly-alliance/photo/'+photoId);
     await img.evaluate(i=>i.decode());
     assert.equal(await img.evaluate(i=>i.naturalWidth),12);
+    if(applicationUrl)assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     await noPrivate();
     d=await open('active');
     await change(d);
@@ -369,6 +383,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await page.getByRole('heading',{name,exact:true}).waitFor();
     await page.getByText('尚無店面照片',{exact:true}).waitFor();
     assert.equal(await page.locator('#cards article .photos img').count(),0);
+    if(applicationUrl)assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     d=await open('active');
     await d.getByRole('button',{name:'暫停下架'}).click();
     await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
@@ -1003,7 +1018,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await page.goto(origin+'/alliance/ci-admin.html');
     await page.evaluate(({auth,platformAuth,source,events,ownSession,reviewStoreName,samples,photoSample})=>{
      document.title='2BL 隔離驗收｜非正式網站';
-     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>批次匯入驗收</h2><p>先下載測試名單，再由「店家管理」選擇檔案。CSV 有 2 筆新店及 1 筆缺地址，Excel 有 1 筆既有店及 1 筆需修正；重複匯入不應新增。未確認不會收件。</p><p><a id="download-csv">下載測試 CSV</a>　<a id="download-xlsx">下載測試 Excel</a></p><p><a id="download-offer-xlsx">下載完整合作優惠 Excel（1 筆新店、1 筆錯誤）</a></p><p>完整優惠範例：匯入「隔離驗收完整優惠店」，預覽展開核對寄賣與格位條件；確認收件後重匯不得新增。核對原寄賣網址 https://example.invalid/review-offer-original，填座標（24.1、120.6）、記錄公開同意並核准。地圖應顯示兩個月租金折抵100元及公開說明，不得顯示 PRIVATE REVIEW OFFER；再暫停下架。限一次為註記，沒有核銷。</p><h2>照片入庫與公開驗收</h2><p><a id="download-photo">下載合成 WebP 測試照片</a>（非真實店家照片）。先從招募表送出虛構店家，至待審店家選檔私人入庫、預覽、逐張授權、填座標並核准；到地圖確認照片，再撤回照片授權確認消失。</p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button> <button id="copy-first">複製第 1 段</button> <button id="copy-second">複製第 2 段</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
+     document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>批次匯入驗收</h2><p>先下載測試名單，再由「店家管理」選擇檔案。CSV 有 2 筆新店及 1 筆缺地址，Excel 有 1 筆既有店及 1 筆需修正；重複匯入不應新增。未確認不會收件。</p><p><a id="download-csv">下載測試 CSV</a>　<a id="download-xlsx">下載測試 Excel</a></p><p><a id="download-offer-xlsx">下載完整合作優惠 Excel（1 筆新店、1 筆錯誤）</a></p><p>完整優惠範例：匯入「隔離驗收完整優惠店」，預覽展開核對寄賣與格位條件；確認收件後重匯不得新增。核對原寄賣網址 https://example.invalid/review-offer-original，填座標（24.1、120.6）、記錄公開同意並核准。地圖應顯示兩個月租金折抵100元及公開說明，不得顯示 PRIVATE REVIEW OFFER；再暫停下架。限一次為註記，沒有核銷。</p><h2>照片入庫與公開驗收</h2><p><a id="download-photo">下載合成 WebP 測試照片</a>（非真實店家照片）。先從招募表選取合成照片並送出虛構店家，至待審店家查看招募附檔，選用申請附檔入庫（或手動選檔），填備註及確認私人入庫、預覽、逐張授權、核對寄賣連結、填座標並核准；到地圖確認照片及原寄賣連結，再撤回照片授權確認照片消失但原連結保留，最後暫停下架。</p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button> <button id="copy-first">複製第 1 段</button> <button id="copy-second">複製第 2 段</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
      const sampleText=events.map(e=>e.evidence).join('\n\n');
      document.querySelector('#sample').textContent=[source,sampleText].join('\n\n');
      document.querySelector('#social-sample').textContent='開啟社群素材與審核排程，選擇合作中店家「'+reviewStoreName+'」。此店家已有測試授權封面，尚未建立草稿，可實際複製文案、儲存、審核及建立隔離排程；不會發布。';

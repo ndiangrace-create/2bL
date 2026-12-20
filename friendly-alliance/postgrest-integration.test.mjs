@@ -970,7 +970,15 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   assert.equal(detail.json.store.revision,1);assert.equal(detail.json.store.photos.length,1);
   assert.equal(detail.json.store.photos[0].consent,false);assert.equal(detail.json.store.status,'pending');
   assert.equal((await manage('readFriendlyApplicationPhoto',{storeId:transferStore,revision:1})).json.base64,transferBase64);
-  assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+detail.json.store.photos[0].id),env,{waitUntil:()=>{}})).status,404);
+  const transferPhoto=detail.json.store.photos[0].id,transferSlug=detail.json.store.slug;
+  assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+transferPhoto),env,{waitUntil:()=>{}})).status,404);
+  await mapBrowser.uploadedPhotoPublication({auth,storeId:transferStore,name:transferApp.name,photoId:transferPhoto,slug:transferSlug,initialState:'pending',applicationUrl:transferApp.consignment_url});
+  assert.equal(storageWrites,beforeTransfer+1,'publication and withdrawal must not write another object');
+  assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+transferPhoto),env,{waitUntil:()=>{}})).status,404);
+  assert.equal((await req(map+'&slug='+encodeURIComponent(transferSlug))).status,404);
+  const final=await manage('readFriendlyStoreAdmin',{storeId:transferStore});
+  assert.equal(final.json.store.status,'paused');assert.equal(final.json.store.photos.length,1);assert.equal(final.json.store.photos[0].id,transferPhoto);assert.equal(final.json.store.photos[0].consent,false);
+  assert.equal((await manage('readFriendlyApplicationPhoto',{storeId:transferStore,revision:final.json.store.revision})).json.base64,transferBase64);
  }
  // Explicit, single-attachment retention on a separate synthetic shop.
  const retentionReceipt=randomUUID(),retentionApp={...application.application,name:'Retention fixture',address:'Retention fixture address'};

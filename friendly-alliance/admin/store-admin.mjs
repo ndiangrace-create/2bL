@@ -536,12 +536,14 @@ export function mountStoreAdmin(root,{call}){
     if(s.status!=='active'){
       const upload=field('details'),file=field('input'),why=field('input'),ack=field('input');
       file.type='file';file.accept='image/jpeg,image/png,image/webp';why.maxLength=760;ack.type='checkbox';
+      // A different local photo must never inherit the previous file's attestation.
+      file.addEventListener('change',()=>{why.value='';ack.checked=false;});
       upload.append(field('summary','新增私人店家照片'),field('p','每次一張 JPG、PNG 或 WebP，原檔最多10 MB；在裝置內轉為最長邊1280px、200 KB以下的 WebP。先私人入庫，再逐張預覽及授權；不會自動公開。'),label('選擇店家照片檔案',file),label('照片入庫備註',why),label('確認僅私人入庫',ack));
       const uploadButton=button('上傳私人照片',async()=>{
         if(saving||uploadButton.disabled)return;
         const chosen=file.files?.[0],reason=why.value.trim();
         if(!chosen||!['image/jpeg','image/png','image/webp'].includes(chosen.type)||chosen.size>10000000||!reason||!ack.checked){msg.textContent='請選擇10 MB內照片、填寫備註及確認私人入庫。';return;}
-        uploadButton.disabled=true;
+        uploadButton.disabled=true;file.disabled=true;why.disabled=true;ack.disabled=true;
         let image;
         try{
           image=await createImageBitmap(chosen);
@@ -560,7 +562,7 @@ export function mountStoreAdmin(root,{call}){
           if(seq!==reviewView||!root.isConnected||saving)return;
           await save('photo_upload',{base64:btoa(binary),note:reason,confirmed:true},true);
         }catch{if(seq===reviewView&&root.isConnected)msg.textContent='照片無法轉檔，請改用較小的 JPG、PNG 或 WebP。';}
-        finally{image?.close();if(!saving)uploadButton.disabled=false;}
+        finally{image?.close();if(!saving){uploadButton.disabled=false;file.disabled=false;why.disabled=false;ack.disabled=false;}}
       });
       selectApplicationPhoto=base64=>{
         if(saving||seq!==reviewView||!root.isConnected||uploadButton.disabled)return;
