@@ -91,7 +91,7 @@ test('390px store application from real map, natural retry and private review qu
  env.FRIENDLY_APPLICATION_ENABLED='true';
  verdictOk=false;
  await page.getByRole('button',{name:'送出加入申請'}).click();
- await page.getByText('驗證未通過或已過期，請重新驗證。').waitFor();
+ await page.getByText('驗證未通過或已過期，請重新驗證').waitFor();
  a.equal(await page.locator('[name=private_terms]').isEnabled(),true);
  a.equal(await page.locator('#uncertainNotice').isVisible(),false);
  a.equal((await db.query('select count(*)::int n from friendly_alliance.stores')).rows[0].n,0);
@@ -108,7 +108,7 @@ test('390px store application from real map, natural retry and private review qu
  verdictOk=false;
  await page.getByRole('button',{name:'完成測試驗證'}).click();
  await page.getByRole('button',{name:'送出加入申請'}).click();
- await page.getByText('驗證未通過或已過期，請重新驗證。').waitFor();
+ await page.getByText('驗證未通過或已過期，請重新驗證').waitFor();
  a.equal(await page.locator('[name=private_terms]').isEnabled(),false);
  a.equal(await page.locator('#uncertainNotice').isVisible(),true);
  verdictOk=true;
