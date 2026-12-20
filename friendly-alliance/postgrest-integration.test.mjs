@@ -1085,4 +1085,77 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const denied=await direct('/rpc/friendly_market_inbox',{p_tenant:'tuibile',p_status:'active',p_after:null,p_limit:10},'authenticated');
  assert.ok([401,403,404].includes(denied.status));
  for(const path of ['staff','rpc/friendly_market_review','rpc/friendly_map_page','rpc/friendly_submit_store_application','rpc/friendly_store_admin_read','rpc/friendly_review_store','rpc/friendly_add_store_rows'])assert.ok(seen.includes('/rest/v1/'+path),path);
+
+ // Recovery rehearsal after the complete headless journey, not a production
+ // backup job. Copy only synthetic data, never an external URL or live DB.
+ if(useRealStorage&&!interactive){
+  const targetDb='alliance_restore_'+randomUUID().replaceAll('-','');
+  const targetBucket='review-restore-'+randomUUID();
+  const docker=(args,input)=>execFileSync('docker',['exec','-i',dbContainer,...args],
+    {input,maxBuffer:64*1024*1024,timeout:120000});
+  const query=(database,statement)=>docker(['psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database,'-c',statement]).toString().trim();
+  const sourceDb='alliance_isolated';
+  const snapshot=database=>{
+   const tables=JSON.parse(query(database,"select coalesce(json_agg(format('%I.%I',schemaname,tablename) order by schemaname,tablename),'[]') from pg_tables where schemaname not in ('pg_catalog','information_schema') and schemaname not like 'pg_%'"));
+   const rows=Object.fromEntries(tables.map(table=>[table,JSON.parse(query(database,
+    "select json_build_array(count(*),md5(coalesce(string_agg(to_jsonb(t)::text,chr(10) order by to_jsonb(t)::text collate \"C\"),''))) from "+table+" t"))]));
+   const permissions=JSON.parse(query(database,"select coalesce(json_agg(json_build_array(n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),p.prosecdef,p.proconfig,has_function_privilege('anon',p.oid,'EXECUTE'),has_function_privilege('authenticated',p.oid,'EXECUTE'),has_function_privilege('service_role',p.oid,'EXECUTE')) order by n.nspname,p.proname,pg_get_function_identity_arguments(p.oid)),'[]') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','friendly_alliance')"));
+   const policies=JSON.parse(query(database,"select coalesce(json_agg(to_jsonb(p) order by schemaname,tablename,policyname),'[]') from pg_policies where schemaname not like 'pg_%'"));
+   const security=JSON.parse(query(database,"select coalesce(json_agg(json_build_array(n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity,has_table_privilege('anon',c.oid,'SELECT'),has_table_privilege('authenticated',c.oid,'SELECT'),has_table_privilege('service_role',c.oid,'SELECT')) order by n.nspname,c.relname),'[]') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_%'"));
+   return {rows,permissions,policies,security};
+  };
+  const before=snapshot(sourceDb);
+  assert.ok(Object.keys(before.rows).length>10);
+  // Entire database archive stays in memory; no artifact contains backup data.
+  const archive=docker(['pg_dump','-U','postgres','-Fc','-d',sourceDb]);
+  assert.ok(archive.length>0);
+  docker(['createdb','-U','postgres','-T','template0',targetDb]);
+  try{
+   docker(['pg_restore','-U','postgres','--exit-on-error','--single-transaction','-d',targetDb],archive);
+   const restored=snapshot(targetDb);
+   assert.deepEqual(restored,before,'restored rows, RPC privileges and RLS must match');
+   // Restore real private file bytes to a different private bucket. The
+   // fixture inventory deliberately includes tracked, unregistered objects
+   // as well as registered photos. An absent journal object is not invented.
+   const prefix='/storage/v1/object/authenticated/friendly-alliance-photos/';
+   const sourcePaths=new Set([...fixturePhotoPaths,...uploadedPhotos.keys()]);
+   const actualPaths=new Set([...sourcePaths].map(path=>{
+    assert.ok(path.startsWith(prefix));return path.slice(prefix.length);
+   }));
+   const linked=JSON.parse(query(targetDb,"select coalesce(json_agg(object_path order by object_path),'[]') from friendly_alliance.photos"));
+   assert.ok(linked.length>0);
+   for(const key of linked)assert.ok(actualPaths.has(key),'restored photo must have a source Storage object');
+   const bucket=await storageFetch('/bucket',{method:'POST',headers:{...storageHeaders,'Content-Type':'application/json'},
+    body:JSON.stringify({id:targetBucket,name:targetBucket,public:false,file_size_limit:2000000,allowed_mime_types:['image/webp']})});
+   assert.ok(bucket.ok,'isolated restore bucket creation: '+bucket.status);await bucket.body?.cancel();
+   for(const path of sourcePaths){
+    const key=path.slice(prefix.length);
+    assert.match(key,/^tuibile\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.webp$/);
+    const source=await storageFetch(path.slice('/storage/v1'.length),{headers:storageHeaders});
+    assert.ok(source.ok,'source fixture object must be readable');
+    const bytes=Buffer.from(await source.arrayBuffer());
+    assert.deepEqual(bytes,uploadedPhotos.get(path)??coverBytes);
+    const restoredPath='/object/'+targetBucket+'/'+key;
+    const created=await storageFetch(restoredPath,{method:'POST',headers:{...storageHeaders,'Content-Type':'image/webp','x-upsert':'false'},body:bytes});
+    assert.ok(created.ok,'restore private object: '+created.status);await created.body?.cancel();
+    const copy=await storageFetch('/object/authenticated/'+targetBucket+'/'+key,{headers:storageHeaders});
+    assert.ok(copy.ok);assert.deepEqual(Buffer.from(await copy.arrayBuffer()),bytes);
+    const anonymous=await storageFetch('/object/public/'+targetBucket+'/'+key);
+    assert.ok(!anonymous.ok);await anonymous.body?.cancel();
+    for(const role of ['anon','authenticated']){
+     const denied=await storageFetch('/object/authenticated/'+targetBucket+'/'+key,{headers:{Authorization:'Bearer '+roleToken(role)}});
+     assert.ok(!denied.ok);await denied.body?.cancel();
+    }
+    const unchanged=await storageFetch(path.slice('/storage/v1'.length),{headers:storageHeaders});
+    assert.ok(unchanged.ok);assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()),bytes);
+   }
+   assert.deepEqual(snapshot(sourceDb),before,'recovery rehearsal must not modify source database');
+   console.log('Isolated recovery rehearsal: '+JSON.stringify({tables:Object.keys(before.rows).length,rpcPermissions:before.permissions.length,policies:before.policies.length,linkedPhotos:linked.length,privateObjects:sourcePaths.size,archiveBytes:archive.length}));
+   // Both buckets are inside the runner's disposable Storage container.
+   // No automated cleanup of production objects, no exported archive.
+  }finally{
+   docker(['dropdb','-U','postgres',targetDb]);
+  }
+ }
+
 });
