@@ -956,6 +956,22 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   await mapBrowser.uploadedPhotoPublication({auth,storeId:uploadStore,name:uploadName,photoId:uploadedId,slug:'upload-photo-fixture'});
   assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+uploadedId),env,{waitUntil:()=>{}})).status,404);
  }
+ // Direct attachment selection reuses the existing private upload.
+ if(mapBrowser){
+  const transferReceipt=randomUUID(),transferApp={...application.application,name:'Attachment transfer fixture',address:'Attachment transfer fixture address'};
+  const transferBase64=coverBytes.toString('base64');
+  assert.deepEqual(await (await direct('/rpc/friendly_submit_store_application_photo',{p_tenant:'tuibile',p_request_id:transferReceipt,p_application:transferApp,p_photo_base64:transferBase64},'service_role')).json(),{accepted:true});
+  const matches=sql("select store_id from friendly_alliance.application_photo_receipts where request_id='"+transferReceipt+"'").match(/^\s*[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\s*$/gm)??[];
+  assert.equal(matches.length,1);const transferStore=matches[0].trim();
+  const beforeTransfer=storageWrites;
+  await mapBrowser.reviewApplicationPhoto({auth,storeId:transferStore,base64:transferBase64,transfer:true});
+  assert.equal(storageWrites,beforeTransfer+1);
+  const detail=await manage('readFriendlyStoreAdmin',{storeId:transferStore});
+  assert.equal(detail.json.store.revision,1);assert.equal(detail.json.store.photos.length,1);
+  assert.equal(detail.json.store.photos[0].consent,false);assert.equal(detail.json.store.status,'pending');
+  assert.equal((await manage('readFriendlyApplicationPhoto',{storeId:transferStore,revision:1})).json.base64,transferBase64);
+  assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+detail.json.store.photos[0].id),env,{waitUntil:()=>{}})).status,404);
+ }
  // Explicit, single-attachment retention on a separate synthetic shop.
  const retentionReceipt=randomUUID(),retentionApp={...application.application,name:'Retention fixture',address:'Retention fixture address'};
  const retentionArgs={p_tenant:'tuibile',p_request_id:retentionReceipt,p_application:retentionApp,p_photo_base64:coverBytes.toString('base64')};

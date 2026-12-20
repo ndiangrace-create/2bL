@@ -461,9 +461,10 @@ export function mountStoreAdmin(root,{call}){
     // application photo link. Never disclose the storage object path.
     const photoEditor=field('section');
     photoEditor.append(field('h4','個別照片公開授權'));
+    let selectApplicationPhoto=null;
     if(s.source==='application'){
       const staged=field('details'),view=field('div');
-      staged.append(field('summary','招募申請附檔（僅管理員）'),field('p','申請附檔不會自動公開。確認內容後可下載，再由下方私人照片入庫流程上傳並逐張授權。'));
+      staged.append(field('summary','招募申請附檔（僅管理員）'),field('p','申請附檔不會自動公開。確認內容後可直接選入下方私人入庫表單，或下載備存；仍須填備註、確認入庫並逐張授權。'));
       const read=button('查看申請附檔',async()=>{
         if(saving||read.disabled)return;read.disabled=true;view.replaceChildren(field('p','讀取中…'));
         const result=await request('readFriendlyApplicationPhoto',{storeId:id,revision:s.revision});
@@ -474,6 +475,14 @@ export function mountStoreAdmin(root,{call}){
         const img=field('img');img.alt='私人申請照片';img.style.cssText='display:block;max-width:100%;max-height:320px;object-fit:contain';img.src='data:image/webp;base64,'+result.base64;
         const download=field('a','下載私人申請照片');download.href=img.src;download.download='application-photo.webp';
         view.replaceChildren(img,download);
+        if(s.status!=='active'){
+          const select=button('選用申請附檔入庫',()=>{
+            if(saving||seq!==reviewView||!view.contains(img)||!selectApplicationPhoto)return;
+            selectApplicationPhoto(result.base64);
+          });
+          select.disabled=true;view.append(select);
+          img.decode().then(()=>{if(view.contains(img))select.disabled=false;}).catch(()=>{if(view.contains(img))select.replaceWith(field('p','照片無法解碼，請核對原檔。'));});
+        }
         if(result.purgeEligible===true){
           const reason=field('input');reason.maxLength=760;reason.setAttribute('aria-label','清理原因');
           const check=field('input');check.type='checkbox';check.setAttribute('aria-label','確認永久移除申請附檔');
@@ -553,7 +562,22 @@ export function mountStoreAdmin(root,{call}){
         }catch{if(seq===reviewView&&root.isConnected)msg.textContent='照片無法轉檔，請改用較小的 JPG、PNG 或 WebP。';}
         finally{image?.close();if(!saving)uploadButton.disabled=false;}
       });
-      upload.append(uploadButton);photoEditor.append(upload);
+      selectApplicationPhoto=base64=>{
+        if(saving||seq!==reviewView||!root.isConnected||uploadButton.disabled)return;
+        if(file.files?.length){msg.textContent='已有待入庫照片，請先清除選取的檔案。';return;}
+        try{
+          const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+          if(!bytes.length||bytes.length>200000)throw Error('size');
+          const transfer=new DataTransfer();
+          transfer.items.add(new File([bytes],'application-photo.webp',{type:'image/webp'}));
+          file.files=transfer.files;
+          if(file.files?.[0]?.size!==bytes.length)throw Error('selection');
+          upload.open=true;why.value='';ack.checked=false;
+          msg.textContent='已選入申請附檔，尚未入庫。請填備註及確認僅私人入庫。';why.focus();
+        }catch{file.value='';msg.textContent='此瀏覽器無法直接選入，請下載申請照片後手動選取。';}
+      };
+      const clear=button('清除選取的照片',()=>{if(!saving&&!uploadButton.disabled){file.value='';why.value='';ack.checked=false;}});
+      upload.append(clear,uploadButton);photoEditor.append(upload);
     }else photoEditor.append(field('p','新增私人照片前請先暫停店家。'));
     const journal=field('details'),journalResult=field('div');
     journal.append(field('summary','照片入庫對帳紀錄（僅管理員）'),field('p','待核對不代表照片遺失或可刪除；可能仍處理中或結果未確認。此處只讀取紀錄，不會刪除照片。'));

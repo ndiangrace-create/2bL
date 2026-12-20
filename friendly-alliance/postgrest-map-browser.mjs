@@ -249,7 +249,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     }
     await noPrivate();
    },
-   async reviewApplicationPhoto({auth,storeId,base64}){
+   async reviewApplicationPhoto({auth,storeId,base64,transfer=false}){
     await page.goto(origin+'/alliance/ci-admin.html');
     await page.evaluate(async auth=>{
      const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
@@ -264,6 +264,27 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.equal(await img.getAttribute('src'),'data:image/webp;base64,'+base64);
     const link=d.getByRole('link',{name:'下載私人申請照片'});assert.equal(await link.getAttribute('href'),'data:image/webp;base64,'+base64);
     assert.equal(await link.getAttribute('download'),'application-photo.webp');
+    if(transfer){
+     const select=d.getByRole('button',{name:'選用申請附檔入庫'});
+     await select.click();
+     const file=d.getByLabel('選擇店家照片檔案');
+     assert.equal(await file.evaluate(f=>f.files[0]?.name),'application-photo.webp');
+     assert.equal(await file.evaluate(async f=>btoa(String.fromCharCode(...new Uint8Array(await f.files[0].arrayBuffer())))),base64);
+     const note=d.getByLabel('照片入庫備註'),ack=d.getByLabel('確認僅私人入庫');
+     assert.equal(await note.inputValue(),'');assert.equal(await ack.isChecked(),false);
+     await d.getByRole('button',{name:'上傳私人照片'}).click();
+     assert.equal(await d.getByLabel('已入庫照片識別碼').count(),0);
+     await d.getByRole('button',{name:'清除選取的照片'}).click();
+     assert.equal(await file.evaluate(f=>f.files.length),0);
+     await select.click();await note.fill('Synthetic application attachment import');await ack.check();
+     await d.getByRole('button',{name:'上傳私人照片'}).click();
+     await d.getByLabel('已入庫照片識別碼').waitFor();
+     await d.getByText('目前照片未授權；須先核對照片 ID 及權利人同意，店家暫停後才能新增授權。',{exact:true}).waitFor();
+     await d.getByRole('button',{name:'查看私人照片（僅管理員）'}).click();
+     const saved=d.getByRole('img',{name:'僅管理員可見的店家照片'});
+     await saved.waitFor();await saved.evaluate(i=>i.decode());
+     assert.equal(await saved.evaluate(i=>i.naturalWidth),12);
+    }
    },
    async purgeApplicationPhoto({auth,storeId}){
     await page.goto(origin+'/alliance/ci-admin.html');
