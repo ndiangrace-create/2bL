@@ -1,0 +1,40 @@
+name: Independent P0 current-main candidate
+on:
+  push:
+    branches: [feature/friendly-store-alliance-2027]
+    paths:
+      - 'friendly-alliance/p0-*.mjs'
+      - '.github/workflows/friendly-alliance-p0-current-main.yml'
+permissions:
+  contents: read
+jobs:
+  p0-current-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: friendly-alliance
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d2f7e1425161dcfbe5232999040b4aa242c35f04
+          path: p0-reviewed-main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Isolated current-main pricing and bundle candidate contracts
+        run: |
+          node p0-fee-flag-candidate.mjs ../p0-reviewed-main/index.html ../p0-reviewed-main/worker.js
+          node p0-module-gate-candidate.mjs ../p0-reviewed-main/index.html ../p0-reviewed-main/worker.js
+          node p0-new-registration-candidate.mjs ../p0-reviewed-main/index.html ../p0-reviewed-main/worker.js
+          node p0-bundle-submit-guard-candidate.mjs ../p0-reviewed-main/index.html
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Mobile DOM regression using actual current main front
+        run: node --test p0-latest-main-mobile.test.mjs
+        env:
+          P0_LATEST_MAIN: ${{ github.workspace }}/p0-reviewed-main

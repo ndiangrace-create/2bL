@@ -41,7 +41,7 @@ function patchWorker(source){
   return patchExact(source,anchor,"  const disabledSelection=disabledSelectionError(ses,b);\n  if(disabledSelection)return {error:disabledSelection};\n"+anchor);
 }
 export function buildModuleGateCandidate({front,worker}){
- if(blob(front)!==reviewed.front||blob(worker)!==reviewed.worker)throw Error('Unreviewed module gate baseline');
+ if(![reviewed.front,'4b98c4b2ceccdf435644634dde36316cc19f528d'].includes(blob(front))||blob(worker)!==reviewed.worker)throw Error('Unreviewed module gate baseline');
  return {front:patchFront(front),worker:patchWorker(worker)};
 }
 export function verifyModuleGateCandidate(front,worker){
