@@ -33,6 +33,12 @@ async function readApplicationJson(request){
     return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,size)));
   } finally {reader.releaseLock();}
 }
+// PostgreSQL jsonb::text adds one space after each colon and comma.
+// All application values here are validated scalars or arrays of strings.
+function applicationJsonbBytes(a){
+  const text='{'+Object.entries(a).map(([k,v])=>JSON.stringify(k)+': '+(Array.isArray(v)?'['+v.map(x=>JSON.stringify(x)).join(', ')+']':JSON.stringify(v))).join(', ')+'}';
+  return new TextEncoder().encode(text).byteLength;
+}
 function object(x){return !!x&&typeof x==='object'&&!Array.isArray(x);}
 function validApplication(body){
   if(!object(body)||Object.keys(body).length!==3||typeof body.request_id!=='string'||!uuidV4.test(body.request_id)||
@@ -88,6 +94,9 @@ export async function handleFriendlyApplication({env,request,dbRpc,verifyFetch=g
   try{data=await readApplicationJson(request);}
   catch(e){return e instanceof RangeError?reply({ok:false,error:'資料超過大小限制'},413):reply({ok:false,error:'無法讀取資料'},400);}
   if(!validApplication(data))return reply({ok:false,error:'請檢查申請資料欄位'},400);
+  // The existing intake RPC limits jsonb::text to 14000 bytes. Reject here
+  // before verification or intake so the client may safely edit and retry.
+  if(applicationJsonbBytes(data.application)>14000)return reply({ok:false,error:'申請資料總量過大，請縮短簡介、合作條件或照片連結後再送出'},413);
   let verdict;
   try{
     const response=await verifyFetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{

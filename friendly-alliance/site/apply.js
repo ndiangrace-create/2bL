@@ -97,6 +97,12 @@ resetProof.addEventListener('click',()=>{
   proof='';sync();message('正在重新驗證…');
   if(!resetVerification())message('暫時無法重新驗證，資料仍保留。請重試連線。',true,true);
 });
+// PostgreSQL jsonb::text adds one space after each colon and comma.
+// All application values here are validated scalars or arrays of strings.
+function applicationJsonbBytes(a){
+  const text='{'+Object.entries(a).map(([k,v])=>JSON.stringify(k)+': '+(Array.isArray(v)?'['+v.map(x=>JSON.stringify(x)).join(', ')+']':JSON.stringify(v))).join(', ')+'}';
+  return new TextEncoder().encode(text).byteLength;
+}
 function validate(){
   const fd=new FormData(form);
   const a=Object.fromEntries(texts.map(key=>[key,String(fd.get(key)??'').trim()]));
@@ -126,6 +132,7 @@ function validate(){
   const consent=fd.get('public_consent');
   if(!['yes','no'].includes(consent)){message('請選擇是否同意刊登。',true,true);return null;}
   a.public_consent=consent==='yes';
+  if(applicationJsonbBytes(a)>14000){message('申請資料總量過大，請縮短簡介、合作條件或照片連結後再送出。',true,true);return null;}
   return a;
 }
 // Only structured rejections known to happen before the intake RPC can

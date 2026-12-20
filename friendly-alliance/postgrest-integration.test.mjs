@@ -195,7 +195,23 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   venue_photo_url:'https://example.invalid/private-venue-photo',private_terms:'PRIVATE TERMS'}};
  const submit=()=>req(intake,application,{'CF-Connecting-IP':'192.0.2.1'});
  allowApplication=false;assert.equal((await submit()).status,429);assert.equal(challengeChecks,0);
- allowApplication=true;challengeValid=false;assert.equal((await submit()).status,422);assert.equal(challengeChecks,1);
+ allowApplication=true;
+ // The HTTP envelope is under 16000 bytes but the existing jsonb intake
+ // budget is exceeded. This must be a definite pre-intake rejection, not
+ // an ambiguous 503 that traps the applicant in an uneditable retry.
+ const tooLarge={...application,request_id:randomUUID(),application:{...application.application,
+  description:'店'.repeat(1800),private_terms:'條'.repeat(1800),
+  website:'https://example.invalid/'+'a'.repeat(1400),
+  venue_photo_url:'https://example.invalid/'+'b'.repeat(1400),
+  consignment_url:'https://example.invalid/'+'c'.repeat(800)}};
+ assert.ok(Buffer.byteLength(JSON.stringify(tooLarge))<16000);
+ const size=sql("select octet_length('"+JSON.stringify(tooLarge.application)+"'::jsonb::text);");
+ assert.ok(Number(size.match(/^\s*(\d+)\s*$/m)?.[1])>14000);
+ const oversize=await req(intake,tooLarge,{'CF-Connecting-IP':'192.0.2.1'});
+ assert.equal(oversize.status,413);assert.deepEqual(oversize.json,{ok:false,error:'申請資料總量過大，請縮短簡介、合作條件或照片連結後再送出'});
+ assert.equal(challengeChecks,0);
+ assert.match(sql("select count(*) from friendly_alliance.intake_receipts where request_id='"+tooLarge.request_id+"';"),/^ *0 *$/m);
+ challengeValid=false;assert.equal((await submit()).status,422);assert.equal(challengeChecks,1);
  assert.deepEqual((await manage('readFriendlyStoreAdmin')).json.rows,[]);
  challengeValid=true;
  // The real mobile application now creates the very same store exercised by

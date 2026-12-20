@@ -83,6 +83,22 @@ test('390px store application from real map, natural retry and private review qu
  await page.getByLabel(/^店家自有的寄賣報名表連結/).fill('https://shop.example.invalid/form');
  await page.getByLabel('同意審核後刊登店家資訊').check();
  await page.getByRole('button',{name:'完成測試驗證'}).click();
+ // Individually valid Traditional Chinese fields can exceed the existing
+ // PostgreSQL byte budget; keep the form editable and avoid any POST.
+ await page.locator('[name=description]').fill('店'.repeat(1800));
+ await page.locator('[name=private_terms]').fill('條'.repeat(1800));
+ await page.locator('[name=website]').fill('https://example.invalid/'+'a'.repeat(1400));
+ await page.locator('[name=venue_photo_url]').fill('https://example.invalid/'+'b'.repeat(1400));
+ await page.locator('[name=consignment_url]').fill('https://example.invalid/'+'c'.repeat(800));
+ await page.getByRole('button',{name:'送出加入申請'}).click();
+ await page.getByText('申請資料總量過大，請縮短簡介、合作條件或照片連結後再送出。',{exact:true}).waitFor();
+ a.equal(seen.length,0);
+ a.equal(await page.locator('[name=private_terms]').isEnabled(),true);
+ a.equal(await page.locator('#uncertainNotice').isVisible(),false);
+ a.equal(await page.locator('[name=description]').inputValue(),'店'.repeat(1800));
+ // Shortening the same form must not require abandoning the verification.
+ for(const field of ['description','private_terms','website','venue_photo_url'])await page.locator('[name='+field+']').fill('');
+ await page.locator('[name=consignment_url]').fill('https://shop.example.invalid/form');
  env.FRIENDLY_APPLICATION_ENABLED='false';
  await page.getByRole('button',{name:'送出加入申請'}).click();
  await page.getByText('店家申請暫未開放，資料仍保留。開放後可再試。').waitFor();
