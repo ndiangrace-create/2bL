@@ -90,10 +90,7 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
   document.getElementById('regFormModal').classList.add('active');
   renderDynFormFull(ST.currentSession);
  },{modules,open});
- const actualTotal=async n=>assert.equal(await page.locator('#dynForm #feeTotal').textContent(),'NT
- assert.deepEqual(writes,[],'No write or unknown request allowed');
-});
-+n.toLocaleString('zh-TW'));
+ const actualTotal=async n=>assert.equal(await page.locator('#dynForm #feeTotal').textContent(),'NT$'+n.toLocaleString('zh-TW'));
  const count=async(sel,n)=>assert.equal(await page.locator(sel).count(),n);
  await render({equipment:true,addons:true},'true');
  await count('#dynForm #registrationPaidEquipment',1);
