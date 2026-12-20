@@ -219,6 +219,19 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.match(sql("select count(*) from friendly_alliance.intake_receipts where request_id='"+tooLarge.request_id+"';"),/^ *0 *$/m);
  const badPhoto=await req(intake,{...application,photo_base64:'not-a-photo'},{'CF-Connecting-IP':'192.0.2.1'});
  assert.equal(badPhoto.status,400);assert.equal(challengeChecks,0);
+ // Valid RIFF magic and length alone must not allow oversized coded
+ // dimensions, truncated chunks, animated or trailing payloads into intake.
+ const giant=Buffer.from(coverBytes);giant.writeUInt32LE(((giant.readUInt32LE(21)&~0x3fff)|2047)>>>0,21);
+ const truncated=Buffer.from(coverBytes);truncated.writeUInt32LE(0xffffffff,16);
+ const animation=Buffer.from(coverBytes);animation.write('ANIM',12,'ascii');
+ const trailing=Buffer.concat([coverBytes,Buffer.from('JUNK0000')]);trailing.writeUInt32LE(trailing.length-8,4);
+ for(const bytes of [giant,truncated,animation,trailing]){
+  const request_id=randomUUID();
+  const rejection=await req(intake,{...application,request_id,photo_base64:bytes.toString('base64')},{'CF-Connecting-IP':'192.0.2.1'});
+  assert.equal(rejection.status,400,JSON.stringify(rejection.json));assert.equal(challengeChecks,0);
+  assert.match(sql("select count(*) from friendly_alliance.intake_receipts where request_id='"+request_id+"';"),/^ *0 *$/m);
+ }
+
  challengeValid=false;assert.equal((await submit()).status,422);assert.equal(challengeChecks,1);
  assert.deepEqual((await manage('readFriendlyStoreAdmin')).json.rows,[]);
  challengeValid=true;
