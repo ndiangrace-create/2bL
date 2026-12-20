@@ -956,6 +956,41 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   await mapBrowser.uploadedPhotoPublication({auth,storeId:uploadStore,name:uploadName,photoId:uploadedId,slug:'upload-photo-fixture'});
   assert.equal((await worker.fetch(new Request(base+'/friendly-alliance/photo/'+uploadedId),env,{waitUntil:()=>{}})).status,404);
  }
+ // Explicit, single-attachment retention on a separate synthetic shop.
+ const retentionReceipt=randomUUID(),retentionApp={...application.application,name:'Retention fixture',address:'Retention fixture address'};
+ const retentionArgs={p_tenant:'tuibile',p_request_id:retentionReceipt,p_application:retentionApp,p_photo_base64:coverBytes.toString('base64')};
+ const sendRetention=()=>direct('/rpc/friendly_submit_store_application_photo',retentionArgs,'service_role');
+ assert.deepEqual(await (await sendRetention()).json(),{accepted:true});
+ const retentionStore=sql("select store_id from friendly_alliance.application_photo_receipts where request_id='"+retentionReceipt+"'").match(/[a-f0-9-]{36}/)[0];
+ const purgeInput={storeId:retentionStore,revision:0,confirmed:true,note:'isolated retention confirmation'};
+ const purge=payload=>manage('purgeFriendlyApplicationPhoto',payload);
+ assert.equal((await purge(purgeInput)).status,503);
+ env.FRIENDLY_APPLICATION_PHOTO_PURGE_ENABLED='true';
+ assert.equal((await purge(purgeInput)).status,409);
+ sql("update friendly_alliance.application_photo_receipts set created_at=now()-interval '91 days' where request_id='"+retentionReceipt+"'");
+ assert.equal((await purge(purgeInput)).status,409);
+ assert.equal((await manage('reviewFriendlyStore',{storeId:retentionStore,revision:0,reviewAction:'status',change:{status:'paused'}})).status,200);
+ const readyPurge={...purgeInput,revision:1};
+ assert.equal((await purge(purgeInput)).status,409);
+ assert.equal((await purge({...readyPurge,confirmed:false})).status,400);
+ assert.equal((await manage('purgeFriendlyApplicationPhoto',readyPurge,'invalid.token.signature')).status,403);
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_purge_application_photo',{p_tenant:'tuibile',p_actor:privateRpc.p_actor,p_store:retentionStore,p_revision:1,p_note:'denied'},role)).status));
+ const snapshotRetention=()=>sql("select to_jsonb(s) from friendly_alliance.stores s where id='"+retentionStore+"'");
+ const retentionBefore=snapshotRetention(),beforeRetentionStorage=storageDeletes;
+ const receiptHash=()=>sql("select encode(photo_hash,'hex') from friendly_alliance.application_photo_receipts where request_id='"+retentionReceipt+"'");
+ const hashBefore=receiptHash();
+ assert.equal((await manage('readFriendlyApplicationPhoto',{storeId:retentionStore,revision:1})).json.purgeEligible,true);
+ if(mapBrowser)await mapBrowser.purgeApplicationPhoto({auth,storeId:retentionStore});
+ else assert.deepEqual((await purge(readyPurge)).json,{ok:true,status:200,purged:true});
+ const audit=()=>sql("select jsonb_build_array(purged_at,purged_by,purge_note,photo_bytes is null) from friendly_alliance.application_photo_receipts where request_id='"+retentionReceipt+"'");
+ const auditBefore=audit();assert.match(auditBefore,/true/);
+ assert.deepEqual((await purge({...readyPurge,note:'retry must not overwrite'})).json,{ok:true,status:200,purged:true});
+ assert.equal(audit(),auditBefore);assert.equal(receiptHash(),hashBefore);assert.equal(snapshotRetention(),retentionBefore);assert.equal(storageDeletes,beforeRetentionStorage);
+ assert.deepEqual(await (await sendRetention()).json(),{accepted:true});
+ assert.deepEqual((await manage('readFriendlyApplicationPhoto',{storeId:retentionStore,revision:1})).json,{ok:true,status:200,found:false,purged:true});
+ assert.equal(audit(),auditBefore);
+ delete env.FRIENDLY_APPLICATION_PHOTO_PURGE_ENABLED;
+ console.log('Isolated staged attachment retention: gated, aged paused shop, explicit confirmation, role denial, immutable replay and unchanged store/storage verified.');
  // A real, manually operable local browser using the same verified Worker and DB.
  // CI exercises the launcher without pausing. Interactive writes are disposable;
  // do not compare their state to the automated assertions that follow.

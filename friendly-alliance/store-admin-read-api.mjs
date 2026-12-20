@@ -229,9 +229,28 @@ export async function readFriendlyApplicationPhoto({env,body,loadFreshAdminAutho
   const result=await dbRpc(env,'friendly_read_application_photo',{p_tenant:'tuibile',p_store:body.storeId.toLowerCase(),p_revision:body.revision});
   const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});if(!fresh.ok)return fresh;
   if(result?.outcome==='empty')return {ok:true,status:200,found:false};
+  if(result?.outcome==='purged')return {ok:true,status:200,found:false,purged:true};
   if(result?.outcome==='not_found')return {ok:false,status:404,error:'查無此店家'};
   if(result?.outcome==='stale')return {ok:false,status:409,error:'資料已更新，請重新讀取店家'};
   if(result?.outcome!=='found'||result.revision!==body.revision||typeof result.base64!=='string'||result.base64.length>266668||!/^[A-Za-z0-9+/]+={0,2}$/.test(result.base64))return unavailable;
-  return {ok:true,status:200,found:true,base64:result.base64,revision:result.revision};
+  return {ok:true,status:200,found:true,base64:result.base64,revision:result.revision,...(env.FRIENDLY_APPLICATION_PHOTO_PURGE_ENABLED==='true'&&result.purge_eligible===true?{purgeEligible:true}:{})};
  }catch{return unavailable;}
+}
+
+// Separate feature gate; no scheduled or automatic purge.
+export async function purgeFriendlyApplicationPhoto({env,body,loadFreshAdminAuthorization,dbRpc}){
+ const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});if(!auth.ok)return auth;
+ if(env.FRIENDLY_APPLICATION_PHOTO_PURGE_ENABLED!=='true')return {ok:false,status:503,error:'申請附檔清理尚未開放'};
+ if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=2147483647||
+ body.confirmed!==true||typeof body.note!=='string'||!body.note.trim()||Array.from(body.note.trim()).length>760||
+ Object.keys(body).some(k=>!['_tenantId','email','token','storeId','revision','confirmed','note'].includes(k)))return bad;
+ try{
+  const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});if(!fresh.ok)return fresh;
+  const r=await dbRpc(env,'friendly_purge_application_photo',{p_tenant:'tuibile',p_actor:fresh.staffId,p_store:body.storeId.toLowerCase(),p_revision:body.revision,p_note:body.note.trim()});
+  if(r?.outcome==='purged')return {ok:true,status:200,purged:true};
+  if(r?.outcome==='not_found')return {ok:false,status:404,error:'查無申請附檔'};
+  if(r?.outcome==='stale')return {ok:false,status:409,error:'資料已更新，請重新讀取店家'};
+  if(r?.outcome==='ineligible')return {ok:false,status:409,error:'僅能清理暫停且保存滿90日的申請附檔'};
+ }catch{}
+ return {ok:false,status:503,error:'未能確認清理結果，請重新讀取申請附檔'};
 }

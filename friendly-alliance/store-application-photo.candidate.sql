@@ -6,9 +6,15 @@ create table friendly_alliance.application_photo_receipts(
  store_id uuid unique references friendly_alliance.stores(id) on delete cascade,
  photo_hash bytea not null check(octet_length(photo_hash)=32),
  photo_bytes bytea,
+ purged_at timestamptz,
+ purged_by uuid,
+ purge_note text,
  created_at timestamptz not null default clock_timestamp(),
  primary key(tenant_id,request_id),
- check((store_id is null)=(photo_bytes is null)),
+ check((purged_at is null)=(purged_by is null) and (purged_at is null)=(purge_note is null)),
+ check(purge_note is null or char_length(purge_note) between 1 and 760),
+ check((store_id is null and photo_bytes is null and purged_at is null) or
+       (store_id is not null and ((photo_bytes is not null and purged_at is null) or (photo_bytes is null and purged_at is not null)))),
  check(photo_bytes is null or octet_length(photo_bytes) between 20 and 200000)
 );
 alter table friendly_alliance.application_photo_receipts enable row level security;
@@ -55,19 +61,47 @@ end;
 $$;
 create function public.friendly_read_application_photo(p_tenant text,p_store uuid,p_revision integer)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $$
-declare current_revision integer; bytes bytea;
+declare current_revision integer; current_status text; bytes bytea; received timestamptz; removed timestamptz;
 begin
  if p_tenant is distinct from 'tuibile' or p_store is null or p_revision is null or p_revision<0
  then raise exception using errcode='22023',message='invalid attachment query'; end if;
- select s.review_revision into current_revision from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store;
+ select s.review_revision,s.status into current_revision,current_status from friendly_alliance.stores s where s.tenant_id=p_tenant and s.id=p_store;
  if not found then return '{"outcome":"not_found"}'::jsonb; end if;
  if current_revision<>p_revision then return '{"outcome":"stale"}'::jsonb; end if;
- select a.photo_bytes into bytes from friendly_alliance.application_photo_receipts a
+ select a.photo_bytes,a.created_at,a.purged_at into bytes,received,removed from friendly_alliance.application_photo_receipts a
   where a.tenant_id=p_tenant and a.store_id=p_store;
+ if removed is not null then return '{"outcome":"purged"}'::jsonb; end if;
  if bytes is null then return '{"outcome":"empty"}'::jsonb; end if;
- return jsonb_build_object('outcome','found','base64',replace(encode(bytes,'base64'),chr(10),''),'revision',current_revision);
+ return jsonb_build_object('outcome','found','base64',replace(encode(bytes,'base64'),chr(10),''),'revision',current_revision)
+  || case when current_status='paused' and received<=statement_timestamp()-interval '90 days' then '{"purge_eligible":true}'::jsonb else '{}'::jsonb end;
 end;
 $$;
+-- Proposed isolated retention policy: no cron or bulk deletion. Preserve the
+-- immutable receipt/hash and record the precise operator/reason.
+create function public.friendly_purge_application_photo(p_tenant text,p_actor uuid,p_store uuid,p_revision integer,p_note text)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+declare current_revision integer; current_status text; a friendly_alliance.application_photo_receipts%rowtype;
+begin
+ if p_tenant is distinct from 'tuibile' or p_actor is null or p_store is null or p_revision is null or p_revision<0
+ or p_note is null or char_length(btrim(p_note)) not between 1 and 760
+ then raise exception using errcode='22023',message='invalid attachment purge'; end if;
+ select s.review_revision,s.status into current_revision,current_status from friendly_alliance.stores s
+  where s.tenant_id=p_tenant and s.id=p_store for update;
+ if not found then return '{"outcome":"not_found"}'::jsonb; end if;
+ if current_revision<>p_revision then return '{"outcome":"stale"}'::jsonb; end if;
+ select r.* into a from friendly_alliance.application_photo_receipts r
+  where r.tenant_id=p_tenant and r.store_id=p_store for update;
+ if not found then return '{"outcome":"not_found"}'::jsonb; end if;
+ if a.purged_at is not null then return '{"outcome":"purged"}'::jsonb; end if;
+ if current_status<>'paused' or a.created_at>statement_timestamp()-interval '90 days'
+ or a.photo_bytes is null then return '{"outcome":"ineligible"}'::jsonb; end if;
+ update friendly_alliance.application_photo_receipts set photo_bytes=null,purged_at=clock_timestamp(),purged_by=p_actor,purge_note=btrim(p_note)
+  where tenant_id=p_tenant and request_id=a.request_id;
+ return '{"outcome":"purged"}'::jsonb;
+end;
+$$;
+revoke all on function public.friendly_purge_application_photo(text,uuid,uuid,integer,text) from public,anon,authenticated;
+grant execute on function public.friendly_purge_application_photo(text,uuid,uuid,integer,text) to service_role;
 revoke all on function public.friendly_submit_store_application_photo(text,uuid,jsonb,text) from public,anon,authenticated;
 revoke all on function public.friendly_read_application_photo(text,uuid,integer) from public,anon,authenticated;
 grant execute on function public.friendly_submit_store_application_photo(text,uuid,jsonb,text) to service_role;

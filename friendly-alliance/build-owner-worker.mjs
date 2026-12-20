@@ -20,9 +20,9 @@ const {authorizeFriendlyStoreOwner,reviewFriendlyStore}=(()=>{
 ${review}
 return {authorizeFriendlyStoreOwner,reviewFriendlyStore};
 })();
-const {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyApplicationPhoto}=(()=>{
+const {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyApplicationPhoto,purgeFriendlyApplicationPhoto}=(()=>{
 ${read}
-return {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyApplicationPhoto};
+return {readFriendlyStoreAdmin,previewFriendlyStorePhoto,uploadFriendlyStorePhoto,readFriendlyApplicationPhoto,purgeFriendlyApplicationPhoto};
 })();
 const addFriendlyStoreRows=(()=>{
 ${intake}

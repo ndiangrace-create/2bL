@@ -469,11 +469,26 @@ export function mountStoreAdmin(root,{call}){
         const result=await request('readFriendlyApplicationPhoto',{storeId:id,revision:s.revision});
         if(seq!==reviewView||!root.isConnected||saving)return;read.disabled=false;
         if(!result?.ok){view.replaceChildren(field('p',result?.error||'無法讀取申請附檔'));return;}
-        if(!result.found){view.replaceChildren(field('p','尚無申請照片附檔'));return;}
+        if(!result.found){view.replaceChildren(field('p',result.purged?'申請附檔已清理（收件紀錄保留）':'尚無申請照片附檔'));return;}
         if(result.revision!==s.revision||typeof result.base64!=='string'||result.base64.length>266668||!/^[A-Za-z0-9+/]+={0,2}$/.test(result.base64)){view.replaceChildren(field('p','無法讀取申請附檔'));return;}
         const img=field('img');img.alt='私人申請照片';img.style.cssText='display:block;max-width:100%;max-height:320px;object-fit:contain';img.src='data:image/webp;base64,'+result.base64;
         const download=field('a','下載私人申請照片');download.href=img.src;download.download='application-photo.webp';
         view.replaceChildren(img,download);
+        if(result.purgeEligible===true){
+          const reason=field('input');reason.maxLength=760;reason.setAttribute('aria-label','清理原因');
+          const check=field('input');check.type='checkbox';check.setAttribute('aria-label','確認永久移除申請附檔');
+          const label=field('label','確認已另行保存必要照片，永久移除暫存附檔');label.prepend(check);
+          const purge=button('確認清理申請附檔',async()=>{
+            if(purge.disabled||saving||seq!==reviewView||!root.isConnected||!check.checked||!reason.value.trim())return;
+            purge.disabled=true;read.disabled=true;reason.disabled=true;check.disabled=true;
+            const r=await request('purgeFriendlyApplicationPhoto',{storeId:id,revision:s.revision,confirmed:true,note:reason.value.trim()});
+            if(seq!==reviewView||!root.isConnected)return;read.disabled=false;
+            view.replaceChildren(field('p',r?.ok&&r.purged?'申請附檔已清理（收件紀錄保留）':(r?.error||'未能確認清理結果，請重新讀取申請附檔')));
+          });
+          purge.disabled=true;const refresh=()=>{purge.disabled=!check.checked||!reason.value.trim();};
+          check.addEventListener('change',refresh);reason.addEventListener('input',refresh);
+          view.append(field('p','此暫停店家附檔已保存滿90日；只清理此暫存檔，不刪除店家或已入庫照片。'),reason,label,purge);
+        }
       });staged.append(read,view);photoEditor.append(staged);
     }
     const managed=Array.isArray(s.photos)?s.photos.filter(p=>typeof p.id==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.id)&&typeof p.consent==='boolean'):[];

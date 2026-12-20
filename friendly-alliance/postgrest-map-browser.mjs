@@ -265,6 +265,25 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     const link=d.getByRole('link',{name:'下載私人申請照片'});assert.equal(await link.getAttribute('href'),'data:image/webp;base64,'+base64);
     assert.equal(await link.getAttribute('download'),'application-photo.webp');
    },
+   async purgeApplicationPhoto({auth,storeId}){
+    await page.goto(origin+'/alliance/ci-admin.html');
+    await page.evaluate(async auth=>{
+     const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
+     await openStoreAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
+    },auth);
+    const d=page.getByRole('dialog',{name:'友善店家管理'});
+    await d.getByLabel('顯示狀態').selectOption('paused');
+    await d.locator('button[data-store-id="'+storeId+'"]').click();
+    await d.getByText('招募申請附檔（僅管理員）',{exact:true}).click();
+    await d.getByRole('button',{name:'查看申請附檔'}).click();
+    const purge=d.getByRole('button',{name:'確認清理申請附檔'});await purge.waitFor();assert.ok(await purge.isDisabled());
+    await d.getByLabel('清理原因').fill('isolated retention confirmation');assert.ok(await purge.isDisabled());
+    await d.getByRole('checkbox',{name:'確認永久移除申請附檔'}).check();await purge.click();
+    await d.getByText('申請附檔已清理（收件紀錄保留）',{exact:true}).waitFor();
+    assert.equal(await d.getByRole('img',{name:'私人申請照片'}).count(),0);
+    await d.getByRole('button',{name:'查看申請附檔'}).click();
+    await d.getByText('申請附檔已清理（收件紀錄保留）',{exact:true}).waitFor();
+   },
    async uploadPrivatePhoto({auth,storeId,bytes}){
     await page.goto(origin+'/alliance/ci-admin.html');
     await page.evaluate(async auth=>{
