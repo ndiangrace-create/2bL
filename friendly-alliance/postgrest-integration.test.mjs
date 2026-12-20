@@ -1104,6 +1104,53 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    const security=JSON.parse(query(database,"select coalesce(json_agg(json_build_array(n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity,has_table_privilege('anon',c.oid,'SELECT'),has_table_privilege('authenticated',c.oid,'SELECT'),has_table_privilege('service_role',c.oid,'SELECT')) order by n.nspname,c.relname),'[]') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_%'"));
    return {rows,permissions,policies,security};
   };
+  // Quiescent synthetic runner only: seed an object outside the upload
+  // ledger and a pending journal whose object is absent. Never delete either.
+  const sourceBucket='friendly-alliance-photos';
+  const unknownKey='tuibile/'+randomUUID()+'/'+randomUUID()+'.webp';
+  const unknown=await storageFetch('/object/'+sourceBucket+'/'+unknownKey,{method:'POST',
+   headers:{...storageHeaders,'Content-Type':'image/webp','x-upsert':'false'},body:coverBytes});
+  assert.ok(unknown.ok);await unknown.body?.cancel();
+  sql("insert into friendly_alliance.photo_upload_attempts(photo_id,store_id,actor_id,tenant_id,expected_revision) values ('"+orphanPhoto+"','"+orphanStore+"','"+privateRpc.p_actor+"','tuibile',0)");
+  const listPage=(bucket,prefix,offset,headers=storageHeaders)=>storageFetch('/object/list/'+bucket,{
+   method:'POST',headers:{...headers,'Content-Type':'application/json'},
+   body:JSON.stringify({prefix,limit:2,offset,sortBy:{column:'name',order:'asc'}})});
+  // Enumerate real private Storage recursively, with tiny pages to exercise
+  // pagination. Unexpected paths or limits fail the rehearsal closed.
+  const inventory=async bucket=>{
+   assert.ok(bucket===sourceBucket||bucket===targetBucket);
+   const paths=new Set(),folders=[''];let requests=0;
+   while(folders.length){
+    const folder=folders.shift(),depth=folder?folder.split('/').length:0;
+    const names=new Set();
+    for(let offset=0;;offset+=2){
+     assert.ok(++requests<=500,'bounded isolated inventory');
+     const response=await listPage(bucket,folder,offset);
+     assert.ok(response.ok,'private listing: '+response.status);
+     const page=await response.json();assert.ok(Array.isArray(page)&&page.length<=2);
+     for(const item of page){
+      assert.ok(typeof item.name==='string'&&!names.has(item.name));names.add(item.name);
+      const key=folder?folder+'/'+item.name:item.name;
+      if(item.id===null){
+       assert.ok(depth<2&&(depth===0?item.name==='tuibile':/^[a-f0-9-]{36}$/.test(item.name)));
+       folders.push(key);
+      }else{
+       assert.ok(typeof item.id==='string'&&depth===2);
+       assert.match(key,/^tuibile\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.webp$/);
+       assert.ok(!paths.has(key));paths.add(key);
+      }
+     }
+     if(page.length<2)break;
+    }
+   }
+   assert.ok(requests>3);return paths;
+  };
+  for(const role of ['anon','authenticated']){
+   const result=await listPage(sourceBucket,'',0,{Authorization:'Bearer '+roleToken(role)});
+   if(result.ok)assert.deepEqual(await result.json(),[]);
+   else{assert.ok([400,401,403,404].includes(result.status));await result.body?.cancel();}
+  }
+  const sourceInventory=await inventory(sourceBucket);
   const before=snapshot(sourceDb);
   assert.ok(Object.keys(before.rows).length>10);
   // Entire database archive stays in memory; no artifact contains backup data.
@@ -1114,17 +1161,31 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    docker(['pg_restore','-U','postgres','--exit-on-error','--single-transaction','-d',targetDb],archive);
    const restored=snapshot(targetDb);
    assert.deepEqual(restored,before,'restored rows, RPC privileges and RLS must match');
-   // Restore real private file bytes to a different private bucket. The
-   // fixture inventory deliberately includes tracked, unregistered objects
-   // as well as registered photos. An absent journal object is not invented.
-   const prefix='/storage/v1/object/authenticated/friendly-alliance-photos/';
-   const sourcePaths=new Set([...fixturePhotoPaths,...uploadedPhotos.keys()]);
-   const actualPaths=new Set([...sourcePaths].map(path=>{
+   const prefix='/storage/v1/object/authenticated/'+sourceBucket+'/';
+   const tracked=new Set([...fixturePhotoPaths,...uploadedPhotos.keys()].map(path=>{
     assert.ok(path.startsWith(prefix));return path.slice(prefix.length);
    }));
+   assert.ok(!tracked.has(unknownKey));
+   assert.deepEqual(sourceInventory,new Set([...tracked,unknownKey]),'discover unjournalled actual object');
    const linked=JSON.parse(query(targetDb,"select coalesce(json_agg(object_path order by object_path),'[]') from friendly_alliance.photos"));
    assert.ok(linked.length>0);
-   for(const key of linked)assert.ok(actualPaths.has(key),'restored photo must have a source Storage object');
+   const linkedSet=new Set(linked);
+   const journal=new Map(JSON.parse(query(targetDb,"select coalesce(json_agg(json_build_array(tenant_id||'/'||store_id::text||'/'||photo_id::text||'.webp',state)),'[]') from friendly_alliance.photo_upload_attempts")));
+   const pendingPresent=[],pendingMissing=[],untracked=[];
+   for(const key of linked)assert.ok(sourceInventory.has(key),'restored photo must have a source Storage object');
+   for(const [key,state] of journal){
+    if(state==='registered')assert.ok(linkedSet.has(key)&&sourceInventory.has(key));
+    if(state==='removed')assert.ok(!linkedSet.has(key)&&!sourceInventory.has(key));
+    if(state==='pending'){
+     assert.ok(!linkedSet.has(key));
+     (sourceInventory.has(key)?pendingPresent:pendingMissing).push(key);
+    }
+   }
+   for(const key of sourceInventory)if(!linkedSet.has(key)&&!journal.has(key))untracked.push(key);
+   assert.ok(pendingPresent.length>0);
+   assert.ok(pendingMissing.includes(missingJournalPath.slice(prefix.length)));
+   assert.deepEqual(untracked,[unknownKey]);
+   const sourcePaths=new Set([...sourceInventory].map(key=>prefix+key));
    const bucket=await storageFetch('/bucket',{method:'POST',headers:{...storageHeaders,'Content-Type':'application/json'},
     body:JSON.stringify({id:targetBucket,name:targetBucket,public:false,file_size_limit:2000000,allowed_mime_types:['image/webp']})});
    assert.ok(bucket.ok,'isolated restore bucket creation: '+bucket.status);await bucket.body?.cancel();
@@ -1149,7 +1210,10 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     const unchanged=await storageFetch(path.slice('/storage/v1'.length),{headers:storageHeaders});
     assert.ok(unchanged.ok);assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()),bytes);
    }
+   assert.deepEqual(await inventory(targetBucket),sourceInventory,'restore every actual object');
+   assert.deepEqual(await inventory(sourceBucket),sourceInventory,'source inventory unchanged');
    assert.deepEqual(snapshot(sourceDb),before,'recovery rehearsal must not modify source database');
+   console.log('Isolated Storage inventory reconciliation: '+JSON.stringify({linked:linked.length,pendingPresent:pendingPresent.length,pendingMissing:pendingMissing.length,unjournalled:untracked.length,restored:sourceInventory.size,deletions:0}));
    console.log('Isolated recovery rehearsal: '+JSON.stringify({tables:Object.keys(before.rows).length,rpcPermissions:before.permissions.length,policies:before.policies.length,linkedPhotos:linked.length,privateObjects:sourcePaths.size,archiveBytes:archive.length}));
    // Both buckets are inside the runner's disposable Storage container.
    // No automated cleanup of production objects, no exported archive.
