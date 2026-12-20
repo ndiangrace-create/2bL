@@ -46,7 +46,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
   message.textContent='已建立本機分批順序，尚未整理或送件。';
  });
  source.insertBefore(planMonth,extra);
- source.insertBefore(el('p','超過單批容量時，可一次貼上最多 240 KB，再按「長月串分批整理」。每批核對後才可進下一批；關閉頁面不保留分批順序，請先保留原串文。'),planMonth);
+ source.insertBefore(el('p','超過單批容量時，可一次貼上最多 240 KB，再按「長月串分批整理」。每批核對後才可進下一批；關閉前可下載剩餘進度及草稿；未下載的進度不保留。'),planMonth);
  const monthStatus=el('p');monthStatus.setAttribute('role','status');
  const nextMonthBatch=btn('進入下一批',()=>{
   if(busy||rows.length||!monthQueue?.done||monthQueue.index+1>=monthQueue.batches.length)return;
@@ -86,7 +86,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
  });
  // Explicit local backup only; no shared browser storage, credentials, or network write.
  const backupLimit=2*1024*1024;
- const backupHint=el('p','草稿備份只儲存在您下載的檔案，不會上傳。僅限公開活動資料；請勿含私人聯絡資訊，使用後自行刪除備份。');
+ const backupHint=el('p','草稿及整月剩餘進度備份只儲存在您下載的檔案，不會上傳。僅限公開活動資料；請勿含私人聯絡資訊，使用後自行刪除備份。');
  const backupFile=input('file');backupFile.accept='.json,application/json';
  const projectRows=list=>list.map(r=>Object.fromEntries(Object.keys(labels).map(k=>{
   const v=r[k];if(k==='categories'){
@@ -97,34 +97,47 @@ export function mountMarketAdmin(root,{call,getSessions}){
   if(v!=null&&typeof v!=='string')throw Error('invalid field');
   return [k,v??''];
  })));
+ const remainingBatches=()=>monthQueue?.batches.slice(monthQueue.index+(monthQueue.done?1:0))??[];
  const exportDraft=btn('下載未送件草稿',()=>{
-  if(busy||!rows.length||!same())return;
+  if(busy||(!monthQueue&&(!rows.length||!same()))||(rows.length&&!same()))return;
   try{
-   validateSource(base);
    if(rows.length>100)throw Error('too many');
-   const data=JSON.stringify({version:1,source:{thread_month:base.thread_month,thread_url:base.thread_url,source_kind:base.source_kind,chunks:base.chunks},rows:projectRows(rows)});
+   const b=monthQueue?payload():base,pending=remainingBatches();
+   if(monthQueue&&!pending.length)return;
+   validateSource(b);
+   const source={thread_month:b.thread_month,thread_url:b.thread_url,source_kind:b.source_kind,chunks:monthQueue?pending[0]:b.chunks};
+   const data=JSON.stringify(monthQueue?{version:2,source,rows:projectRows(rows),batches:pending}:{version:1,source,rows:projectRows(rows)});
    if(byteLength(data)>backupLimit)throw Error('too large');
    const href=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=el('a');
-   a.href=href;a.download='2bl-market-draft-'+base.thread_month+'.json';document.body.append(a);a.click();a.remove();
+   a.href=href;a.download='2bl-market-draft-'+b.thread_month+'.json';document.body.append(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(href),1000);
-   message.textContent='已建立草稿下載；尚未送入待審。';
+   message.textContent=monthQueue?'已建立整月剩餘進度備份；不會送件或上架。':'已建立草稿下載；尚未送入待審。';
   }catch{message.textContent='無法建立備份，請確認來源、筆數及檔案大小。';}
  });
  backupFile.addEventListener('change',async()=>{
   const f=backupFile.files?.[0];backupFile.value='';
-  if(!f||busy||rows.length)return;
+  if(!f||busy||rows.length||monthQueue)return;
   if(rawInputs.some(n=>n.value.trim())||url.value.trim()){message.textContent='請先清空目前來源，再匯入草稿，避免覆寫。';return;}
   lock(true);
   try{
    if(!f.size||f.size>backupLimit)throw Error('size');
    const data=JSON.parse(await f.text()),s=data?.source;
-   if(data?.version!==1||!s||!Array.isArray(s.chunks)||!s.chunks.length||s.chunks.length>4||s.chunks.some(x=>typeof x!=='string'||!x.trim())||!Array.isArray(data.rows)||!data.rows.length||data.rows.length>100||data.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('shape');
+   if(![1,2].includes(data?.version)||!s||!Array.isArray(s.chunks)||!s.chunks.length||s.chunks.length>4||s.chunks.some(x=>typeof x!=='string'||!x.trim())||!Array.isArray(data.rows)||(data.version===1&&!data.rows.length)||data.rows.length>100||data.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('shape');
    const b={thread_month:s.thread_month,thread_url:s.thread_url,source_kind:s.source_kind,source_text:s.chunks.join('\n\n'),chunks:s.chunks};
-   const restored=projectRows(data.rows);validateSource(b);previewBatch({...b,events:restored});
+   const restored=projectRows(data.rows);validateSource(b);if(restored.length)previewBatch({...b,events:restored});
+   let restoredQueue=null;
+   if(data.version===2){
+    const batches=data.batches;
+    const validChunks=c=>Array.isArray(c)&&c.length>0&&c.length<=4&&c.every(x=>typeof x==='string'&&x.trim());
+    if(!Array.isArray(batches)||!batches.length||batches.length>100||!batches.every(validChunks)||JSON.stringify(batches[0])!==JSON.stringify(s.chunks))throw Error('queue');
+    if(byteLength(batches.flat().join('\n\n'))>240000)throw Error('queue limit');
+    for(const chunks of batches)validateSource({...b,chunks,source_text:chunks.join('\n\n')});
+    restoredQueue={batches,index:0,done:false};
+   }
    month.value=b.thread_month;url.value=b.thread_url;kind.value=b.source_kind;
    rawInputs.forEach((n,i)=>{n.value=b.chunks[i]??'';});extra.open=b.chunks.length>1;
-   base=payload();rows=restored;generation++;render();
-   message.textContent='已復原 '+rows.length+' 筆未送件草稿；請重新核對，尚未送入待審。';
+   base=payload();rows=restored;monthQueue=restoredQueue;generation++;render();
+   message.textContent=monthQueue?'已復原整月剩餘 '+monthQueue.batches.length+' 批及 '+rows.length+' 筆草稿；請重新核對，不會自動送件。':'已復原 '+rows.length+' 筆未送件草稿；請重新核對，尚未送入待審。';
   }catch{message.textContent='草稿檔格式、來源或大小無效，未匯入。';}
   finally{lock(false);}
  });
@@ -133,8 +146,8 @@ export function mountMarketAdmin(root,{call,getSessions}){
   const hasDrafts=rows.length>0;
   for(const n of source.querySelectorAll('input,select,textarea,button'))n.disabled=busy||hasDrafts||!!monthQueue;
   for(const n of drafts.querySelectorAll('input,textarea,button'))n.disabled=busy;
-  preview.disabled=busy||hasDrafts||!!monthQueue?.done;manual.disabled=fallback.disabled=busy||!!monthQueue?.done;save.disabled=busy||!hasDrafts;exportDraft.disabled=busy||!hasDrafts;backupFile.disabled=busy||hasDrafts||!!monthQueue;
-  monthStatus.textContent=monthQueue?'整月分批：第 '+(monthQueue.index+1)+' / '+monthQueue.batches.length+' 批；'+(monthQueue.done?'本批已處理':'尚待核對或送件')+'。此順序只保留於本頁。':'';
+  preview.disabled=busy||hasDrafts||!!monthQueue?.done;manual.disabled=fallback.disabled=busy||!!monthQueue?.done;save.disabled=busy||!hasDrafts;exportDraft.disabled=busy||(monthQueue?!remainingBatches().length:!hasDrafts);exportDraft.textContent=monthQueue?'下載整月剩餘進度及草稿':'下載未送件草稿';backupFile.disabled=busy||hasDrafts||!!monthQueue;
+  monthStatus.textContent=monthQueue?'整月分批：第 '+(monthQueue.index+1)+' / '+monthQueue.batches.length+' 批；'+(monthQueue.done?'本批已處理':'尚待核對或送件')+'。可下載剩餘進度備份。':'';
   monthStatus.hidden=!monthQueue;
   nextMonthBatch.hidden=!monthQueue?.done||monthQueue.index+1>=monthQueue.batches.length;
   skipMonthBatch.hidden=!monthQueue||monthQueue.done;

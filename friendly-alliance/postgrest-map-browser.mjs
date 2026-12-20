@@ -779,6 +779,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByRole('button',{name:'長月串分批整理'}).click();
     await d.getByText(/整月分批：第 1 \/ 2 批；尚待核對或送件/).waitFor();
     await checkPending(false);
+    const monthDownload=page.waitForEvent('download');
+    await d.getByRole('button',{name:'下載整月剩餘進度及草稿',exact:true}).click();
+    const monthBackup=await (await monthDownload).path();assert.ok(monthBackup);
+    d=await openAdmin();
+    await d.getByLabel('匯入未送件草稿 JSON').setInputFiles(monthBackup);
+    await d.getByText('已復原整月剩餘 2 批及 0 筆草稿；請重新核對，不會自動送件。').waitFor();
+    await checkPending(false);
     await d.getByRole('button',{name:'結束分批並取回剩餘原文'}).click();
     assert.equal(await d.getByLabel('公開活動原文').inputValue(),longOriginal);
     await d.getByLabel('公開活動原文').fill(events.map(e=>e.evidence).join('\n\n'));
