@@ -961,7 +961,11 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const retentionArgs={p_tenant:'tuibile',p_request_id:retentionReceipt,p_application:retentionApp,p_photo_base64:coverBytes.toString('base64')};
  const sendRetention=()=>direct('/rpc/friendly_submit_store_application_photo',retentionArgs,'service_role');
  assert.deepEqual(await (await sendRetention()).json(),{accepted:true});
- const retentionStore=sql("select store_id from friendly_alliance.application_photo_receipts where request_id='"+retentionReceipt+"'").match(/[a-f0-9-]{36}/)[0];
+ const retentionStoreOutput=sql("select store_id from friendly_alliance.application_photo_receipts where request_id='"+retentionReceipt+"'");
+  // psql aligned output includes a 38-hyphen column separator; never treat it as a UUID.
+  const retentionStoreMatches=retentionStoreOutput.match(/^\s*[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\s*$/gm)??[];
+  assert.equal(retentionStoreMatches.length,1,'expected exactly one receipt store UUID');
+  const retentionStore=retentionStoreMatches[0].trim();
  const purgeInput={storeId:retentionStore,revision:0,confirmed:true,note:'isolated retention confirmation'};
  const purge=payload=>manage('purgeFriendlyApplicationPhoto',payload);
  assert.equal((await purge(purgeInput)).status,503);
