@@ -19,6 +19,8 @@ if [[ "$packaged" == 1 ]]; then
   grep -qx 'worker-main=a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c' REVIEW-BUNDLE.txt
   grep -qx 'static-main=d2f7e1425161dcfbe5232999040b4aa242c35f04' REVIEW-BUNDLE.txt
   grep -Eq '^feature=[a-f0-9]{40}$' REVIEW-BUNDLE.txt
+  feature="$(sed -n 's/^feature=//p' REVIEW-BUNDLE.txt)"
+  [[ "$feature" =~ ^[a-f0-9]{40}$ ]]
 else
   root="$(git rev-parse --show-toplevel)"
   cd "$root"
@@ -114,5 +116,5 @@ photoApi="$(docker run -d --label com.2bl.local-review=true --network "$net" \
  -e GLOBAL_S3_BUCKET=isolated-photo-bucket -e REGION=local \
  -e TENANT_ID=isolated -e FILE_SIZE_LIMIT=2000000 supabase/storage-api:v1.29.0)"
 [[ "$(docker port "$photoApi" 5000/tcp)" == "127.0.0.1:53002" ]]
-ALLIANCE_REAL_STORAGE_TEST=1 TEST_DB_CONTAINER="$pg" POSTGREST_BROWSER_MAIN="$tmp/reviewed-integrated-main" POSTGREST_REVIEW_MODE=1 POSTGREST_REVIEW_SMOKE="$smoke" \
+POSTGREST_REVIEW_FEATURE="$feature" ALLIANCE_REAL_STORAGE_TEST=1 TEST_DB_CONTAINER="$pg" POSTGREST_BROWSER_MAIN="$tmp/reviewed-integrated-main" POSTGREST_REVIEW_MODE=1 POSTGREST_REVIEW_SMOKE="$smoke" \
  node --test --test-concurrency=1 friendly-alliance/postgrest-integration.test.mjs

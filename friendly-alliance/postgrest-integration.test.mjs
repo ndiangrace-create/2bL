@@ -17,7 +17,7 @@ const jwt=(payload,secret)=>{
  return input+'.'+createHmac('sha256',secret).update(input).digest('base64url');
 };
 const interactive=process.env.POSTGREST_REVIEW_MODE==='1';
-const roleToken=role=>jwt({role,exp:Math.floor(Date.now()/1000)+(interactive?3600:600)},dbSecret);
+const roleToken=role=>jwt({role,exp:Math.floor(Date.now()/1000)+(interactive?7200:600)},dbSecret);
 const sql=s=>execFileSync('docker',['exec','-i',dbContainer,'psql','-X','-v','ON_ERROR_STOP=1','-U','postgres','-d','alliance_isolated'],{input:s,encoding:'utf8'});
 test('combined Worker and real PostgREST: named RPCs, owner revocation, public maps and private access',async t=>{
  assert.match(dbContainer??'',/^[a-f0-9]{12,64}$/);
@@ -174,7 +174,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  };
  t.after(()=>{globalThis.fetch=realFetch;});
  const base='https://2bl-v7.ndiangrace.workers.dev', origin='https://2b-love.com';
- const auth={_tenantId:'tuibile',email:'owner@example.invalid',token:jwt({email:'owner@example.invalid',tenant_id:'tuibile',role:'organizer_owner',expires_at:Date.now()+(interactive?3600000:600000)},adminSecret)};
+ const auth={_tenantId:'tuibile',email:'owner@example.invalid',token:jwt({email:'owner@example.invalid',tenant_id:'tuibile',role:'organizer_owner',expires_at:Date.now()+(interactive?7200000:600000)},adminSecret)};
  const req=async(path,body,headers={})=>{
   const response=await worker.fetch(new Request(base+path,body===undefined?{headers}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)}),env,{waitUntil:()=>{}});
   return {status:response.status,json:await response.json()};
@@ -789,7 +789,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  ('RA4','isolated-other','OTHER_POST','facebook','recon-4','published',1,'OTHER_REMOTE',null,now());`);
  const reconcilePath='/friendly-alliance/social-reconcile';
  const superEmail='platform@example.invalid';
- const superToken=jwt({email:superEmail,tenant_id:'platform',role:'platform_super_admin',expires_at:Date.now()+(interactive?3600000:600000)},adminSecret);
+ const superToken=jwt({email:superEmail,tenant_id:'platform',role:'platform_super_admin',expires_at:Date.now()+(interactive?7200000:600000)},adminSecret);
  const recInput={tenant:'tuibile',email:superEmail,token:superToken,postId:'RECON_POST'};
  const snapshot=()=>sql("select (select jsonb_agg(to_jsonb(p) order by id) from public.social_posts p), (select jsonb_agg(to_jsonb(a) order by id) from public.social_publish_attempts a), (select count(*) from public.audit_logs);");
  const beforeSocial=snapshot();

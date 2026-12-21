@@ -1015,10 +1015,18 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      {id:'download-offer-xlsx',name:'2BL-review-full-offers.xlsx',type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',bytes:Array.from(fullOfferXlsx({manual:true})),preview:'可匯入 1 筆，需修正 1 筆。尚未儲存。'}
     ];
     await checkImportFresh();
+    // The launcher provides the actual checked-out or packaged feature SHA.
+    // A headless CI run uses the immutable checkout SHA. No identity is invented.
+    const feature=interactive?process.env.POSTGREST_REVIEW_FEATURE:process.env.GITHUB_SHA;
+    if(interactive||process.env.CI==='true')assert.match(feature??'',/^[a-f0-9]{40}$/);
+    const reviewVersion={feature:feature??null,workerMain:'a891b462b60335f22b1699e5a1c9ffe6a2bdeb3c',staticMain:reviewedIntegratedMain};
+    const reviewMinutes=45;
     await page.goto(origin+'/alliance/ci-admin.html');
-    await page.evaluate(({auth,platformAuth,source,events,ownSession,reviewStoreName,samples,photoSample})=>{
+    await page.evaluate(({auth,platformAuth,source,events,ownSession,reviewStoreName,samples,photoSample,reviewVersion,reviewMinutes})=>{
      document.title='2BL 隔離驗收｜非正式網站';
      document.body.innerHTML='<main style="padding:16px;font:16px system-ui;line-height:1.6"><h1>2BL 隔離驗收</h1><p>只操作一次性測試資料。網址僅在這個隔離瀏覽器內攔截，不是正式網站；驗證、AI、圖磚、登入及社群帳號使用測試替身，不會發文或付款。請勿輸入真實個資。</p><p><a href="/alliance/?view=all" target="_blank" rel="noopener">開啟共同地圖（新分頁）</a></p><p><a href="/alliance/apply.html" target="_blank" rel="noopener">開啟店家招募（新分頁）</a></p><p><button id="store">店家管理</button> <button id="market">月串市集管理</button></p><p><button id="social">社群素材與審核排程（測試總管）</button></p><h2>批次匯入驗收</h2><p>先下載測試名單，再由「店家管理」選擇檔案。CSV 有 2 筆新店及 1 筆缺地址，Excel 有 1 筆既有店及 1 筆需修正；重複匯入不應新增。未確認不會收件。</p><p><a id="download-csv">下載測試 CSV</a>　<a id="download-xlsx">下載測試 Excel</a></p><p><a id="download-offer-xlsx">下載完整合作優惠 Excel（1 筆新店、1 筆錯誤）</a></p><p>完整優惠範例：匯入「隔離驗收完整優惠店」，預覽展開核對寄賣與格位條件；確認收件後重匯不得新增。核對原寄賣網址 https://example.invalid/review-offer-original，填座標（24.1、120.6）、記錄公開同意並核准。地圖應顯示兩個月租金折抵100元及公開說明，不得顯示 PRIVATE REVIEW OFFER；再暫停下架。限一次為註記，沒有核銷。</p><h2>照片入庫與公開驗收</h2><p><a id="download-photo">下載合成 WebP 測試照片</a>（非真實店家照片）。先從招募表選取合成照片並送出虛構店家，至待審店家查看招募附檔，選用申請附檔入庫（或手動選檔），填備註及確認私人入庫、預覽、逐張授權、核對寄賣連結、填座標並核准；到地圖確認照片及原寄賣連結，再撤回照片授權確認照片消失但原連結保留，最後暫停下架。</p><h2>月串測試原文</h2><p>請使用下列原始網址與兩段範例；AI 測試替身僅識別這些原文，整理後可人工修改。</p><p><button id="copy-source">複製月串來源網址</button> <button id="copy-text">複製兩段測試原文</button> <button id="copy-first">複製第 1 段</button> <button id="copy-second">複製第 2 段</button></p><p id="copy-status" role="status"></p><pre id="sample" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><h2>社群排程驗收</h2><p id="social-sample"></p><h2>自家場次定位範例</h2><p id="own-sample"></p><p id="err" role="status"></p><p>關閉此驗收分頁即結束，測試資料由啟動器清除。</p></main>';
+     const versionLine=document.createElement('p');versionLine.id='review-version';versionLine.style.overflowWrap='anywhere';versionLine.textContent='驗收版本：'+(reviewVersion.feature??'未識別本機版本')+'｜前台基準：'+reviewVersion.staticMain;document.querySelector('main h1').after(versionLine);
+     const timeLine=document.createElement('p');timeLine.id='review-time';timeLine.setAttribute('role','status');timeLine.textContent='前置檢查中；完成後提供 '+reviewMinutes+' 分鐘人工操作時間。';versionLine.after(timeLine);
      // Manual observations are never pre-checked by CI and never grant deployment.
      const checklist=document.createElement('details');
      checklist.id='review-checklist';
@@ -1046,7 +1054,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      checklist.append(status);update();
      const exportButton=document.createElement('button');exportButton.type='button';exportButton.textContent='下載人工驗收紀錄';
      exportButton.onclick=()=>{
-      const report={schema:'2bl-manual-isolated-review-v1',environment:'synthetic-only-not-deployable',recordedAt:new Date().toISOString(),observations:checks.map(([id,title])=>({id,title,result:inputs.get(id).value}))};
+      const report={schema:'2bl-manual-isolated-review-v2',environment:'synthetic-only-not-deployable',version:reviewVersion,recordedAt:new Date().toISOString(),observations:checks.map(([id,title])=>({id,title,result:inputs.get(id).value}))};
       const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
       const link=document.createElement('a');link.href=url;link.download='2BL-manual-isolated-review.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
      };
@@ -1076,7 +1084,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      for(const [id,action] of [['store',()=>store(auth)],['market',market],['social',()=>store(platformAuth)]]){
       document.querySelector('#'+id).onclick=()=>Promise.resolve().then(action).catch(()=>{document.querySelector('#err').textContent='無法開啟驗收模組，請重新啟動隔離環境。';});
      }
-    },{auth,platformAuth,source,events,ownSession,reviewStoreName,samples,photoSample:Array.from(photoSample)});
+    },{auth,platformAuth,source,events,ownSession,reviewStoreName,samples,photoSample:Array.from(photoSample),reviewVersion,reviewMinutes});
     await page.getByRole('heading',{name:'2BL 隔離驗收'}).waitFor();
     await page.locator('#review-checklist summary').click();
     const reviewSelect=page.locator('#review-checklist select');
@@ -1090,7 +1098,10 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     const recordFile=await recordDownload;
     assert.equal(recordFile.suggestedFilename(),'2BL-manual-isolated-review.json');
     const record=JSON.parse(await readFile(await recordFile.path(),'utf8'));
-    assert.deepEqual(Object.keys(record).sort(),['environment','observations','recordedAt','schema']);
+    assert.deepEqual(Object.keys(record).sort(),['environment','observations','recordedAt','schema','version']);
+    assert.equal(record.schema,'2bl-manual-isolated-review-v2');
+    assert.deepEqual(record.version,reviewVersion);
+    assert.ok((await page.locator('#review-version').innerText()).includes(reviewVersion.feature??'未識別本機版本'));
     assert.equal(record.environment,'synthetic-only-not-deployable');
     assert.equal(record.observations.length,8);
     assert.equal(record.observations.find(x=>x.id==='intake').result,'pass');
@@ -1314,6 +1325,12 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     const mapPage=await opened;
     try{await mapPage.getByRole('heading',{name:'Test Store',exact:true}).waitFor();}finally{await mapPage.close();}
     assert.deepEqual(errors,[]);
+    const deadline=Date.now()+reviewMinutes*60*1000;
+    await page.evaluate(({deadline})=>{
+     const line=document.querySelector('#review-time');
+     const tick=()=>{const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));line.textContent='前置檢查完成｜剩餘 '+Math.floor(remaining/60)+' 分 '+String(remaining%60).padStart(2,'0')+' 秒。請在到期前下載驗收紀錄；到期將清除測試環境。';};tick();setInterval(tick,1000);
+    },{deadline});
+    await page.getByText(/前置檢查完成｜剩餘/).waitFor();
      if(interactive&&process.env.POSTGREST_REVIEW_SMOKE==='1'){
       // Run the actual headed launcher to completion in a disposable CI display.
       const screenshot=process.env.POSTGREST_REVIEW_SCREENSHOT;
@@ -1324,8 +1341,8 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
       return;
      }
      if(interactive){
-      console.log('2BL local review open: use the isolated browser only; close the review tab to finish (20-minute limit).');
-     try{await page.waitForEvent('close',{timeout:20*60*1000});}catch(error){if(error.name!=='TimeoutError')throw error;}
+      console.log('2BL local review open: use the isolated browser only; close the review tab to finish ('+reviewMinutes+'-minute limit).');
+     try{await page.waitForEvent('close',{timeout:Math.max(1,deadline-Date.now())});}catch(error){if(error.name!=='TimeoutError')throw error;}
     }
    },
    async close(){try{await browser.close();}finally{await rm(dir,{recursive:true,force:true});}}
