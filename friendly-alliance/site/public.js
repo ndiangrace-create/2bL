@@ -134,7 +134,7 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
   const readPage=(query,result)=>async cursor=>result(await readData(query({...filters,after:cursor}),{signal:request.signal}),cursor);
   // Revalidate each source independently; a failed source must lose its old
   // cards without hiding a successfully validated source. Both share filters.
-  let settledSources=0;
+  let settledSources=0,partialShown=false;
   const readSource=async(own,query,result)=>{
    try{
     const snapshot=await readSnapshot(count,readPage(query,result),'events',request.signal);
@@ -149,7 +149,9 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
      // Its peer may be slow or unavailable. Pagination and background/restore
      // refreshes retain the existing prefix reconciliation semantics.
      if(!append&&!background&&!restore&&settledSources===0&&snapshot.rows.length){
-      events=snapshot.rows;render('events',false);
+      // Fit the validated partial result as well: a stale viewport from the
+      // previous filter must not hide the new marker while its peer waits.
+      events=snapshot.rows;partialShown=true;render('events',true);
       eventMessage.textContent='部分市集已載入，另一來源查核中…';
      }
     }
@@ -181,7 +183,8 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
   eventPages=Math.max(external.pages,own.pages,failed?count:0);
   delete eventMore.dataset.retry;eventMore.hidden=!eventAfter&&!failed;eventMore.textContent=failed?'重新載入市集':'載入更多市集';
   if(failed)eventMore.dataset.retry='1';
-  if(!background||changed)render('events',!background&&!restore);
+  // If the peer added nothing, do not move the already usable map again.
+  if(!background||changed)render('events',!background&&!restore&&(!partialShown||changed));
   const status=events.length?'顯示 '+events.length+' 場市集'+(eventAfter?'（還有更多）':''):eventAfter?'本批次沒有符合活動，可載入更多市集。':'此日期區間目前沒有公開市集。';
   eventMessage.textContent=failed?(results[0].status==='rejected'?'外部市集':'兔彼樂場次')+'暫時無法讀取。'+(events.length?status:'') : status;
  }catch{

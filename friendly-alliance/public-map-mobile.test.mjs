@@ -33,7 +33,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await review(0,'approve',approve)).reviewStatus,'active');
  const browser=await chromium.launch(binary?{executablePath:await binary.executablePath(),args:binary.args,headless:true}:{headless:true}); t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];let holdExternal=null,cancelledHold=null;let applyMode='closed',applyRequests=0;
+ const requests=[],errors=[];let shopPageMode='normal',eventPageMode='normal',ownPageMode='empty';const ownRequests=[];let holdExternal=null,holdOwn=null,cancelledHold=null;let applyMode='closed',applyRequests=0;
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -55,6 +55,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   const q=Object.fromEntries(url.searchParams);
   if(url.pathname==='/market-intel/own-public'){
    ownRequests.push(q);
+   const held=holdOwn;if(held)await held;
    if(ownPageMode==='fail')return route.fulfill({status:503,json:{ok:false},headers});
    if(ownPageMode==='page'||ownPageMode==='single'){
     if(ownPageMode==='page'&&!q.after)return route.fulfill({json:{ok:true,rows:[],next:'S_0'},headers});
@@ -151,6 +152,23 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  a.equal((await page.locator('body').innerText()).includes(e.evidence),false);
  a.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  a.ok(requests.some(x=>x.kind==='custom'&&x.from===day&&x.to===e.end_date));
+ // The reverse slow-peer case uses the real approved external event RPC.
+ // Its original application link and on-map marker must be usable before
+ // the own feed returns, and the final merge must not recreate its card.
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ let releaseOwn;
+ holdOwn=new Promise(resolve=>{releaseOwn=resolve;});
+ try{
+  await page.locator('#eventGo').click();
+  await page.getByText('部分市集已載入，另一來源查核中…',{exact:true}).waitFor();
+  a.equal(await eventCard.getByRole('link',{name:'原主辦報名網址'}).getAttribute('href'),e.application_url);
+  a.equal(await page.locator('.market-event-pin').count(),1);
+  a.equal(await page.locator('#eventMore').isDisabled(),true);
+  await page.evaluate(()=>{window.__partialExternal=document.querySelector('#eventCards article');});
+ }finally{holdOwn=null;releaseOwn();}
+ await page.getByText('顯示 1 場市集',{exact:true}).waitFor();
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ a.equal(await page.evaluate(()=>window.__partialExternal===document.querySelector('#eventCards article')),true);
  // Keep the exact live card nodes during unrelated refreshes, not only their text.
  await page.evaluate(()=>{window.__originalShopCards=[...document.querySelectorAll('#cards article')];});
  // A paused event disappears on refresh without affecting existing shops.
@@ -483,6 +501,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  // visible and navigable while the external source is deliberately held.
  // Do not mistake the partial result for a completed two-source snapshot.
  ownPageMode='single';
+ await page.evaluate(()=>{window.__fitCount=0;});
  holdExternal=new Promise(resolve=>{releaseExternal=resolve;});
  try{
   await page.locator('#eventGo').click();
@@ -491,10 +510,13 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   a.equal(await page.locator('.market-event-pin').count(),1);
   a.equal(await page.locator('#eventMore').isDisabled(),true);
   a.equal(await page.locator('#eventMessage').textContent(),'部分市集已載入，另一來源查核中…');
+  a.equal(await page.evaluate(()=>window.__fitCount),1,'partial result fits its map immediately');
+  a.equal(await page.evaluate(()=>{const m=document.querySelector('#map').getBoundingClientRect(),p=document.querySelector('.market-event-pin').getBoundingClientRect();return p.left>=m.left&&p.right<=m.right&&p.top>=m.top&&p.bottom<=m.bottom;}),true,'partial marker is within the map viewport');
  }finally{holdExternal=null;releaseExternal();}
  await page.getByText('顯示 1 場市集',{exact:true}).waitFor();
  await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
  a.equal(await page.locator('#eventCards article').count(),1);
+ a.equal(await page.evaluate(()=>window.__fitCount),1,'an empty peer must not refit the usable map');
  // A hidden tab must cancel an already-running idle refresh, not merely
  // skip the next timer. Restore still revalidates the entire loaded prefix.
  ownPageMode='page';
