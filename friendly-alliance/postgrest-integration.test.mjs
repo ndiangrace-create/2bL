@@ -1276,6 +1276,86 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     assert.ok(unchanged.ok);assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()),bytes);
    }
    assert.deepEqual(await inventory(targetBucket),sourceInventory,'restore every actual object');
+   // Exercise the recovered database AND recovered private object bytes through
+   // the actual combined Worker, not the original PostgREST or original bucket.
+   // The disposable DB is in the same test-only PostgreSQL cluster; this does
+   // not assert cross-host recovery or production backup readiness.
+   const hostDocker=args=>execFileSync('docker',args,{encoding:'utf8',timeout:60000}).trim();
+   const networks=Object.values(JSON.parse(hostDocker(['inspect','--format','{{json .NetworkSettings.Networks}}',dbContainer])));
+   assert.equal(networks.length,1,'one disposable PostgreSQL network required');
+   const network=networks[0];
+   assert.match(network.NetworkID,/^[a-f0-9]{64}$/);
+   assert.match(network.IPAddress,/^(?:\d{1,3}\.){3}\d{1,3}$/);
+   let restoreRest;
+   const previousFetch=globalThis.fetch;
+   try{
+    restoreRest=hostDocker(['run','-d','--pull','never','--network',network.NetworkID,'-p','127.0.0.1::3000',
+     '-e','PGRST_DB_URI=postgres://authenticator:isolated-test-only@'+network.IPAddress+':5432/'+targetDb,
+     '-e','PGRST_DB_SCHEMAS=public','-e','PGRST_DB_ANON_ROLE=anon',
+     '-e','PGRST_JWT_SECRET='+dbSecret,'postgrest/postgrest:v12.2.3']);
+    assert.match(restoreRest,/^[a-f0-9]{64}$/);
+    const bound=hostDocker(['port',restoreRest,'3000/tcp']);
+    assert.match(bound,/^127\.0\.0\.1:[1-9]\d{0,4}$/);
+    const restoredHttp='http://'+bound;
+    let restoreReady=false;
+    for(let i=0;i<40;i++){
+     try{
+      const probe=await realFetch(restoredHttp+'/rpc/friendly_map_page',{method:'POST',
+       headers:{'Content-Type':'application/json',Authorization:'Bearer '+dbToken},body:JSON.stringify(mapArgs),signal:AbortSignal.timeout(3000),redirect:'error'});
+      if(probe.ok){assert.deepEqual(await probe.json(),[]);restoreReady=true;break;}await probe.body?.cancel();
+     }catch{}
+     await delay(500);
+    }
+    assert.ok(restoreReady,'restored PostgREST did not become ready');
+    const recoveredKey='tuibile/'+scheduleStore+'/'+coverId+'.webp';
+    let recoveredReads=0;
+    globalThis.fetch=async(input,init)=>{
+     const u=new URL(input),headers=new Headers(init?.headers);
+     assert.equal(u.origin,fixtureOrigin);
+     assert.equal(headers.get('Authorization'),'Bearer '+dbToken);
+     if(u.pathname.startsWith('/rest/v1/')){
+      return realFetch(restoredHttp+u.pathname.slice('/rest/v1'.length)+u.search,{...init,signal:AbortSignal.timeout(8000),redirect:'error'});
+     }
+     // Map the original bucket name in the Worker to the restored private
+     // bucket ONLY in this test adapter; never read the source bucket.
+     assert.equal(u.pathname,prefix+recoveredKey);
+     assert.equal(u.search,'');assert.equal(init.method,'GET');
+     recoveredReads++;
+     return storageFetch('/object/authenticated/'+targetBucket+'/'+recoveredKey,init);
+    };
+    const recoveryPhoto=()=>worker.fetch(new Request(coverUrl),{...env,FRIENDLY_PHOTOS_ENABLED:'true'},{waitUntil:()=>{}});
+    // Initially all stores were paused and the administrator revoked in the
+    // backed-up source. Restore must not resurrect their visibility or access.
+    const initialMap=await req(map);
+    assert.equal(initialMap.status,200);assert.deepEqual(initialMap.json.stores,[]);
+    assert.equal((await manage('readFriendlyStoreAdmin',{storeId:scheduleStore})).status,403);
+    assert.equal((await recoveryPhoto()).status,404);assert.equal(recoveredReads,0);
+    assert.deepEqual(snapshot(targetDb),before,'restored read-only checks may not modify the recovered database');
+    // Explicit synthetic reactivation, ONLY in the restored database.
+    query(targetDb,"update public.staff set is_active=true where tenant_id='tuibile' and email='owner@example.invalid'; update friendly_alliance.stores set status='active',public_consent=true,latitude=24,longitude=120 where id='"+scheduleStore+"'; update friendly_alliance.photos set public_consent=true where id='"+coverId+"'");
+    const recoveredMap=await req(map);
+    assert.equal(recoveredMap.status,200);
+    assert.equal(recoveredMap.json.stores.length,1);
+    assert.equal(recoveredMap.json.stores[0].id,scheduleStore);
+    assert.ok(recoveredMap.json.stores[0].photos.includes(coverUrl));
+    assert.doesNotMatch(JSON.stringify(recoveredMap.json),/PRIVATE STORE NOTE|object_path|SYNTHETIC_PRIVATE/);
+    assert.equal((await manage('readFriendlyStoreAdmin',{storeId:scheduleStore})).status,200);
+    const recoveredPhoto=await recoveryPhoto();
+    assert.equal(recoveredPhoto.status,200);
+    assert.equal(recoveredPhoto.headers.get('Content-Type'),'image/webp');
+    assert.deepEqual(Buffer.from(await recoveredPhoto.arrayBuffer()),coverBytes);
+    assert.equal(recoveredReads,1,'the Worker must retrieve the restored private object');
+    query(targetDb,"update friendly_alliance.photos set public_consent=false where id='"+coverId+"'; update public.staff set is_active=false where tenant_id='tuibile' and email='owner@example.invalid'");
+    assert.equal((await recoveryPhoto()).status,404);assert.equal(recoveredReads,1);
+    assert.equal((await manage('readFriendlyStoreAdmin',{storeId:scheduleStore})).status,403);
+    query(targetDb,"update friendly_alliance.stores set status='paused' where id='"+scheduleStore+"'");
+    const pausedMap=await req(map);
+    assert.equal(pausedMap.status,200);assert.deepEqual(pausedMap.json.stores,[]);
+    console.log('Recovered Worker via fresh loopback PostgREST and restored private bucket: pause, revoked admin, synthetic reactivation, image bytes and withdrawal verified.');
+   }finally{
+    globalThis.fetch=previousFetch;
+    if(restoreRest)hostDocker(['rm','-fv',restoreRest]);
+   }
    assert.deepEqual(await inventory(sourceBucket),sourceInventory,'source inventory unchanged');
    assert.deepEqual(snapshot(sourceDb),before,'recovery rehearsal must not modify source database');
    console.log('Isolated Storage inventory reconciliation: '+JSON.stringify({linked:linked.length,pendingPresent:pendingPresent.length,pendingMissing:pendingMissing.length,unjournalled:untracked.length,restored:sourceInventory.size,deletions:0}));
