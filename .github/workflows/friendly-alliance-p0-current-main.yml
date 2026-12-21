@@ -4,6 +4,8 @@ on:
     branches: [feature/friendly-store-alliance-2027]
     paths:
       - 'friendly-alliance/p0-*.mjs'
+      - 'friendly-alliance/p0-bundle-rpc-v2.candidate.sql'
+      - 'friendly-alliance/test-fixtures/bundle-rpc-*.sql'
       - '.github/workflows/friendly-alliance-p0-current-main.yml'
 permissions:
   contents: read
@@ -38,3 +40,74 @@ jobs:
         run: node --test p0-latest-main-mobile.test.mjs
         env:
           P0_LATEST_MAIN: ${{ github.workspace }}/p0-reviewed-main
+  p0-bundle-real-postgrest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Independent two-leg RPC via disposable real PostgREST
+        shell: bash
+        run: |
+          set -euo pipefail
+          net=""; pg=""; rest=""
+          cleanup() {
+            if [[ -n "$rest" ]]; then docker rm -fv "$rest" >/dev/null 2>&1 || true; fi
+            if [[ -n "$pg" ]]; then docker rm -fv "$pg" >/dev/null 2>&1 || true; fi
+            if [[ -n "$net" ]]; then docker network rm "$net" >/dev/null 2>&1 || true; fi
+          }
+          trap cleanup EXIT
+          net="$(docker network create "2bl-p0-rpc-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")"
+          pg="$(docker run -d --network "$net" --network-alias pg -e POSTGRES_PASSWORD=isolated-test-only -e POSTGRES_DB=p0_isolated postgres:16)"
+          ready=false
+          for i in {1..60}; do
+            if docker exec -e PGPASSWORD=isolated-test-only "$pg" psql -h 127.0.0.1 -X -w -At -U postgres -d p0_isolated -c 'select 1' 2>/dev/null | grep -qx 1; then ready=true; break; fi
+            sleep 1
+          done
+          [[ "$ready" == true ]]
+          sql(){ docker exec -i "$pg" psql -X -v ON_ERROR_STOP=1 -U postgres -d p0_isolated "$@"; }
+          sql <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create role authenticator noinherit login password 'isolated-test-only';
+          grant anon, authenticated, service_role to authenticator;
+          grant usage on schema public to anon, authenticated, service_role;
+          SQL
+          sql < friendly-alliance/test-fixtures/bundle-rpc-catalog-baseline.sql
+          sql < friendly-alliance/p0-bundle-rpc-v2.candidate.sql
+          sql < friendly-alliance/test-fixtures/bundle-rpc-v2.test.sql
+          sql <<'SQL'
+          grant select, insert on public.registrations to service_role;
+          grant select, update on public.sessions, public.session_bundles to service_role;
+          insert into public.sessions(id,tenant_id,max_stalls,dates_json) values
+            ('HTTP_A','httpfixture',10,'[{"date":"2027-01-16","limit":1}]'),
+            ('HTTP_B','httpfixture',10,'[]'),('HTTP_C','httpfixture',10,'[]'),
+            ('HTTP_D','httpfixture',10,'[]'),('HTTP_E','httpfixture',10,'[]'),
+            ('HTTP_F','httpfixture',10,'[]'),('HTTP_G','httpfixture',10,'[]'),
+            ('HTTP_H','httpfixture',10,'[]'),('HTTP_I','httpfixture',10,'[]');
+          insert into public.session_bundles values
+            ('HTTP_AB','httpfixture','HTTP_A,HTTP_B',true),
+            ('HTTP_AC','httpfixture','HTTP_A,HTTP_C',true),
+            ('HTTP_DE','httpfixture','HTTP_D,HTTP_E',true),
+            ('HTTP_FG','httpfixture','HTTP_F,HTTP_G',true),
+            ('HTTP_HI','httpfixture','HTTP_H,HTTP_I',true);
+          SQL
+          rest="$(docker run -d --network "$net" -p 127.0.0.1:53004:3000 \
+            -e PGRST_DB_URI=postgres://authenticator:isolated-test-only@pg:5432/p0_isolated \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_JWT_SECRET=isolated-p0-test-secret-never-production \
+            -e PGRST_DB_POOL=10 postgrest/postgrest:v12.2.3)"
+          [[ "$(docker port "$rest" 3000/tcp)" == "127.0.0.1:53004" ]]
+          ready=false
+          for i in {1..60}; do
+            if curl -fsS --max-time 2 http://127.0.0.1:53004/ >/dev/null; then ready=true; break; fi
+            sleep 1
+          done
+          [[ "$ready" == true ]]
+          node --check friendly-alliance/p0-bundle-postgrest.test.mjs
+          node --test friendly-alliance/p0-bundle-postgrest.test.mjs
