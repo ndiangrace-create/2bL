@@ -162,7 +162,8 @@ begin
    (e.v->>'date'),(e.v->>'value'),(e.v->>'key')
   ) as candidate(d)
   where candidate.d ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-   and candidate.d collate "C" between p_from collate "C" and p_to collate "C"
+   and (candidate.d collate "C") >= p_from
+   and (candidate.d collate "C") <= p_to
  );
 end; $$;
 revoke all on function friendly_alliance.own_dates_may_match(jsonb,text,text) from public,anon,authenticated,service_role;
