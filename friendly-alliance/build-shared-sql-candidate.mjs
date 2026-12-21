@@ -12,7 +12,7 @@ export const migrations=Object.freeze({
  'social-daily-quota.candidate.sql':'915925b98ccb5f9729d46520ea85cd1557a4f570',
  'social-publish-authorization.candidate.sql':'a62cd71dcd7517c05eac4a473fb0504cbed0d593',
  'social-draft-create.candidate.sql':'e90434dfa879aa8b73644030c2944d0abcc05623',
- 'market-intel/own-session-location.candidate.sql':'653d7807fd18a0367d5806d0656a47b5f3645bf8',
+ 'market-intel/own-session-location.candidate.sql':'5739c348fcae3ac2dbe9500b9b58dca69b891bb1',
  'store-consignment-correction.candidate.sql':'3b7ad459f7cb97162be351ef425b1ffce6c75d1c',
  'store-profile-correction.candidate.sql':'a1648167c4c687ea93ffb36eef8077dbe4a5221a',
  'public-map-indexes.candidate.sql':'83fddf7253b1e3528e69c27a6d5c592acd52a152',

@@ -168,6 +168,12 @@ begin
 end; $$;
 revoke all on function friendly_alliance.own_dates_may_match(jsonb,text,text) from public,anon,authenticated,service_role;
 
+-- Do not install a defaulted overload alongside the previous three-argument RPC.
+do $own_page_signature$ begin
+ if to_regprocedure('public.friendly_own_location_page(text,text,integer)') is not null
+ then raise exception 'Legacy own location page already exists; reconcile before upgrade'; end if;
+end $own_page_signature$;
+
 -- Optional bounds retain the internal unfiltered diagnostic contract.
 create function public.friendly_own_location_page(p_tenant text,p_after text,p_limit integer,p_from text default null,p_to text default null)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $$

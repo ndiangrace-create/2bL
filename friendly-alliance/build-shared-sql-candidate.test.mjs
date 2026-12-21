@@ -37,7 +37,7 @@ test('atomic additive candidate on exact intake and venue release SQL retains ex
  const result=await value(db,"select public.friendly_social_source('11111111-1111-4111-8111-111111111111') v");
  assert.equal(result.name,'Existing store');assert.ok(!JSON.stringify(result).includes('private note'));
  assert.equal(await value(db,"select to_regclass('friendly_alliance.market_event_inbox') is not null v"),true);
- for(const fn of ['public.friendly_market_public(date,date,boolean,uuid,integer)','public.friendly_public_photo(uuid)','public.friendly_social_source(uuid)','public.authorize_social_publish(text,text,text,text,text,integer,jsonb,text)','public.friendly_own_location_read(text,text)','public.friendly_own_location_review(text,uuid,text,integer,text,jsonb)','public.friendly_own_location_page(text,text,integer)']){
+ for(const fn of ['public.friendly_market_public(date,date,boolean,uuid,integer)','public.friendly_public_photo(uuid)','public.friendly_social_source(uuid)','public.authorize_social_publish(text,text,text,text,text,integer,jsonb,text)','public.friendly_own_location_read(text,text)','public.friendly_own_location_review(text,uuid,text,integer,text,jsonb)','public.friendly_own_location_page(text,text,integer,text,text)']){
   assert.equal(await value(db,"select has_function_privilege('service_role','"+fn+"','EXECUTE') v"),true);
   for(const role of ['anon','authenticated'])assert.equal(await value(db,"select has_function_privilege('"+role+"','"+fn+"','EXECUTE') v"),false);
  }
@@ -84,6 +84,16 @@ test('bound store draft transaction creates one unscheduled post, is retry-safe 
 });
 
 test('location migration participates in the same atomic package; final RPC collision rolls all modules back',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await init(db);
+ await db.exec("create function public.friendly_own_location_page(text,text,integer,text,text) returns jsonb language sql as 'select null::jsonb'");
+ await assert.rejects(db.exec(sql),/already exists/);await db.exec('rollback');await retained(db);
+ for(const table of ['market_event_inbox','social_daily_reservations','own_session_locations','own_session_location_log'])
+  assert.equal(await value(db,"select to_regclass('friendly_alliance."+table+"') is null v"),true,table);
+ assert.equal(await value(db,"select count(*)::int v from pg_trigger where tgname='friendly_own_location_invalidate'"),0);
+ assert.equal(await value(db,"select to_regprocedure('public.friendly_own_location_read(text,text)') is null v"),true);
+});
+
+test('legacy three-argument location RPC rejects defaulted overload and rolls all modules back',async t=>{
  const db=new PGlite();t.after(()=>db.close());await init(db);
  await db.exec("create function public.friendly_own_location_page(text,text,integer) returns jsonb language sql as 'select null::jsonb'");
  await assert.rejects(db.exec(sql),/already exists/);await db.exec('rollback');await retained(db);
