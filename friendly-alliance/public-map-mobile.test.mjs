@@ -56,8 +56,8 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
   if(url.pathname==='/market-intel/own-public'){
    ownRequests.push(q);
    if(ownPageMode==='fail')return route.fulfill({status:503,json:{ok:false},headers});
-   if(ownPageMode==='page'){
-    if(!q.after)return route.fulfill({json:{ok:true,rows:[],next:'S_0'},headers});
+   if(ownPageMode==='page'||ownPageMode==='single'){
+    if(ownPageMode==='page'&&!q.after)return route.fulfill({json:{ok:true,rows:[],next:'S_0'},headers});
     const own={id:'S_1',resource_type:'own_market_session',origin:'2bl',name:'自家非連續活動',city:'台中市',address:'自家測試地址',dates:[offset(1),offset(3)],start_date:offset(1),end_date:offset(3),latitude:24.1,longitude:120.6,application_url:'https://2b-love.com/?page=session&ses=S_1',recruitment_status:'closed'};
     return route.fulfill({json:{ok:true,rows:[own],next:null},headers});
    }
@@ -479,6 +479,22 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
  a.equal(await page.locator('#eventCards article').count(),0);
  a.equal(await page.locator('#eventMore').getAttribute('data-retry'),null);
+ // Foreground performance: an independently validated own event must be
+ // visible and navigable while the external source is deliberately held.
+ // Do not mistake the partial result for a completed two-source snapshot.
+ ownPageMode='single';
+ holdExternal=new Promise(resolve=>{releaseExternal=resolve;});
+ try{
+  await page.locator('#eventGo').click();
+  await ownCard.waitFor();
+  a.equal(await ownCard.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),'https://2b-love.com/?page=session&ses=S_1');
+  a.equal(await page.locator('.market-event-pin').count(),1);
+  a.equal(await page.locator('#eventMore').isDisabled(),true);
+  a.equal(await page.locator('#eventMessage').textContent(),'部分市集已載入，另一來源查核中…');
+ }finally{holdExternal=null;releaseExternal();}
+ await page.getByText('顯示 1 場市集',{exact:true}).waitFor();
+ await page.waitForFunction(()=>!document.querySelector('#eventMore').disabled);
+ a.equal(await page.locator('#eventCards article').count(),1);
  // A hidden tab must cancel an already-running idle refresh, not merely
  // skip the next timer. Restore still revalidates the entire loaded prefix.
  ownPageMode='page';

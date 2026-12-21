@@ -134,6 +134,7 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
   const readPage=(query,result)=>async cursor=>result(await readData(query({...filters,after:cursor}),{signal:request.signal}),cursor);
   // Revalidate each source independently; a failed source must lose its old
   // cards without hiding a successfully validated source. Both share filters.
+  let settledSources=0;
   const readSource=async(own,query,result)=>{
    try{
     const snapshot=await readSnapshot(count,readPage(query,result),'events',request.signal);
@@ -144,6 +145,13 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
      const verified=new Map(snapshot.rows.map(e=>[e.id,JSON.stringify(e)]));
      const remaining=events.filter(e=>Boolean(e.own)!==own||verified.get(e.id)===JSON.stringify(e));
      if(remaining.length!==events.length){events=remaining;render('events',false);}
+     // On a fresh search, show the first fully validated source immediately.
+     // Its peer may be slow or unavailable. Pagination and background/restore
+     // refreshes retain the existing prefix reconciliation semantics.
+     if(!append&&!background&&!restore&&settledSources===0&&snapshot.rows.length){
+      events=snapshot.rows;render('events',false);
+      eventMessage.textContent='部分市集已載入，另一來源查核中…';
+     }
     }
     return snapshot;
    }
@@ -156,7 +164,7 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
      eventMessage.textContent='一個市集來源查核失敗，另一來源查核中…';
     }
     throw error;
-   }
+   }finally{settledSources++;}
   };
   const results=await Promise.allSettled([
    readSource(false,marketQuery,marketResult),
