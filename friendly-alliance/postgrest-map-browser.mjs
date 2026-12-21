@@ -52,7 +52,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   const page=await context.newPage();
   const errors=[];
-  let manualResponseLoss=null,applicationCapture=null;
+  let manualResponseLoss=null,applicationCapture=null,manualOwnSession=null;
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
@@ -61,6 +61,11 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   await page.context().route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(url.origin===origin){
+    // Manual review can follow ONLY its disposable own-session detail link.
+    // Never fall through to a deployed page, even for an unknown session.
+    if(manualOwnSession&&req.method()==='GET'&&url.pathname==='/'&&url.search==='?tenant=tuibile&page=session&ses='+encodeURIComponent(manualOwnSession.id)){
+     return route.fulfill({contentType:'text/html; charset=utf-8',body:await readFile(join(out,'public','index.html'))});
+    }
     if(url.pathname==='/alliance/ci-admin.html')return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body></body>'});
     const path=url.pathname==='/alliance/'?'alliance/index.html':url.pathname.slice(1);
     if(!/^alliance\/[a-zA-Z0-9_./-]+$/.test(path)||path.split('/').includes('..'))return route.abort();
@@ -72,6 +77,20 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
    }
    if(url.hostname==='tile.openstreetmap.org')return route.fulfill({body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/RsAAAAASUVORK5CYII=','base64'),contentType:'image/png'});
    if(url.origin!==api)return route.abort();
+   if(manualOwnSession&&url.pathname==='/'&&req.method()==='GET'){
+    const action=url.searchParams.get('action');
+    if(action==='getSession'){
+     if(url.searchParams.get('tenant')!=='tuibile'||url.searchParams.get('id')!==manualOwnSession.id)return route.abort();
+     const response=await worker.fetch(new Request(url,{headers:req.headers()}),env,{waitUntil:()=>{}});
+     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+    }
+    // The same public bootstrap substitutes as the automated original-detail
+    // check; no registration, login or payment API is exposed here.
+    if(['frontBootstrap','getBundlesPublic','getSiteConfig'].includes(action)){
+     const json=action==='frontBootstrap'?{events:[],sessions:[],tenant:{name:'隔離驗收兔彼樂'}}:action==='getSiteConfig'?{}:[];
+     return route.fulfill({json,headers:{'access-control-allow-origin':'*'}});
+    }
+   }
    // No browser-side cover bypass: exercise the actual Worker, authorization
    // RPC and private-storage adapter, preserving the binary response.
    // New uploads receive fresh UUIDs; the real Worker decides public eligibility.
@@ -1131,6 +1150,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.deepEqual(errors,[]);
    },
    async manualReview({auth,platformAuth,source,events,ownSession,checkOwn,interactive=false,reviewStoreName,checkReviewFresh,checkImportFresh,photoSample}){
+    manualOwnSession=ownSession;
     // A fresh manual CSV and a deliberately existing Excel record make the
     // preview/import/repeat workflow usable without preparing a real roster.
     const reviewCsv=Buffer.from('\uFEFF店名,縣市,地址,Email,合作方式,寄賣報名連結\r\n隔離驗收匯入甲,台中市,測試地址甲,review-import-a@example.invalid,寄賣,https://example.invalid/review-import-a\r\n隔離驗收匯入乙,高雄市,測試地址乙,review-import-b@example.invalid,格位出租,\r\n隔離驗收缺地址,澎湖縣,,,,\r\n');
@@ -1202,7 +1222,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
        catch{document.querySelector('#copy-status').textContent='無法自動複製，請手動選取下方原文。';}
       };
      }
-     document.querySelector('#own-sample').textContent=ownSession.name+'｜'+ownSession.id+'｜'+ownSession.from+' 至 '+ownSession.to+'。測試縣市：台中市；地址：隔離驗收地址；座標 24.1、120.6。只修改地圖定位。';
+     document.querySelector('#own-sample').textContent=ownSession.name+'｜'+ownSession.id+'｜'+ownSession.from+' 至 '+ownSession.to+'。測試縣市：台中市；地址：隔離驗收地址；座標 24.1、120.6。只修改地圖定位。地圖的兔彼樂活動詳情可在此隔離瀏覽器中實際開啟並查看；僅限這筆合成場次，不可登入、報名或付款。外部報名網址僅核對，不外連。';
      const session=a=>()=>({tenantId:'tuibile',email:a.email,token:a.token});
      const store=async a=>(await import('/alliance/admin/admin-host.mjs')).openStoreAdminDialog({getSession:session(a)});
      const market=async()=>(await import('/alliance/market-intel/admin-host.mjs')).openMarketAdminDialog({getSession:session(auth),getSessions:async()=>[{id:ownSession.id,name:ownSession.name}]});
@@ -1408,7 +1428,22 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
       const card=map.locator('#event-own-'+ownSession.id);
       if(visible){
        await card.waitFor();
-       assert.equal(await card.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),origin+'/?tenant=tuibile&page=session&ses='+ownSession.id);
+       const originalLink=card.getByRole('link',{name:'兔彼樂活動詳情'});
+       assert.equal(await originalLink.getAttribute('href'),origin+'/?tenant=tuibile&page=session&ses='+ownSession.id);
+       // Exercise the actual manual-review browser routing, not the separate
+       // page-specific automated detail test. The map link must be clickable.
+       const detailResponse=map.waitForResponse(r=>{const u=new URL(r.url());return u.origin===api&&u.pathname==='/'&&u.searchParams.get('action')==='getSession'&&u.searchParams.get('id')===ownSession.id;});
+       await originalLink.click();
+       const detail=await detailResponse;
+       assert.equal(detail.status(),200);
+       const body=await detail.json();
+       assert.equal(body.id,ownSession.id);
+       assert.equal(body.name,ownSession.name);
+       assert.doesNotMatch(JSON.stringify(body),/PRIVATE REVIEW OWN NOTE/);
+       await map.waitForFunction(name=>document.getElementById('formBackTitle')?.textContent===name,ownSession.name);
+       await map.locator('#startSessionRegistrationBtn').waitFor();
+       assert.equal(await map.evaluate(()=>TENANT_ID),'tuibile');
+       await checkOwn(true);
       }else assert.equal(await card.count(),0);
       assert.doesNotMatch(await map.locator('body').innerText(),/PRIVATE REVIEW OWN NOTE/);
      }finally{await map.close();}
@@ -1444,7 +1479,10 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await checkReviewFresh();
     await social.getByRole('button',{name:'返回系統設定'}).click();
     const blocked=await page.context().newPage();
-    try{await assert.rejects(blocked.goto('https://example.invalid/blocked-review-link'));}finally{await blocked.close();}
+    try{
+     await assert.rejects(blocked.goto('https://example.invalid/blocked-review-link'));
+     await assert.rejects(blocked.goto(origin+'/?tenant=tuibile&page=session&ses=unknown-session'));
+    }finally{await blocked.close();}
     const opened=page.context().waitForEvent('page');
     await page.getByRole('link',{name:'開啟共同地圖（新分頁）'}).click();
     const mapPage=await opened;
