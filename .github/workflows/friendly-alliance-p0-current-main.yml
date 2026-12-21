@@ -47,11 +47,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d2f7e1425161dcfbe5232999040b4aa242c35f04
+          path: p0-reviewed-main
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Independent two-leg RPC via disposable real PostgREST
         shell: bash
+        env:
+          P0_LATEST_MAIN: ${{ github.workspace }}/p0-reviewed-main
         run: |
           set -euo pipefail
           net=""; pg=""; rest=""
@@ -102,6 +109,31 @@ jobs:
             ('HTTP_FG','httpfixture','HTTP_F,HTTP_G',true),
             ('HTTP_HI','httpfixture','HTTP_H,HTTP_I',true),
             ('HTTP_XY','httpfixture','HTTP_X,HTTP_Y',true),('HTTP_WV','httpfixture','HTTP_W,HTTP_V',true);
+          -- Extra synthetic catalog columns and rows for the actual handler composition.
+          alter table public.sessions add column fee numeric default 750, add column deposit numeric default 500,
+            add column equip_json jsonb default '{"desk":{"open":"true","incl":1,"price":50},"hidden":{"open":"false","price":999}}',
+            add column addons_json jsonb default '[{"open":"true","price":20},{"open":"false","price":999}]',
+            add column need_review boolean default true, add column modules_json jsonb default '{"equipment":true,"addons":true}';
+          alter table public.session_bundles add column bundle_price numeric default 1301;
+          create table public.members(tenant_id text,email text,phone text,fast_pass boolean,member_id text);
+          create table public.tenant_settings(tenant_id text,module_flags_json jsonb);
+          grant select on public.members,public.tenant_settings to service_role;
+          insert into public.sessions(id,tenant_id,max_stalls,dates_json) values
+            ('ROUTE_A','httpfixture',1,'[{"date":"2027-01-16","fee":750,"limit":1}]'),
+            ('ROUTE_B','httpfixture',10,'[{"date":"2027-02-13","fee":750}]'),
+            ('ROUTE_C','httpfixture',10,'[{"date":"2027-01-16","fee":750}]'),
+            ('ROUTE_D','httpfixture',10,'[{"date":"2027-02-13","fee":750},{"date":"2027-02-14","fee":750}]'),
+            ('ROUTE_E','httpfixture',10,'[{"date":"2027-01-16","fee":750}]'),
+            ('ROUTE_F','httpfixture',10,'[{"date":"2027-02-13","fee":750}]'),
+            ('ROUTE_G','httpfixture',10,'[{"date":"2027-01-16","fee":750}]'),
+            ('ROUTE_H','httpfixture',10,'[{"date":"2027-02-13","fee":750}]'),
+            ('ROUTE_I','httpfixture',10,'[{"date":"2027-01-16","fee":750}]');
+          update public.sessions set status='關閉' where id='ROUTE_H';
+          insert into public.session_bundles(id,tenant_id,session_ids,active) values
+            ('ROUTE_AB','httpfixture','ROUTE_A,ROUTE_B',true),
+            ('ROUTE_CD','httpfixture','ROUTE_C,ROUTE_D',true),
+            ('ROUTE_EF','httpfixture','ROUTE_E,ROUTE_F',true),
+            ('ROUTE_GH','httpfixture','ROUTE_G,ROUTE_H',true);
           SQL
           rest="$(docker run -d --network "$net" -p 127.0.0.1:53004:3000 \
             -e PGRST_DB_URI=postgres://authenticator:isolated-test-only@pg:5432/p0_isolated \
@@ -115,5 +147,6 @@ jobs:
             sleep 1
           done
           [[ "$ready" == true ]]
+          node --check friendly-alliance/p0-route-rpc-candidate.mjs
           node --check friendly-alliance/p0-bundle-postgrest.test.mjs
           node --test friendly-alliance/p0-bundle-postgrest.test.mjs

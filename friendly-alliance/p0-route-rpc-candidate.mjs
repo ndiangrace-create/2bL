@@ -1,0 +1,64 @@
+// Independent candidate composition against fingerprint-checked current main.
+// Not imported by the production Worker, not a migration, not a deployable bundle.
+// Only NEW single and two-leg registrations; historical merges and manual/paid paths excluded.
+import {buildNewRegistrationCandidate,buildBundlePricingBoundaryCandidate,buildBundleOwnershipCandidate} from './p0-new-registration-candidate.mjs';
+
+function section(source,start,end){
+ const a=source.indexOf(start),b=source.indexOf(end,a+start.length);
+ if(a<0||b<a)throw Error('Missing reviewed anchor '+start);
+ return source.slice(a,b);
+}
+function once(source,from,to){
+ if(source.split(from).length!==2)throw Error('Ambiguous reviewed anchor '+from);
+ return source.replace(from,()=>to);
+}
+const unknown='無法確認報名結果，請先至我的報名查看紀錄或聯繫主辦，勿重複報名或付款。查詢編號：';
+const rejectionCodes=['identity-required','row-identity-invalid','new-row-finance-invalid','new-row-lifecycle-invalid','event-binding-changed','session-closed','capacity-exceeded','day-config-invalid','day-selection-invalid','day-capacity-exceeded','duplicate-registration','transaction-rejected','merge-review-required','rows-required','two-new-rows-required','duplicate-input','bundle-group-already-used','bundle-inactive','bundle-session-changed'];
+
+export function buildAtomicRouteCandidate(input){
+ let {front,worker}=buildNewRegistrationCandidate(input);
+ worker=buildBundlePricingBoundaryCandidate(worker);
+ worker=buildBundleOwnershipCandidate(worker);
+ const single=section(worker,'async function hRegister(env, b, ctx) {','async function createRegistrationFinanceRecords(');
+ const txn=section(single,'  // M-01：insert 之前原子鎖定名額。','  await finalizeRegistrationSafely(');
+ const replacement=[
+  "  let result;",
+  "  try { result=await dbRpc(env,'create_registration_atomic_v2_candidate',{p_tenant_id:TENANT,p_row:row}); }",
+  "  catch (_) { logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC outcome unknown',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
+  "  if(result && !Array.isArray(result) && result.ok===false && "+JSON.stringify(rejectionCodes)+".includes(result.code)) return jsonErr('本次報名未成立，請確認場次、日期、名額及既有報名後再試。');",
+  "  if(!result||Array.isArray(result)||result.ok!==true||result.created!==1||result.id!==id){ logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC success not confirmed',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
+  ""
+ ].join('\n');
+ worker=once(worker,single,once(single,txn,replacement));
+ let bundle=section(worker,'async function hRegisterBundle(env, b, ctx) {','async function hRegister(env, b, ctx) {');
+ const original=bundle;
+ bundle=once(bundle,"if (!sids.length||new Set(sids).size!==sids.length)","if (sids.length!==2||new Set(sids).size!==2||!sids.includes(String(b.sessionId)))");
+ const legacy=section(bundle,'    if (existing) {','    const bb =');
+ bundle=once(bundle,legacy,"    if (existing) return jsonErr('此套組包含既有報名，請聯繫主辦人工核對；不會改寫原報名或付款。');\n\n");
+ bundle=once(bundle,"dbRpc(env, 'create_bundle_registrations_atomic', {","dbRpc(env, 'create_bundle_registrations_atomic_v2_candidate', {");
+ const guard="  if (!res || Array.isArray(res) || res.ok !== true) {";
+ bundle=once(bundle,guard,
+  "  if(res && !Array.isArray(res) && res.ok===false && "+JSON.stringify(rejectionCodes)+".includes(res.code)) return jsonErr('本次套組報名未成立，請確認場次、日期、名額及既有報名後再試。');\n"+
+  "  if (!res || Array.isArray(res) || res.ok !== true || res.created!==2 || res.bundleGroupId!==groupId || !Array.isArray(res.ids) || res.ids.length!==2 || JSON.stringify([...res.ids].sort())!==JSON.stringify(preps.map(x=>x.prep.id).sort())) {");
+ worker=once(worker,original,bundle);
+ return {front,worker};
+}
+
+// Execute extracted real main handler bodies plus the candidate composition in CI.
+// The caller supplies an explicitly loopback-only DB adapter and a side-effect spy.
+// This does NOT exercise routePost, authentication middleware, mail, finance or seat holds.
+export function makeAtomicRouteHarness(input,deps){
+ const {worker}=buildAtomicRouteCandidate(input);
+ const source=[
+  section(worker,'function safeNum(','// M-01：adjustSessionCurrentCount'),
+  section(worker,'function safeJson(','function getDisplayName('),
+  section(worker,'function cleanEventId(','// ── SECTION 3:'),
+  section(worker,'function normEmail(','// PROFILE_COMPLETE_FIX_20260726'),
+  section(worker,'function calcFee(','// ── SECTION 9:'),
+  section(worker,'function moduleAllows(','// 交易成功之後才跑。'),
+  section(worker,'async function findActiveRegForBundleCandidate(','async function createRegistrationFinanceRecords(')
+ ].join('\n');
+ return new Function('deps',
+  'const {getSessionRow,dbGet,dbRpc,genId,nowIso,finalizeRegistrationSafely,jsonErr,jsonOk,logError,console}=deps;\n'+source+'\nreturn {hRegister,hRegisterBundle};'
+ )(deps);
+}

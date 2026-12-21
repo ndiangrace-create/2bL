@@ -152,3 +152,127 @@ test('independent single NEW and two-leg candidate transactions share day/total 
  assert.equal(done.counts.HTTP_R,0);
  console.log('P0 single/bundle candidate shared lock verified: day and total contention, rollback, role boundary, distinct days, persisted unpaid state. Not legacy/manual/payment verification.');
 });
+
+
+// Actual reviewed main registration handlers composed with the independent
+// pricing/ownership/module candidates and invoked against real disposable RPCs.
+import {readFile} from 'node:fs/promises';
+import {makeAtomicRouteHarness} from './p0-route-rpc-candidate.mjs';
+
+test('reviewed Worker handler composition -> real PostgREST: price, race, rejection, unknown outcome and no historical merge', {timeout:90000}, async()=>{
+ const dir=process.env.P0_LATEST_MAIN;
+ assert.ok(dir,'Expected pinned main checkout for real handler test');
+ const input={front:await readFile(dir+'/index.html','utf8'),worker:await readFile(dir+'/worker.js','utf8')};
+ const calls=[],finals=[],logs=[];
+ let serial=0,gate=null,mode='normal';
+ async function dbGet(_env,table,query){
+  assert.ok(['sessions','session_bundles','registrations','members','tenant_settings'].includes(table),table);
+  const response=await request('/'+table+'?'+query,'service_role');
+  assert.equal(response.status,200,JSON.stringify(response));
+  assert.ok(Array.isArray(response.body));
+  return response.body;
+ }
+ const handler=makeAtomicRouteHarness(input,{
+  dbGet,
+  getSessionRow:async(env,id,t)=>{
+   assert.equal(t,tenant);const rows=await dbGet(env,'sessions','tenant_id=eq.'+t+'&id=eq.'+encodeURIComponent(id)+'&select=*');
+   return rows[0]||null;
+  },
+  dbRpc:async(_e,name,p)=>{
+   assert.ok(['create_registration_atomic_v2_candidate','create_bundle_registrations_atomic_v2_candidate'].includes(name),name);
+   calls.push({name,p:structuredClone(p)});
+   if(gate)await gate();
+   const result=await request('/rpc/'+name,'service_role',p);
+   assert.equal(result.status,200,JSON.stringify(result));
+   if(mode==='lost'&&result.body.ok)throw Error('synthetic response lost after DB commit');
+   if(mode==='mismatch'&&result.body.ok)return {...result.body,id:'WRONG_ID'};
+   return result.body;
+  },
+  genId:prefix=>'ROUTE_'+prefix+'_'+(++serial),nowIso:()=>new Date().toISOString(),
+  finalizeRegistrationSafely:async(_env,t,b,_s,id,meta)=>{
+   assert.equal(t,tenant);
+   const persisted=(await state()).rows.find(x=>x.id===id);
+   assert.ok(persisted,'Finalization must follow an actual committed registration');
+   assert.equal(persisted.session_id,b.sessionId);assert.equal(Number(persisted.total_amount),meta.total);
+   assert.equal(persisted.payment_status,'未繳費');
+   finals.push({id,total:meta.total});
+  },
+  jsonErr:error=>({error}),jsonOk:value=>value,logError:(_e,event)=>logs.push(event),
+  console:{error:()=>{}}
+ });
+ const body=(session,tag,more={})=>({_tenantId:tenant,sessionId:session,email:tag+'@example.invalid',phone:'0912345678',name:'Synthetic',stallCount:1,selectedDates:['2027-01-16'],equip:{desk:2,hidden:5},addonQty:{0:2,1:9},agreementAccepted:true,agreementViewed:true,...more});
+ const singleRoute=(p)=>handler.hRegister({},p);
+ const bundleRoute=(p)=>handler.hRegisterBundle({},p);
+ const initial=await state();
+ assert.ok(!initial.rows.some(x=>x.id.startsWith('ROUTE_')));
+
+ const spoof=await singleRoute(body('ROUTE_A','spoof',{bundleFee:0,bundleGroupId:'SPOOF'}));
+ assert.ok(spoof.error);assert.equal(calls.length,0);assert.deepEqual(await state(),initial);
+ const closed=await bundleRoute(body('ROUTE_G','closed',{bundleId:'ROUTE_GH'}));
+ assert.ok(closed.error);assert.equal(calls.length,0);assert.deepEqual(await state(),initial);
+
+ // The odd bundle price must be allocated on the server. The second session
+ // uses its own dates, and closed equipment/add-ons cannot inflate charges.
+ const paidQuote=await bundleRoute(body('ROUTE_C','fresh',{bundleId:'ROUTE_CD',bundleFee:1,bundleGroupId:'SPOOF'}));
+ assert.equal(paidQuote.success,true,JSON.stringify(paidQuote));
+ assert.equal(paidQuote.count,2);assert.equal(paidQuote.mergedCount,0);
+ assert.equal(paidQuote.dueTotal,2481);
+ assert.deepEqual(paidQuote.registrations.map(x=>x.total),[1241,1240]);
+ const createdCall=calls[0];
+ assert.equal(createdCall.name,'create_bundle_registrations_atomic_v2_candidate');
+ assert.deepEqual(createdCall.p.p_merges,[]);
+ assert.deepEqual(createdCall.p.p_rows.map(x=>x.selected_dates_json),[['2027-01-16'],['2027-02-13','2027-02-14']]);
+ assert.ok(createdCall.p.p_rows.every(x=>x.bundle_group_id===paidQuote.bundleGroupId&&x.bundle_group_id!=='SPOOF'&&x.paid_amount===0));
+ assert.equal(finals.length,2);
+ const afterBundle=await state();
+ assert.equal(afterBundle.counts.ROUTE_C,1);assert.equal(afterBundle.counts.ROUTE_D,1);
+ assert.ok(paidQuote.registrations.every(x=>afterBundle.rows.some(y=>y.id===x.id&&Number(y.total_amount)===x.total)));
+
+ // Both real handler preparations finish before either enters the shared lock.
+ let arrivals=0,release;
+ const both=new Promise(resolve=>{release=resolve});
+ gate=async()=>{
+  if(++arrivals===2)release();
+  let timer;try{await Promise.race([both,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('race barrier timed out')),10000)})]);}finally{clearTimeout(timer);}
+ };
+ const race=await Promise.all([singleRoute(body('ROUTE_A','race-one')),bundleRoute(body('ROUTE_A','race-two',{bundleId:'ROUTE_AB'}))]);
+ gate=null;
+ assert.equal(arrivals,2,'Both prepared requests reached the actual RPC boundary');
+ assert.equal(race.filter(x=>x.success===true).length,1,JSON.stringify(race));
+ assert.equal(race.filter(x=>x.error).length,1,JSON.stringify(race));
+ const afterRace=await state();
+ assert.equal(afterRace.counts.ROUTE_A,1);
+ assert.equal(afterRace.counts.ROUTE_B,race[1].success?1:0);
+ assert.equal(finals.length,2+(race[1].success?2:1));
+ if(race[0].success)assert.equal(race[0].total,1340);
+
+ // Lost response is not evidence of rollback. The row exists, finalization
+ // is not claimed, and neither a retry nor a mixed bundle may rewrite it.
+ const beforeLostFinals=finals.length;
+ mode='lost';
+ const lost=await singleRoute(body('ROUTE_E','lost'));
+ mode='normal';
+ assert.ok(lost.error?.includes('勿重複報名或付款'),JSON.stringify(lost));
+ const lostId=calls.at(-1).p.p_row.id;
+ assert.ok(lost.error.includes(lostId));
+ const afterLost=await state();
+ assert.equal(afterLost.counts.ROUTE_E,1);
+ assert.equal(afterLost.rows.filter(x=>x.id===lostId).length,1);
+ assert.equal(finals.length,beforeLostFinals);
+ const beforeRetry=calls.length;
+ assert.ok((await singleRoute(body('ROUTE_E','lost'))).error);
+ assert.ok((await bundleRoute(body('ROUTE_E','lost',{bundleId:'ROUTE_EF'}))).error);
+ assert.equal(calls.length,beforeRetry);assert.deepEqual(await state(),afterLost);
+
+ mode='mismatch';
+ const ambiguous=await singleRoute(body('ROUTE_I','mismatch'));
+ mode='normal';
+ assert.ok(ambiguous.error?.includes('勿重複報名或付款'));
+ assert.equal(finals.length,beforeLostFinals);
+ assert.ok(logs.some(x=>x.detail?.registrationId===lostId));
+ const end=await state();
+ assert.equal(end.counts.ROUTE_I,1);
+ assert.equal(end.counts.ROUTE_F,0);assert.equal(end.counts.ROUTE_G,0);assert.equal(end.counts.ROUTE_H,0);
+ assert.ok(end.rows.filter(x=>x.id.startsWith('ROUTE_')).every(x=>x.payment_status==='未繳費'&&Number(x.paid_amount)===0));
+ console.log('Actual reviewed handler composition -> real RPC verified: trusted quote, shared lock, exact commit receipt, no historical merge; side effects remain spies.');
+});
