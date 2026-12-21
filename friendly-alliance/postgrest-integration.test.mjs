@@ -1158,9 +1158,17 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    const security=JSON.parse(query(database,"select coalesce(json_agg(json_build_array(n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity,has_table_privilege('anon',c.oid,'SELECT'),has_table_privilege('authenticated',c.oid,'SELECT'),has_table_privilege('service_role',c.oid,'SELECT')) order by n.nspname,c.relname),'[]') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_%'"));
    return {rows,permissions,policies,security};
   };
-  // Quiescent synthetic runner only: seed an object outside the upload
-  // ledger and a pending journal whose object is absent. Never delete either.
+  // Quiescent synthetic runner only: create independent recovery fixtures.
+  // The earlier compensation test deliberately removed its pending object.
+  // Seed a fresh pending object, a pending journal with no object, and an
+  // unjournalled object so recovery must preserve all three distinctions.
   const sourceBucket='friendly-alliance-photos';
+  const recoveryPendingPhoto=randomUUID();
+  const recoveryPendingKey='tuibile/'+uploadStore+'/'+recoveryPendingPhoto+'.webp';
+  sql("insert into friendly_alliance.photo_upload_attempts(photo_id,store_id,actor_id,tenant_id,expected_revision) values ('"+recoveryPendingPhoto+"','"+uploadStore+"','"+privateRpc.p_actor+"','tuibile',3)");
+  const recoveryPending=await storageFetch('/object/'+sourceBucket+'/'+recoveryPendingKey,{method:'POST',
+   headers:{...storageHeaders,'Content-Type':'image/webp','x-upsert':'false'},body:coverBytes});
+  assert.ok(recoveryPending.ok,'independent pending recovery fixture: '+recoveryPending.status);await recoveryPending.body?.cancel();
   const unknownKey='tuibile/'+randomUUID()+'/'+randomUUID()+'.webp';
   const unknown=await storageFetch('/object/'+sourceBucket+'/'+unknownKey,{method:'POST',
    headers:{...storageHeaders,'Content-Type':'image/webp','x-upsert':'false'},body:coverBytes});
@@ -1219,8 +1227,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    const tracked=new Set([...fixturePhotoPaths,...uploadedPhotos.keys()].map(path=>{
     assert.ok(path.startsWith(prefix));return path.slice(prefix.length);
    }));
-   assert.ok(!tracked.has(unknownKey));
-   assert.deepEqual(sourceInventory,new Set([...tracked,unknownKey]),'discover unjournalled actual object');
+   assert.ok(!tracked.has(unknownKey)&&!tracked.has(recoveryPendingKey));
+   assert.deepEqual(sourceInventory,new Set([...tracked,recoveryPendingKey,unknownKey]),'discover pending and unjournalled actual objects');
    const linked=JSON.parse(query(targetDb,"select coalesce(json_agg(object_path order by object_path),'[]') from friendly_alliance.photos"));
    assert.ok(linked.length>0);
    const linkedSet=new Set(linked);
@@ -1236,8 +1244,11 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     }
    }
    for(const key of sourceInventory)if(!linkedSet.has(key)&&!journal.has(key))untracked.push(key);
-   assert.ok(pendingPresent.length>0);
-   assert.ok(pendingMissing.includes(missingJournalPath.slice(prefix.length)));
+   assert.deepEqual(pendingPresent,[recoveryPendingKey],'preserve the independent pending object');
+   assert.deepEqual(pendingMissing,[missingJournalPath.slice(prefix.length)],'distinguish absent pending object');
+   const removedKey='tuibile/'+uploadStore+'/'+pendingId+'.webp';
+   assert.equal(journal.get(removedKey),'removed','completed compensation must survive database restore');
+   assert.ok(!sourceInventory.has(removedKey),'completed compensation must not be restored as an object');
    assert.deepEqual(untracked,[unknownKey]);
    const sourcePaths=new Set([...sourceInventory].map(key=>prefix+key));
    const bucket=await storageFetch('/bucket',{method:'POST',headers:{...storageHeaders,'Content-Type':'application/json'},
