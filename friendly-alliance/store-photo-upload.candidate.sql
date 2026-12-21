@@ -10,6 +10,10 @@ create table friendly_alliance.photo_upload_attempts(
  expected_revision integer not null check(expected_revision>=0),
  state text not null default 'pending' check(state in ('pending','registered','removed')),
  created_at timestamptz not null default clock_timestamp(), resolved_at timestamptz,
+ cleanup_ready_at timestamptz, cleanup_actor uuid, cleanup_note text,
+ check((cleanup_ready_at is null)=(cleanup_actor is null) and (cleanup_actor is null)=(cleanup_note is null)),
+ check(cleanup_note is null or length(cleanup_note) between 1 and 760),
+ check(state<>'registered' or cleanup_ready_at is null),
  check((state='pending')=(resolved_at is null))
 );
 create index photo_upload_attempts_store_time on friendly_alliance.photo_upload_attempts(store_id,created_at desc,photo_id);
@@ -32,6 +36,28 @@ begin
  return jsonb_build_object('outcome','started','photo_id',p_photo);
 end;
 $$;
+-- Fence only a confirmed immutable write whose registration has not started
+-- or has been explicitly rejected. A manual retry cannot create this fence.
+-- Both registration and cleanup compete for the same journal row.
+create function public.friendly_prepare_photo_upload_cleanup(p_tenant text,p_store uuid,p_photo uuid,p_actor uuid,p_note text,p_retry boolean)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+begin
+ if p_tenant is distinct from 'tuibile' or p_store is null or p_photo is null or p_actor is null
+ or p_retry is null or nullif(btrim(p_note),'') is null or length(btrim(p_note))>760 then
+  raise exception using errcode='22023',message='invalid photo cleanup';
+ end if;
+ update friendly_alliance.photo_upload_attempts a set cleanup_ready_at=coalesce(a.cleanup_ready_at,clock_timestamp()),
+  cleanup_actor=p_actor,cleanup_note=btrim(p_note)
+ where a.tenant_id=p_tenant and a.store_id=p_store and a.photo_id=p_photo and a.state='pending'
+ and (case when p_retry then a.cleanup_ready_at is not null else a.cleanup_ready_at is null and a.actor_id=p_actor end)
+ and not exists(select 1 from friendly_alliance.photos p where p.id=p_photo or
+  p.object_path=p_tenant||'/'||p_store::text||'/'||p_photo::text||'.webp');
+ if found then return jsonb_build_object('outcome','ready'); end if;
+ return jsonb_build_object('outcome','ineligible');
+end;
+$$;
+revoke all on function public.friendly_prepare_photo_upload_cleanup(text,uuid,uuid,uuid,text,boolean) from public,anon,authenticated;
+grant execute on function public.friendly_prepare_photo_upload_cleanup(text,uuid,uuid,uuid,text,boolean) to service_role;
 -- Mark confirmed Storage API compensation only; no object deletion here.
 create function public.friendly_mark_photo_upload_removed(p_tenant text,p_store uuid,p_photo uuid)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
@@ -41,7 +67,8 @@ begin
  end if;
  update friendly_alliance.photo_upload_attempts a set state='removed',resolved_at=clock_timestamp()
  where a.tenant_id=p_tenant and a.store_id=p_store and a.photo_id=p_photo and a.state='pending'
- and not exists(select 1 from friendly_alliance.photos p where p.id=p_photo);
+ and a.cleanup_ready_at is not null
+ and not exists(select 1 from friendly_alliance.photos p where p.id=p_photo or p.object_path=p_tenant||'/'||p_store::text||'/'||p_photo::text||'.webp');
  if found then return jsonb_build_object('outcome','removed'); end if;
  return jsonb_build_object('outcome','unconfirmed');
 end;
@@ -111,7 +138,7 @@ begin
  -- Resolve journal and photo in the same transaction.
  update friendly_alliance.photo_upload_attempts a set state='registered',resolved_at=clock_timestamp()
  where a.tenant_id=p_tenant and a.store_id=p_store and a.photo_id=p_photo and a.actor_id=p_actor
- and a.expected_revision=p_expected_revision and a.state='pending';
+ and a.expected_revision=p_expected_revision and a.state='pending' and a.cleanup_ready_at is null;
  if not found then raise exception using errcode='22023',message='unconfirmed photo upload attempt'; end if;
  insert into friendly_alliance.photos(id,store_id,object_path,public_consent,sort_order)
  values(p_photo,p_store,p_tenant||'/'||p_store::text||'/'||p_photo::text||'.webp',false,ord+1);
@@ -134,7 +161,7 @@ begin
  select j.* into a from friendly_alliance.photo_upload_attempts j
  where j.tenant_id=p_tenant and j.store_id=p_store and j.photo_id=p_photo;
  if not found then return jsonb_build_object('outcome','not_found'); end if;
- return jsonb_build_object('outcome','found','state',a.state,
+ return jsonb_build_object('outcome','found','state',a.state,'cleanup_ready',a.state='pending' and a.cleanup_ready_at is not null,
   'store_exists',exists(select 1 from friendly_alliance.stores s where s.id=p_store and s.tenant_id=p_tenant),
   'linked',exists(select 1 from friendly_alliance.photos p where p.id=p_photo and p.store_id=p_store
      and p.object_path=p_tenant||'/'||p_store::text||'/'||p_photo::text||'.webp'));

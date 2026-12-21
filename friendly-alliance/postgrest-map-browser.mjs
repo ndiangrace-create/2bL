@@ -522,7 +522,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByText('暫停｜已記錄公開同意',{exact:true}).waitFor();
     console.log('2BL uploaded photo publication: new private object authorized, decoded on public map, withdrawn and store paused.');
    },
-   async reviewPhotoJournalOverview({auth,name}){
+   async reviewPhotoJournalOverview({auth,name,cleanup=false}){
     await page.goto(origin+'/alliance/ci-admin.html');
     await page.evaluate(async auth=>{
      const {openStoreAdminDialog}=await import('/alliance/admin/admin-host.mjs');
@@ -541,6 +541,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await orphan.getByRole('button',{name:'讀取此店家照片紀錄'}).click();
     await orphan.getByRole('button',{name:'核對私人儲存'}).click();
     await orphan.getByText('私人儲存讀取未確認｜資料庫未登記｜店家已不存在｜待核對。僅供核對，不代表可刪除。',{exact:true}).waitFor();
+    assert.equal(await orphan.getByRole('button',{name:'重試安全補償'}).count(),0);
+    if(cleanup){
+     await row.getByRole('textbox',{name:'補償重試原因'}).fill('隔離手機重試');
+     await row.getByRole('checkbox',{name:'確認僅重試已鎖定的未登記物件'}).check();
+     await row.getByRole('button',{name:'重試安全補償'}).click();
+     await row.getByText('已確認補償，請重新讀取對帳紀錄。',{exact:true}).waitFor();
+    }else assert.equal(await row.getByRole('button',{name:'重試安全補償'}).count(),0);
    },
    async reviewLargePhotoJournal({auth,firstId,lastId}){
      await page.goto(origin+'/alliance/ci-admin.html');

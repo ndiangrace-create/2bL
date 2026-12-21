@@ -154,7 +154,7 @@ export function mountStoreAdmin(root,{call}){
       entry.append(field('p',row.photoId+'｜'+(names[row.state]||'未知')+'｜'+row.createdAt));
       if(row.state==='pending'){
         const check=button('核對私人儲存',async()=>{
-          check.disabled=true;out.textContent='核對中…';
+          check.disabled=true;out.textContent='核對中…';cleanup.replaceChildren();
           const r=await request('inspectFriendlyPhotoUpload',{storeId,photoId:row.photoId});
           if(!entry.isConnected)return;
           check.disabled=false;
@@ -162,8 +162,21 @@ export function mountStoreAdmin(root,{call}){
           out.textContent=(r.storage==='readable'?'私人儲存可讀取':'私人儲存讀取未確認')+'｜'+
             (r.linked?'資料庫已登記':'資料庫未登記')+'｜'+(r.storeExists?'店家存在':'店家已不存在')+'｜'+
             (names[r.state]||'未知')+'。僅供核對，不代表可刪除。';
+          if(r.cleanupReady===true){
+            const note=field('textarea');note.maxLength=760;note.setAttribute('aria-label','補償重試原因');
+            const confirmed=field('input');confirmed.type='checkbox';const label=field('label','確認僅重試已鎖定的未登記物件');label.prepend(confirmed);
+            const retry=button('重試安全補償',async()=>{
+              if(!note.value.trim()||!confirmed.checked){out.textContent='請填寫補償原因及勾選確認';return;}
+              retry.disabled=true;check.disabled=true;out.textContent='重試補償中…';
+              const result=await request('retryFriendlyPhotoCleanup',{storeId,photoId:row.photoId,note:note.value.trim(),confirmed:true});
+              if(!entry.isConnected)return;
+              check.disabled=false;cleanup.replaceChildren();
+              out.textContent=result?.ok&&result.photoId===row.photoId&&result.state==='removed'?'已確認補償，請重新讀取對帳紀錄。':(result?.error||'補償未確認，請重新核對');
+            });
+            cleanup.append(field('p','此紀錄已在登記前安全鎖定，只能重試原未登記物件，不會清除已入庫照片。'),note,label,retry);
+          }
         });
-        entry.append(check,out);
+        const cleanup=field('div');entry.append(check,out,cleanup);
       }
       target.append(entry);
     }

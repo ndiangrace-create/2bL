@@ -117,10 +117,34 @@ export async function inspectFriendlyPhotoUpload({env,body,loadFreshAdminAuthori
   const last=await lookup();
   const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
   if(!fresh.ok)return fresh;
-  if(!valid(last)||first.state!==last.state||first.store_exists!==last.store_exists||first.linked!==last.linked)
+  if(!valid(last)||first.state!==last.state||first.store_exists!==last.store_exists||first.linked!==last.linked||first.cleanup_ready!==last.cleanup_ready)
    return {ok:false,status:409,error:'核對期間資料已更新，請重新讀取紀錄'};
-  return {ok:true,status:200,photoId,state:last.state,storeExists:last.store_exists,linked:last.linked,storage};
+  return {ok:true,status:200,photoId,state:last.state,storeExists:last.store_exists,linked:last.linked,storage,
+   ...(env.FRIENDLY_PHOTO_CLEANUP_ENABLED==='true'&&last.cleanup_ready===true&&!last.linked&&last.state==='pending'?{cleanupReady:true}:{})};
  }catch{return unavailable;}
+}
+
+// Retry only an already fenced compensation, never an arbitrary pending journal.
+export async function retryFriendlyPhotoCleanup({env,body,loadFreshAdminAuthorization,dbRpc,removeUnregisteredPhoto}){
+ const auth=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+ if(!auth.ok)return auth;
+ if(typeof body.storeId!=='string'||!uuid.test(body.storeId)||typeof body.photoId!=='string'||!uuid.test(body.photoId)||
+  typeof body.note!=='string'||!body.note.trim()||body.note.length>760||body.confirmed!==true||
+  Object.keys(body).some(k=>!['_tenantId','email','token','storeId','photoId','note','confirmed'].includes(k)))return bad;
+ const failed={ok:false,status:503,error:'補償未確認，保留待核對紀錄；請重新讀取'};
+ if(env.FRIENDLY_PHOTOS_ENABLED!=='true'||env.FRIENDLY_PHOTO_CLEANUP_ENABLED!=='true'||typeof removeUnregisteredPhoto!=='function')return failed;
+ const storeId=body.storeId.toLowerCase(),photoId=body.photoId.toLowerCase();
+ const params={p_tenant:'tuibile',p_store:storeId,p_photo:photoId};
+ try{
+  const fresh=await authorizeFriendlyStoreOwner({env,body,loadFreshAdminAuthorization});
+  if(!fresh.ok)return fresh;
+  const ready=await dbRpc(env,'friendly_prepare_photo_upload_cleanup',{...params,p_actor:fresh.staffId,p_note:body.note.trim(),p_retry:true});
+  if(ready?.outcome==='ineligible')return {ok:false,status:409,error:'此紀錄不符合安全補償條件，禁止刪除'};
+  if(ready?.outcome!=='ready')return failed;
+  if(!await removeUnregisteredPhoto('tuibile/'+storeId+'/'+photoId+'.webp'))return failed;
+  const marked=await dbRpc(env,'friendly_mark_photo_upload_removed',params);
+  return marked?.outcome==='removed'?{ok:true,status:200,photoId,state:'removed'}:failed;
+ }catch{return failed;}
 }
 
 // Owner-only cross-store pending journal; paginated, read-only.
@@ -177,6 +201,9 @@ export async function uploadFriendlyStorePhoto({env,body,loadFreshAdminAuthoriza
  const compensate=async result=>{
   if(!confirmedWrite||!key)return result;
   try{
+   const ready=await dbRpc(env,'friendly_prepare_photo_upload_cleanup',{p_tenant:'tuibile',p_store:storeId,p_photo:id,
+    p_actor:auth.staffId,p_note:'Confirmed new write; registration not started or explicitly rejected',p_retry:false});
+   if(ready?.outcome!=='ready')return failed;
    if(await removeUnregisteredPhoto(key)){
     const marked=await dbRpc(env,'friendly_mark_photo_upload_removed',{p_tenant:'tuibile',p_store:storeId,p_photo:id});
     if(marked?.outcome==='removed')return result;

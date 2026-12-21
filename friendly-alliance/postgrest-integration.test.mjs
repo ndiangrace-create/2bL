@@ -964,6 +964,36 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  if(mapBrowser)await mapBrowser.reviewPhotoJournalOverview({auth,name:uploadName});
  assert.equal(snapshotJournal(),beforeObservation);assert.equal(storageDeletes,beforeDeletes);assert.equal(storageWrites,beforeWrites);
  console.log('Read-only journal observation: private object, missing orphan, registered link, role denial and no mutation verified.');
+ // A pending record alone (even with a readable object) never authorizes cleanup.
+ const retryInput={storeId:uploadStore,photoId:pendingId,note:'Synthetic compensation retry',confirmed:true};
+ assert.equal((await manage('retryFriendlyPhotoCleanup',retryInput)).status,503);
+ env.FRIENDLY_PHOTO_CLEANUP_ENABLED='true';
+ assert.equal((await manage('retryFriendlyPhotoCleanup',retryInput,'invalid.token.signature')).status,403);
+ assert.equal((await manage('retryFriendlyPhotoCleanup',{...retryInput,confirmed:false})).status,400);
+ assert.equal((await manage('retryFriendlyPhotoCleanup',{...retryInput,photoId:uploadedId})).status,409);
+ assert.equal((await manage('retryFriendlyPhotoCleanup',{...retryInput,storeId:orphanStore,photoId:orphanPhoto})).status,409);
+ for(const role of ['anon','authenticated'])assert.ok([401,403,404].includes((await direct('/rpc/friendly_prepare_photo_upload_cleanup',{p_tenant:'tuibile',p_store:uploadStore,p_photo:pendingId,p_actor:privateRpc.p_actor,p_note:'fixture',p_retry:true},role)).status));
+ assert.equal((await observe(uploadStore,pendingId)).json.cleanupReady,true);
+ assert.equal((await observe(orphanStore,orphanPhoto)).json.cleanupReady,undefined);
+ assert.equal((await observe(uploadStore,uploadedId)).json.cleanupReady,undefined);
+ const fencedActor=sql("select actor_id from friendly_alliance.photo_upload_attempts where photo_id='"+pendingId+"'").trim();
+ const blockedRegistration=await direct('/rpc/friendly_register_private_photo',{p_tenant:'tuibile',p_actor:fencedActor,p_store:uploadStore,p_expected_revision:3,p_photo:pendingId,p_note:'must not register fenced upload'},'service_role');
+ assert.equal(blockedRegistration.status,400);
+ uploadFault='delete-fails';
+ assert.equal((await manage('retryFriendlyPhotoCleanup',retryInput)).status,503);
+ uploadFault='none';
+ assert.equal((await observe(uploadStore,pendingId)).json.cleanupReady,true);
+ assert.equal(storageDeletes,beforeDeletes);
+ if(mapBrowser)await mapBrowser.reviewPhotoJournalOverview({auth,name:uploadName,cleanup:true});
+ else assert.equal((await manage('retryFriendlyPhotoCleanup',retryInput)).status,200);
+ assert.equal(storageDeletes,beforeDeletes+1);
+ assert.equal((await observe(uploadStore,pendingId)).json.state,'removed');
+ assert.equal((await observe(uploadStore,pendingId)).json.cleanupReady,undefined);
+ assert.equal((await manage('retryFriendlyPhotoCleanup',retryInput)).status,409);
+ assert.equal((await manage('previewFriendlyStorePhoto',{storeId:uploadStore,photoId:uploadedId,revision:3})).status,200);
+ assert.equal((await manage('readFriendlyStoreAdmin',{storeId:uploadStore})).json.store.photos.length,2);
+ env.FRIENDLY_PHOTO_CLEANUP_ENABLED='false';
+ console.log('Fenced photo cleanup retry: owner, feature flag, registration denial and exact-object removal verified.');
  // Verify all pending attempts are reachable, including a missing store.
  const extraIds=Array.from({length:54},()=>randomUUID());
  sql("insert into friendly_alliance.photo_upload_attempts(photo_id,store_id,actor_id,tenant_id,expected_revision) values "+
