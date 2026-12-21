@@ -7,7 +7,7 @@
 ```sh
 bash friendly-alliance/run-local-review.sh --packaged
 ```
-不需要 Git 或 GitHub 登入；仍需桌面 Linux／WSL／macOS、本機 Docker、Node 22、Chromium 系統依賴及下載公開依賴的網路。此包僅含鎖定來源、合成測試資料和驗收工具，不含 Git 歷史或獨立 P0 候選。它不是手機可直接開啟的網址，也不會啟用正式環境。
+不需要 Git 或 GitHub 登入；仍需桌面 Linux／WSL／macOS、本機 Docker、Node 22、Chromium 系統依賴及下載公開依賴的網路。此包僅含鎖定來源、合成測試資料和驗收工具，不含 Git 歷史或獨立 P0 候選。它不是手機可直接開啟的網址，也不會啟用正式環境。新版可攜包會在啟動 Docker 前核對 `REVIEW-SHA256.json`（包含前後台、Worker、SQL、固定基準、測試與說明的完整檔案清單、大小及 SHA256），執行副本亦重新核對。只檢查、不啟動容器：`bash friendly-alliance/run-local-review.sh --packaged --verify-only`。檔案缺失、內容改變、執行資料夾多出檔案或符號連結時應重新下載，不可混用版本。這是防止意外混版／損壞的完整性檢查，不是數位簽章或正式部署授權；只使用 GitHub 同一成功 run 的附件。新版桌面 CI 會實測正常包及四種損壞情境，重測完整啟動流程。
 
 ### 開發者原始碼方式
 需要桌面 Linux 或支援圖形介面的 WSL/macOS、Git、Node 22、Docker、Chromium 系統依賴。先取得本分支與兩個已鎖定 main commit 的完整 Git 物件。從工作分支乾淨提交執行：

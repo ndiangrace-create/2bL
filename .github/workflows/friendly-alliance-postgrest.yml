@@ -339,6 +339,22 @@ jobs:
           tar -xzf "$RUNNER_TEMP/2bl-portable-review.tar.gz" -C "$RUNNER_TEMP/2bl-portable-review"
           cd "$RUNNER_TEMP/2bl-portable-review"
           test -z "$(find . -name .git -o -name 'p0-*' -o -name 'bundle-rpc-*')"
+          # Fail before Docker startup for a changed, missing or extra executable file.
+          bash friendly-alliance/run-local-review.sh --packaged --verify-only
+          cp friendly-alliance/site/public.js "$RUNNER_TEMP/2bl-public-original.js"
+          printf '\n// mixed review version\n' >> friendly-alliance/site/public.js
+          if bash friendly-alliance/run-local-review.sh --packaged --verify-only; then echo 'Modified archive was accepted'; exit 1; fi
+          rm friendly-alliance/site/public.js
+          if bash friendly-alliance/run-local-review.sh --packaged --verify-only; then echo 'Incomplete archive was accepted'; exit 1; fi
+          cp "$RUNNER_TEMP/2bl-public-original.js" friendly-alliance/site/public.js
+          touch friendly-alliance/unexpected-review-file.mjs
+          if bash friendly-alliance/run-local-review.sh --packaged --verify-only; then echo 'Extra executable file was accepted'; exit 1; fi
+          rm friendly-alliance/unexpected-review-file.mjs
+          ln -s public.js friendly-alliance/site/alias.js
+          if bash friendly-alliance/run-local-review.sh --packaged --verify-only; then echo 'Symlink was accepted'; exit 1; fi
+          rm friendly-alliance/site/alias.js
+          bash friendly-alliance/run-local-review.sh --packaged --verify-only
+          test -z "$(docker ps -aq --filter label=com.2bl.local-review=true)"
           export POSTGREST_REVIEW_SCREENSHOT="$RUNNER_TEMP/2bl-portable-review.png"
           xvfb-run -a bash friendly-alliance/run-local-review.sh --packaged --smoke
           test -s "$POSTGREST_REVIEW_SCREENSHOT"

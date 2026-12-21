@@ -3,13 +3,20 @@
 set -euo pipefail
 smoke=0
 packaged=0
+verify_only=0
 for arg in "$@"; do
   case "$arg" in
     --smoke) [[ "$smoke" == 0 ]] || exit 2; smoke=1;;
     --packaged) [[ "$packaged" == 0 ]] || exit 2; packaged=1;;
-    *) echo "Usage: bash friendly-alliance/run-local-review.sh [--packaged] [--smoke]" >&2; exit 2;;
+    --verify-only) [[ "$verify_only" == 0 ]] || exit 2; verify_only=1;;
+    *) echo "Usage: bash friendly-alliance/run-local-review.sh [--packaged] [--smoke] [--verify-only]" >&2; exit 2;;
   esac
 done
+if [[ "$verify_only" == 1 && ( "$packaged" != 1 || "$smoke" == 1 ) ]]; then
+  echo "--verify-only requires --packaged and cannot use --smoke" >&2; exit 2
+fi
+command -v node >/dev/null
+node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
 if [[ "$packaged" == 1 ]]; then
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
   cd "$root"
@@ -21,6 +28,8 @@ if [[ "$packaged" == 1 ]]; then
   grep -Eq '^feature=[a-f0-9]{40}$' REVIEW-BUNDLE.txt
   feature="$(sed -n 's/^feature=//p' REVIEW-BUNDLE.txt)"
   [[ "$feature" =~ ^[a-f0-9]{40}$ ]]
+  node friendly-alliance/verify-local-review-package.mjs verify "$root"
+  [[ "$verify_only" == 0 ]] || exit 0
 else
   root="$(git rev-parse --show-toplevel)"
   cd "$root"
@@ -35,8 +44,6 @@ else
   docker_host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}"
 fi
 case "$docker_host" in unix://*|npipe://*) ;; *) echo "Local Docker daemon required" >&2; exit 1;; esac
-command -v node >/dev/null
-node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
 tmp="$(mktemp -d)"
 net=""
 pg=""
@@ -56,9 +63,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 # Recreate clean, pinned checkouts without altering the user's working tree.
 if [[ "$packaged" == 1 ]]; then
-  # Never copy an existing node_modules or user-created database state.
-  tar -cf - worker.js friendly-alliance reviewed-main reviewed-integrated-main | tar -xf - -C "$tmp"
-  rm -rf -- "$tmp/friendly-alliance/node_modules"
+  # Copy only the verified archive layout, then verify the actual execution copy.
+  tar -cf - worker.js friendly-alliance reviewed-main reviewed-integrated-main REVIEW-BUNDLE.txt START-HERE.txt REVIEW-SHA256.json | tar -xf - -C "$tmp"
+  node "$tmp/friendly-alliance/verify-local-review-package.mjs" verify "$tmp"
 else
   git archive "$feature" | tar -x -C "$tmp"
   mkdir "$tmp/reviewed-main" "$tmp/reviewed-integrated-main"

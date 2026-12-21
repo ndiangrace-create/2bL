@@ -41,6 +41,10 @@ bash friendly-alliance/run-local-review.sh --packaged
 啟動器使用一次性 PostgreSQL、PostgREST 及私人 Storage 容器（需可下載 Docker 映像）。
 前置檢查完成後有 45 分鐘人工操作時間；請在到期前下載含版本識別的驗收紀錄。
 只使用一次性測試資料與合成照片，不可填真實個資，亦不可複製驗收網址到日常瀏覽器。
+不啟動 Docker 的完整性核對：bash friendly-alliance/run-local-review.sh --packaged --verify-only
+核對失敗請重新下載完整附件，不要混用其他版本的檔案。
 TEXT
+node "$tmp/friendly-alliance/verify-local-review-package.mjs" write "$tmp"
+node "$tmp/friendly-alliance/verify-local-review-package.mjs" verify "$tmp"
 tar -czf "$output" -C "$tmp" .
 test -s "$output"
