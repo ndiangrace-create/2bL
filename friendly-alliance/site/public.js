@@ -125,7 +125,7 @@ async function loadEvents(append=false,reuseFilters=false,background=false,resto
  if((restore&&restoring(eventRequest))||!wantsEvents()||(append&&(eventRequest||!eventAfter))||(background&&(eventRequest||!eventPages)))return;
  eventRequest?.abort();const request=new AbortController();eventRequest=request;if(restore)restoreRequests.set(request,visibilityEpoch);if(background)backgroundRequests.add(request);eventMore.disabled=true;
  const timeout=setTimeout(()=>request.abort(),REQUEST_TIMEOUT_MS);
- if(!append&&!background){events=[];eventAfter=null;if(!restore)eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};render('events',!restore);}if(!background)eventMessage.textContent='載入市集活動…';
+ if(!append&&!background){events=[];eventAfter=null;if(!restore)eventPages=0;eventMore.hidden=true;delete eventMore.dataset.retry;if(!reuseFilters||!eventFilters)eventFilters={kind:range.value,from:$('eventFrom').value,to:$('eventTo').value,recruiting:$('eventRecruiting').checked};/* Clear stale event cards without fitting to the remaining shop layer; fit only after a validated event result. */render('events',false);}if(!background)eventMessage.textContent='載入市集活動…';
  const filters={...eventFilters};
  try{marketQuery({...filters,after:''});}
  catch{clearTimeout(timeout);eventMessage.textContent='請確認日期區間。';eventMore.hidden=true;eventMore.disabled=false;eventRequest=null;return;}
