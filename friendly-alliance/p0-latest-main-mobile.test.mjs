@@ -168,6 +168,7 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
   if(bundleId==='P0-PREFLIGHT'){
    await expectFormError('找不到套組');
    assert.equal(bundlePosts.length,prior+1);
+   assert.equal(await page.evaluate(id=>sessionStorage.getItem('2bl-p0-bundle-uncertain:'+JSON.stringify(['tuibile',id])),bundleId),null,'Explicit preflight rejection must release the persisted marker');
    await submit.click();
   }
   await expectFormError('勿重複報名或付款');
@@ -181,7 +182,23 @@ test('latest main mobile fee DOM, independent of Coser pricing and without payme
   assert.equal(bundlePosts.length,count,'Ambiguous bundle response must block a repeat POST in this browser session');
  }
  assert.equal(bundlePosts.length,4);
- bundleFixture=false;
  assert.deepEqual(readOnlyPosts,['listActivePhotoFrames'],'Only the exact bootstrap read-only POST fixture is allowed');
+ // A real reload creates a fresh JS context but retains the same-tab sessionStorage.
+ const markers=await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('2bl-p0-bundle-uncertain:')).sort().map(k=>[k,sessionStorage.getItem(k)]));
+ assert.deepEqual(markers,['P0-LOSS','P0-PARTIAL','P0-PREFLIGHT'].map(id=>['2bl-p0-bundle-uncertain:'+JSON.stringify(['tuibile',id]),'pending']));
+ await page.reload();
+ await page.waitForFunction(()=>typeof renderDynFormFull==='function'&&typeof ST==='object');
+ for(const bundleId of ['P0-LOSS','P0-PARTIAL','P0-PREFLIGHT']){
+  await render({equipment:false,addons:false},false,bundleId);
+  await page.locator('#dynForm #dp_0').check();
+  await page.locator('#dynForm .bundleAddonChk').check();
+  assert.equal(await page.evaluate(()=>ST.bundleAddon),bundleId);
+  await page.locator('#submitBtn').click();
+  await page.waitForFunction(()=>ST.__submitting===false&&document.getElementById('formError')?.style.display==='block');
+  assert.match(await page.locator('#formError').innerText(),/勿重複報名或付款/);
+  assert.equal(bundlePosts.length,4,'Reload must not send another bundle POST');
+ }
+ bundleFixture=false;
+ assert.ok(readOnlyPosts.every(p=>p==='listActivePhotoFrames')&&readOnlyPosts.length<=2);
  assert.deepEqual(writes,[],'No write or unknown request allowed');
 });
