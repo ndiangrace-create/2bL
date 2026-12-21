@@ -117,6 +117,13 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
    return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
   });
   await page.context().routeWebSocket('**/*',ws=>ws.close());
+  const evidenceDir=process.env.POSTGREST_MOBILE_EVIDENCE_DIR;
+  const evidence=async(name,anchor)=>{
+   if(!evidenceDir)return;
+   assert.match(name,/^[0-9]{2}-[a-z0-9-]+$/);
+   await anchor.scrollIntoViewIfNeeded();
+   await page.screenshot({path:join(evidenceDir,name+'.png'),scale:'css',fullPage:false});
+  };
   const noPrivate=async()=>assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE STORE NOTE|PRIVATE OWNER|PRIVATE TERMS|PRIVATE SOURCE EVIDENCE|PRIVATE OWN NOTE|private-store@example/);
   return {
    async applyStore(application,photoBytes){
@@ -162,6 +169,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      if(photoBytes)assert.equal(Buffer.from(capture[0].payload.photo_base64,'base64').subarray(8,12).toString(),'WEBP');
      for(const [key,value] of Object.entries(application))assert.deepEqual(capture[0].payload.application[key],value,key);
      assert.equal(await page.locator('#applyForm').isVisible(),false);
+     await evidence('01-recruitment-receipt',page.getByRole('heading',{name:'已收到店家加入申請'}));
      console.log('2BL isolated mobile recruitment: committed response loss, verified retry, same receipt');
      return capture[0].payload.request_id;
     }finally{applicationCapture=null;}
@@ -376,6 +384,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.equal(await img.evaluate(i=>i.naturalWidth),12);
     if(applicationUrl)assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     await noPrivate();
+    if(applicationUrl)await evidence('13-authorized-photo',img);
     d=await open('active');
     await change(d);
     await d.getByText('目前照片未授權；須先核對照片 ID 及權利人同意，店家暫停後才能新增授權。',{exact:true}).waitFor();
@@ -383,6 +392,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await page.getByRole('heading',{name,exact:true}).waitFor();
     await page.getByText('尚無店面照片',{exact:true}).waitFor();
     assert.equal(await page.locator('#cards article .photos img').count(),0);
+    if(applicationUrl)await evidence('14-withdrawn-photo',page.getByText('尚無店面照片',{exact:true}));
     if(applicationUrl)assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     d=await open('active');
     await d.getByRole('button',{name:'暫停下架'}).click();
@@ -523,6 +533,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByLabel('我已核對這個網址，可供品牌使用').check();
     await d.getByRole('button',{name:'記錄表單已核對'}).click();
     await d.getByText('寄賣表單已核對',{exact:true}).waitFor();
+    await evidence('02-admin-intake',d.getByText('寄賣表單已核對',{exact:true}));
     // Simulate a second authorized reviewer using the same real HTTP/RPC
     // boundary, not a fake response or a direct database revision mutation.
     const storeId=await d.getByRole('button',{name:name+'｜臺中市',exact:true}).getAttribute('data-store-id');
@@ -567,6 +578,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await page.getByRole('heading',{name,exact:true}).waitFor();
     assert.equal(await page.getByRole('link',{name:'商品寄賣申請'}).getAttribute('href'),applicationUrl);
     assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE BROWSER OWNER|browser-store@example|PRIVATE BROWSER TERMS|Synthetic browser consent withdrawal/);
+    await evidence('03-published-store-original-link',page.getByRole('link',{name:'商品寄賣申請'}));
     d=await openAdmin();
     await d.getByLabel('顯示狀態').selectOption('active');
     await d.getByRole('button',{name:name+'｜臺中市',exact:true}).click();
@@ -577,6 +589,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await page.goto(origin+'/alliance/');
     await page.getByRole('heading',{name:'Test Store',exact:true}).waitFor();
     assert.equal(await page.getByRole('heading',{name,exact:true}).count(),0);
+    await evidence('04-store-paused',page.getByRole('heading',{name:'Test Store',exact:true}));
     // Correct the original external link while private, then explicitly verify again.
     d=await openAdmin();
     await d.getByLabel('顯示狀態').selectOption('paused');
@@ -717,6 +730,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      await checkImport(f.shop,true);
      await d.getByText('匯入處理完畢。已新增 1 筆待審店家；已有店家 0 筆；已處理 0 筆；需修正 1 筆。',{exact:true}).waitFor();
      assert.equal(await d.locator('#import-preview li').count(),2);
+     if(f.shop==='Browser CSV Shop'||f.shop==='Browser Excel Offer Shop')await evidence(f.shop==='Browser CSV Shop'?'05-csv-import':'06-excel-import',d.getByText('匯入處理完畢。已新增 1 筆待審店家；已有店家 0 筆；已處理 0 筆；需修正 1 筆。',{exact:true}));
      // A fresh selection of the same file must not duplicate or overwrite existing records.
      await d.locator('#store-file').setInputFiles({name:f.name,mimeType:f.mimeType,buffer:f.buffer});
      await d.getByText('可匯入 1 筆，需修正 1 筆。尚未儲存。').waitFor();
@@ -810,6 +824,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await confirm.click();
     await d.getByText('已建立排程，尚未發布。請至原社群管理核對。',{exact:true}).waitFor();
     await checkScheduled();
+    await evidence('07-social-reviewed-schedule',d.getByText('已建立排程，尚未發布。請至原社群管理核對。',{exact:true}));
     assert.equal(await confirm.count(),0);
     assert.deepEqual(errors,[]);
     await d.getByRole('button',{name:'返回系統設定'}).click();
@@ -827,6 +842,8 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     const own=page.locator('#event-own-'+ownId);
     await own.waitFor();
     assert.equal(await own.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),origin+'/?page=session&ses='+ownId);
+    await evidence('11-own-original-link',own.getByRole('link',{name:'兔彼樂活動詳情'}));
+    await evidence('12-external-original-link',event.getByRole('link',{name:'原主辦報名網址'}));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
     assert.deepEqual(errors,[]);
@@ -899,6 +916,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      assert.equal(await f.getByLabel('活動名稱').inputValue(),events[i].name);
      assert.equal(await f.getByLabel('原報名網址').inputValue(),events[i].application_url);
     }
+    await evidence(manualFallback?'09-monthly-manual-preview':'08-monthly-ai-preview',d.getByRole('group',{name:'活動 1',exact:true}).getByLabel('活動名稱'));
     // Explicit backup and page reload recovery: no DB write before review.
     if(manualFallback){
      const downloadPromise=page.waitForEvent('download');
@@ -925,6 +943,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await checkPending(false);
     await d.getByRole('button',{name:'送入待審（不上架）'}).click();
     await d.getByText(/已新增 2 筆待審/).waitFor();
+    if(!manualFallback)await evidence('10-monthly-pending',d.getByText(/已新增 2 筆待審/));
     assert.equal(await d.getByLabel('公開活動原文',{exact:true}).isEnabled(),true);
     assert.equal(await d.getByRole('button',{name:'AI 整理',exact:true}).isEnabled(),true);
     await checkPending(true);

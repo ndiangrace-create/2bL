@@ -296,7 +296,27 @@ jobs:
           TEST_DB_CONTAINER: ${{ job.services.postgres.id }}
           POSTGREST_BROWSER_MAIN: ${{ github.workspace }}/reviewed-integrated-main
           ALLIANCE_REAL_STORAGE_TEST: '1'
-        run: node --test --test-concurrency=1 friendly-alliance/postgrest-integration.test.mjs friendly-alliance/market-intel/own-session-location-postgrest.test.mjs
+          POSTGREST_MOBILE_EVIDENCE_DIR: ${{ runner.temp }}/2bl-mobile-evidence
+        run: |
+          set -euo pipefail
+          mkdir "$POSTGREST_MOBILE_EVIDENCE_DIR"
+          node --test --test-concurrency=1 friendly-alliance/postgrest-integration.test.mjs friendly-alliance/market-intel/own-session-location-postgrest.test.mjs
+      - name: Check and index full mobile acceptance evidence
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/2bl-mobile-evidence"
+          for name in 01-recruitment-receipt 02-admin-intake 03-published-store-original-link 04-store-paused 05-csv-import 06-excel-import 07-social-reviewed-schedule 08-monthly-ai-preview 09-monthly-manual-preview 10-monthly-pending 11-own-original-link 12-external-original-link 13-authorized-photo 14-withdrawn-photo; do
+            test -s "$name.png"
+          done
+          test "$(find . -maxdepth 1 -name '*.png' | wc -l)" -eq 14
+          printf '%s\n' '2BL 手機瀏覽器整合驗收（合成資料，非正式部署）' "feature=$GITHUB_SHA" 'viewport=390x844 Chromium；真實一次性 PostgREST/Storage；登入、AI、地圖圖磚、社群帳號為測試替身。' '01 店家招募收件；02 後台核對；03 地圖與原寄賣網址；04 暫停下架後公開地圖；05 CSV、06 Excel 匯入；07 社群人工審核排程（未發布）；08 AI 測試替身預覽、09 人工備援、10 待審；11 自家原活動連結、12 外部原主辦連結；13 照片授權、14 撤回。' '整組測試成功才保存。非實體手機、真實外部服務、正式金流或部署驗收。' > README.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: 2bl-mobile-acceptance-evidence-NOT-DEPLOYABLE
+          path: ${{ runner.temp }}/2bl-mobile-evidence
+          if-no-files-found: error
+          retention-days: 14
       - name: PostgREST diagnostics and cleanup
         if: always()
         run: |
