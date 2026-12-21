@@ -413,7 +413,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  const ownCard=page.locator('#event-own-S_1');
  await ownCard.waitFor();
  a.ok(ownRequests.some(x=>x.after==='S_0'&&x.kind==='custom'&&x.recruiting==='false'));
- a.equal(await ownCard.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),'https://2b-love.com/?page=session&ses=S_1');
+ a.equal(await ownCard.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),'https://2b-love.com/?tenant=tuibile&page=session&ses=S_1');
  a.ok((await ownCard.innerText()).includes(offset(1)+'、'+offset(3)));
  a.equal(await ownCard.getByRole('link',{name:'原始公告'}).count(),0);
  // A failed own source must remove its stale card but preserve external cards.
@@ -506,7 +506,7 @@ test('390px official-shaped map UI → shared Worker adapter → PostgreSQL', as
  try{
   await page.locator('#eventGo').click();
   await ownCard.waitFor();
-  a.equal(await ownCard.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),'https://2b-love.com/?page=session&ses=S_1');
+  a.equal(await ownCard.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),'https://2b-love.com/?tenant=tuibile&page=session&ses=S_1');
   a.equal(await page.locator('.market-event-pin').count(),1);
   a.equal(await page.locator('#eventMore').isDisabled(),true);
   a.equal(await page.locator('#eventMessage').textContent(),'部分市集已載入，另一來源查核中…');

@@ -162,9 +162,9 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      return copied;
     }finally{await share.close();await page.bringToFront();}
    },
-   // Follow the real Worker redirect in a mobile tab with a stale tenant.
-   // Public frontend reads use fixtures; no registration or external traffic.
-   async verifySharedSessionTenant(shareUrl,sessionId){
+   // Follow the real Worker redirect or a verified own-map detail link in a
+   // mobile tab with a stale tenant. Public frontend reads use fixtures.
+   async verifySharedSessionTenant(shareUrl,sessionId,{direct=false}={}){
     const tab=await context.newPage(),reads=[];
     try{
      await tab.route('**/*',async route=>{
@@ -194,7 +194,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      });
      await tab.goto(origin+'/?tenant=other');
      assert.equal(await tab.evaluate(()=>sessionStorage.getItem('2bl_tenant')),'other');
-     await tab.goto(shareUrl+'?tenant=other&token=fixture-private');
+     await tab.goto(direct?shareUrl:shareUrl+'?tenant=other&token=fixture-private');
      await tab.waitForFunction(()=>typeof readFrontDeepLink==='function'&&typeof TENANT_ID==='string');
      assert.equal(await tab.evaluate(()=>TENANT_ID),'tuibile');
      assert.equal(await tab.evaluate(()=>sessionStorage.getItem('2bl_tenant')),'tuibile');
@@ -920,9 +920,11 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     assert.equal(await event.getByRole('link',{name:'原主辦報名網址'}).getAttribute('href'),marketUrl);
     const own=page.locator('#event-own-'+ownId);
     await own.waitFor();
-    assert.equal(await own.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),origin+'/?page=session&ses='+ownId);
+    const ownHref=await own.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href');
+    assert.equal(ownHref,origin+'/?tenant=tuibile&page=session&ses='+ownId);
     await evidence('11-own-original-link',own.getByRole('link',{name:'兔彼樂活動詳情'}));
     await evidence('12-external-original-link',event.getByRole('link',{name:'原主辦報名網址'}));
+    await this.verifySharedSessionTenant(ownHref,ownId,{direct:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
     assert.deepEqual(errors,[]);
@@ -1381,7 +1383,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
       const card=map.locator('#event-own-'+ownSession.id);
       if(visible){
        await card.waitFor();
-       assert.equal(await card.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),origin+'/?page=session&ses='+ownSession.id);
+       assert.equal(await card.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href'),origin+'/?tenant=tuibile&page=session&ses='+ownSession.id);
       }else assert.equal(await card.count(),0);
       assert.doesNotMatch(await map.locator('body').innerText(),/PRIVATE REVIEW OWN NOTE/);
      }finally{await map.close();}

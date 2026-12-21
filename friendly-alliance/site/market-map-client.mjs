@@ -45,8 +45,11 @@ export function ownMarketResult(result,after=''){
  let previous=after;const events=[];
  for(const r of result.rows){
   if(!r||!sid(r.id)||r.id<=previous||r.resource_type!=='own_market_session'||r.origin!=='2bl'||!str(r.name)||!str(r.city)||!str(r.address)||!Array.isArray(r.dates)||!r.dates.length||r.dates.length>366||!r.dates.every((d,i)=>date(d)&&(!i||d>r.dates[i-1]))||r.start_date!==r.dates[0]||r.end_date!==r.dates.at(-1)||!Number.isFinite(r.latitude)||!Number.isFinite(r.longitude)||r.latitude<20||r.latitude>27||r.longitude<117||r.longitude>125)throw Error('自家場次資料不符');
-  const application='https://2b-love.com/?page=session&ses='+encodeURIComponent(r.id);
-  if(r.application_url!==application)throw Error('自家場次報名網址不符');
+  const original='https://2b-love.com/?page=session&ses='+encodeURIComponent(r.id);
+  if(r.application_url!==original)throw Error('自家場次報名網址不符');
+  // Keep the original API contract and detail page; pin the verified own tenant
+  // when navigating in the same tab, where an older tenant may be stored.
+  const application='https://2b-love.com/?tenant=tuibile&page=session&ses='+encodeURIComponent(r.id);
   previous=r.id;
   events.push({id:'own-'+r.id,own:true,name:str(r.name,160),city:str(r.city,10),address:str(r.address),organizer:str(r.organizer,120),lat:r.latitude,lng:r.longitude,start:r.start_date,end:r.end_date,dates:[...r.dates],recruitment:['open','closed','unknown'].includes(r.recruitment_status)?r.recruitment_status:'unknown',application,categories:[]});
  }

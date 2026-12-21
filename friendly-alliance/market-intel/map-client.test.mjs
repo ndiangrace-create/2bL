@@ -34,7 +34,8 @@ test('own source accepts filtered empty pages and source cursors, isolates ident
  const p=ownMarketResult({ok:true,rows:[own],next:'S_9'},'S_0');
  assert.equal(p.after,'S_9');assert.equal(p.events[0].id,'own-S_1');assert.deepEqual(p.events[0].dates,own.dates);
  assert.equal(Object.hasOwn(p.events[0],'registration_schedule_json'),false);
- for(const bad of [{dates:['2027-01-19','2027-01-16']},{dates:['2027-01-16','2027-01-16']},{end_date:'2027-01-18'},{application_url:'https://example.invalid/'},{application_url:own.application_url+'&redirect=x'},{origin:'external_facebook'},{latitude:0}])assert.throws(()=>ownMarketResult({ok:true,rows:[{...own,...bad}]}));
+ assert.equal(p.events[0].application,'https://2b-love.com/?tenant=tuibile&page=session&ses=S_1');
+ for(const bad of [{dates:['2027-01-19','2027-01-16']},{dates:['2027-01-16','2027-01-16']},{end_date:'2027-01-18'},{application_url:'https://example.invalid/'},{application_url:own.application_url+'&redirect=x'},{application_url:own.application_url+'&tenant=other'},{origin:'external_facebook'},{latitude:0}])assert.throws(()=>ownMarketResult({ok:true,rows:[{...own,...bad}]}));
  for(const bad of [{rows:[],next:'S_0'},{rows:[own],next:'S_0'},{rows:[own,own]},{rows:[own],next:''}])assert.throws(()=>ownMarketResult({ok:true,...bad},'S_0'));
  assert.throws(()=>ownMarketQuery({after:'a/b'}));
  assert.throws(()=>marketResult({ok:true,rows:[own]}));
