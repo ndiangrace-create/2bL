@@ -92,3 +92,63 @@ test('real PostgREST RPC: permissions, rollback, day-capacity contention, group-
  }
  console.log('Independent real HTTP regression: no partial registrations, no duplicate group, no day overbooking, all persisted rows unpaid. Synthetic fixture only.');
 });
+
+const singleRpc='/rpc/create_registration_atomic_v2_candidate';
+function single(session,tag,dates=[]){
+ const row=payload('unused','unused',[session],tag).p_rows[0];
+ return {p_tenant_id:tenant,p_row:{...row,bundle_id:'',bundle_group_id:'',selected_dates_json:dates}};
+}
+async function invokeSingle(p){
+ const response=await request(singleRpc,'service_role',p);
+ assert.equal(response.status,200,JSON.stringify(response));return response.body;
+}
+test('independent single NEW and two-leg candidate transactions share day/total locks',async()=>{
+ const baseline=await state(),rollback=single('HTTP_R','SINGLE_ROLLBACK');
+ for(const role of [null,'authenticated']){
+  const result=await request(singleRpc,role,rollback);
+  assert.ok([401,403,404].includes(result.status),JSON.stringify(result));
+ }
+ const bad=structuredClone(rollback);delete bad.p_row.equipment_json;
+ assert.deepEqual(await invokeSingle(bad),{ok:false,code:'transaction-rejected'});
+ const bundleSpoof=structuredClone(rollback);bundleSpoof.p_row.bundle_group_id='NOT_A_SINGLE';
+ assert.deepEqual(await invokeSingle(bundleSpoof),{ok:false,code:'row-identity-invalid'});
+ const paidSpoof=structuredClone(rollback);paidSpoof.p_row.paid_amount=1150;
+ assert.deepEqual(await invokeSingle(paidSpoof),{ok:false,code:'row-identity-invalid'});
+ assert.deepEqual(await state(),baseline,'rejected single requests must not reserve capacity or write rows');
+
+ const exercise=async({session,other,bundle,tag,dates,loserCode})=>{
+  const one=single(session,tag+'_SINGLE',dates);
+  const two=payload(tag+'_GROUP',bundle,[session,other],tag+'_BUNDLE');
+  two.p_rows[0].selected_dates_json=dates;
+  const result=await Promise.all([invokeSingle(one),invoke(two)]);
+  assert.equal(result.filter(x=>x.ok===true).length,1,JSON.stringify(result));
+  assert.equal(result.filter(x=>x.ok===false&&x.code===loserCode).length,1,JSON.stringify(result));
+  const snapshot=await state();
+  assert.equal(snapshot.counts[session],1);
+  assert.equal(snapshot.counts[other],result[1].ok?1:0);
+  const rows=snapshot.rows.filter(x=>[session,other].includes(x.session_id));
+  const expected=result[0].ok?[one.p_row.id]:two.p_rows.map(x=>x.id);
+  assert.deepEqual(rows.map(x=>x.id).sort(),expected.sort());
+  assert.equal(result[0].ok?result[0].created:result[1].created,result[0].ok?1:2);
+  assert.equal(rows.filter(x=>x.session_id===session).length,1);
+  for(const row of rows){
+   assert.equal(row.payment_status,'未繳費');assert.equal(Number(row.paid_amount),0);
+   assert.equal(Number(row.total_amount),1150);assert.equal(Number(row.deposit),500);
+  }
+  const retry=result[0].ok?await invokeSingle(one):await invoke(two);
+  assert.equal(retry.ok,false);
+  assert.deepEqual(await state(),snapshot,'retry cannot claim a second slot');
+ };
+ await exercise({session:'HTTP_X',other:'HTTP_Y',bundle:'HTTP_XY',tag:'CROSS_DAY',dates:['2027-01-16'],loserCode:'day-capacity-exceeded'});
+ await exercise({session:'HTTP_W',other:'HTTP_V',bundle:'HTTP_WV',tag:'CROSS_TOTAL',dates:[],loserCode:'capacity-exceeded'});
+
+ // Different days may both succeed: do not mistake a per-day cap for a session cap.
+ const days=[single('HTTP_Z','SINGLE_DAY1',['2027-01-16']),single('HTTP_Z','SINGLE_DAY2',['2027-01-17'])];
+ const dayResult=await Promise.all(days.map(invokeSingle));
+ assert.ok(dayResult.every(x=>x.ok&&x.created===1),JSON.stringify(dayResult));
+ const done=await state();
+ assert.equal(done.counts.HTTP_Z,2);
+ assert.equal(done.rows.filter(x=>x.session_id==='HTTP_Z').length,2);
+ assert.equal(done.counts.HTTP_R,0);
+ console.log('P0 single/bundle candidate shared lock verified: day and total contention, rollback, role boundary, distinct days, persisted unpaid state. Not legacy/manual/payment verification.');
+});

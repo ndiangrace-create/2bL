@@ -4,7 +4,7 @@ on:
     branches: [feature/friendly-store-alliance-2027]
     paths:
       - 'friendly-alliance/p0-*.mjs'
-      - 'friendly-alliance/p0-bundle-rpc-v2.candidate.sql'
+      - 'friendly-alliance/p0-*.candidate.sql'
       - 'friendly-alliance/test-fixtures/bundle-rpc-*.sql'
       - '.github/workflows/friendly-alliance-p0-current-main.yml'
 permissions:
@@ -80,6 +80,7 @@ jobs:
           SQL
           sql < friendly-alliance/test-fixtures/bundle-rpc-catalog-baseline.sql
           sql < friendly-alliance/p0-bundle-rpc-v2.candidate.sql
+          sql < friendly-alliance/p0-single-rpc-v2.candidate.sql
           sql < friendly-alliance/test-fixtures/bundle-rpc-v2.test.sql
           sql <<'SQL'
           grant select, insert on public.registrations to service_role;
@@ -89,13 +90,18 @@ jobs:
             ('HTTP_B','httpfixture',10,'[]'),('HTTP_C','httpfixture',10,'[]'),
             ('HTTP_D','httpfixture',10,'[]'),('HTTP_E','httpfixture',10,'[]'),
             ('HTTP_F','httpfixture',10,'[]'),('HTTP_G','httpfixture',10,'[]'),
-            ('HTTP_H','httpfixture',10,'[]'),('HTTP_I','httpfixture',10,'[]');
+            ('HTTP_H','httpfixture',10,'[]'),('HTTP_I','httpfixture',10,'[]'),
+            ('HTTP_X','httpfixture',10,'[{"date":"2027-01-16","limit":1}]'),
+            ('HTTP_Y','httpfixture',10,'[]'),
+            ('HTTP_Z','httpfixture',10,'[{"date":"2027-01-16","limit":1},{"date":"2027-01-17","limit":1}]'),
+            ('HTTP_W','httpfixture',1,'[]'),('HTTP_V','httpfixture',10,'[]'),('HTTP_R','httpfixture',10,'[]');
           insert into public.session_bundles values
             ('HTTP_AB','httpfixture','HTTP_A,HTTP_B',true),
             ('HTTP_AC','httpfixture','HTTP_A,HTTP_C',true),
             ('HTTP_DE','httpfixture','HTTP_D,HTTP_E',true),
             ('HTTP_FG','httpfixture','HTTP_F,HTTP_G',true),
-            ('HTTP_HI','httpfixture','HTTP_H,HTTP_I',true);
+            ('HTTP_HI','httpfixture','HTTP_H,HTTP_I',true),
+            ('HTTP_XY','httpfixture','HTTP_X,HTTP_Y',true),('HTTP_WV','httpfixture','HTTP_W,HTTP_V',true);
           SQL
           rest="$(docker run -d --network "$net" -p 127.0.0.1:53004:3000 \
             -e PGRST_DB_URI=postgres://authenticator:isolated-test-only@pg:5432/p0_isolated \
