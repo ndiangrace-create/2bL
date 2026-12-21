@@ -26,6 +26,7 @@ export function buildAtomicRouteCandidate(input){
   "  try { result=await dbRpc(env,'create_registration_quote_guard_candidate',{p_tenant_id:TENANT,p_row:row,p_session_snapshot:ses}); }",
   "  catch (_) { logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC outcome unknown',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
   "  if(result?.ok===false && ['quote-config-changed','quote-snapshot-invalid'].includes(result.code)) return jsonErr('場次設定已更新，本次未成立，請重新確認報名費用與條件。');",
+  "  if(result?.ok===false && result.code==='registration-window-closed') return jsonErr('報名時段已關閉或暫停，本次未成立，請重新確認開放時間。');",
   "  if(result && !Array.isArray(result) && result.ok===false && "+JSON.stringify(rejectionCodes)+".includes(result.code)) return jsonErr('本次報名未成立，請確認場次、日期、名額及既有報名後再試。');",
   "  if(!result||Array.isArray(result)||result.ok!==true||result.created!==1||result.id!==id){ logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC success not confirmed',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
   ""
@@ -42,6 +43,7 @@ export function buildAtomicRouteCandidate(input){
  const guard="  if (!res || Array.isArray(res) || res.ok !== true) {";
  bundle=once(bundle,guard,
   "  if(res?.ok===false && ['quote-config-changed','quote-snapshot-invalid'].includes(res.code)) return jsonErr('場次或套組設定已更新，本次未成立，請重新確認報名費用與條件。');\n"+
+  "  if(res?.ok===false && res.code==='registration-window-closed') return jsonErr('套組場次報名時段已關閉或暫停，本次未成立，請重新確認開放時間。');\n"+
   "  if(res && !Array.isArray(res) && res.ok===false && "+JSON.stringify(rejectionCodes)+".includes(res.code)) return jsonErr('本次套組報名未成立，請確認場次、日期、名額及既有報名後再試。');\n"+
   "  if (!res || Array.isArray(res) || res.ok !== true || res.created!==2 || res.bundleGroupId!==groupId || !Array.isArray(res.ids) || res.ids.length!==2 || JSON.stringify([...res.ids].sort())!==JSON.stringify(preps.map(x=>x.prep.id).sort())) {");
  worker=once(worker,original,bundle);

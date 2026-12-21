@@ -311,5 +311,35 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  assert.equal(freshBundle.dueTotal,3181);
  assert.equal(finals.length,beforeConfigFinals+3);
  console.log('Configuration snapshot guard: session deposit, bundle price and second-leg deposit changes rejected before any writes; fresh quotes persisted.');
+ // Use the real clock and an unchanged canonical schedule. The handler sees
+ // an active window, then waits at the RPC boundary until it has expired.
+ // Also cover a later second window, which must not make the gap bookable.
+ const beforeTime=await state(),beforeTimeFinals=finals.length;
+ for(const [id,submit] of [
+  ['ROUTE_F',()=>singleRoute(body('ROUTE_F','expired-single',{selectedDates:['2027-02-13']}))],
+  ['ROUTE_D',()=>bundleRoute(body('ROUTE_C','expired-second',{bundleId:'ROUTE_CD'}))]
+ ]){
+  const now=Date.now(),deadline=now+5000;
+  const iso=ms=>new Date(ms).toISOString();
+  const schedule={enabled:true,windows:[
+   {stage:1,openAt:iso(now-60000),closeAt:iso(deadline)},
+   {stage:2,openAt:iso(deadline+60000),closeAt:iso(deadline+120000)}
+  ]};
+  await change('sessions',id,{registration_schedule_json:schedule});
+  let reached=false;
+  gate=async()=>{reached=true;assert.ok(Date.now()<deadline,'Handler must have reached RPC while the window is active');await new Promise(resolve=>setTimeout(resolve,Math.max(0,deadline-Date.now()+100)));};
+  const expired=await submit();gate=null;
+  assert.ok(reached,'Real handler preparation must precede time-based rejection');
+  assert.ok(expired.error?.includes('報名時段已關閉或暫停'),JSON.stringify(expired));
+  assert.deepEqual(await state(),beforeTime,'Unchanged schedule must not permit writes after the window closes');
+  assert.equal(finals.length,beforeTimeFinals);
+  // Reopen using a new, currently active canonical window and keep the
+  // original fixture intact for the next independent scenario.
+  await change('sessions',id,{registration_schedule_json:null});
+ }
+ const resumed=await singleRoute(body('ROUTE_F','after-window-reset',{selectedDates:['2027-02-13']}));
+ assert.equal(resumed.success,true,JSON.stringify(resumed));assert.equal(resumed.total,1740);
+ assert.equal(finals.length,beforeTimeFinals+1);
+ console.log('Registration window guard: real clock crossing and paused gap on single and second bundle leg rejected before writes; open registration resumed.');
  console.log('Actual reviewed handler composition -> real RPC verified: trusted quote, shared lock, exact commit receipt, no historical merge; side effects remain spies.');
 });

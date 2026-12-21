@@ -1,6 +1,6 @@
 -- Synthetic values only, isolated CI database. Column types/defaults from catalog;
 -- not a complete production schema, triggers, grants, or RLS dump.
-create table public.sessions(id text primary key,tenant_id text,event_id text,status text default '報名中',force_cancel boolean default false, current_count integer default 0,max_stalls integer default 0,limit_count integer default 0,dates_json jsonb default '[]'::jsonb,updated_at timestamptz);
+create table public.sessions(id text primary key,tenant_id text,event_id text,status text default '報名中',force_cancel boolean default false, current_count integer default 0,max_stalls integer default 0,limit_count integer default 0,dates_json jsonb default '[]'::jsonb,updated_at timestamptz,registration_schedule_json jsonb);
 create table public.session_bundles(id text primary key,tenant_id text,session_ids text,active boolean);
 create table public.registrations(id text primary key,
 tenant_id text not null,
