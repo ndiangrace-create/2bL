@@ -1,5 +1,5 @@
 // P0 candidate: Facebook reads public session metadata without incrementing short-link hits.
-// The existing human redirect and registration route remain untouched.
+// Support current frontend /s/session/SES_... links; preserve legacy short links.
 const origin='https://2b-love.com';
 const tenant='tuibile';
 const publicStatus=new Set(['報名中','開放中']);
@@ -26,13 +26,20 @@ function error(request,status){
  return reply(request,status,'<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>場次暫時無法預覽</title></html>');
 }
 export async function handleSessionShareOg({request,env,dbGet}){
- const u=new URL(request.url),match=u.pathname.match(/^\/s\/([a-z0-9]{4,16})$/i);
- if(u.origin!==origin||!match||!['GET','HEAD'].includes(request.method)||!bot.test(request.headers.get('User-Agent')||''))return null;
- const code=match[1].toLowerCase(),canonical=origin+'/s/'+code;
+ const u=new URL(request.url),match=u.pathname.match(/^\/s\/([a-z0-9]{4,16})$/i),direct=u.pathname.match(/^\/s\/session\/(SES_[a-z0-9_-]{1,90})$/i);
+ if(u.origin!==origin||(!match&&!direct)||!['GET','HEAD'].includes(request.method))return null;
+ const code=match?.[1].toLowerCase(),canonical=direct?origin+'/s/session/'+encodeURIComponent(direct[1]):origin+'/s/'+code;
+ if(!bot.test(request.headers.get('User-Agent')||'')){
+  if(!direct)return null;
+  return new Response(null,{status:302,headers:{Location:origin+'/?page=session&ses='+encodeURIComponent(direct[1]),'Cache-Control':'private, no-store, max-age=0',Vary:'User-Agent','Referrer-Policy':'no-referrer'}});
+ }
  try{
-  const links=await dbGet(env,'short_links','tenant_id=eq.'+tenant+'&code=eq.'+code+'&select=tenant_id,session_id&limit=2');
-  if(!Array.isArray(links)||links.length!==1||links[0].tenant_id!==tenant||typeof links[0].session_id!=='string'||!links[0].session_id)return error(request,404);
-  const sid=links[0].session_id;
+  let sid=direct?.[1];
+  if(!sid){
+   const links=await dbGet(env,'short_links','tenant_id=eq.'+tenant+'&code=eq.'+code+'&select=tenant_id,session_id&limit=2');
+   if(!Array.isArray(links)||links.length!==1||links[0].tenant_id!==tenant||typeof links[0].session_id!=='string'||!links[0].session_id)return error(request,404);
+   sid=links[0].session_id;
+  }
   const rows=await dbGet(env,'sessions','tenant_id=eq.'+tenant+'&id=eq.'+encodeURIComponent(sid)+'&status=in.(報名中,開放中)&select=id,tenant_id,name,status,force_cancel,dates_json,venue,description,cover_url&limit=2');
   if(!Array.isArray(rows)||rows.length!==1)return error(request,404);
   const s=rows[0];

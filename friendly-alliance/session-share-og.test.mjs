@@ -23,6 +23,26 @@ test('public read-only OG, escaped markup, stable short canonical and no credent
  const head=await run(req(undefined,'Facebot','HEAD'));assert.equal(head.status,200);assert.equal(await head.text(),'');
  assert.equal((await handleSessionShareOg({request:req(),env:{},dbGet:async()=>{throw Error('secret');}})).status,503);
 });
+test('direct frontend session share: read-only public OG and human detail redirect',async()=>{
+ const id='SES_Abc-123_456',url='https://2b-love.com/s/session/'+id,calls=[];
+ const run=(request,session={...row,id})=>handleSessionShareOg({request,env:{},dbGet:async(_,table,query)=>{calls.push([table,query]);return [session];}});
+ const result=await run(req(url+'?tenant=other&token=secret'));
+ assert.equal(result.status,200);const html=await result.text();
+ assert.ok(html.includes('property="og:url" content="'+url+'"'));
+ assert.ok(html.includes('https://2b-love.com/?page=session&amp;ses='+id));
+ assert.doesNotMatch(html,/tenant=other|token=secret/);
+ assert.equal(calls.length,1);assert.equal(calls[0][0],'sessions');
+ assert.match(calls[0][1],/tenant_id=eq.tuibile&id=eq.SES_Abc-123_456&status=/);
+ const human=await run(req(url+'?page=member&token=private','Mozilla/5.0'));
+ assert.equal(human.status,302);assert.equal(human.headers.get('location'),'https://2b-love.com/?page=session&ses='+id);
+ assert.equal(human.headers.get('vary'),'User-Agent');assert.match(human.headers.get('cache-control'),/no-store/);
+ for(const bad of ['https://evil.invalid/s/session/'+id,'https://2b-love.com/s/session/SES_a%26tenant=other','https://2b-love.com/s/session/SES_','https://2b-love.com/s/session/'+id+'/extra'])assert.equal(await run(req(bad)),null);
+ assert.equal(await run(req(url,'Facebot','POST')),null);assert.equal(calls.length,1);
+ for(const session of [{...row,id,status:'停用'},{...row,id,force_cancel:true},{...row,id,tenant_id:'other'},{...row,id:'SES_OTHER'}]){
+  const res=await run(req(url),session);assert.equal(res.status,404);assert.doesNotMatch(await res.text(),/好日子/);
+ }
+ const head=await run(req(url,'Facebot','HEAD'));assert.equal(head.status,200);assert.equal(await head.text(),'');
+});
 test('actual reviewed Worker overlay: crawler only, no network or write on preview, legacy human route retained',async t=>{
  const sourcePath=process.env.OG_REVIEWED_WORKER;
  assert.ok(sourcePath,'reviewed main source required');
@@ -39,10 +59,17 @@ test('actual reviewed Worker overlay: crawler only, no network or write on previ
  globalThis.fetch=async(input,init)=>{
   const u=new URL(input);assert.equal(u.origin,env.SUPABASE_URL);calls.push([u.pathname,init?.method||'GET']);
   if(u.pathname==='/rest/v1/short_links')return Response.json([{tenant_id,session_id:sid}]);
-  if(u.pathname==='/rest/v1/sessions')return Response.json([row]);
+  if(u.pathname==='/rest/v1/sessions')return Response.json([u.searchParams.get('id')==='eq.SES_DIRECT' ? {...row,id:'SES_DIRECT'} : row]);
   if(u.pathname==='/rest/v1/rpc/short_link_hit')return Response.json([{tenant_id,session_id:sid}]);
   return Response.json([]);
  };
  const res=await worker.fetch(req(),env,{});assert.equal(res.status,200);assert.match(await res.text(),/og:title/);assert.deepEqual(calls,[['/rest/v1/short_links','GET'],['/rest/v1/sessions','GET']]);
  const human=await worker.fetch(req(undefined,'Mozilla/5.0'),env,{});assert.equal(human.status,302);assert.match(human.headers.get('location'),/page=session&ses=session-test/);assert.deepEqual(calls[2],['/rest/v1/rpc/short_link_hit','POST']);
+ const before=calls.length;
+ const direct=await worker.fetch(req('https://2b-love.com/s/session/SES_DIRECT'),env,{});
+ assert.equal(direct.status,200);assert.match(await direct.text(),/og:url.*SES_DIRECT/);
+ assert.deepEqual(calls.slice(before),[['/rest/v1/sessions','GET']]);
+ const redirect=await worker.fetch(req('https://2b-love.com/s/session/SES_DIRECT?token=ignore','Mozilla/5.0'),env,{});
+ assert.equal(redirect.status,302);assert.equal(redirect.headers.get('location'),'https://2b-love.com/?page=session&ses=SES_DIRECT');
+ assert.equal(calls.length,before+1);
 });

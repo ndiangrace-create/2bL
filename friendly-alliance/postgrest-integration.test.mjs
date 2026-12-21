@@ -749,8 +749,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  // Short-link OG now exercises the bundled Worker against actual PostgREST,
  // not a mocked dbGet. The image URL is synthetic; no remote image fetch.
  sql(`insert into public.sessions(id,tenant_id,name,venue,status,force_cancel,dates_json,private_note,description,cover_url)
- values('OG_FIXTURE','tuibile','隔離分享 & 活動','豐樂公園','報名中',false,'["2027-01-16"]','PRIVATE OG NOTE','<b>公開介紹</b>','https://example.invalid/og-cover.png');
- insert into public.short_links(tenant_id,code,session_id,clicks) values ('tuibile','ogci01','OG_FIXTURE',0),('other','ogci02','OG_FIXTURE',0);`);
+ values('SES_OG_FIXTURE','tuibile','隔離分享 & 活動','豐樂公園','報名中',false,'["2027-01-16"]','PRIVATE OG NOTE','<b>公開介紹</b>','https://example.invalid/og-cover.png');
+ insert into public.short_links(tenant_id,code,session_id,clicks) values ('tuibile','ogci01','SES_OG_FIXTURE',0),('other','ogci02','SES_OG_FIXTURE',0);`);
  const ogRequest=(code='ogci01',method='GET')=>worker.fetch(new Request(origin+'/s/'+code+'?token=fixture-private',{method,headers:{'User-Agent':'facebookexternalhit/1.1'}}),env,{waitUntil:()=>{}});
  const ogStart=performance.now(),ogSeen=seen.length;
  const ogResponse=await ogRequest();
@@ -764,14 +764,31 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.doesNotMatch(ogHtml,/PRIVATE OG NOTE|fixture-private|<b>/);
  assert.deepEqual(seen.slice(ogSeen),['/rest/v1/short_links','/rest/v1/sessions']);
  console.log('2BL isolated OG sample '+JSON.stringify({elapsedMs:Math.round(performance.now()-ogStart),bytes:Buffer.byteLength(ogHtml),dbRequests:seen.length-ogSeen}));
+ // Test the current frontend direct-share URL against real PostgREST.
+ const directUrl=origin+'/s/session/SES_OG_FIXTURE';
+ const directStart=seen.length;
+ const directOg=await worker.fetch(new Request(directUrl+'?token=fixture-private',{headers:{'User-Agent':'facebookexternalhit/1.1'}}),env,{waitUntil:()=>{}});
+ assert.equal(directOg.status,200);
+ const directHtml=await directOg.text();
+ assert.ok(directHtml.includes('property="og:url" content="'+directUrl+'"'));
+ assert.ok(directHtml.includes('property="og:image" content="https://example.invalid/og-cover.png"'));
+ assert.doesNotMatch(directHtml,/PRIVATE OG NOTE|fixture-private/);
+ assert.deepEqual(seen.slice(directStart),['/rest/v1/sessions']);
+ const directHuman=await worker.fetch(new Request(directUrl+'?token=fixture-private'),env,{waitUntil:()=>{}});
+ assert.equal(directHuman.status,302);assert.equal(directHuman.headers.get('location'),origin+'/?page=session&ses=SES_OG_FIXTURE');
+ assert.equal(seen.length,directStart+1);
+ const directHead=await worker.fetch(new Request(directUrl,{method:'HEAD',headers:{'User-Agent':'Facebot'}}),env,{waitUntil:()=>{}});
+ assert.equal(directHead.status,200);assert.equal(await directHead.text(),'');
  const ogHead=await ogRequest('ogci01','HEAD');
  assert.equal(ogHead.status,200);assert.equal(await ogHead.text(),'');
  assert.equal((await ogRequest('ogci02')).status,404);
  assert.equal((await ogRequest('missing')).status,404);
- sql("update public.sessions set force_cancel=true where id='OG_FIXTURE'");
+ sql("update public.sessions set force_cancel=true where id='SES_OG_FIXTURE'");
  assert.equal((await ogRequest()).status,404);
+ const revokedDirect=await worker.fetch(new Request(directUrl,{headers:{'User-Agent':'Facebot'}}),env,{waitUntil:()=>{}});
+ assert.equal(revokedDirect.status,404);assert.doesNotMatch(await revokedDirect.text(),/隔離分享/);
  assert.match(sql("select sum(clicks) from public.short_links"),/^\s*0\s*$/m);
- sql("delete from public.short_links; delete from public.sessions where id='OG_FIXTURE'");
+ sql("delete from public.short_links; delete from public.sessions where id='SES_OG_FIXTURE'");
 
  // Reconciliation reads the actual pre-existing scheduler tables via PostgREST.
  // These are synthetic historical records, never queued for publishing.

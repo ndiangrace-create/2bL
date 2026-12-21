@@ -10,7 +10,7 @@ export async function patchShareOg(source,expectedHash){
  if(!/^[a-f0-9]{64}$/.test(expectedHash||'')||hash(source)!==expectedHash)throw Error('Worker source hash mismatch');
  if(source.includes(marker)||source.split(anchor).length!==2||source.split(entry).length!==2||!source.includes('async function dbGet('))throw Error('Worker anchor mismatch');
  const bundle=await build({entryPoints:[fileURLToPath(new URL('./session-share-og.mjs',import.meta.url))],bundle:true,format:'iife',globalName:'SESSION_SHARE_OG',platform:'neutral',target:'es2022',write:false});
- return source.replace(entry,()=>marker+'\n'+bundle.outputFiles[0].text+'\n'+entry).replace(anchor,()=>"      if (shortMatch) {\n        const shareOg = await SESSION_SHARE_OG.handleSessionShareOg({request,env,dbGet});\n        if (shareOg !== null) return shareOg;\n      }\n"+anchor);
+ return source.replace(entry,()=>marker+'\n'+bundle.outputFiles[0].text+'\n'+entry).replace(anchor,()=>"      if (shortMatch || pathname.startsWith('/s/session/')) {\n        const shareOg = await SESSION_SHARE_OG.handleSessionShareOg({request,env,dbGet});\n        if (shareOg !== null) return shareOg;\n      }\n"+anchor);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const [,,input,digest,output]=process.argv;
