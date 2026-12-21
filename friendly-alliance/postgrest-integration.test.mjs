@@ -976,7 +976,9 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await observe(uploadStore,pendingId)).json.cleanupReady,true);
  assert.equal((await observe(orphanStore,orphanPhoto)).json.cleanupReady,undefined);
  assert.equal((await observe(uploadStore,uploadedId)).json.cleanupReady,undefined);
- const fencedActor=sql("select actor_id from friendly_alliance.photo_upload_attempts where photo_id='"+pendingId+"'").trim();
+ const fencedActors=sql("select actor_id from friendly_alliance.photo_upload_attempts where photo_id='"+pendingId+"'").match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g)??[];
+ assert.equal(fencedActors.length,1,'expected exactly one fenced actor');
+ const fencedActor=fencedActors[0];
  const blockedRegistration=await direct('/rpc/friendly_register_private_photo',{p_tenant:'tuibile',p_actor:fencedActor,p_store:uploadStore,p_expected_revision:3,p_photo:pendingId,p_note:'must not register fenced upload'},'service_role');
  assert.equal(blockedRegistration.status,400);
  uploadFault='delete-fails';
