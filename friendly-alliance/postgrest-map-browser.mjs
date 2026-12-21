@@ -126,6 +126,42 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   };
   const noPrivate=async()=>assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE STORE NOTE|PRIVATE OWNER|PRIVATE TERMS|PRIVATE SOURCE EVIDENCE|PRIVATE OWN NOTE|private-store@example/);
   return {
+   // Assembled current-main frontend in a separate mobile tab. Its public
+   // bootstrap is synthetic; the copied URL is passed to real Worker/DB.
+   async copySessionShareUrl(sessionId){
+    const share=await context.newPage();
+    try{
+     await share.route('**/*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      if(req.method()==='GET'&&url.origin===origin&&url.pathname==='/'&&url.search==='?tenant=tuibile'){
+       return route.fulfill({contentType:'text/html; charset=utf-8',body:await readFile(join(out,'public','index.html'))});
+      }
+      if(req.method()==='GET'&&url.origin===api&&url.pathname==='/'){
+       const action=url.searchParams.get('action');
+       if(action==='frontBootstrap'||action==='getBundlesPublic'){
+        const json=action==='frontBootstrap'?{events:[],sessions:[],tenant:{name:'隔離分享測試兔彼樂'}}:[];
+        return route.fulfill({json,headers:{'access-control-allow-origin':'*'}});
+       }
+      }
+      return route.abort();
+     });
+     await share.goto(origin+'/?tenant=tuibile');
+     await share.bringToFront();
+     await share.waitForFunction(()=>typeof openSharePanel==='function'&&typeof buildFrontShareUrl==='function');
+     assert.equal(await share.evaluate(()=>TENANT_ID),'tuibile');
+     // Invoke the existing share handler; read actual browser clipboard.
+     await share.evaluate(async id=>{await openSharePanel('session',id,'隔離分享測試');},sessionId);
+     const copied=await share.evaluate(()=>navigator.clipboard.readText());
+     assert.equal(copied,origin+'/s/session/'+sessionId);
+     const lineHref=await share.evaluate(id=>{
+      const wrapper=document.createElement('div');
+      wrapper.innerHTML=frontLineButton('session',id,'隔離分享測試');
+      return wrapper.querySelector('a').href;
+     },sessionId);
+     assert.equal(lineHref,'https://line.me/R/msg/text/?'+encodeURIComponent('隔離分享測試\n'+copied));
+     return copied;
+    }finally{await share.close();await page.bringToFront();}
+   },
    async applyStore(application,photoBytes){
     await page.goto(origin+'/alliance/');
     await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();

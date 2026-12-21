@@ -765,7 +765,9 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.deepEqual(seen.slice(ogSeen),['/rest/v1/short_links','/rest/v1/sessions']);
  console.log('2BL isolated OG sample '+JSON.stringify({elapsedMs:Math.round(performance.now()-ogStart),bytes:Buffer.byteLength(ogHtml),dbRequests:seen.length-ogSeen}));
  // Test the current frontend direct-share URL against real PostgREST.
- const directUrl=origin+'/s/session/SES_OG_FIXTURE';
+ const directUrl=mapBrowser?await mapBrowser.copySessionShareUrl('SES_OG_FIXTURE'):origin+'/s/session/SES_OG_FIXTURE';
+ assert.equal(directUrl,origin+'/s/session/SES_OG_FIXTURE');
+ if(mapBrowser)console.log('2BL isolated mobile frontend clipboard -> real Worker OG');
  const directStart=seen.length;
  const directOg=await worker.fetch(new Request(directUrl+'?token=fixture-private',{headers:{'User-Agent':'facebookexternalhit/1.1'}}),env,{waitUntil:()=>{}});
  assert.equal(directOg.status,200);
