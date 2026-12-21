@@ -29,12 +29,12 @@ test('direct frontend session share: read-only public OG and human detail redire
  const result=await run(req(url+'?tenant=other&token=secret'));
  assert.equal(result.status,200);const html=await result.text();
  assert.ok(html.includes('property="og:url" content="'+url+'"'));
- assert.ok(html.includes('https://2b-love.com/?page=session&amp;ses='+id));
+ assert.ok(html.includes('https://2b-love.com/?tenant=tuibile&amp;page=session&amp;ses='+id));
  assert.doesNotMatch(html,/tenant=other|token=secret/);
  assert.equal(calls.length,1);assert.equal(calls[0][0],'sessions');
  assert.match(calls[0][1],/tenant_id=eq.tuibile&id=eq.SES_Abc-123_456&status=/);
- const human=await run(req(url+'?page=member&token=private','Mozilla/5.0'));
- assert.equal(human.status,302);assert.equal(human.headers.get('location'),'https://2b-love.com/?page=session&ses='+id);
+ const human=await run(req(url+'?page=member&tenant=other&token=private','Mozilla/5.0'));
+ assert.equal(human.status,302);assert.equal(human.headers.get('location'),'https://2b-love.com/?tenant=tuibile&page=session&ses='+id);
  assert.equal(human.headers.get('vary'),'User-Agent');assert.match(human.headers.get('cache-control'),/no-store/);
  for(const bad of ['https://evil.invalid/s/session/'+id,'https://2b-love.com/s/session/SES_a%26tenant=other','https://2b-love.com/s/session/SES_','https://2b-love.com/s/session/'+id+'/extra'])assert.equal(await run(req(bad)),null);
  assert.equal(await run(req(url,'Facebot','POST')),null);assert.equal(calls.length,1);
@@ -70,6 +70,6 @@ test('actual reviewed Worker overlay: crawler only, no network or write on previ
  assert.equal(direct.status,200);assert.match(await direct.text(),/og:url.*SES_DIRECT/);
  assert.deepEqual(calls.slice(before),[['/rest/v1/sessions','GET']]);
  const redirect=await worker.fetch(req('https://2b-love.com/s/session/SES_DIRECT?token=ignore','Mozilla/5.0'),env,{});
- assert.equal(redirect.status,302);assert.equal(redirect.headers.get('location'),'https://2b-love.com/?page=session&ses=SES_DIRECT');
+ assert.equal(redirect.status,302);assert.equal(redirect.headers.get('location'),'https://2b-love.com/?tenant=tuibile&page=session&ses=SES_DIRECT');
  assert.equal(calls.length,before+1);
 });

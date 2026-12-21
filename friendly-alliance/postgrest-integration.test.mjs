@@ -777,8 +777,9 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.doesNotMatch(directHtml,/PRIVATE OG NOTE|fixture-private/);
  assert.deepEqual(seen.slice(directStart),['/rest/v1/sessions']);
  const directHuman=await worker.fetch(new Request(directUrl+'?token=fixture-private'),env,{waitUntil:()=>{}});
- assert.equal(directHuman.status,302);assert.equal(directHuman.headers.get('location'),origin+'/?page=session&ses=SES_OG_FIXTURE');
+ assert.equal(directHuman.status,302);assert.equal(directHuman.headers.get('location'),origin+'/?tenant=tuibile&page=session&ses=SES_OG_FIXTURE');
  assert.equal(seen.length,directStart+1);
+ if(mapBrowser)await mapBrowser.verifySharedSessionTenant(directUrl,'SES_OG_FIXTURE');
  const directHead=await worker.fetch(new Request(directUrl,{method:'HEAD',headers:{'User-Agent':'Facebot'}}),env,{waitUntil:()=>{}});
  assert.equal(directHead.status,200);assert.equal(await directHead.text(),'');
  const ogHead=await ogRequest('ogci01','HEAD');

@@ -162,6 +162,49 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      return copied;
     }finally{await share.close();await page.bringToFront();}
    },
+   // Follow the real Worker redirect in a mobile tab with a stale tenant.
+   // Public frontend reads use fixtures; no registration or external traffic.
+   async verifySharedSessionTenant(shareUrl,sessionId){
+    const tab=await context.newPage(),reads=[];
+    try{
+     await tab.route('**/*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      if(req.method()!=='GET')return route.abort();
+      if(url.origin===origin&&url.pathname==='/s/session/'+sessionId){
+       const response=await worker.fetch(new Request(url,{headers:req.headers()}),env,{waitUntil:()=>{}});
+       assert.equal(response.status,302);
+       return route.fulfill({status:302,headers:Object.fromEntries(response.headers),body:''});
+      }
+      if(url.origin===origin&&url.pathname==='/'){
+       return route.fulfill({contentType:'text/html; charset=utf-8',body:await readFile(join(out,'public','index.html'))});
+      }
+      if(url.origin===api&&url.pathname==='/'){
+       const action=url.searchParams.get('action');
+       if(action==='getSession'){
+        reads.push({tenant:url.searchParams.get('tenant'),id:url.searchParams.get('id')});
+        const json={id:sessionId,name:'隔離分享活動詳情',type:'市集場次',status:'報名中',registrationOpen:true,dates:[{date:'2027-01-16',fee:750}],venue:'豐樂公園',desc:'隔離活動說明',fee:750};
+        return route.fulfill({json,headers:{'access-control-allow-origin':'*'}});
+       }
+       if(['frontBootstrap','getBundlesPublic','getSiteConfig'].includes(action)){
+        const json=action==='frontBootstrap'?{events:[],sessions:[],tenant:{name:'隔離分享測試兔彼樂'}}:action==='getSiteConfig'?{}:[];
+        return route.fulfill({json,headers:{'access-control-allow-origin':'*'}});
+       }
+      }
+      return route.abort();
+     });
+     await tab.goto(origin+'/?tenant=other');
+     assert.equal(await tab.evaluate(()=>sessionStorage.getItem('2bl_tenant')),'other');
+     await tab.goto(shareUrl+'?tenant=other&token=fixture-private');
+     await tab.waitForFunction(()=>typeof readFrontDeepLink==='function'&&typeof TENANT_ID==='string');
+     assert.equal(await tab.evaluate(()=>TENANT_ID),'tuibile');
+     assert.equal(await tab.evaluate(()=>sessionStorage.getItem('2bl_tenant')),'tuibile');
+     assert.equal(await tab.evaluate(()=>readFrontDeepLink().sessionId),sessionId);
+     assert.equal(new URL(tab.url()).searchParams.has('token'),false);
+     await tab.waitForFunction(()=>document.getElementById('formBackTitle')?.textContent==='隔離分享活動詳情');
+     assert.ok(reads.length>0);
+     assert.ok(reads.every(r=>r.tenant==='tuibile'&&r.id===sessionId));
+    }finally{await tab.close();await page.bringToFront();}
+   },
    async applyStore(application,photoBytes){
     await page.goto(origin+'/alliance/');
     await page.getByRole('link',{name:'我是店家｜申請加入聯盟'}).click();

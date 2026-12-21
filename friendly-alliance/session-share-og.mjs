@@ -31,7 +31,8 @@ export async function handleSessionShareOg({request,env,dbGet}){
  const code=match?.[1].toLowerCase(),canonical=direct?origin+'/s/session/'+encodeURIComponent(direct[1]):origin+'/s/'+code;
  if(!bot.test(request.headers.get('User-Agent')||'')){
   if(!direct)return null;
-  return new Response(null,{status:302,headers:{Location:origin+'/?page=session&ses='+encodeURIComponent(direct[1]),'Cache-Control':'private, no-store, max-age=0',Vary:'User-Agent','Referrer-Policy':'no-referrer'}});
+  // A previous tenant in sessionStorage can override the default on the front page.
+  return new Response(null,{status:302,headers:{Location:origin+'/?tenant='+tenant+'&page=session&ses='+encodeURIComponent(direct[1]),'Cache-Control':'private, no-store, max-age=0',Vary:'User-Agent','Referrer-Policy':'no-referrer'}});
  }
  try{
   let sid=direct?.[1];
@@ -48,7 +49,7 @@ export async function handleSessionShareOg({request,env,dbGet}){
   if(!title)return error(request,404);
   const description=plain([dateText(s.dates_json),plain(s.venue,100),plain(s.description,220)].filter(Boolean).join('｜'),300)||title;
   const image=imageUrl(s.cover_url);
-  const target=origin+'/?page=session&ses='+encodeURIComponent(sid);
+  const target=origin+'/?tenant='+tenant+'&page=session&ses='+encodeURIComponent(sid);
   const meta=(name,value)=>'<meta property="'+name+'" content="'+escape(value)+'">';
   const html='<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+escape(title)+'</title><link rel="canonical" href="'+escape(canonical)+'">'+meta('og:type','website')+meta('og:title',title)+meta('og:description',description)+meta('og:url',canonical)+(image?meta('og:image',image)+meta('og:image:secure_url',image):'')+'</head><body><a href="'+escape(target)+'">'+escape(title)+'</a></body></html>';
   return reply(request,200,html);
