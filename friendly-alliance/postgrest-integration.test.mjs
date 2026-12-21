@@ -603,8 +603,10 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  // Own-session location management and public feed traverse the same combined
  // Worker and the atomic package above. Only disposable session rows are used.
  const ownId='HTTP-own-fixture';
- sql(`insert into public.sessions(id,tenant_id,name,organizer,venue,region,status,force_cancel,dates_json,private_note)
- values ('${ownId}','tuibile','自家測試場次','兔彼樂','場地一','台中','報名中',false,'["${offset(1)}","${offset(3)}"]','PRIVATE OWN NOTE');`);
+ // Extend only the disposable fixture schema for the original public detail API.
+ sql(`alter table public.sessions add column type text, add column fee integer, add column deposit integer, add column basic_equip text, add column equip_json text;
+ insert into public.sessions(id,tenant_id,name,organizer,venue,region,status,force_cancel,dates_json,private_note,type,fee,deposit,basic_equip,equip_json)
+ values ('${ownId}','tuibile','自家測試場次','兔彼樂','場地一','台中','報名中',false,'[{"date":"${offset(1)}","fee":650},{"date":"${offset(3)}","fee":850}]','PRIVATE OWN NOTE','市集場次',1500,500,'隔離主辦提供桌椅','{"燈":{"open":true,"price":80,"maxPerStall":2},"隔離關閉設備":{"open":false,"price":999}}');`);
  const own='/market-intel/own-public?kind=custom&from='+day+'&to='+end;
  const ownRead=(token=auth.token)=>req('/market-intel/own-location-read',{...auth,token,sessionId:ownId});
  const locationChange={verified:true,verified_venue:'場地一',verified_region:'台中',city:'台中市',address:'Fixture address',latitude:24.1,longitude:120.6};
@@ -749,7 +751,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  // Short-link OG now exercises the bundled Worker against actual PostgREST,
  // not a mocked dbGet. The image URL is synthetic; no remote image fetch.
  sql(`insert into public.sessions(id,tenant_id,name,venue,status,force_cancel,dates_json,private_note,description,cover_url)
- values('SES_OG_FIXTURE','tuibile','隔離分享 & 活動','豐樂公園','報名中',false,'["2027-01-16"]','PRIVATE OG NOTE','<b>公開介紹</b>','https://example.invalid/og-cover.png');
+ values('SES_OG_FIXTURE','tuibile','隔離分享 & 活動','豐樂公園','報名中',false,'[{"date":"2027-01-16"}]','PRIVATE OG NOTE','<b>公開介紹</b>','https://example.invalid/og-cover.png');
  insert into public.short_links(tenant_id,code,session_id,clicks) values ('tuibile','ogci01','SES_OG_FIXTURE',0),('other','ogci02','SES_OG_FIXTURE',0);`);
  const ogRequest=(code='ogci01',method='GET')=>worker.fetch(new Request(origin+'/s/'+code+'?token=fixture-private',{method,headers:{'User-Agent':'facebookexternalhit/1.1'}}),env,{waitUntil:()=>{}});
  const ogStart=performance.now(),ogSeen=seen.length;
@@ -779,7 +781,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  const directHuman=await worker.fetch(new Request(directUrl+'?token=fixture-private'),env,{waitUntil:()=>{}});
  assert.equal(directHuman.status,302);assert.equal(directHuman.headers.get('location'),origin+'/?tenant=tuibile&page=session&ses=SES_OG_FIXTURE');
  assert.equal(seen.length,directStart+1);
- if(mapBrowser)await mapBrowser.verifySharedSessionTenant(directUrl,'SES_OG_FIXTURE');
+ if(mapBrowser)await mapBrowser.verifySharedSessionTenant(directUrl,'SES_OG_FIXTURE',{expectedName:'隔離分享 & 活動'});
  const directHead=await worker.fetch(new Request(directUrl,{method:'HEAD',headers:{'User-Agent':'Facebot'}}),env,{waitUntil:()=>{}});
  assert.equal(directHead.status,200);assert.equal(await directHead.text(),'');
  const ogHead=await ogRequest('ogci01','HEAD');
