@@ -19,7 +19,7 @@ const rpc=async(name,body,role='service_role')=>{
 const sql=input=>execFileSync('docker',['exec','-i',container,'psql','-X','-v','ON_ERROR_STOP=1','-U','postgres','-d','alliance_isolated'],{input,encoding:'utf8'});
 test('real location RPC: named parameters, concurrent reviews, paginated reads, trigger and tenant privacy',async()=>{
  assert.match(container??'',/^[a-f0-9]{12,64}$/);
- const page=(after=null,limit=2,role='service_role',tenant='tuibile')=>rpc('friendly_own_location_page',{p_tenant:tenant,p_after:after,p_limit:limit},role);
+ const page=(after=null,limit=2,role='service_role',tenant='tuibile',range={})=>rpc('friendly_own_location_page',{p_tenant:tenant,p_after:after,p_limit:limit,...range},role);
  let ready=false;
  for(let i=0;i<30;i++){try{const r=await page();if(r.status===200){assert.deepEqual(r.body,[]);ready=true;break;}}catch{}await delay(500);}
  assert.ok(ready,'own location RPC schema cache unavailable');
@@ -51,6 +51,21 @@ test('real location RPC: named parameters, concurrent reviews, paginated reads, 
  assert.doesNotMatch(JSON.stringify(first.body),/PRIVATE NOTE|reviewed_by|actor_id/);
  const second=await page('LOC-b');assert.deepEqual(second.body.map(x=>x.session.id),['LOC-c']);
  assert.deepEqual((await page('LOC-c')).body,[]);
+ const bounds=(from,to=from)=>({p_from:from,p_to:to});
+ const dated=(from,to=from)=>page(null,2,'service_role','tuibile',bounds(from,to));
+ assert.deepEqual((await dated('2099-01-01')).body.map(x=>x.session.id),['LOC-a']);
+ assert.deepEqual((await dated('2099-01-02')).body,[]);
+ assert.deepEqual((await dated('2099-01-03')).body.map(x=>x.session.id),['LOC-a','LOC-b']);
+ assert.equal((await page(null,2,'service_role','tuibile',{p_from:'2099-01-01'})).status,400);
+ assert.equal((await dated('2099-01-03','2099-01-01')).status,400);
+ assert.ok([401,403,404].includes((await page(null,2,'authenticated','tuibile',bounds('2099-01-01'))).status));
+ sql(`update public.sessions set dates_json='not-json' where id='LOC-b';
+ update public.sessions set dates_json='[{"value":"2099-01-01"},{"key":"2099-01-03"}]' where id='LOC-c';`);
+ const aliased=await dated('2099-01-01');
+ assert.equal(aliased.status,200,JSON.stringify(aliased.body));
+ assert.deepEqual(aliased.body.map(x=>x.session.id),['LOC-a','LOC-c']);
+ assert.deepEqual(projectOwnSession({...aliased.body[1],now:new Date('2098-12-01'),range:['2099-01-01','2099-01-01']}).dates,['2099-01-01']);
+ sql(`update public.sessions set dates_json='["2099-01-03"]' where id in ('LOC-b','LOC-c');`);
  assert.equal(projectOwnSession({...first.body[0],now:new Date('2098-12-01'),range:['2099-01-02','2099-01-02']}),null);
  assert.equal(projectOwnSession({...first.body[0],now:new Date('2098-12-01')}).dates.length,2);
  sql("set role service_role; update public.sessions set venue='場地二' where id='LOC-a'; update public.sessions set venue='場地一' where id='LOC-a'; reset role;");

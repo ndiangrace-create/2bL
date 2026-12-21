@@ -649,19 +649,19 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.equal((await availability(true))[0].recruitment_status,'open');
  // A full source page of expired, otherwise eligible sessions precedes the match.
  sql(`insert into public.sessions(id,tenant_id,name,organizer,venue,region,status,force_cancel,dates_json,private_note)
- select 'HTTP-empty-'||lpad(i::text,2,'0'),'tuibile','Expired source fixture','兔彼樂','場地一','台中','報名中',false,'["2000-01-01"]','PRIVATE SPARSE NOTE'
- from generate_series(1,30) i;
+ select 'HTTP-empty-'||lpad(i::text,3,'0'),'tuibile','Expired source fixture','兔彼樂','場地一','台中','報名中',false,'["2000-01-01"]','PRIVATE SPARSE NOTE'
+ from generate_series(1,120) i;
  insert into friendly_alliance.own_session_locations(session_id,tenant_id,verified_venue,verified_region,city,address,latitude,longitude,enabled,revision,reviewed_by)
  select id,'tuibile','場地一','台中','台中市','Expired fixture',24.1,120.6,true,1,'11111111-1111-4111-8111-111111111111'
  from public.sessions where id like 'HTTP-empty-%';`);
  try{
   const bounded=await req(own+'&limit=10');
   assert.equal(bounded.status,200,JSON.stringify(bounded.json));
-  assert.deepEqual(bounded.json.rows,[]);
-  assert.equal(bounded.json.next,'HTTP-empty-30');
-  const continued=await req(own+'&limit=10&after='+bounded.json.next);
+  assert.deepEqual(bounded.json.rows.map(r=>r.id),[ownId]);
+  assert.equal(bounded.json.next,null);
+  const continued=await req(own+'&limit=10&after='+ownId);
   assert.equal(continued.status,200,JSON.stringify(continued.json));
-  assert.deepEqual(continued.json.rows.map(r=>r.id),[ownId]);
+  assert.deepEqual(continued.json.rows,[]);
   assert.equal(continued.json.next,null);
   const sparse=await req(own);
   assert.equal(sparse.status,200,JSON.stringify(sparse.json));

@@ -142,14 +142,41 @@ begin
 end; $$;
 revoke all on function public.friendly_own_location_read(text,text) from public,anon,authenticated;
 grant execute on function public.friendly_own_location_read(text,text) to service_role;
--- Bounded server-only keyset page; date filtering remains in the shared JS
--- projection so non-consecutive session dates are never treated as an interval.
-create function public.friendly_own_location_page(p_tenant text,p_after text,p_limit integer)
+-- SQL prefilter is conservative; JS validates the whole array and alias precedence.
+create function friendly_alliance.own_dates_may_match(raw jsonb,p_from text,p_to text)
+returns boolean language plpgsql immutable set search_path=pg_catalog as $$
+declare dates jsonb;
+begin
+ if p_from is null and p_to is null then return true; end if;
+ dates:=raw;
+ if jsonb_typeof(dates)='string' then
+  begin dates:=(dates#>>'{}')::jsonb;
+  exception when data_exception then return false; end;
+ end if;
+ if jsonb_typeof(dates) is distinct from 'array' then return false; end if;
+ if jsonb_array_length(dates) not between 1 and 366 then return false; end if;
+ return exists(
+  select 1 from jsonb_array_elements(dates) e(v)
+  cross join lateral (values
+   (case when jsonb_typeof(e.v)='string' then e.v#>>'{}' end),
+   (e.v->>'date'),(e.v->>'value'),(e.v->>'key')
+  ) as candidate(d)
+  where candidate.d ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+   and candidate.d collate "C" between p_from collate "C" and p_to collate "C"
+ );
+end; $$;
+revoke all on function friendly_alliance.own_dates_may_match(jsonb,text,text) from public,anon,authenticated,service_role;
+
+-- Optional bounds retain the internal unfiltered diagnostic contract.
+create function public.friendly_own_location_page(p_tenant text,p_after text,p_limit integer,p_from text default null,p_to text default null)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $$
 begin
  if p_tenant is distinct from 'tuibile'
  or (p_after is not null and p_after !~ '^[A-Za-z0-9_-]{1,120}$')
  or p_limit is null or p_limit not between 1 and 100
+ or ((p_from is null) <> (p_to is null))
+ or (p_from is not null and (p_from !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  or p_to !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' or p_from collate "C">p_to collate "C"))
  then raise exception using errcode='22023',message='invalid location page'; end if;
  return (select coalesce(jsonb_agg(public.friendly_own_location_read(p_tenant,q.session_id) order by q.session_id collate "C"),'[]'::jsonb)
  from (select l.session_id
@@ -157,9 +184,10 @@ begin
  where l.tenant_id=p_tenant and l.enabled and l.verified_venue=s.venue and l.verified_region=s.region
  and s.status in ('報名中','開放中') and s.force_cancel is not true
  and l.session_id ~ '^[A-Za-z0-9_-]{1,120}$'
+ and friendly_alliance.own_dates_may_match(to_jsonb(s.dates_json),p_from,p_to)
  and (p_after is null or l.session_id collate "C">p_after collate "C")
  order by l.session_id collate "C" limit p_limit) q);
 end; $$;
-revoke all on function public.friendly_own_location_page(text,text,integer) from public,anon,authenticated;
-grant execute on function public.friendly_own_location_page(text,text,integer) to service_role;
+revoke all on function public.friendly_own_location_page(text,text,integer,text,text) from public,anon,authenticated;
+grant execute on function public.friendly_own_location_page(text,text,integer,text,text) to service_role;
 commit;

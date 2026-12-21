@@ -1,6 +1,6 @@
 // Owner-only location management. Does not edit the source session or its registration.
 import {authorizeFriendlyStoreOwner} from '../store-review-api.mjs';
-import {eventRange} from './event-contract.mjs';
+import {eventRange,taipeiDay} from './event-contract.mjs';
 import {projectOwnSession} from './own-session-map.mjs';
 const sid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v);
 const fail=(status,error)=>({ok:false,status,error});
@@ -54,9 +54,11 @@ export async function listPublicOwnSessions({env,query={},dbRpc,registrationAvai
  let range;
  try{range=eventRange(query.kind??'month',now,query.from,query.to);}catch{return fail(400,'請確認日期區間');}
  try{
+  const today=taipeiDay(now),from=range[0]>today?range[0]:today,to=range[1];
+  if(from>to)return {ok:true,status:200,rows:[],next:null};
   let cursor=after;
   for(let scan=0;scan<3;scan++){
-   const page=await dbRpc(env,'friendly_own_location_page',{p_tenant:tenant,p_after:cursor,p_limit:limit});
+   const page=await dbRpc(env,'friendly_own_location_page',{p_tenant:tenant,p_after:cursor,p_limit:limit,p_from:from,p_to:to});
    if(!Array.isArray(page)||page.length>limit)throw Error('invalid source page');
    let last=cursor??'';
    const rows=[];
