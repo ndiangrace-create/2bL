@@ -88,6 +88,7 @@ jobs:
           sql < friendly-alliance/test-fixtures/bundle-rpc-catalog-baseline.sql
           sql < friendly-alliance/p0-bundle-rpc-v2.candidate.sql
           sql < friendly-alliance/p0-single-rpc-v2.candidate.sql
+          sql < friendly-alliance/p0-quote-lock.candidate.sql
           sql < friendly-alliance/test-fixtures/bundle-rpc-v2.test.sql
           sql <<'SQL'
           grant select, insert on public.registrations to service_role;

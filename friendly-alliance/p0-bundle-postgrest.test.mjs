@@ -11,10 +11,10 @@ function jwt(role){
  const input=b64({alg:'HS256',typ:'JWT'})+'.'+b64({role,exp:Math.floor(Date.now()/1000)+300});
  return input+'.'+createHmac('sha256',secret).update(input).digest('base64url');
 }
-async function request(path,role,body){
+async function request(path,role,body,method){
  const response=await fetch(root+path,{
-   method:body===undefined?'GET':'POST',
-   headers:{...(role?{Authorization:'Bearer '+jwt(role)}:{}),'Content-Type':'application/json'},
+   method:method||(body===undefined?'GET':'POST'),
+   headers:{...(role?{Authorization:'Bearer '+jwt(role)}:{}),'Content-Type':'application/json',...(method==='PATCH'?{Prefer:'return=representation'}:{})},
    ...(body===undefined?{}:{body:JSON.stringify(body)}),
    signal:AbortSignal.timeout(20000)
  });
@@ -179,7 +179,7 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
    return rows[0]||null;
   },
   dbRpc:async(_e,name,p)=>{
-   assert.ok(['create_registration_atomic_v2_candidate','create_bundle_registrations_atomic_v2_candidate'].includes(name),name);
+   assert.ok(['create_registration_quote_guard_candidate','create_bundle_quote_guard_candidate'].includes(name),name);
    calls.push({name,p:structuredClone(p)});
    if(gate)await gate();
    const result=await request('/rpc/'+name,'service_role',p);
@@ -219,7 +219,7 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  assert.equal(paidQuote.dueTotal,2481);
  assert.deepEqual(paidQuote.registrations.map(x=>x.total),[1241,1240]);
  const createdCall=calls[0];
- assert.equal(createdCall.name,'create_bundle_registrations_atomic_v2_candidate');
+ assert.equal(createdCall.name,'create_bundle_quote_guard_candidate');
  assert.deepEqual(createdCall.p.p_merges,[]);
  assert.deepEqual(createdCall.p.p_rows.map(x=>x.selected_dates_json),[['2027-01-16'],['2027-02-13','2027-02-14']]);
  assert.ok(createdCall.p.p_rows.every(x=>x.bundle_group_id===paidQuote.bundleGroupId&&x.bundle_group_id!=='SPOOF'&&x.paid_amount===0));
@@ -274,5 +274,42 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  assert.equal(end.counts.ROUTE_I,1);
  assert.equal(end.counts.ROUTE_F,0);assert.equal(end.counts.ROUTE_G,0);assert.equal(end.counts.ROUTE_H,0);
  assert.ok(end.rows.filter(x=>x.id.startsWith('ROUTE_')).every(x=>x.payment_status==='未繳費'&&Number(x.paid_amount)===0));
+ // Deterministically edit configuration AFTER the real handler has calculated
+ // its quote but BEFORE its RPC. Only disposable fixture rows are modified.
+ const change=async(table,id,patch)=>{
+  const result=await request('/'+table+'?tenant_id=eq.'+tenant+'&id=eq.'+id,'service_role',patch,'PATCH');
+  assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.length,1);
+ };
+ const beforeConfig=await state(),beforeConfigFinals=finals.length;
+ for(const [submit,table,id,patch] of [
+  [()=>singleRoute(body('ROUTE_F','stale-single',{selectedDates:['2027-02-13']})),'sessions','ROUTE_F',{deposit:900}],
+  [()=>bundleRoute(body('ROUTE_C','stale-pair-price',{bundleId:'ROUTE_CD'})),'session_bundles','ROUTE_CD',{bundle_price:1701}],
+  [()=>bundleRoute(body('ROUTE_C','stale-second-leg',{bundleId:'ROUTE_CD'})),'sessions','ROUTE_D',{deposit:800}]
+ ]){
+  let reached=false;
+  gate=async()=>{assert.equal(reached,false);reached=true;await change(table,id,patch)};
+  const rejected=await submit();gate=null;
+  assert.ok(reached,'The mutation must occur after preparation at the RPC boundary');
+  assert.ok(rejected.error?.includes('設定已更新'),JSON.stringify(rejected));
+  assert.deepEqual(await state(),beforeConfig,'No stale registration or capacity write');
+  assert.equal(finals.length,beforeConfigFinals,'No finalization of stale quote');
+  const guarded=calls.at(-1);
+  for(const role of [null,'authenticated']){
+   const denied=await request('/rpc/'+guarded.name,role,guarded.p);
+   assert.ok([401,403,404].includes(denied.status),JSON.stringify(denied));
+  }
+  const missing=structuredClone(guarded.p);
+  if(guarded.name==='create_registration_quote_guard_candidate')missing.p_session_snapshot=null;
+  else missing.p_bundle_snapshot=null;
+  const invalid=await request('/rpc/'+guarded.name,'service_role',missing);
+  assert.equal(invalid.status,200);assert.equal(invalid.body.code,'quote-snapshot-invalid');
+ }
+ const freshSingle=await singleRoute(body('ROUTE_F','fresh-single',{selectedDates:['2027-02-13']}));
+ assert.equal(freshSingle.success,true,JSON.stringify(freshSingle));assert.equal(freshSingle.total,1740);
+ const freshBundle=await bundleRoute(body('ROUTE_C','fresh-pair',{bundleId:'ROUTE_CD'}));
+ assert.equal(freshBundle.success,true,JSON.stringify(freshBundle));
+ assert.equal(freshBundle.dueTotal,3181);
+ assert.equal(finals.length,beforeConfigFinals+3);
+ console.log('Configuration snapshot guard: session deposit, bundle price and second-leg deposit changes rejected before any writes; fresh quotes persisted.');
  console.log('Actual reviewed handler composition -> real RPC verified: trusted quote, shared lock, exact commit receipt, no historical merge; side effects remain spies.');
 });

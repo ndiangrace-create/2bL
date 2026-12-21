@@ -23,8 +23,9 @@ export function buildAtomicRouteCandidate(input){
  const txn=section(single,'  // M-01：insert 之前原子鎖定名額。','  await finalizeRegistrationSafely(');
  const replacement=[
   "  let result;",
-  "  try { result=await dbRpc(env,'create_registration_atomic_v2_candidate',{p_tenant_id:TENANT,p_row:row}); }",
+  "  try { result=await dbRpc(env,'create_registration_quote_guard_candidate',{p_tenant_id:TENANT,p_row:row,p_session_snapshot:ses}); }",
   "  catch (_) { logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC outcome unknown',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
+  "  if(result?.ok===false && ['quote-config-changed','quote-snapshot-invalid'].includes(result.code)) return jsonErr('場次設定已更新，本次未成立，請重新確認報名費用與條件。');",
   "  if(result && !Array.isArray(result) && result.ok===false && "+JSON.stringify(rejectionCodes)+".includes(result.code)) return jsonErr('本次報名未成立，請確認場次、日期、名額及既有報名後再試。');",
   "  if(!result||Array.isArray(result)||result.ok!==true||result.created!==1||result.id!==id){ logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC success not confirmed',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
   ""
@@ -35,9 +36,12 @@ export function buildAtomicRouteCandidate(input){
  bundle=once(bundle,"if (!sids.length||new Set(sids).size!==sids.length)","if (sids.length!==2||new Set(sids).size!==2||!sids.includes(String(b.sessionId)))");
  const legacy=section(bundle,'    if (existing) {','    const bb =');
  bundle=once(bundle,legacy,"    if (existing) return jsonErr('此套組包含既有報名，請聯繫主辦人工核對；不會改寫原報名或付款。');\n\n");
- bundle=once(bundle,"dbRpc(env, 'create_bundle_registrations_atomic', {","dbRpc(env, 'create_bundle_registrations_atomic_v2_candidate', {");
+ bundle=once(bundle,"dbRpc(env, 'create_bundle_registrations_atomic', {","dbRpc(env, 'create_bundle_quote_guard_candidate', {");
+ bundle=once(bundle,"      p_rows: preps.map(x => x.prep.row),","      p_rows: preps.map(x => x.prep.row),\n      p_session_snapshots: Object.fromEntries(preps.map(x=>[x.prep.row.session_id,x.prep.ses])),\n      p_bundle_snapshot: bundle,");
+ bundle=once(bundle,"    preps.push({ bb, prep });","    if(String(sid)!==String(b.sessionId) && JSON.stringify(bb.selectedDates)!==JSON.stringify(safeJson(prep.ses.dates_json,[]).map(d=>d&&(d.date||d.day)).filter(Boolean))) return jsonErr('場次日期已更新，本次未成立，請重新確認報名條件。');\n    preps.push({ bb, prep });");
  const guard="  if (!res || Array.isArray(res) || res.ok !== true) {";
  bundle=once(bundle,guard,
+  "  if(res?.ok===false && ['quote-config-changed','quote-snapshot-invalid'].includes(res.code)) return jsonErr('場次或套組設定已更新，本次未成立，請重新確認報名費用與條件。');\n"+
   "  if(res && !Array.isArray(res) && res.ok===false && "+JSON.stringify(rejectionCodes)+".includes(res.code)) return jsonErr('本次套組報名未成立，請確認場次、日期、名額及既有報名後再試。');\n"+
   "  if (!res || Array.isArray(res) || res.ok !== true || res.created!==2 || res.bundleGroupId!==groupId || !Array.isArray(res.ids) || res.ids.length!==2 || JSON.stringify([...res.ids].sort())!==JSON.stringify(preps.map(x=>x.prep.id).sort())) {");
  worker=once(worker,original,bundle);
