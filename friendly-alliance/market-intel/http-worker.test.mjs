@@ -187,7 +187,7 @@ test('isolated actual Worker HTTP, existing signed token / AI binding, and persi
  assert.equal(Object.hasOwn((await (await ownRead()).json()).session,'registration_schedule_json'),false);
  const gap='/market-intel/own-public?kind=custom&from='+offset(2)+'&to='+offset(2)+'&limit=1';
  const gapPage=await (await request(gap)).json();
- assert.deepEqual(gapPage.rows,[]);assert.equal(gapPage.next,'SES-own');
+ assert.deepEqual(gapPage.rows,[]);assert.equal(gapPage.next,null);
  assert.equal((await request(publicOwn+'&after=../bad')).status,400);
  assert.equal((await request(publicOwn+'&limit=0')).status,400);
  assert.equal((await request(publicOwn+'&token=private')).status,400);

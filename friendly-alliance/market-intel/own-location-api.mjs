@@ -44,7 +44,8 @@ export async function reviewOwnLocation({env,body,loadFreshAdminAuthorization,db
 }
 
 // Public own-session feed is intentionally separate from the external UUID feed.
-// A cursor advances over the bounded source page, including filtered-out rows.
+// A cursor advances over inspected source rows, including filtered-out rows.
+// Scan at most three source pages per request, stopping at the first match.
 // Reuse the actual Worker registration availability helper. Older schemas or missing
 // helpers remain unknown rather than advertising an unverified recruitment opening.
 export async function listPublicOwnSessions({env,query={},dbRpc,registrationAvailability,now=new Date()}){
@@ -53,24 +54,30 @@ export async function listPublicOwnSessions({env,query={},dbRpc,registrationAvai
  let range;
  try{range=eventRange(query.kind??'month',now,query.from,query.to);}catch{return fail(400,'請確認日期區間');}
  try{
-  const page=await dbRpc(env,'friendly_own_location_page',{p_tenant:tenant,p_after:after,p_limit:limit});
-  if(!Array.isArray(page)||page.length>limit)throw Error('invalid source page');
-  let last=after??'';
-  const rows=[];
-  for(const entry of page){
-   const s=entry?.session,l=entry?.location;
-   if(!object(s)||!object(l)||s.tenant_id!==tenant||l.tenant_id!==tenant||!sid(s.id)||l.session_id!==s.id||s.id<=last)throw Error('invalid source row');
-   last=s.id;
-   let registrationOpen;
-   if(Object.hasOwn(s,'registration_schedule_json')&&typeof registrationAvailability==='function'){
-    try{
-     const availability=registrationAvailability(s,now.getTime());
-     if(typeof availability?.open==='boolean')registrationOpen=availability.open;
-    }catch{/* Missing or failing helper must not advertise recruitment. */}
+  let cursor=after;
+  for(let scan=0;scan<3;scan++){
+   const page=await dbRpc(env,'friendly_own_location_page',{p_tenant:tenant,p_after:cursor,p_limit:limit});
+   if(!Array.isArray(page)||page.length>limit)throw Error('invalid source page');
+   let last=cursor??'';
+   const rows=[];
+   for(const entry of page){
+    const s=entry?.session,l=entry?.location;
+    if(!object(s)||!object(l)||s.tenant_id!==tenant||l.tenant_id!==tenant||!sid(s.id)||l.session_id!==s.id||s.id<=last)throw Error('invalid source row');
+    last=s.id;
+    let registrationOpen;
+    if(Object.hasOwn(s,'registration_schedule_json')&&typeof registrationAvailability==='function'){
+     try{
+      const availability=registrationAvailability(s,now.getTime());
+      if(typeof availability?.open==='boolean')registrationOpen=availability.open;
+     }catch{/* Missing or failing helper must not advertise recruitment. */}
+    }
+    const row=projectOwnSession({session:s,location:l,registrationOpen,now,range,recruiting});
+    if(row)rows.push(row);
    }
-   const row=projectOwnSession({session:s,location:l,registrationOpen,now,range,recruiting});
-   if(row)rows.push(row);
+   const next=page.length===limit?last:null;
+   if(rows.length||next===null||scan===2)return {ok:true,status:200,rows,next};
+   cursor=next;
   }
-  return {ok:true,status:200,rows,next:page.length===limit?last:null};
+  throw Error('unreachable source scan');
  }catch{return fail(503,'暫時無法讀取自家市集活動');}
 }
