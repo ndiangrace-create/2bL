@@ -156,11 +156,17 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   });
   await page.context().routeWebSocket('**/*',ws=>ws.close());
   const evidenceDir=process.env.POSTGREST_MOBILE_EVIDENCE_DIR;
-  const evidence=async(name,anchor)=>{
+  const evidence=async(name,anchor,card)=>{
    if(!evidenceDir)return;
    assert.match(name,/^[0-9]{2}-[a-z0-9-]+$/);
-   await anchor.scrollIntoViewIfNeeded();
-   await page.screenshot({path:join(evidenceDir,name+'.png'),scale:'css',fullPage:false});
+   if(card){
+    // A visible link may still be clipped inside the horizontal snap rail.
+    // Capture the intended whole card, not the preceding card in the carousel.
+    await card.evaluate(el=>el.scrollIntoView({block:'center',inline:'start',behavior:'instant'}));
+    await card.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.ok(await card.evaluate(el=>{const r=el.getBoundingClientRect(),rail=el.parentElement.getBoundingClientRect();return r.left>=Math.max(0,rail.left)-1&&r.right<=Math.min(innerWidth,rail.right)+1&&r.top>=-1&&r.bottom<=innerHeight+1;}),name+' card must be fully in the viewport and horizontal rail');
+   }else await anchor.scrollIntoViewIfNeeded();
+   return page.screenshot({path:join(evidenceDir,name+'.png'),scale:'css',fullPage:false});
   };
   const noPrivate=async()=>assert.doesNotMatch(await page.locator('body').innerText(),/PRIVATE STORE NOTE|PRIVATE OWNER|PRIVATE TERMS|PRIVATE SOURCE EVIDENCE|PRIVATE OWN NOTE|private-store@example/);
   return {
@@ -992,8 +998,9 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await own.waitFor();
     const ownHref=await own.getByRole('link',{name:'兔彼樂活動詳情'}).getAttribute('href');
     assert.equal(ownHref,origin+'/?tenant=tuibile&page=session&ses='+ownId);
-    await evidence('11-own-original-link',own.getByRole('link',{name:'兔彼樂活動詳情'}));
-    await evidence('12-external-original-link',event.getByRole('link',{name:'原主辦報名網址'}));
+    const ownEvidence=await evidence('11-own-original-link',own.getByRole('link',{name:'兔彼樂活動詳情'}),own);
+    const externalEvidence=await evidence('12-external-original-link',event.getByRole('link',{name:'原主辦報名網址'}),event);
+    if(evidenceDir)assert.notDeepEqual(ownEvidence,externalEvidence,'own and external card evidence must not be identical');
     await this.verifySharedSessionTenant(ownHref,ownId,{direct:true,expectedName:'自家測試場次',checkSettings:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await noPrivate();
