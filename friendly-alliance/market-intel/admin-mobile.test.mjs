@@ -32,7 +32,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  }
  throw Error('unexpected route');
  }
- mountMarketAdmin(document.querySelector('main'),{call});
+ mountMarketAdmin(document.querySelector('main'),{call,registerCloseGuard:fn=>{window.marketCloseState=fn;}});
  </script></html>`;
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());
@@ -212,8 +212,10 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  assert.equal(await page.getByLabel('審核狀態').isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:'重新整理',exact:true}).isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:/隔離市集｜台中市/}).isDisabled(),true);
+ assert.equal(await page.evaluate(()=>window.marketCloseState()),'busy','cannot dismiss the editor while a review is in flight');
  await page.evaluate(()=>window.releaseReopen());
  await page.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+ assert.notEqual(await page.evaluate(()=>window.marketCloseState()),'busy','close guard released after confirmed review readback');
  assert.equal(await page.getByLabel('審核狀態').inputValue(),'pending');
  await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
  assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
@@ -256,13 +258,14 @@ test('own location owner UI: choose session, verify, stale response, pause and c
   if(route==='inbox')return {ok:true,rows:[],next:null};
   if(route==='own-location-read')return {ok:true,session:{id:p.sessionId,name:'隔離場次',venue,region:'台中',status:'報名中',force_cancel:false},location,revision};
   if(route==='own-location-review'){
+   if(p.action==='verify')await new Promise(resolve=>{window.releaseOwnWrite=resolve;});
    if(stale){stale=false;return {ok:false,status:409,error:'版本衝突'};}
    revision++;location=p.action==='verify'?{...p.change,revision,enabled:true}:{...location,revision,enabled:false};
    return {ok:true,revision,enabled:location.enabled};
   }
   throw Error('unexpected route');
  };
- mountMarketAdmin(document.querySelector('main'),{call,getSessions});
+ mountMarketAdmin(document.querySelector('main'),{call,getSessions,registerCloseGuard:fn=>{window.marketCloseState=fn;}});
  </script>`;
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());
@@ -286,7 +289,11 @@ test('own location owner UI: choose session, verify, stale response, pause and c
  await page.getByLabel('自家場次公開地址').fill('隔離地址2');
  assert.equal(await page.getByLabel('已核對原場地及地址座標，同意公開').isChecked(),false);
  await page.getByLabel('已核對原場地及地址座標，同意公開').check();await click('核對並啟用定位');
+ await page.waitForFunction(()=>typeof window.releaseOwnWrite==='function');
+ assert.equal(await page.evaluate(()=>window.marketCloseState()),'busy','cannot dismiss while own location writes');
+ await page.evaluate(()=>window.releaseOwnWrite());
  await page.getByText('定位已啟用（實際顯示仍依日期篩選）').waitFor();
+ assert.notEqual(await page.evaluate(()=>window.marketCloseState()),'busy');
  assert.deepEqual(await page.evaluate(()=>calls.find(x=>x[0]==='own-location-review')[1]),{sessionId:'OWN-1',revision:0,action:'verify',change:{verified:true,verified_venue:'隔離場地',verified_region:'台中',city:'台中市',address:'隔離地址2',latitude:24.1,longitude:120.6}});
  await page.evaluate(()=>makeStale());await page.getByLabel('確認暫停自家活動地圖定位').check();await click('暫停自家活動定位');
  await page.getByText('版本衝突；請重新讀取定位後再操作').waitFor();

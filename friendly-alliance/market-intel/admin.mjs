@@ -22,11 +22,11 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
  extraInputs.forEach((n,i)=>{n.rows=5;extra.append(label('第 '+(i+2)+' 段文字（選填）',n));});
  const rawInputs=[raw,...extraInputs],byteLength=s=>new TextEncoder().encode(s).length;
  source.append(el('legend','1. 月串整理'),label('串文月份',month),label('Facebook 月串原始網址',url),label('文字來源',kind),label('公開活動原文',raw),extra);
- let rows=[],busy=false,reviewBusy=false,generation=0,base=null,monthQueue=null,stageUncertain=false,sourcePending=false;
+ let rows=[],busy=false,reviewBusy=false,ownWriteBusy=false,generation=0,base=null,monthQueue=null,stageUncertain=false,sourcePending=false;
  const hasSource=()=>rawInputs.some(n=>n.value.trim())||!!url.value.trim();
  const sourceOnly=()=>!monthQueue&&!rows.length&&sourcePending&&hasSource();
  // Include raw paste before AI/manual parsing; processed source alone is not unsaved work.
- const closeState=()=>busy?'busy':stageUncertain?'uncertain':(rows.length||(monthQueue&&(!monthQueue.done||monthQueue.index+1<monthQueue.batches.length))||sourceOnly())?'draft':null;
+ const closeState=()=>busy||reviewBusy||ownWriteBusy?'busy':stageUncertain?'uncertain':(rows.length||(monthQueue&&(!monthQueue.done||monthQueue.index+1<monthQueue.batches.length))||sourceOnly())?'draft':null;
  const splitPaste=btn('整批貼上後分段',()=>{
   if(busy||rows.length||stageUncertain)return;
   if(extraInputs.some(n=>n.value.length)){message.textContent='已有其他段落，請先保留或清空，避免覆寫。';return;}
@@ -312,14 +312,14 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
   detail.append(controls,msg);
  }
  filter.addEventListener('change',()=>void load());
- root.replaceChildren(section,queue,mountOwnLocation({request,getSessions}));render();return load();
+ root.replaceChildren(section,queue,mountOwnLocation({request,getSessions,setWriteBusy:value=>{ownWriteBusy=value;syncControls();}}));render();return load();
 }
 
 const ownCities='台北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 台中市 彰化縣 南投縣 嘉義市 嘉義縣 雲林縣 台南市 高雄市 屏東縣 宜蘭縣 花蓮縣 台東縣 澎湖縣 金門縣 連江縣'.split(' ');
 const validOwnId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(id);
 // Uses fresh owner-only location reads; the dashboard list is only a selector,
 // never a source of verified venue or revision. No registration mutation.
-function mountOwnLocation({request,getSessions}){
+function mountOwnLocation({request,getSessions,setWriteBusy}){
  const section=el('section'),chooser=select({'':'請先載入場次清單'}),id=input('text'),msg=status(),detail=el('div');
  id.maxLength=120;
  let epoch=0,busy=false,listEpoch=0;
@@ -368,7 +368,8 @@ function mountOwnLocation({request,getSessions}){
    el('p',active?'定位已啟用（實際顯示仍依日期篩選）':l?'定位已停用，須重新核對':'尚未設定定位'));
   if(l&&!match)detail.append(el('p','原場地已變更，舊地址及座標不沿用。'));
   async function save(action,change){
-   if(busy||seq!==epoch)return;busy=true;controls.disabled=true;id.disabled=chooser.disabled=read.disabled=true;
+   if(busy||seq!==epoch)return;busy=true;setWriteBusy(true);controls.disabled=true;id.disabled=chooser.disabled=read.disabled=true;
+   try{
    const result=await request('own-location-review',{sessionId,revision:r.revision,action,change});
    busy=false;id.disabled=chooser.disabled=read.disabled=false;
    // Do not reuse a possibly stale revision after any write, including lost responses.
@@ -376,6 +377,7 @@ function mountOwnLocation({request,getSessions}){
    if(result?.ok&&result.revision===r.revision+1&&result.enabled===(action==='verify')){
     await load();msg.textContent=(action==='verify'?'定位核對已儲存。':'定位已暫停。')+' '+msg.textContent;
    }else msg.textContent=(result?.error||'無法確認儲存結果')+'；請重新讀取定位後再操作';
+   }finally{setWriteBusy(false);}
   }
   if(eligible){
    controls.append(label('自家場次縣市',city),label('自家場次公開地址',address),label('自家場次緯度',lat),label('自家場次經度',lon),label('已核對原場地及地址座標，同意公開',verify),btn('核對並啟用定位',()=>{
