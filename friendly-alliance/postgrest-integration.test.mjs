@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,writeFile,unlink} from 'node:fs/promises';
+import {join} from 'node:path';
 import {createHmac,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -22,6 +23,8 @@ const sql=s=>execFileSync('docker',['exec','-i',dbContainer,'psql','-X','-v','ON
 test('combined Worker and real PostgREST: named RPCs, owner revocation, public maps and private access',async t=>{
  assert.match(dbContainer??'',/^[a-f0-9]{12,64}$/);
  const realFetch=globalThis.fetch;
+ // Fixed numeric summaries only; never export response bodies, tokens or rows.
+ const acceptanceMetrics={api:{}};
  const direct=(path,body,role)=>realFetch(local+path,{method:'POST',headers:{'Content-Type':'application/json',...(role?{Authorization:'Bearer '+roleToken(role)}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
  const mapArgs={p_city:'',p_kind:'',p_category:'',p_query:'',p_slug:'',p_after:null,p_limit:2};
  let ready=false;
@@ -690,7 +693,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     assert.ok(filtered.bytes<unfiltered.bytes,'date bounds must reduce transferred source payload');
     samples.push({unfiltered,filtered});
    }
-   console.log('2BL isolated own date prefilter '+JSON.stringify({expiredFixtures:120,samples}));
+   acceptanceMetrics.ownDatePrefilter={expiredFixtures:120,samples};
+   console.log('2BL isolated own date prefilter '+JSON.stringify(acceptanceMetrics.ownDatePrefilter));
   }
   const before=seen.length;
   const bounded=await req(own+'&limit=10');
@@ -756,7 +760,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    }
    assert.equal(ids.size,125);
    for(let n=2;n<=250;n+=2)assert.ok(names.has(marker+' '+n));
-   console.log('2BL isolated scaled map '+JSON.stringify({stores:350,photos:700,matched:125,samples}));
+   acceptanceMetrics.scaledMap={stores:350,photos:700,matched:125,samples};
+   console.log('2BL isolated scaled map '+JSON.stringify(acceptanceMetrics.scaledMap));
    if(mapBrowser)await mapBrowser.scaledStores({marker,names,pause:async({id,name})=>{
     assert.match(id,/^[0-9a-f-]{36}$/i);
     assert.match(name,/^2BL-LOAD-FIXTURE \d+$/);
@@ -785,6 +790,7 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    assert.ok(bytes>0&&bytes<65536,name+' synthetic first-page payload');
    samples.push({elapsedMs:Math.round(performance.now()-started),bytes,dbRequests});
   }
+  acceptanceMetrics.api[name]=samples;
   console.log('2BL isolated API samples '+JSON.stringify({name,samples}));
  }
 
@@ -826,7 +832,8 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  assert.ok(ogHtml.includes('property="og:image" content="https://example.invalid/og-cover.png"'));
  assert.doesNotMatch(ogHtml,/PRIVATE OG NOTE|fixture-private|<b>/);
  assert.deepEqual(seen.slice(ogSeen),['/rest/v1/short_links','/rest/v1/sessions']);
- console.log('2BL isolated OG sample '+JSON.stringify({elapsedMs:Math.round(performance.now()-ogStart),bytes:Buffer.byteLength(ogHtml),dbRequests:seen.length-ogSeen}));
+ acceptanceMetrics.og={elapsedMs:Math.round(performance.now()-ogStart),bytes:Buffer.byteLength(ogHtml),dbRequests:seen.length-ogSeen};
+ console.log('2BL isolated OG sample '+JSON.stringify(acceptanceMetrics.og));
  // Test the current frontend direct-share URL against real PostgREST.
  const directUrl=mapBrowser?await mapBrowser.copySessionShareUrl('SES_OG_FIXTURE'):origin+'/s/session/SES_OG_FIXTURE';
  assert.equal(directUrl,origin+'/s/session/SES_OG_FIXTURE');
@@ -1419,13 +1426,33 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
    }
    assert.deepEqual(await inventory(sourceBucket),sourceInventory,'source inventory unchanged');
    assert.deepEqual(snapshot(sourceDb),before,'recovery rehearsal must not modify source database');
-   console.log('Isolated Storage inventory reconciliation: '+JSON.stringify({linked:linked.length,pendingPresent:pendingPresent.length,pendingMissing:pendingMissing.length,unjournalled:untracked.length,restored:sourceInventory.size,deletions:0}));
-   console.log('Isolated recovery rehearsal: '+JSON.stringify({tables:Object.keys(before.rows).length,rpcPermissions:before.permissions.length,policies:before.policies.length,linkedPhotos:linked.length,privateObjects:sourcePaths.size,archiveBytes:archive.length}));
+   acceptanceMetrics.storageInventory={linked:linked.length,pendingPresent:pendingPresent.length,pendingMissing:pendingMissing.length,unjournalled:untracked.length,restored:sourceInventory.size,deletions:0};
+   console.log('Isolated Storage inventory reconciliation: '+JSON.stringify(acceptanceMetrics.storageInventory));
+   acceptanceMetrics.recovery={tables:Object.keys(before.rows).length,rpcPermissions:before.permissions.length,policies:before.policies.length,linkedPhotos:linked.length,privateObjects:sourcePaths.size,archiveBytes:archive.length};
+   console.log('Isolated recovery rehearsal: '+JSON.stringify(acceptanceMetrics.recovery));
    // Both buckets are inside the runner's disposable Storage container.
    // No automated cleanup of production objects, no exported archive.
   }finally{
    docker(['dropdb','-U','postgres',targetDb]);
   }
+ }
+ const evidenceDir=process.env.POSTGREST_MOBILE_EVIDENCE_DIR;
+ if(evidenceDir){
+  assert.ok(!interactive&&useRealStorage&&mapBrowser,'evidence requires complete disposable browser and storage journey');
+  const feature=process.env.GITHUB_SHA;
+  assert.match(feature??'',/^[0-9a-f]{40}$/);
+  assert.equal(acceptanceMetrics.ownDatePrefilter?.samples.length,3);
+  assert.equal(acceptanceMetrics.scaledMap?.samples.length,5);
+  for(const name of ['stores','externalEvents','ownEvents'])assert.equal(acceptanceMetrics.api[name]?.length,3);
+  assert.equal(acceptanceMetrics.og?.dbRequests,2);
+  assert.ok(acceptanceMetrics.recovery?.tables>0);
+  assert.ok(acceptanceMetrics.storageInventory?.restored>0);
+  assert.equal(acceptanceMetrics.storageInventory.deletions,0);
+  await writeFile(join(evidenceDir,'isolated-metrics.json'),JSON.stringify({
+   schema:1,feature,deployable:false,scope:'disposable-synthetic-data-only',
+   limits:['Not physical phone or production latency','Login, AI, map tiles and social accounts are test doubles','No real Facebook sharing, payment or production backup policy acceptance'],
+   ...acceptanceMetrics
+  },null,2)+'\n',{flag:'wx',mode:0o600});
  }
 
 });
