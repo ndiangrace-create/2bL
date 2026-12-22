@@ -655,7 +655,46 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
  select id,'tuibile','場地一','台中','台中市','Expired fixture',24.1,120.6,true,1,'11111111-1111-4111-8111-111111111111'
  from public.sessions where id like 'HTTP-empty-%';`);
  try{
+  // Compare the same disposable source with and without date bounds.
+  // Unfiltered RPC is the prior paging strategy, not a production baseline.
+  if(!interactive){
+   const samples=[];
+   for(let sample=0;sample<3;sample++){
+    const measure=async filtered=>{
+     let after='HTTP-empty-000',requests=0,bytes=0,expired=0,found=false;
+     const started=performance.now();
+     for(let page=0;page<10;page++){
+      const response=await direct('/rpc/friendly_own_location_page',{
+       p_tenant:'tuibile',p_after:after,p_limit:30,...(filtered?{p_from:day,p_to:end}:{})
+      },'service_role');
+      const raw=await response.text();requests++;bytes+=Buffer.byteLength(raw);
+      assert.equal(response.status,200,raw);
+      const rows=JSON.parse(raw);
+      assert.ok(Array.isArray(rows)&&rows.length<=30);
+      for(const row of rows){
+       assert.ok(row.session.id>after,'cursor must progress');
+       after=row.session.id;
+       if(after.startsWith('HTTP-empty-'))expired++;
+       if(after===ownId)found=true;
+      }
+      if(found||rows.length<30)break;
+     }
+     assert.ok(found,'eligible source must not disappear');
+     return {requests,bytes,expired,elapsedMs:Math.round(performance.now()-started)};
+    };
+    const unfiltered=await measure(false),filtered=await measure(true);
+    assert.equal(unfiltered.expired,120);
+    assert.ok(unfiltered.requests>=5);
+    assert.equal(filtered.expired,0);
+    assert.equal(filtered.requests,1);
+    assert.ok(filtered.bytes<unfiltered.bytes,'date bounds must reduce transferred source payload');
+    samples.push({unfiltered,filtered});
+   }
+   console.log('2BL isolated own date prefilter '+JSON.stringify({expiredFixtures:120,samples}));
+  }
+  const before=seen.length;
   const bounded=await req(own+'&limit=10');
+  assert.equal(seen.slice(before).filter(p=>p.endsWith('/rpc/friendly_own_location_page')).length,1,'one source RPC for the eligible first page');
   assert.equal(bounded.status,200,JSON.stringify(bounded.json));
   assert.deepEqual(bounded.json.rows.map(r=>r.id),[ownId]);
   assert.equal(bounded.json.next,null);
