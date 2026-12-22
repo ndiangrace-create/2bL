@@ -1154,6 +1154,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByLabel('確認退回，不公開').check();
     await d.getByRole('button',{name:'退回',exact:true}).click();
     await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+    assert.equal(await d.getByLabel('審核狀態').inputValue(),'rejected');
     await d.getByRole('button',{name:reopenLabel,exact:true}).click();
     assert.equal(await d.getByRole('button',{name:'核准上架'}).count(),0);
     await d.getByLabel('確認恢復原收件為待審').check();

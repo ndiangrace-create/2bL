@@ -23,6 +23,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  }
  if(route==='inbox')return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};
  if(route==='review'){
+  if(p.action==='reopen')await new Promise(resolve=>{window.releaseReopen=resolve;});
   if(stale){stale=false;return {ok:false,status:409,error:'資料已更新，請重新讀取'};}
   const r=rows[0];r.review_status=p.action==='approve'?'active':['correct','reopen'].includes(p.action)?'pending':p.action==='reject'?'rejected':'paused';if(p.action==='correct')r.record={...r.record,...p.change};r.revision++;
   return {ok:true,reviewStatus:r.review_status,revision:r.revision};
@@ -202,7 +203,11 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  assert.equal(await page.getByRole('button',{name:'核准上架'}).count(),0);
  await click('恢復待審');await page.getByText('請先勾選確認',{exact:true}).waitFor();
  await page.getByLabel('確認恢復原收件為待審').check();await click('恢復待審');
- await page.getByText('審核已儲存，請查看最新狀態').waitFor();
+ await page.getByText('審核儲存中，請稍候',{exact:true}).waitFor();
+ assert.equal(await page.getByText('審核已儲存，請查看最新狀態',{exact:true}).count(),0);
+ assert.equal(await page.getByLabel('審核狀態').inputValue(),'rejected');
+ await page.evaluate(()=>window.releaseReopen());
+ await page.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('審核狀態').inputValue(),'pending');
  await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
  assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);

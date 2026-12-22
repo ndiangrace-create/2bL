@@ -253,11 +253,11 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
   for(const n of [lat,lon])n.addEventListener('input',()=>{if(location.checked){location.checked=false;msg.textContent='座標已變更，請重新核對日期、地址及地圖座標';}});
   let saving=false;
   async function submit(action,change){
-   if(saving)return;saving=true;controls.disabled=true;
+   if(saving)return;saving=true;controls.disabled=true;qmsg.textContent='審核儲存中，請稍候';
    const result=await request('review',{eventId:row.id,revision:row.revision,action,change});
    if(seq!==detailVersion)return;
    if(result?.ok){filter.value=result.reviewStatus;await load();qmsg.textContent='審核已儲存，請查看最新狀態';return;}
-   saving=false;controls.disabled=false;msg.textContent=result?.error||'儲存未完成';
+   saving=false;controls.disabled=false;qmsg.textContent='審核未確認，請核對最新狀態';msg.textContent=result?.error||'儲存未完成';
   }
   if(['pending','paused'].includes(row.review_status)){
    const edit=el('details'), organizer=input('text',r.organizer), deadline=input('date',r.deadline), application=input('url',r.application_url), categories=input('text',(r.categories??[]).join(', ')), fee=input('text',r.fee);
