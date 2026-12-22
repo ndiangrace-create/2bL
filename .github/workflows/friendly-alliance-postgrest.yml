@@ -55,8 +55,12 @@ jobs:
           done
           apply friendly-alliance/releases/friendly-store-intake.atomic.sql
           apply friendly-alliance/releases/venue-photo-link.atomic.sql
+          evidence() { docker exec -i "$TEST_DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d alliance_isolated < friendly-alliance/schema-evidence-readonly.sql; }
+          evidence > "$RUNNER_TEMP/schema-before.json"
           node friendly-alliance/build-shared-sql-candidate.mjs "$RUNNER_TEMP/alliance-additive.sql"
           apply "$RUNNER_TEMP/alliance-additive.sql"
+          evidence > "$RUNNER_TEMP/schema-after.json"
+          node friendly-alliance/schema-evidence.test.mjs "$RUNNER_TEMP/schema-before.json" "$RUNNER_TEMP/schema-after.json"
           # All candidate migrations, including own locations, are applied once above.
       - name: Test versioned bundle RPC against catalog-shaped disposable schema
         shell: bash
