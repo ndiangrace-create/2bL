@@ -1,11 +1,6 @@
 name: Friendly alliance isolated tests
 on:
-  push:
-    branches: [feature/friendly-store-alliance-2027]
-    paths:
-      - 'friendly-alliance/**'
-      - 'worker.js'
-      - '.github/workflows/friendly-alliance-isolated-tests.yml'
+  workflow_call:
 permissions:
   contents: read
 jobs:
