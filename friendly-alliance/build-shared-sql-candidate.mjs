@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 export const migrations=Object.freeze({
  'public-photo.candidate.sql':'c483804a65060a41893421d4a2d0b9246f493aa8',
  'market-intel/inbox.candidate.sql':'9cf66d9cfce469783309b940a9fc16433f94c122',
- 'market-intel/review.candidate.sql':'c1a49a3ef0c1bed9500441b57cf5c6020f89aa40',
+ 'market-intel/review.candidate.sql':'8b67837fa58f0d52a2eec944d06f54f914332307',
  'social-source-rpc.candidate.sql':'74b46752af63f71af0331b47c4f836d732a804bb',
  'social-binding.candidate.sql':'728383d8e1d02a44eb50402b4c39372f8a4f15c2',
  'social-daily-quota.candidate.sql':'915925b98ccb5f9729d46520ea85cd1557a4f570',
