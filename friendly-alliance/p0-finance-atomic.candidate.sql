@@ -2,7 +2,37 @@
 -- Use the same item labels, positive-item rule and invoice deposit exclusion as
 -- reviewed main's createRegistrationFinanceRecords. No payment or invoice issuance.
 -- All writes occur inside the outer transaction, including capacity and both legs.
-create function public.p0_write_registration_finance_candidate(
+begin;
+-- Fail closed against catalog drift before exposing either RPC. This is the
+-- reviewed main write contract, NOT a verified production schema.
+do $preflight$
+declare missing text;
+begin
+ select string_agg(v.rel||'.'||v.col,', ' order by v.rel,v.col) into missing
+ from (values
+  ('registration_items','tenant_id'),('registration_items','id'),
+  ('registration_items','registration_id'),('registration_items','item_type'),
+  ('registration_items','item_name'),('registration_items','quantity'),
+  ('registration_items','unit_price'),('registration_items','amount'),('registration_items','note'),
+  ('invoices','tenant_id'),('invoices','id'),('invoices','registration_id'),
+  ('invoices','invoice_type'),('invoices','invoice_title'),('invoices','tax_id'),
+  ('invoices','email'),('invoices','carrier'),('invoices','amount'),
+  ('invoices','status'),('invoices','created_at'),('invoices','updated_at')
+ ) v(rel,col)
+ where not exists(select 1 from information_schema.columns c
+   where c.table_schema='public' and c.table_name=v.rel and c.column_name=v.col);
+ if missing is not null then
+   raise exception 'P0 finance catalog mismatch: %',missing;
+ end if;
+end
+$preflight$;
+-- Only the two public registration guards can invoke this helper via the
+-- public PostgREST API. A dedicated non-exposed schema prevents direct
+-- HTTP backfill of historical registrations, even with the service JWT.
+create schema p0_finance_candidate_private;
+revoke all on schema p0_finance_candidate_private from public,anon,authenticated;
+grant usage on schema p0_finance_candidate_private to service_role;
+create function p0_finance_candidate_private.p0_write_registration_finance_candidate(
   p_tenant text,p_id text,p_finance jsonb
 ) returns void language plpgsql security invoker set search_path=pg_catalog,public
 as $finance$
@@ -48,7 +78,7 @@ declare result jsonb;
 begin
  result:=public.create_registration_quote_guard_candidate(p_tenant_id,p_row,p_session_snapshot);
  if result->'ok' is distinct from 'true'::jsonb then return result; end if;
- perform public.p0_write_registration_finance_candidate(p_tenant_id,p_row->>'id',p_finance);
+ perform p0_finance_candidate_private.p0_write_registration_finance_candidate(p_tenant_id,p_row->>'id',p_finance);
  return result||'{"financeCommitted":true}'::jsonb;
 exception when others then
  return jsonb_build_object('ok',false,'code','transaction-rejected');
@@ -68,7 +98,7 @@ begin
   or (select count(*) from jsonb_object_keys(p_finance))<>2
  then raise exception 'invalid bundle finance split'; end if;
  for row_data in select value from jsonb_array_elements(p_rows) loop
-  perform public.p0_write_registration_finance_candidate(p_tenant_id,row_data->>'id',p_finance->(row_data->>'id'));
+  perform p0_finance_candidate_private.p0_write_registration_finance_candidate(p_tenant_id,row_data->>'id',p_finance->(row_data->>'id'));
  end loop;
  return result||'{"financeCommitted":true}'::jsonb;
 exception when others then
@@ -76,9 +106,10 @@ exception when others then
 end
 $guard$;
 
-revoke all on function public.p0_write_registration_finance_candidate(text,text,jsonb) from public,anon,authenticated;
+revoke all on function p0_finance_candidate_private.p0_write_registration_finance_candidate(text,text,jsonb) from public,anon,authenticated;
 revoke all on function public.create_registration_finance_guard_candidate(text,jsonb,jsonb,jsonb) from public,anon,authenticated;
 revoke all on function public.create_bundle_finance_guard_candidate(text,text,jsonb,jsonb,jsonb,jsonb,jsonb) from public,anon,authenticated;
-grant execute on function public.p0_write_registration_finance_candidate(text,text,jsonb) to service_role;
+grant execute on function p0_finance_candidate_private.p0_write_registration_finance_candidate(text,text,jsonb) to service_role;
 grant execute on function public.create_registration_finance_guard_candidate(text,jsonb,jsonb,jsonb) to service_role;
 grant execute on function public.create_bundle_finance_guard_candidate(text,text,jsonb,jsonb,jsonb,jsonb,jsonb) to service_role;
+commit;

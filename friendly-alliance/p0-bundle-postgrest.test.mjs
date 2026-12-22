@@ -237,6 +237,15 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  const afterBundle=await state();
  assert.equal(afterBundle.items.filter(x=>paidQuote.registrations.some(y=>y.id===x.registration_id)).length,8);
  assert.equal(afterBundle.invoices.filter(x=>paidQuote.registrations.some(y=>y.id===x.registration_id)).length,2);
+ // No direct HTTP finance backfill, even for service_role. The helper
+ // must be reachable only from the guarded registration transactions.
+ const beforeDirect=await state();
+ const direct={p_tenant:tenant,p_id:paidQuote.registrations[0].id,p_finance:{fee:650,equipment:50}};
+ for(const role of [null,'authenticated','service_role']){
+  const blocked=await request('/rpc/p0_write_registration_finance_candidate',role,direct);
+  assert.ok([401,403,404].includes(blocked.status),JSON.stringify(blocked));
+ }
+ assert.deepEqual(await state(),beforeDirect);
  // A second-leg finance insert error must undo both registrations, both counters,
  // all items and any invoice inserted for the first leg.
  const beforeFinanceFault=await state(),beforeFaultFinals=finals.length;

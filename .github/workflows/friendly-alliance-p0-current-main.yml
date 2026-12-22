@@ -89,6 +89,14 @@ jobs:
           sql < friendly-alliance/p0-bundle-rpc-v2.candidate.sql
           sql < friendly-alliance/p0-single-rpc-v2.candidate.sql
           sql < friendly-alliance/p0-quote-lock.candidate.sql
+          # Catalog drift must abort before installing any of the finance RPCs.
+          sql -c 'alter table public.invoices rename column registration_id to incompatible_fixture_id'
+          if sql < friendly-alliance/p0-finance-atomic.candidate.sql > finance-preflight.log 2>&1; then
+            echo 'incompatible catalog unexpectedly accepted'; exit 1
+          fi
+          grep -F 'P0 finance catalog mismatch: invoices.registration_id' finance-preflight.log
+          sql -Atc "select to_regnamespace('p0_finance_candidate_private') is null and to_regprocedure('public.create_registration_finance_guard_candidate(text,jsonb,jsonb,jsonb)') is null and to_regprocedure('public.create_bundle_finance_guard_candidate(text,text,jsonb,jsonb,jsonb,jsonb,jsonb)') is null" | grep -qx t
+          sql -c 'alter table public.invoices rename column incompatible_fixture_id to registration_id'
           sql < friendly-alliance/p0-finance-atomic.candidate.sql
           sql < friendly-alliance/test-fixtures/bundle-rpc-v2.test.sql
           sql <<'SQL'
