@@ -6,9 +6,12 @@ on:
       - 'friendly-alliance/**'
       - 'worker.js'
       - '.github/workflows/friendly-alliance-postgrest.yml'
+      - '.github/workflows/friendly-alliance-isolated-tests.yml'
 permissions:
   contents: read
 jobs:
+  base-isolated:
+    uses: ./.github/workflows/friendly-alliance-isolated-tests.yml
   isolated-postgrest:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -477,5 +480,87 @@ jobs:
           path: |
             ${{ runner.temp }}/2bl-portable-review.tar.gz
             ${{ runner.temp }}/2bl-portable-review.png
+          if-no-files-found: error
+          retention-days: 14
+  complete-acceptance-package:
+    needs: [base-isolated, isolated-postgrest, local-review-launcher]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: friendly-alliance
+      - uses: actions/download-artifact@v4
+        with:
+          name: 2bl-current-main-review-NOT-DEPLOYABLE
+          path: ${{ runner.temp }}/2bl-acceptance/integration
+      - uses: actions/download-artifact@v4
+        with:
+          name: 2bl-mobile-acceptance-evidence-NOT-DEPLOYABLE
+          path: ${{ runner.temp }}/2bl-acceptance/mobile-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: 2bl-portable-local-review-NOT-DEPLOYABLE
+          path: ${{ runner.temp }}/2bl-acceptance/desktop-review
+      - name: Verify same-run package identity and inventory
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/2bl-acceptance"
+          archive="$root/desktop-review/2bl-portable-review.tar.gz"
+          test -s "$archive"
+          test -s "$root/desktop-review/2bl-portable-review.png"
+          mkdir "$RUNNER_TEMP/verified-desktop"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/verified-desktop"
+          grep -Fx "feature=$GITHUB_SHA" "$RUNNER_TEMP/verified-desktop/REVIEW-BUNDLE.txt"
+          (cd "$RUNNER_TEMP/verified-desktop" && bash friendly-alliance/run-local-review.sh --packaged --verify-only)
+          test -s "$root/mobile-evidence/OPEN-ACCEPTANCE.html"
+          test "$(find "$root/mobile-evidence" -maxdepth 1 -name '*.png' | wc -l)" -eq 14
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,writeFile,readdir} from 'node:fs/promises';
+          import {join} from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {verifySharedRelease} from './friendly-alliance/build-shared-release.mjs';
+          const root=join(process.env.RUNNER_TEMP,'2bl-acceptance'),sha=process.env.GITHUB_SHA;
+          assert.match(sha,/^[0-9a-f]{40}$/);
+          const release=await verifySharedRelease(join(root,'integration'));
+          assert.equal(release.reviewedMain,'d2f7e1425161dcfbe5232999040b4aa242c35f04');
+          const metrics=JSON.parse(await readFile(join(root,'mobile-evidence/isolated-metrics.json'),'utf8'));
+          assert.equal(metrics.feature,sha);assert.equal(metrics.deployable,false);
+          assert.equal(metrics.scope,'disposable-synthetic-data-only');
+          assert.ok((await readFile(join(root,'mobile-evidence/OPEN-ACCEPTANCE.html'),'utf8')).includes(sha));
+          const files={};
+          async function inventory(dir,relative=''){
+            for(const e of await readdir(dir,{withFileTypes:true})){
+              const path=relative?relative+'/'+e.name:e.name;
+              if(e.isDirectory())await inventory(join(dir,e.name),path);
+              else if(e.isFile()){
+                const bytes=await readFile(join(dir,e.name));
+                files[path]={bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+              }else throw Error('Unexpected non-regular file: '+path);
+            }
+          }
+          await writeFile(join(root,'START-HERE.txt'),[
+            '2BL 完整隔離驗收包（非正式部署）','feature='+sha,
+            '三組驗收皆須同一次 GitHub Actions run 成功，才產生此包。',
+            '1. mobile-evidence/OPEN-ACCEPTANCE.html：14 個手機模擬操作證據及隔離量測。',
+            '2. desktop-review/2bl-portable-review.tar.gz：解壓至新資料夾，先讀 START-HERE.txt，再依說明啟動一次性桌面驗收。',
+            '3. integration/：經核對的前後台、Worker、SQL 整合候選；不可部署或執行於正式資料庫。',
+            '登入、AI、圖磚、社群帳號使用測試替身；非實體手機或正式外部服務、金流、保存政策及效能驗收。',
+            '無獨立 P0 金流候選、無正式資料。不可複製測試網址至日常瀏覽器。',
+            'PACKAGE-SHA256.json 為同次 CI 檔案清單與 SHA256（非數位簽章）。'
+          ].join('\n')+'\n',{flag:'wx'});
+          await inventory(root);
+          await writeFile(join(root,'PACKAGE-SHA256.json'),JSON.stringify({schema:1,feature:sha,deployable:false,runId:process.env.GITHUB_RUN_ID,reviewedMain:release.reviewedMain,files:Object.fromEntries(Object.entries(files).sort(([a],[b])=>a.localeCompare(b)))},null,2)+'\n',{flag:'wx'});
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 2bl-complete-isolated-acceptance-NOT-DEPLOYABLE
+          path: ${{ runner.temp }}/2bl-acceptance/
           if-no-files-found: error
           retention-days: 14
