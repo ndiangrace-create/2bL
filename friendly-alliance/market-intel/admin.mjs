@@ -322,9 +322,11 @@ const validOwnId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(id);
 function mountOwnLocation({request,getSessions,setWriteBusy}){
  const section=el('section'),chooser=select({'':'請先載入場次清單'}),id=input('text'),msg=status(),detail=el('div');
  id.maxLength=120;
- let epoch=0,busy=false,listEpoch=0;
+ let epoch=0,busy=false,listEpoch=0,listLoading=false;
+ function syncOwnControls(){id.disabled=chooser.disabled=read.disabled=busy;loadList.disabled=busy||listLoading;}
  const loadList=btn('載入自家場次清單',async()=>{
-  const seq=++listEpoch;loadList.disabled=true;
+  if(busy||listLoading)return;
+  const seq=++listEpoch;listLoading=true;syncOwnControls();
   try{
    const rows=typeof getSessions==='function'?await getSessions():[];
    if(seq!==listEpoch)return;
@@ -335,22 +337,22 @@ function mountOwnLocation({request,getSessions,setWriteBusy}){
    }
    if(chooser.options.length===1)msg.textContent='清單無資料，可直接輸入場次編號';
   }catch{if(seq===listEpoch)msg.textContent='場次清單讀取失敗，可直接輸入場次編號';}
-  finally{if(seq===listEpoch)loadList.disabled=false;}
+  finally{if(seq===listEpoch){listLoading=false;syncOwnControls();}}
  });
  function reset(){epoch++;detail.replaceChildren();msg.textContent='請讀取場次最新定位';}
  chooser.addEventListener('change',()=>{id.value=chooser.value;reset();});
  id.addEventListener('input',()=>{chooser.value='';reset();});
  const read=btn('讀取自家場次定位',()=>void load());
- async function load(){
-  if(busy)return;
+ async function load(afterWrite=false){
+  if(busy&&!afterWrite)return false;
   const sessionId=id.value.trim(),seq=++epoch;detail.replaceChildren();
-  if(!validOwnId(sessionId)){msg.textContent='請選擇場次或輸入正確場次編號';return;}
+  if(!validOwnId(sessionId)){msg.textContent='請選擇場次或輸入正確場次編號';return false;}
   msg.textContent='讀取最新場次及定位';
   const r=await request('own-location-read',{sessionId});
-  if(seq!==epoch)return;
+  if(seq!==epoch)return false;
   if(!r?.ok||r.session?.id!==sessionId||!Number.isInteger(r.revision)||r.revision<0||r.revision>=2147483647||
     (r.location===null?r.revision!==0:!r.location||r.location.revision!==r.revision||typeof r.location.enabled!=='boolean')){
-   msg.textContent=r?.error||'無法確認定位資料';return;
+   msg.textContent=r?.error||'無法確認定位資料';return false;
   }
   const s=r.session,l=r.location;
   const currentVenue=typeof s.venue==='string'&&s.venue.trim()&&typeof s.region==='string';
@@ -368,16 +370,17 @@ function mountOwnLocation({request,getSessions,setWriteBusy}){
    el('p',active?'定位已啟用（實際顯示仍依日期篩選）':l?'定位已停用，須重新核對':'尚未設定定位'));
   if(l&&!match)detail.append(el('p','原場地已變更，舊地址及座標不沿用。'));
   async function save(action,change){
-   if(busy||seq!==epoch)return;busy=true;setWriteBusy(true);controls.disabled=true;id.disabled=chooser.disabled=read.disabled=true;
+   if(busy||seq!==epoch)return;
+   busy=true;setWriteBusy(true);controls.disabled=true;syncOwnControls();msg.textContent='定位儲存中，請稍候';
    try{
-   const result=await request('own-location-review',{sessionId,revision:r.revision,action,change});
-   busy=false;id.disabled=chooser.disabled=read.disabled=false;
-   // Do not reuse a possibly stale revision after any write, including lost responses.
-   detail.replaceChildren();epoch++;
-   if(result?.ok&&result.revision===r.revision+1&&result.enabled===(action==='verify')){
-    await load();msg.textContent=(action==='verify'?'定位核對已儲存。':'定位已暫停。')+' '+msg.textContent;
-   }else msg.textContent=(result?.error||'無法確認儲存結果')+'；請重新讀取定位後再操作';
-   }finally{setWriteBusy(false);}
+    const result=await request('own-location-review',{sessionId,revision:r.revision,action,change});
+    // Keep selector and close guard locked through the readback, not just the POST.
+    detail.replaceChildren();epoch++;
+    if(result?.ok&&result.revision===r.revision+1&&result.enabled===(action==='verify')){
+     const loaded=await load(true);
+     msg.textContent=loaded?'定位已儲存，已讀取最新定位':'定位已儲存，但回讀失敗；請重新讀取定位後再操作';
+    }else msg.textContent=(result?.error||'無法確認儲存結果')+'；請重新讀取定位後再操作';
+   }finally{busy=false;syncOwnControls();setWriteBusy(false);}
   }
   if(eligible){
    controls.append(label('自家場次縣市',city),label('自家場次公開地址',address),label('自家場次緯度',lat),label('自家場次經度',lon),label('已核對原場地及地址座標，同意公開',verify),btn('核對並啟用定位',()=>{
@@ -390,7 +393,7 @@ function mountOwnLocation({request,getSessions,setWriteBusy}){
   if(active)controls.append(label('確認暫停自家活動地圖定位',pause),btn('暫停自家活動定位',()=>{
    if(!pause.checked){msg.textContent='請先確認暫停定位';return;}void save('pause',{});
   }));
-  detail.append(controls);msg.textContent='已讀取場次最新定位';
+  detail.append(controls);msg.textContent='已讀取場次最新定位';return true;
  }
  section.append(el('h2','3. 兔彼樂自家活動定位'),el('p','只管理地圖定位，不修改原報名、費用或活動資料。請由場次清單選擇，並核對實際地址座標。'),loadList,label('自家場次清單',chooser),label('自家場次編號',id),read,msg,detail);
  return section;

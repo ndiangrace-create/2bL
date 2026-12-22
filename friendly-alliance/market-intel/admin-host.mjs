@@ -1,4 +1,4 @@
-import {mountMarketAdmin} from './admin.mjs?v=20261222-write-close-guard';
+import {mountMarketAdmin} from './admin.mjs?v=20261222-own-readback-lock';
 const origin='https://2b-love.com',tenant='tuibile';
 const endpoint='https://2bl-v7.ndiangrace.workers.dev/market-intel/';
 const routes=new Set(['preview','stage','inbox','review','own-location-read','own-location-review']);

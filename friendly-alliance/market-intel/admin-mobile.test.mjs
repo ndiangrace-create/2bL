@@ -250,13 +250,18 @@ test('own location owner UI: choose session, verify, stale response, pause and c
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  const html=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/market/admin.css"><main class="market-admin"></main><script type="module">
  import {mountMarketAdmin} from '/market/admin.mjs';
- let revision=0,location=null,venue='隔離場地',stale=false;
+ let revision=0,location=null,venue='隔離場地',stale=false,delayRead=false,failRead=false;
+ window.delayNextOwnRead=()=>{delayRead=true;};window.failNextOwnRead=()=>{failRead=true;};
  window.calls=[];window.changeVenue=()=>{venue='新場地';revision++;location={...location,revision,enabled:false};};window.makeStale=()=>{stale=true;};
  const getSessions=async()=>[{id:'OWN-1',name:'隔離場次'}];
  const call=async(route,p)=>{
   window.calls.push([route,structuredClone(p)]);
   if(route==='inbox')return {ok:true,rows:[],next:null};
-  if(route==='own-location-read')return {ok:true,session:{id:p.sessionId,name:'隔離場次',venue,region:'台中',status:'報名中',force_cancel:false},location,revision};
+  if(route==='own-location-read'){
+   if(delayRead){delayRead=false;await new Promise(resolve=>{window.releaseOwnRead=resolve;});}
+   if(failRead){failRead=false;return {ok:false,error:'隔離定位回讀斷線'};}
+   return {ok:true,session:{id:p.sessionId,name:'隔離場次',venue,region:'台中',status:'報名中',force_cancel:false},location:structuredClone(location),revision};
+  }
   if(route==='own-location-review'){
    if(p.action==='verify')await new Promise(resolve=>{window.releaseOwnWrite=resolve;});
    if(stale){stale=false;return {ok:false,status:409,error:'版本衝突'};}
@@ -291,15 +296,26 @@ test('own location owner UI: choose session, verify, stale response, pause and c
  await page.getByLabel('已核對原場地及地址座標，同意公開').check();await click('核對並啟用定位');
  await page.waitForFunction(()=>typeof window.releaseOwnWrite==='function');
  assert.equal(await page.evaluate(()=>window.marketCloseState()),'busy','cannot dismiss while own location writes');
- await page.evaluate(()=>window.releaseOwnWrite());
+ await page.evaluate(()=>{window.delayNextOwnRead();window.releaseOwnWrite();});
+ await page.waitForFunction(()=>typeof window.releaseOwnRead==='function');
+ for(const name of ['載入自家場次清單','讀取自家場次定位'])assert.equal(await page.getByRole('button',{name,exact:true}).isDisabled(),true);
+ assert.equal(await page.getByLabel('自家場次編號').isDisabled(),true);
+ assert.equal(await page.getByLabel('自家場次清單').isDisabled(),true);
+ assert.equal(await page.evaluate(()=>window.marketCloseState()),'busy','readback must retain the close guard');
+ await page.evaluate(()=>window.releaseOwnRead());
+ await page.getByText('定位已儲存，已讀取最新定位',{exact:true}).waitFor();
  await page.getByText('定位已啟用（實際顯示仍依日期篩選）').waitFor();
  assert.notEqual(await page.evaluate(()=>window.marketCloseState()),'busy');
  assert.deepEqual(await page.evaluate(()=>calls.find(x=>x[0]==='own-location-review')[1]),{sessionId:'OWN-1',revision:0,action:'verify',change:{verified:true,verified_venue:'隔離場地',verified_region:'台中',city:'台中市',address:'隔離地址2',latitude:24.1,longitude:120.6}});
  await page.evaluate(()=>makeStale());await page.getByLabel('確認暫停自家活動地圖定位').check();await click('暫停自家活動定位');
  await page.getByText('版本衝突；請重新讀取定位後再操作').waitFor();
  assert.equal(await page.getByRole('button',{name:'暫停自家活動定位'}).count(),0);
- await click('讀取自家場次定位');await page.getByLabel('確認暫停自家活動地圖定位').check();await click('暫停自家活動定位');
- await page.getByText('定位已停用，須重新核對').waitFor();
+ await click('讀取自家場次定位');await page.getByLabel('確認暫停自家活動地圖定位').check();
+ await page.evaluate(()=>window.failNextOwnRead());await click('暫停自家活動定位');
+ await page.getByText('定位已儲存，但回讀失敗；請重新讀取定位後再操作',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'暫停自家活動定位'}).count(),0);
+ assert.notEqual(await page.evaluate(()=>window.marketCloseState()),'busy');
+ await click('讀取自家場次定位');await page.getByText('定位已停用，須重新核對').waitFor();
  await page.evaluate(()=>changeVenue());await click('讀取自家場次定位');
  await page.getByText('原場地已變更，舊地址及座標不沿用。').waitFor();
  assert.equal(await page.getByLabel('自家場次公開地址').inputValue(),'');
