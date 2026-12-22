@@ -311,14 +311,82 @@ jobs:
           test "$(find . -maxdepth 1 -name '*.png' | wc -l)" -eq 14
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          import {readFile} from 'node:fs/promises';
+          import {readFile,writeFile,readdir} from 'node:fs/promises';
+          import {createHash} from 'node:crypto';
+          import {createRequire} from 'node:module';
+          import {resolve} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const {chromium}=createRequire(process.env.GITHUB_WORKSPACE+'/friendly-alliance/package.json')('playwright');
           const m=JSON.parse(await readFile('isolated-metrics.json','utf8'));
-          assert.equal(m.feature,process.env.GITHUB_SHA);
-          assert.equal(m.deployable,false);
-          assert.equal(m.scope,'disposable-synthetic-data-only');
+          const sha=process.env.GITHUB_SHA;
+          assert.match(sha,/^[0-9a-f]{40}$/);
+          assert.equal(m.schema,1);assert.equal(m.feature,sha);
+          assert.equal(m.deployable,false);assert.equal(m.scope,'disposable-synthetic-data-only');
+          const n=v=>{assert.ok(Number.isSafeInteger(v)&&v>=0,'Invalid numeric evidence');return v;};
+          const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+          const checkpoints=[
+           ['01-recruitment-receipt','店家招募：送件回執'],
+           ['02-admin-intake','原後台：待審收件'],
+           ['03-published-store-original-link','核准：地圖與原寄賣網址'],
+           ['04-store-paused','暫停：公開地圖下架'],
+           ['05-csv-import','CSV 名單匯入'],
+           ['06-excel-import','Excel 名單匯入'],
+           ['07-social-reviewed-schedule','社群素材：人工審核排程（未發布）'],
+           ['08-monthly-ai-preview','月串：AI 測試替身整理預覽'],
+           ['09-monthly-manual-preview','月串：人工整理備援'],
+           ['10-monthly-pending','月串：待審收件'],
+           ['11-own-original-link','自家市集：原活動詳情入口'],
+           ['12-external-original-link','外部市集：原主辦報名入口'],
+           ['13-authorized-photo','照片授權：公開封面'],
+           ['14-withdrawn-photo','照片撤回：停止公開']
+          ];
+          assert.deepEqual((await readdir('.')).filter(f=>f.endsWith('.png')).sort(),checkpoints.map(([f])=>f+'.png').sort());
+          const shots=[];
+          for(const [name,label] of checkpoints){
+           const file=name+'.png',buf=await readFile(file);
+           assert.ok(buf.length>24&&buf.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])));
+           assert.equal(buf.toString('ascii',12,16),'IHDR');
+           const width=buf.readUInt32BE(16),height=buf.readUInt32BE(20);
+           assert.ok(width>0&&height>0);
+           shots.push({file,label,width,height,digest:createHash('sha256').update(buf).digest('hex')});
+          }
           assert.equal(m.ownDatePrefilter.samples.length,3);
-          assert.equal(m.scaledMap.samples.reduce((sum,s)=>sum+s.rows,0),125);
+          const dates=m.ownDatePrefilter.samples.map(({unfiltered:a,filtered:b},i)=>{
+           assert.equal(a.expired,120);assert.equal(b.expired,0);assert.ok(a.requests>=5);assert.equal(b.requests,1);assert.ok(b.bytes<a.bytes);
+           return [i+1,a.requests,b.requests,a.bytes,b.bytes,a.elapsedMs,b.elapsedMs].map(n);
+          });
+          assert.equal(m.scaledMap.samples.length,5);assert.equal(m.scaledMap.samples.reduce((sum,s)=>sum+s.rows,0),125);
+          const pages=m.scaledMap.samples.map((p,i)=>[i+1,p.rows,p.dbRequests,p.bytes,p.elapsedMs].map(n));
+          const apis=[];
+          for(const [key,label] of [['stores','店家'],['externalEvents','外部市集'],['ownEvents','自家市集']]){
+           assert.equal(m.api[key].length,3);
+           m.api[key].forEach((p,i)=>apis.push([label,n(i+1),n(p.dbRequests),n(p.bytes),n(p.elapsedMs)]));
+          }
+          assert.equal(m.og.dbRequests,2);assert.equal(m.storageInventory.deletions,0);
           assert.ok(m.recovery.tables>0&&m.storageInventory.restored>0);
+          const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+          const cards=shots.map((s,i)=>'<figure><figcaption>'+esc(String(i+1).padStart(2,'0')+'｜'+s.label)+'</figcaption><a href="'+s.file+'"><img src="'+s.file+'" alt="'+esc(s.label)+'" width="'+s.width+'" height="'+s.height+'"></a><small>SHA256 '+esc(s.digest)+'</small></figure>').join('');
+          const html='<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src file:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>2BL 隔離整合驗收證據</title><style>body{font:16px/1.65 system-ui,sans-serif;background:#f7f8fa;color:#18232d;margin:0}main{max-width:1040px;margin:auto;padding:20px}h1{font-size:1.65rem;line-height:1.3}h2{margin-top:2rem}code,small{overflow-wrap:anywhere}a{color:#145c82}table{width:100%;border-collapse:collapse;font-size:.86rem;background:white}td,th{text-align:left;padding:.55rem;border-bottom:1px solid #d9e0e6}th{background:#e9eef2}.scroll{overflow:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}figure{margin:0;background:white;padding:12px;border:1px solid #d9e0e6;border-radius:8px}figcaption{font-weight:600;padding-bottom:8px}img{width:100%;height:auto;display:block}small{display:block;font-size:.72rem;color:#43515e;margin-top:8px}.notice{border-left:4px solid #8b5e26;padding-left:14px}</style></head><body><main><h1>2BL 隔離整合驗收證據</h1><p>版本：<code>'+esc(sha)+'</code></p><p class="notice"><strong>非正式部署，非手機操作網站。</strong> 真實一次性 PostgreSQL／PostgREST／Storage；390×844 Chromium 模擬。登入、AI、圖磚、社群帳號為測試替身。未驗收正式 OG、效能、外部服務、保存政策或金流。</p><p><a href="#journey">操作檢查點</a> · <a href="#metrics">隔離量測</a> · <a href="isolated-metrics.json">量測 JSON</a></p><h2 id="journey">14 個操作檢查點</h2><p>固定整合測試順序，點圖開啟原圖。本頁只供離線瀏覽證據。</p><div class="grid">'+cards+'</div><h2 id="metrics">隔離量測（非正式站效能）</h2><h3>自家市集日期預篩：120 筆過期合成場次</h3>'+table(['次數','原請求','新請求','原 bytes','新 bytes','原 ms','新 ms'],dates)+'<h3>350 店／700 照片合成資料</h3>'+table(['頁次','符合筆數','DB 請求','bytes','ms'],pages)+'<h3>三種公開 API</h3>'+table(['來源','次數','DB 請求','bytes','ms'],apis)+'<h3>OG 與還原</h3><p>OG：'+n(m.og.dbRequests)+' 次 DB 請求、'+n(m.og.bytes)+' bytes、'+n(m.og.elapsedMs)+' ms。還原 '+n(m.recovery.tables)+' 張表、'+n(m.storageInventory.restored)+' 個私有物件；盤點刪除 '+n(m.storageInventory.deletions)+' 個。不得視為正式站提速或保存政策已驗收。</p><p><a href="README.txt">完整證據說明</a></p></main></body></html>';
+          await writeFile('OPEN-ACCEPTANCE.html',html,{flag:'wx'});
+          const browser=await chromium.launch({headless:true});
+          try{
+           const page=await browser.newPage({viewport:{width:390,height:844}});
+           const external=[],errors=[];
+           await page.route('**/*',route=>{
+            const u=new URL(route.request().url());
+            if(u.protocol==='file:')return route.continue();
+            external.push(u.protocol);return route.abort();
+           });
+           page.on('pageerror',e=>errors.push(String(e)));
+           await page.goto(pathToFileURL(resolve('OPEN-ACCEPTANCE.html')).href);
+           assert.equal(await page.locator('figure').count(),14);
+           const decoded=await page.locator('figure img').evaluateAll(imgs=>Promise.all(imgs.map(async img=>{await img.decode();return [img.naturalWidth,img.naturalHeight];})));
+           assert.deepEqual(decoded,shots.map(s=>[s.width,s.height]));
+           assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+          }finally{await browser.close();}
+          console.log('Offline evidence index verified: same SHA, 14 decoded PNGs, no external requests');
+          if(process.env.GITHUB_STEP_SUMMARY)await writeFile(process.env.GITHUB_STEP_SUMMARY,
+           '## 2BL 隔離整合證據（非正式部署）\n\n版本：`'+sha+'`\n\n14 張圖全部通過離線瀏覽器解碼。下載本次 mobile acceptance evidence 附件，解壓後開啟 OPEN-ACCEPTANCE.html。日期預篩原策略 '+n(m.ownDatePrefilter.samples[0].unfiltered.requests)+' 次、新策略 '+n(m.ownDatePrefilter.samples[0].filtered.requests)+' 次 RPC；125 筆店家／5 頁；還原 '+n(m.recovery.tables)+' 張資料表、'+n(m.storageInventory.restored)+' 個私有物件。真實外部服務、正式金流及手機直開站仍未驗收。桌面操作包另由同一 run 的 local-review-launcher 產出。\n',{flag:'a'});
           NODE
           printf '%s\n' '2BL 手機瀏覽器整合驗收（合成資料，非正式部署）' "feature=$GITHUB_SHA" 'viewport=390x844 Chromium；真實一次性 PostgREST/Storage；登入、AI、地圖圖磚、社群帳號為測試替身。' '01 店家招募收件；02 後台核對；03 地圖與原寄賣網址；04 暫停下架後公開地圖；05 CSV、06 Excel 匯入；07 社群人工審核排程（未發布）；08 AI 測試替身預覽、09 人工備援、10 待審；11 自家原活動連結、12 外部原主辦連結；13 照片授權、14 撤回。' 'isolated-metrics.json：同 SHA 自家日期預篩、店家分頁、三種 API、OG、私人儲存盤點及復原的實測數據；只含合成測試數值。' '整組測試成功才保存。非實體手機、真實外部服務、正式金流或部署驗收。' > README.txt
       - uses: actions/upload-artifact@v4
