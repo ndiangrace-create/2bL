@@ -30,6 +30,10 @@ test('reviewed Settings host: owner-only entry, real transport, revoked session,
   if(location.origin==='https://2b-love.com')localStorage.setItem('tb_v3',JSON.stringify({email,token,role:'organizer_owner',tenantId:'tuibile'}));
  },{email,token});
  const calls=[];let restricted=false,pageRole='platform_super_admin';
+ const eventId='11111111-1111-4111-8111-111111111111';
+ let eventStatus='pending',eventRevision=0,ownRevision=0,ownLocation=null;
+ let reviewGate=null,ownWriteGate=null,ownReadGate=null;
+ const deferred=()=>{let release;const promise=new Promise(resolve=>{release=resolve;});return {promise,release};};
  await page.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url());
   // Legacy /admin/me uses a token query; the new market module must not.
@@ -52,11 +56,32 @@ test('reviewed Settings host: owner-only entry, real transport, revoked session,
   if(u.origin===api&&u.pathname.startsWith('/market-intel/')){
    const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type'};
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-   assert.equal(req.method(),'POST');assert.equal(u.search,'');assert.equal(u.pathname,'/market-intel/inbox');
+   assert.equal(req.method(),'POST');assert.equal(u.search,'');
    const body=JSON.parse(req.postData());calls.push(body);
-   assert.deepEqual(body,{reviewStatus:'pending',after:null,_tenantId:'tuibile',email,token});
    assert.equal(req.headers().cookie,undefined);
-   return restricted?route.fulfill({status:403,headers,json:{ok:false,error:'無管理權限'}}):route.fulfill({headers,json:{ok:true,rows:[{id:'11111111-1111-4111-8111-111111111111',record:{name:'隔離市集',city:'臺中市',start_date:'2027-01-16'}}],next:null}});
+   assert.deepEqual({_tenantId:body._tenantId,email:body.email,token:body.token},{_tenantId:'tuibile',email,token});
+   if(restricted)return route.fulfill({status:403,headers,json:{ok:false,error:'無管理權限'}});
+   const reply=json=>route.fulfill({headers,json});
+   if(u.pathname==='/market-intel/inbox'){
+    assert.deepEqual(body,{reviewStatus:body.reviewStatus,after:null,_tenantId:'tuibile',email,token});
+    return reply({ok:true,rows:body.reviewStatus===eventStatus?[{id:eventId,review_status:eventStatus,revision:eventRevision,issues:[],record:{name:'隔離市集',organizer:'隔離主辦',city:'台中市',address:'測試地址',start_date:'2027-01-16',end_date:'2027-01-17',deadline:null,application_url:'https://example.invalid/apply',source_url:'https://www.facebook.com/groups/example/posts/123/',fee:'',categories:['手作'],evidence:'測試原文'}}]:[],next:null});
+   }
+   if(u.pathname==='/market-intel/review'){
+    assert.deepEqual(body,{eventId,revision:eventRevision,action:'reject',change:{},_tenantId:'tuibile',email,token});
+    assert.ok(reviewGate);await reviewGate.promise;eventStatus='rejected';eventRevision++;
+    return reply({ok:true,reviewStatus:eventStatus,revision:eventRevision});
+   }
+   if(u.pathname==='/market-intel/own-location-read'){
+    assert.deepEqual(body,{sessionId:'OWN-1',_tenantId:'tuibile',email,token});
+    if(ownRevision===1&&ownReadGate)await ownReadGate.promise;
+    return reply({ok:true,session:{id:'OWN-1',name:'隔離自家場次',venue:'隔離場地',region:'台中',status:'報名中',force_cancel:false},location:ownLocation,revision:ownRevision});
+   }
+   if(u.pathname==='/market-intel/own-location-review'){
+    assert.deepEqual(body,{sessionId:'OWN-1',revision:0,action:'verify',change:{verified:true,verified_venue:'隔離場地',verified_region:'台中',city:'台中市',address:'隔離地址',latitude:24.1,longitude:120.6},_tenantId:'tuibile',email,token});
+    assert.ok(ownWriteGate);await ownWriteGate.promise;ownRevision++;ownLocation={...body.change,revision:ownRevision,enabled:true};
+    return reply({ok:true,revision:ownRevision,enabled:true});
+   }
+   throw Error('unexpected market route '+u.pathname);
   }
   return route.abort();
  });
@@ -85,6 +110,49 @@ test('reviewed Settings host: owner-only entry, real transport, revoked session,
  await page.keyboard.press('Escape');await accepted;
  assert.equal(await page.locator('dialog[aria-label="全台市集情報管理"]').count(),0);
  assert.equal(await hasUnloadWarning(),false,'retirement removes unload listener');
+ // Exercise actual Settings dialog close and Escape, not merely the module guard callback.
+ await tile.click();await dialog.getByRole('button',{name:/隔離市集/}).click();
+ await dialog.getByLabel('確認退回，不公開').check();
+ reviewGate=deferred();
+ await dialog.getByRole('button',{name:'退回',exact:true}).click();
+ await dialog.getByText('審核儲存中，請稍候',{exact:true}).waitFor();
+ const expectBusyClose=async()=>{
+  await dialog.getByRole('button',{name:'返回系統設定'}).click();
+  await dialog.getByText('正在處理資料，請等本次操作結束，再下載備份或返回設定。',{exact:true}).waitFor();
+  assert.equal(await dialog.isVisible(),true);
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.isVisible(),true);
+  assert.equal(await hasUnloadWarning(),true);
+ };
+ await expectBusyClose();reviewGate.release();
+ await dialog.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+ assert.equal(await dialog.getByLabel('審核狀態').inputValue(),'rejected');
+ assert.equal(await hasUnloadWarning(),false);
+ await dialog.getByRole('button',{name:'返回系統設定'}).click();
+ await dialog.waitFor({state:'detached'});
+ await tile.click();await dialog.getByLabel('自家場次編號').fill('OWN-1');
+ await dialog.getByRole('button',{name:'讀取自家場次定位',exact:true}).click();
+ await dialog.getByText('尚未設定定位',{exact:true}).waitFor();
+ await dialog.getByLabel('自家場次縣市').selectOption('台中市');
+ await dialog.getByLabel('自家場次公開地址').fill('隔離地址');
+ await dialog.getByLabel('自家場次緯度').fill('24.1');
+ await dialog.getByLabel('自家場次經度').fill('120.6');
+ await dialog.getByLabel('已核對原場地及地址座標，同意公開').check();
+ ownWriteGate=deferred();ownReadGate=deferred();
+ await dialog.getByRole('button',{name:'核對並啟用定位',exact:true}).click();
+ await dialog.getByText('定位儲存中，請稍候',{exact:true}).waitFor();
+ await expectBusyClose();ownWriteGate.release();
+ await dialog.getByText('讀取最新場次及定位',{exact:true}).waitFor();
+ await expectBusyClose();
+ assert.equal(await dialog.getByLabel('自家場次編號').isDisabled(),true);
+ ownReadGate.release();
+ await dialog.getByText('定位已儲存，已讀取最新定位',{exact:true}).waitFor();
+ assert.equal(await hasUnloadWarning(),false);
+ assert.equal(await dialog.getByLabel('自家場次編號').isDisabled(),false);
+ await dialog.getByRole('button',{name:'返回系統設定'}).click();
+ await dialog.waitFor({state:'detached'});
+ assert.equal(calls.filter(x=>x.eventId===eventId).length,1);
+ assert.equal(calls.filter(x=>x.action==='verify').length,1);
  restricted=true;await tile.click();
  await dialog.getByText('目前無法使用市集情報管理。請返回設定確認管理權限。').waitFor();
  assert.equal(await dialog.getByText('隔離市集',{exact:false}).count(),0);
