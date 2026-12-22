@@ -68,7 +68,16 @@ test('reviewed Settings host: owner-only entry, real transport, revoked session,
  await dialog.getByRole('button',{name:/隔離市集/}).waitFor();
  assert.equal(page.url(),origin+'/admin.html?tenant=tuibile');
  assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
- await dialog.getByRole('button',{name:'返回系統設定'}).click();
+ await dialog.getByLabel('串文月份').fill('2027-01');
+ await dialog.getByLabel('Facebook 月串原始網址').fill('https://www.facebook.com/groups/example/posts/123/');
+ await dialog.getByLabel('公開活動原文').fill('測試公開活動');
+ await dialog.getByRole('button',{name:'依段落建立人工草稿'}).click();
+ await dialog.getByRole('group',{name:'活動 1'}).waitFor();
+ const dismissed=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/下載備份/);await d.dismiss();});
+ await dialog.getByRole('button',{name:'返回系統設定'}).click();await dismissed;
+ assert.equal(await dialog.getByLabel('原文證據').inputValue(),'測試公開活動');
+ const accepted=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/放棄本頁進度/);await d.accept();});
+ await page.keyboard.press('Escape');await accepted;
  assert.equal(await page.locator('dialog[aria-label="全台市集情報管理"]').count(),0);
  restricted=true;await tile.click();
  await dialog.getByText('目前無法使用市集情報管理。請返回設定確認管理權限。').waitFor();

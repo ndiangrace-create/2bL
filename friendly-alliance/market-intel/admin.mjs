@@ -12,7 +12,7 @@ const status=()=>{const p=el('p');p.setAttribute('role','status');return p;};
 function safeLink(value,text){try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password)return el('span','網址無效');const a=el('a',text);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return el('span','網址無效');}}
 // Host injects owner-authenticated transport for market-intel POST routes.
 // This component never stores credentials or writes to the public map directly.
-export function mountMarketAdmin(root,{call,getSessions}){
+export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
  if(typeof call!=='function')throw Error('Authenticated host transport required');
  const request=async(route,payload)=>{try{return await call(route,payload);}catch{return {ok:false,error:'連線未完成，請重試'};}};
  const section=el('section'),source=el('fieldset'),month=input('month',taipeiDay(new Date()).slice(0,7)),url=input('url'),kind=select({original:'原始串文',ai_summary:'AI 摘要（仍須核對原文）'}),raw=el('textarea'),drafts=el('div'),message=status();
@@ -23,6 +23,8 @@ export function mountMarketAdmin(root,{call,getSessions}){
  const rawInputs=[raw,...extraInputs],byteLength=s=>new TextEncoder().encode(s).length;
  source.append(el('legend','1. 月串整理'),label('串文月份',month),label('Facebook 月串原始網址',url),label('文字來源',kind),label('公開活動原文',raw),extra);
  let rows=[],busy=false,generation=0,base=null,monthQueue=null,stageUncertain=false;
+ // Warn before discarding local-only progress. Forced session retirement remains independent.
+ if(typeof registerCloseGuard==='function')registerCloseGuard(()=>busy?'busy':stageUncertain?'uncertain':(rows.length||(monthQueue&&(!monthQueue.done||monthQueue.index+1<monthQueue.batches.length)))?'draft':null);
  const splitPaste=btn('整批貼上後分段',()=>{
   if(busy||rows.length||stageUncertain)return;
   if(extraInputs.some(n=>n.value.length)){message.textContent='已有其他段落，請先保留或清空，避免覆寫。';return;}
@@ -179,7 +181,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
   if(rows.length)validate();
   syncControls();
  }
- for(const n of [month,url,kind,...rawInputs])n.addEventListener('input',()=>{generation++;rows=[];base=null;render();message.textContent='來源已變更，請重新整理；尚未儲存';});
+ for(const n of [month,url,kind,...rawInputs])n.addEventListener('input',()=>{if(busy||rows.length||monthQueue||stageUncertain)return;generation++;rows=[];base=null;render();message.textContent='來源已變更，請重新整理；尚未儲存';});
  async function runPreview(){
   if(busy||rows.length)return;
   const b=payload();const seq=++generation;
@@ -198,7 +200,7 @@ export function mountMarketAdmin(root,{call,getSessions}){
   // A lost receipt must never permit edits that change the deduplication key.
   let events;try{events=projectRows(rows);}catch{message.textContent='草稿欄位格式錯誤，尚未送件';return;}
   lock(true);const {chunks,...stageBase}=base;const result=await request('stage',{...stageBase,events});
-  if(!result?.ok||!Array.isArray(result.rows)||result.rows.length!==rows.length||!result.rows.every(x=>['staged','duplicate'].includes(x.outcome))){stageUncertain=true;lock(false);message.textContent=(result?.error||'無法確認送件')+'；請重送相同原批或下載備份。';return;}
+  if(!result?.ok||!Array.isArray(result.rows)||result.rows.length!==rows.length||!result.rows.every(x=>x&&typeof x.id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x.id)&&['staged','duplicate'].includes(x.outcome))){stageUncertain=true;lock(false);message.textContent=(result?.error||'無法確認送件')+'；請重送相同原批或下載備份。';return;}
   stageUncertain=false;lock(false);
   message.textContent='已新增 '+result.rows.filter(x=>x.outcome==='staged').length+' 筆待審；重複 '+result.rows.filter(x=>x.outcome==='duplicate').length+' 筆不覆寫。尚未上架。';
   rows=[];if(monthQueue)monthQueue.done=true;render();filter.value='pending';await load();

@@ -1,4 +1,4 @@
-import {mountMarketAdmin} from './admin.mjs?v=20261220-month-resume';
+import {mountMarketAdmin} from './admin.mjs?v=20261222-stage-close';
 const origin='https://2b-love.com',tenant='tuibile';
 const endpoint='https://2bl-v7.ndiangrace.workers.dev/market-intel/';
 const routes=new Set(['preview','stage','inbox','review','own-location-read','own-location-review']);
@@ -15,12 +15,19 @@ export async function openMarketAdminDialog({getSession,getSessions}){
  const view=document.createElement('main');view.className='market-admin';view.style.padding='12px';
  const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('./admin.css',import.meta.url).href;
  const cancellation=new AbortController();
+ let closeGuard=()=>null;
  function retire(){
   if(!dialog.isConnected)return;
   cancellation.abort();root.replaceChildren();if(dialog.open)dialog.close();dialog.remove();
  }
- close.onclick=retire;dialog.addEventListener('close',retire,{once:true});
- dialog.addEventListener('cancel',e=>{e.preventDefault();retire();});
+ function requestClose(){
+  const state=closeGuard();
+  if(state==='busy'){info.textContent='正在處理資料，請等本次操作結束，再下載備份或返回設定。';return;}
+  if(state&&!window.confirm(state==='uncertain'?'送件結果尚未確認。建議先下載備份以便重送原批。確定放棄本頁進度並離開？':'本頁仍有未完成草稿或剩餘批次。請先下載備份。確定放棄本頁進度並離開？'))return;
+  retire();
+ }
+ close.onclick=requestClose;dialog.addEventListener('close',retire,{once:true});
+ dialog.addEventListener('cancel',e=>{e.preventDefault();requestClose();});
  const current=()=>{const s=getSession();return s?.tenantId===tenant&&s.email===original.email&&s.token===original.token?s:null;};
  const call=async(route,payload)=>{
   const session=current();
@@ -39,6 +46,6 @@ export async function openMarketAdminDialog({getSession,getSessions}){
   return data;
  };
  root.append(css,close,info,view);dialog.append(host);document.body.append(dialog);dialog.showModal();
- void mountMarketAdmin(view,{call,getSessions:async()=>{if(!current()||cancellation.signal.aborted)return [];const rows=typeof getSessions==='function'?await getSessions():[];if(!current()||cancellation.signal.aborted){retire();return [];}return rows;}}).catch(()=>{if(!cancellation.signal.aborted)info.textContent='暫時無法載入市集情報管理'});
+ void mountMarketAdmin(view,{call,registerCloseGuard:fn=>{closeGuard=fn;},getSessions:async()=>{if(!current()||cancellation.signal.aborted)return [];const rows=typeof getSessions==='function'?await getSessions():[];if(!current()||cancellation.signal.aborted){retire();return [];}return rows;}}).catch(()=>{if(!cancellation.signal.aborted)info.textContent='暫時無法載入市集情報管理'});
  return {close:retire,isOpen:()=>dialog.open};
 }

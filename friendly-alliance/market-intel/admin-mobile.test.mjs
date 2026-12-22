@@ -10,7 +10,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  const errors=[],unexpected=[];page.on('pageerror',e=>errors.push(String(e)));
  const html=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/market/admin.css"><main class="market-admin"></main><script type="module">
  import {mountMarketAdmin} from '/market/admin.mjs';
- const record=${JSON.stringify(record)};let rows=[],lost=true,stale=true;
+ const record=${JSON.stringify(record)};let rows=[],lost=true,malformed=true,stale=true;
  window.calls=[];
  async function call(route,p){
  window.calls.push([route,structuredClone(p)]);
@@ -18,7 +18,8 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  if(route==='stage'){
   if(lost){lost=false;return {ok:false,error:'隔離斷線'};}
   rows=[{id:'00000000-0000-0000-0000-000000000001',record:{...record,address:p.events[0].address},review_status:'pending',revision:0,issues:[]}];
-  return {ok:true,rows:[{outcome:'staged'}]};
+  if(malformed){malformed=false;return {ok:true,rows:[{outcome:'staged'}]};}
+  return {ok:true,rows:[{id:rows[0].id,outcome:'duplicate'}]};
  }
  if(route==='inbox')return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};
  if(route==='review'){
@@ -106,7 +107,10 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  assert.equal(checkpoint.stageUncertain,true);assert.equal(checkpoint.version,2);assert.equal(checkpoint.batches.flat().join('\n\n'),longMonth);
  assert.equal(checkpoint.rows[0].address,record.address);
  await click('送入待審（不上架）');
- await page.getByText('已新增 1 筆待審；重複 0 筆不覆寫。尚未上架。').waitFor();
+ await page.getByText('無法確認送件；請重送相同原批或下載備份。').waitFor();
+ assert.equal(await page.getByLabel('地址',{exact:true}).isDisabled(),true);
+ await click('送入待審（不上架）');
+ await page.getByText('已新增 0 筆待審；重複 1 筆不覆寫。尚未上架。').waitFor();
  await page.getByText(/整月分批：第 1 \/ 2 批；本批已處理/).waitFor();
  const progressDownload=page.waitForEvent('download');
  await click('下載整月剩餘進度及草稿');
@@ -180,7 +184,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  const calls=await page.evaluate(()=>window.calls);
  const previews=calls.filter(x=>x[0]==='preview');assert.equal(previews.length,1);assert.deepEqual(previews[0][1].chunks,firstChunks);
- const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,2);assert.deepEqual(stages[0],stages[1]);assert.equal(stages[0][1].source_text,firstChunks.join('\n\n'));assert.equal('chunks' in stages[0][1],false);
+ const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,3);assert.deepEqual(stages[0],stages[1]);assert.deepEqual(stages[1],stages[2]);assert.equal(stages[0][1].source_text,firstChunks.join('\n\n'));assert.equal('chunks' in stages[0][1],false);
  const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,4);assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);assert.equal(reviews[3][1].revision,2);assert.equal(reviews[3][1].action,'correct');assert.deepEqual(reviews[3][1].change,{application_url:'https://example.invalid/new-form',fee:'500'});
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
