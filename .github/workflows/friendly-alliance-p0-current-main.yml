@@ -89,9 +89,10 @@ jobs:
           sql < friendly-alliance/p0-bundle-rpc-v2.candidate.sql
           sql < friendly-alliance/p0-single-rpc-v2.candidate.sql
           sql < friendly-alliance/p0-quote-lock.candidate.sql
+          sql < friendly-alliance/p0-finance-atomic.candidate.sql
           sql < friendly-alliance/test-fixtures/bundle-rpc-v2.test.sql
           sql <<'SQL'
-          grant select, insert on public.registrations to service_role;
+          grant select, insert on public.registrations, public.registration_items, public.invoices to service_role;
           grant select, update on public.sessions, public.session_bundles to service_role;
           insert into public.sessions(id,tenant_id,max_stalls,dates_json) values
             ('HTTP_A','httpfixture',10,'[{"date":"2027-01-16","limit":1}]'),

@@ -39,12 +39,15 @@ async function invoke(p){
  return r.body;
 }
 async function state(){
- const [r,s]=await Promise.all([
+ const [r,s,items,invoices]=await Promise.all([
   request('/registrations?tenant_id=eq.'+tenant+'&select=id,bundle_group_id,session_id,payment_status,paid_amount,total_amount,deposit&order=id','service_role'),
-  request('/sessions?tenant_id=eq.'+tenant+'&select=id,current_count&order=id','service_role')
+  request('/sessions?tenant_id=eq.'+tenant+'&select=id,current_count&order=id','service_role'),
+  request('/registration_items?tenant_id=eq.'+tenant+'&select=registration_id,item_type,amount&order=registration_id,item_type','service_role'),
+  request('/invoices?tenant_id=eq.'+tenant+'&select=registration_id,amount,status,email&order=registration_id','service_role')
  ]);
  assert.equal(r.status,200,JSON.stringify(r));assert.equal(s.status,200,JSON.stringify(s));
- return {rows:r.body,counts:Object.fromEntries(s.body.map(x=>[x.id,x.current_count]))};
+ assert.equal(items.status,200);assert.equal(invoices.status,200);
+ return {rows:r.body,counts:Object.fromEntries(s.body.map(x=>[x.id,x.current_count])),items:items.body,invoices:invoices.body};
 }
 function winner(results,loserCode){
  assert.equal(results.filter(r=>r.ok===true&&r.created===2).length,1,JSON.stringify(results));
@@ -157,7 +160,7 @@ test('independent single NEW and two-leg candidate transactions share day/total 
 // Actual reviewed main registration handlers composed with the independent
 // pricing/ownership/module candidates and invoked against real disposable RPCs.
 import {readFile} from 'node:fs/promises';
-import {makeAtomicRouteHarness} from './p0-route-rpc-candidate.mjs';
+import {makeAtomicRouteHarness,buildAtomicRouteCandidate} from './p0-route-rpc-candidate.mjs';
 
 test('reviewed Worker handler composition -> real PostgREST: price, race, rejection, unknown outcome and no historical merge', {timeout:90000}, async()=>{
  const dir=process.env.P0_LATEST_MAIN;
@@ -179,7 +182,7 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
    return rows[0]||null;
   },
   dbRpc:async(_e,name,p)=>{
-   assert.ok(['create_registration_quote_guard_candidate','create_bundle_quote_guard_candidate'].includes(name),name);
+   assert.ok(['create_registration_finance_guard_candidate','create_bundle_finance_guard_candidate'].includes(name),name);
    calls.push({name,p:structuredClone(p)});
    if(gate)await gate();
    const result=await request('/rpc/'+name,'service_role',p);
@@ -191,7 +194,14 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
   genId:prefix=>'ROUTE_'+prefix+'_'+(++serial),nowIso:()=>new Date().toISOString(),
   finalizeRegistrationSafely:async(_env,t,b,_s,id,meta)=>{
    assert.equal(t,tenant);
-   const persisted=(await state()).rows.find(x=>x.id===id);
+   assert.equal(meta.financeCommitted,true,'Only a confirmed atomic finance receipt may skip legacy finance inserts');
+   const snapshot=await state();
+   const persisted=snapshot.rows.find(x=>x.id===id);
+   const expected=Object.fromEntries(Object.entries({stall_fee:meta.fee,deposit:meta.deposit,equipment:meta.equipTotal,addon:meta.addonTotal}).filter(([,n])=>n>0));
+   assert.deepEqual(Object.fromEntries(snapshot.items.filter(x=>x.registration_id===id).map(x=>[x.item_type,Number(x.amount)])),expected);
+   const invoices=snapshot.invoices.filter(x=>x.registration_id===id);
+   assert.equal(invoices.length,meta.invoiceStatus&&meta.total-meta.deposit>0?1:0);
+   if(invoices.length){assert.equal(Number(invoices[0].amount),meta.total-meta.deposit);assert.equal(invoices[0].status,'待開立');}
    assert.ok(persisted,'Finalization must follow an actual committed registration');
    assert.equal(persisted.session_id,b.sessionId);assert.equal(Number(persisted.total_amount),meta.total);
    assert.equal(persisted.payment_status,'未繳費');
@@ -219,12 +229,23 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  assert.equal(paidQuote.dueTotal,2481);
  assert.deepEqual(paidQuote.registrations.map(x=>x.total),[1241,1240]);
  const createdCall=calls[0];
- assert.equal(createdCall.name,'create_bundle_quote_guard_candidate');
+ assert.equal(createdCall.name,'create_bundle_finance_guard_candidate');
  assert.deepEqual(createdCall.p.p_merges,[]);
  assert.deepEqual(createdCall.p.p_rows.map(x=>x.selected_dates_json),[['2027-01-16'],['2027-02-13','2027-02-14']]);
  assert.ok(createdCall.p.p_rows.every(x=>x.bundle_group_id===paidQuote.bundleGroupId&&x.bundle_group_id!=='SPOOF'&&x.paid_amount===0));
  assert.equal(finals.length,2);
  const afterBundle=await state();
+ assert.equal(afterBundle.items.filter(x=>paidQuote.registrations.some(y=>y.id===x.registration_id)).length,8);
+ assert.equal(afterBundle.invoices.filter(x=>paidQuote.registrations.some(y=>y.id===x.registration_id)).length,2);
+ // A second-leg finance insert error must undo both registrations, both counters,
+ // all items and any invoice inserted for the first leg.
+ const beforeFinanceFault=await state(),beforeFaultFinals=finals.length;
+ const financeFault=await bundleRoute(body('ROUTE_C','finance-fault',{bundleId:'ROUTE_CD'}));
+ assert.ok(financeFault.error,JSON.stringify(financeFault));
+ assert.deepEqual(await state(),beforeFinanceFault);
+ assert.equal(finals.length,beforeFaultFinals);
+ // The same request with the test-only fault absent is not required to repair
+ // a partial state: a different valid request can use the untouched capacity.
  assert.equal(afterBundle.counts.ROUTE_C,1);assert.equal(afterBundle.counts.ROUTE_D,1);
  assert.ok(paidQuote.registrations.every(x=>afterBundle.rows.some(y=>y.id===x.id&&Number(y.total_amount)===x.total)));
 
@@ -258,6 +279,9 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  const afterLost=await state();
  assert.equal(afterLost.counts.ROUTE_E,1);
  assert.equal(afterLost.rows.filter(x=>x.id===lostId).length,1);
+ assert.equal(afterLost.items.filter(x=>x.registration_id===lostId).length,4);
+ assert.equal(afterLost.items.filter(x=>x.registration_id===lostId).reduce((n,x)=>n+Number(x.amount),0),1340);
+ assert.equal(Number(afterLost.invoices.find(x=>x.registration_id===lostId).amount),840);
  assert.equal(finals.length,beforeLostFinals);
  const beforeRetry=calls.length;
  assert.ok((await singleRoute(body('ROUTE_E','lost'))).error);
@@ -299,7 +323,7 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
    assert.ok([401,403,404].includes(denied.status),JSON.stringify(denied));
   }
   const missing=structuredClone(guarded.p);
-  if(guarded.name==='create_registration_quote_guard_candidate')missing.p_session_snapshot=null;
+  if(guarded.name==='create_registration_finance_guard_candidate')missing.p_session_snapshot=null;
   else missing.p_bundle_snapshot=null;
   const invalid=await request('/rpc/'+guarded.name,'service_role',missing);
   assert.equal(invalid.status,200);assert.equal(invalid.body.code,'quote-snapshot-invalid');
@@ -341,5 +365,22 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  assert.equal(resumed.success,true,JSON.stringify(resumed));assert.equal(resumed.total,1740);
  assert.equal(finals.length,beforeTimeFinals+1);
  console.log('Registration window guard: real clock crossing and paused gap on single and second bundle leg rejected before writes; open registration resumed.');
- console.log('Actual reviewed handler composition -> real RPC verified: trusted quote, shared lock, exact commit receipt, no historical merge; side effects remain spies.');
+ console.log('Atomic finance verified: registration items and pending invoice records commit with registration/capacity, second-leg SQL failure rolls back both legs, response loss retains complete finance detail. Mail/member/seat effects remain spies.');
+});
+
+test('candidate actual finalizer skips legacy finance ONLY for confirmed internal meta flag',async()=>{
+ const dir=process.env.P0_LATEST_MAIN;
+ const input={front:await readFile(dir+'/index.html','utf8'),worker:await readFile(dir+'/worker.js','utf8')};
+ const {worker}=buildAtomicRouteCandidate(input);
+ const start=worker.indexOf('async function finalizeRegistration('),end=worker.indexOf('async function finalizeRegistrationSafely(',start);
+ assert.ok(start>=0&&end>start);
+ let finance=0,members=0,mails=0;
+ const build=new Function('createRegistrationFinanceRecords','upsertMember','getTenantCtx','getDisplayName','mailRegConfirm','logError',worker.slice(start,end)+'\nreturn finalizeRegistration;');
+ const finalize=build(async()=>{finance++},async()=>{members++},async()=>({}),()=>'',async()=>{mails++},()=>{});
+ const pending=[];const ctx={waitUntil:p=>pending.push(p)};
+ for(const committed of [true,false]){
+  await finalize({},tenant,{sessionId:'TEST',email:'synthetic@example.invalid'}, {},'TEST',{financeCommitted:committed},ctx);
+ }
+ await Promise.all(pending);
+ assert.equal(finance,1);assert.equal(members,2);assert.equal(mails,2);
 });

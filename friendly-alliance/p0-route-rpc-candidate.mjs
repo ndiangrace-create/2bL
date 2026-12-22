@@ -23,36 +23,40 @@ export function buildAtomicRouteCandidate(input){
  const txn=section(single,'  // M-01：insert 之前原子鎖定名額。','  await finalizeRegistrationSafely(');
  const replacement=[
   "  let result;",
-  "  try { result=await dbRpc(env,'create_registration_quote_guard_candidate',{p_tenant_id:TENANT,p_row:row,p_session_snapshot:ses}); }",
+  "  try { result=await dbRpc(env,'create_registration_finance_guard_candidate',{p_tenant_id:TENANT,p_row:row,p_session_snapshot:ses,p_finance:{fee:meta.fee,equipment:meta.equipTotal}}); }",
   "  catch (_) { logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC outcome unknown',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
   "  if(result?.ok===false && ['quote-config-changed','quote-snapshot-invalid'].includes(result.code)) return jsonErr('場次設定已更新，本次未成立，請重新確認報名費用與條件。');",
   "  if(result?.ok===false && result.code==='registration-window-closed') return jsonErr('報名時段已關閉或暫停，本次未成立，請重新確認開放時間。');",
   "  if(result && !Array.isArray(result) && result.ok===false && "+JSON.stringify(rejectionCodes)+".includes(result.code)) return jsonErr('本次報名未成立，請確認場次、日期、名額及既有報名後再試。');",
-  "  if(!result||Array.isArray(result)||result.ok!==true||result.created!==1||result.id!==id){ logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC success not confirmed',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
+  "  if(!result||Array.isArray(result)||result.ok!==true||result.created!==1||result.id!==id||result.financeCommitted!==true){ logError(env,{tenantId:TENANT,source:'hRegister',message:'Single RPC success not confirmed',detail:{registrationId:id}}); return jsonErr("+JSON.stringify(unknown)+"+id); }",
   ""
  ].join('\n');
- worker=once(worker,single,once(single,txn,replacement));
+ worker=once(worker,single,once(once(single,txn,replacement),'await finalizeRegistrationSafely(env, TENANT, b, ses, id, meta, ctx);','await finalizeRegistrationSafely(env, TENANT, b, ses, id, {...meta,financeCommitted:true}, ctx);'));
  let bundle=section(worker,'async function hRegisterBundle(env, b, ctx) {','async function hRegister(env, b, ctx) {');
  const original=bundle;
  bundle=once(bundle,"if (!sids.length||new Set(sids).size!==sids.length)","if (sids.length!==2||new Set(sids).size!==2||!sids.includes(String(b.sessionId)))");
  const legacy=section(bundle,'    if (existing) {','    const bb =');
  bundle=once(bundle,legacy,"    if (existing) return jsonErr('此套組包含既有報名，請聯繫主辦人工核對；不會改寫原報名或付款。');\n\n");
- bundle=once(bundle,"dbRpc(env, 'create_bundle_registrations_atomic', {","dbRpc(env, 'create_bundle_quote_guard_candidate', {");
- bundle=once(bundle,"      p_rows: preps.map(x => x.prep.row),","      p_rows: preps.map(x => x.prep.row),\n      p_session_snapshots: Object.fromEntries(preps.map(x=>[x.prep.row.session_id,x.prep.ses])),\n      p_bundle_snapshot: bundle,");
+ bundle=once(bundle,"dbRpc(env, 'create_bundle_registrations_atomic', {","dbRpc(env, 'create_bundle_finance_guard_candidate', {");
+ bundle=once(bundle,"      p_rows: preps.map(x => x.prep.row),","      p_rows: preps.map(x => x.prep.row),\n      p_session_snapshots: Object.fromEntries(preps.map(x=>[x.prep.row.session_id,x.prep.ses])),\n      p_bundle_snapshot: bundle,\n      p_finance: Object.fromEntries(preps.map(x=>[x.prep.id,{fee:x.prep.meta.fee,equipment:x.prep.meta.equipTotal}])),");
  bundle=once(bundle,"    preps.push({ bb, prep });","    if(String(sid)!==String(b.sessionId) && JSON.stringify(bb.selectedDates)!==JSON.stringify(safeJson(prep.ses.dates_json,[]).map(d=>d&&(d.date||d.day)).filter(Boolean))) return jsonErr('場次日期已更新，本次未成立，請重新確認報名條件。');\n    preps.push({ bb, prep });");
  const guard="  if (!res || Array.isArray(res) || res.ok !== true) {";
  bundle=once(bundle,guard,
   "  if(res?.ok===false && ['quote-config-changed','quote-snapshot-invalid'].includes(res.code)) return jsonErr('場次或套組設定已更新，本次未成立，請重新確認報名費用與條件。');\n"+
   "  if(res?.ok===false && res.code==='registration-window-closed') return jsonErr('套組場次報名時段已關閉或暫停，本次未成立，請重新確認開放時間。');\n"+
   "  if(res && !Array.isArray(res) && res.ok===false && "+JSON.stringify(rejectionCodes)+".includes(res.code)) return jsonErr('本次套組報名未成立，請確認場次、日期、名額及既有報名後再試。');\n"+
-  "  if (!res || Array.isArray(res) || res.ok !== true || res.created!==2 || res.bundleGroupId!==groupId || !Array.isArray(res.ids) || res.ids.length!==2 || JSON.stringify([...res.ids].sort())!==JSON.stringify(preps.map(x=>x.prep.id).sort())) {");
+  "  if (!res || Array.isArray(res) || res.ok !== true || res.created!==2 || res.financeCommitted!==true || res.bundleGroupId!==groupId || !Array.isArray(res.ids) || res.ids.length!==2 || JSON.stringify([...res.ids].sort())!==JSON.stringify(preps.map(x=>x.prep.id).sort())) {");
+ bundle=once(bundle,'await finalizeRegistrationSafely(env, T, bb, prep.ses, prep.id, prep.meta, ctx);','await finalizeRegistrationSafely(env, T, bb, prep.ses, prep.id, {...prep.meta,financeCommitted:true}, ctx);');
  worker=once(worker,original,bundle);
+ // Only the two confirmed candidate paths set this internal meta flag.
+ const finalize=section(worker,'async function finalizeRegistration(','async function finalizeRegistrationSafely(');
+ worker=once(worker,finalize,once(finalize,'await createRegistrationFinanceRecords(','if(meta.financeCommitted!==true) await createRegistrationFinanceRecords('));
  return {front,worker};
 }
 
 // Execute extracted real main handler bodies plus the candidate composition in CI.
 // The caller supplies an explicitly loopback-only DB adapter and a side-effect spy.
-// This does NOT exercise routePost, authentication middleware, mail, finance or seat holds.
+// This does NOT exercise routePost, authentication middleware, mail, member synchronization or seat holds.
 export function makeAtomicRouteHarness(input,deps){
  const {worker}=buildAtomicRouteCandidate(input);
  const source=[
