@@ -22,7 +22,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
   if(malformed){malformed=false;return {ok:true,rows:[{outcome:'staged'}]};}
   return {ok:true,rows:[{id:rows[0].id,outcome:'duplicate'}]};
  }
- if(route==='inbox'){if(failInbox){failInbox=false;return {ok:false,error:'隔離清單斷線'};}return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};}
+ if(route==='inbox'){if(failInbox){failInbox=false;return {ok:false,error:'隔離清單斷線'};}return {ok:true,rows:structuredClone(rows.filter(r=>r.review_status===p.reviewStatus)),next:null};}
  if(route==='review'){
   if(p.action==='reopen')await new Promise(resolve=>{window.releaseReopen=resolve;});
   if(stale){stale=false;return {ok:false,status:409,error:'資料已更新，請重新讀取'};}
