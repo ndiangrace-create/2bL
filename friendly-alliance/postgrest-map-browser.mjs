@@ -52,7 +52,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   const page=await context.newPage();
   const errors=[];
-  let manualResponseLoss=null,applicationCapture=null,manualOwnSession=null;
+  let manualResponseLoss=null,applicationCapture=null,manualOwnSession=null,marketStageCapture=null;
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
@@ -126,6 +126,10 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
    if(['/market-intel/preview','/market-intel/stage','/market-intel/inbox','/market-intel/review','/market-intel/own-location-read','/market-intel/own-location-review'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
     assert.equal(url.search,'');
     const response=await worker.fetch(new Request(url,{method:req.method(),headers:req.headers(),...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
+    if(marketStageCapture&&url.pathname==='/market-intel/stage'&&req.method()==='POST'){
+     const capture=marketStageCapture;capture.push({payload:req.postDataJSON(),status:response.status,body:await response.clone().json()});
+     if(capture.length===1&&response.status===200&&capture[0].body.ok)return route.abort('failed');
+    }
     return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
    }
    if(!['/','/market-intel/public','/market-intel/own-public','/friendly-shops/apply-config'].includes(url.pathname)||!['GET','OPTIONS'].includes(req.method()))return route.abort();
@@ -983,14 +987,15 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
    // Use the packaged admin host, real signed test authorization and actual
    // Worker RPCs. The fixture shell avoids unrelated legacy login traffic.
    async monthlyBatch({auth,source,events,existingMarketName,checkPending,checkActive,checkPaused,manualFallback=false}){
-    async function openAdmin(){
+    async function openAdmin(expectEmpty=true){
      await page.goto(origin+'/alliance/ci-admin.html');
      await page.evaluate(async auth=>{
       const {openMarketAdminDialog}=await import('/alliance/market-intel/admin-host.mjs');
       await openMarketAdminDialog({getSession:()=>({tenantId:'tuibile',email:auth.email,token:auth.token})});
      },auth);
      const d=page.getByRole('dialog',{name:'全台市集情報管理'});
-     await d.getByText('目前沒有活動',{exact:true}).waitFor();
+     if(expectEmpty)await d.getByText('目前沒有活動',{exact:true}).waitFor();
+     else await d.getByRole('button',{name:events[0].name+'｜'+events[0].city+'｜'+events[0].start_date,exact:true}).waitFor();
      return d;
     }
     let d=await openAdmin();
@@ -1073,9 +1078,32 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      }
     }
     await checkPending(false);
-    await d.getByRole('button',{name:'送入待審（不上架）'}).click();
-    await d.getByText(/已新增 2 筆待審/).waitFor();
-    if(!manualFallback)await evidence('10-monthly-pending',d.getByText(/已新增 2 筆待審/));
+    if(!manualFallback){
+     const capture=[];marketStageCapture=capture;
+     try{
+      await d.getByRole('button',{name:'送入待審（不上架）'}).click();
+      await d.getByText(/上次送件結果未確認/).waitFor();
+      assert.equal(capture[0].status,200);assert.deepEqual(capture[0].body.rows.map(x=>x.outcome),['staged','staged']);
+      await checkPending(true);
+      const first=d.getByRole('group',{name:'活動 1',exact:true});
+      assert.equal(await first.getByLabel('活動名稱').isDisabled(),true);
+      assert.equal(await first.getByRole('button',{name:'移除這筆'}).isDisabled(),true);
+      assert.equal(await d.getByRole('button',{name:'人工新增一筆'}).isDisabled(),true);
+      const pendingDownload=page.waitForEvent('download');await d.getByRole('button',{name:'下載未送件草稿'}).click();
+      const pendingPath=await (await pendingDownload).path();assert.ok(pendingPath);
+      d=await openAdmin(false);await d.getByLabel('匯入未送件草稿 JSON').setInputFiles(pendingPath);
+      await d.getByText('已復原結果未確認的送件；僅可重送原批，不會自動送件。').waitFor();
+      assert.equal(await d.getByRole('group',{name:'活動 1',exact:true}).getByLabel('活動名稱').isDisabled(),true);
+      await d.getByRole('button',{name:'送入待審（不上架）'}).click();
+      await d.getByText(/已新增 0 筆待審；重複 2 筆不覆寫/).waitFor();
+      assert.equal(capture.length,2);assert.deepEqual(capture[0].payload,capture[1].payload);
+      assert.deepEqual(capture[1].body.rows.map(x=>x.id),capture[0].body.rows.map(x=>x.id));
+      await evidence('10-monthly-pending',d.getByText(/已新增 0 筆待審；重複 2 筆不覆寫/));
+     }finally{marketStageCapture=null;}
+    }else{
+     await d.getByRole('button',{name:'送入待審（不上架）'}).click();
+     await d.getByText(/已新增 2 筆待審/).waitFor();
+    }
     assert.equal(await d.getByLabel('公開活動原文',{exact:true}).isEnabled(),true);
     assert.equal(await d.getByRole('button',{name:'AI 整理',exact:true}).isEnabled(),true);
     await checkPending(true);
