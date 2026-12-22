@@ -52,7 +52,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   const page=await context.newPage();
   const errors=[];
-  let manualResponseLoss=null,applicationCapture=null,manualOwnSession=null,marketStageCapture=null;
+  let manualResponseLoss=null,applicationCapture=null,manualOwnSession=null,marketStageCapture=null,marketReviewFault=null;
   page.on('pageerror',error=>errors.push(String(error)));
   const origin='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev';
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
@@ -126,6 +126,21 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
    if(['/market-intel/preview','/market-intel/stage','/market-intel/inbox','/market-intel/review','/market-intel/own-location-read','/market-intel/own-location-review'].includes(url.pathname)&&['POST','OPTIONS'].includes(req.method())){
     assert.equal(url.search,'');
     const response=await worker.fetch(new Request(url,{method:req.method(),headers:req.headers(),...(req.method()==='POST'?{body:req.postData()}: {})}),env,{waitUntil:()=>{}});
+    // Faults occur only after the real Worker has responded, never instead
+    // of a real DB transaction. Capture counts without retaining credentials.
+    if(marketReviewFault&&req.method()==='POST'){
+     const fault=marketReviewFault,payload=req.postDataJSON();
+     if(url.pathname==='/market-intel/review'&&payload.action===fault.action){
+      const body=await response.clone().json();
+      fault.writes.push({status:response.status,body});
+      if(fault.writes.length===1&&response.status===200&&body.ok===true&&fault.drop==='receipt'){
+       fault.dropped++;return route.abort('failed');
+      }
+     }
+     if(url.pathname==='/market-intel/inbox'&&fault.drop==='readback'&&fault.writes[0]?.body.ok===true&&payload.reviewStatus==='pending'&&fault.dropped===0){
+      fault.dropped++;return route.abort('failed');
+     }
+    }
     if(marketStageCapture&&url.pathname==='/market-intel/stage'&&req.method()==='POST'){
      const capture=marketStageCapture;capture.push({payload:req.postDataJSON(),status:response.status,body:await response.clone().json()});
      if(capture.length===1&&response.status===200&&capture[0].body.ok)return route.abort('failed');
@@ -1152,17 +1167,40 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByLabel('審核狀態').selectOption('paused');
     await d.getByRole('button',{name:reopenLabel,exact:true}).click();
     await d.getByLabel('確認退回，不公開').check();
-    await d.getByRole('button',{name:'退回',exact:true}).click();
-    await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
-    assert.equal(await d.getByLabel('審核狀態').inputValue(),'rejected');
-    await checkReceiptTransition(pausedReceipts,reopenEvent.name,'rejected',1);
+    // Real rejected transaction commits, but the browser loses its receipt.
+    // No stale action or automatic write retry may survive the failure.
+    const rejectFault={action:'reject',drop:'receipt',writes:[],dropped:0};
+    marketReviewFault=rejectFault;
+    try{
+     await d.getByRole('button',{name:'退回',exact:true}).click();
+     await d.getByText(/請重新整理後核對各狀態，不要重送舊審核/).waitFor();
+     assert.equal(rejectFault.dropped,1);assert.equal(rejectFault.writes.length,1);
+     assert.equal(rejectFault.writes[0].body.reviewStatus,'rejected');
+     assert.equal(await d.getByRole('button',{name:'退回',exact:true}).count(),0);
+     await checkReceiptTransition(pausedReceipts,reopenEvent.name,'rejected',1);
+     await d.getByLabel('審核狀態').selectOption('rejected');
+     await d.getByRole('button',{name:reopenLabel,exact:true}).waitFor();
+     assert.equal(rejectFault.writes.length,1);
+    }finally{marketReviewFault=null;}
     await d.getByRole('button',{name:reopenLabel,exact:true}).click();
     assert.equal(await d.getByRole('button',{name:'核准上架'}).count(),0);
     await d.getByLabel('確認恢復原收件為待審').check();
-    await d.getByRole('button',{name:'恢復待審'}).click();
-    await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
-    assert.equal(await d.getByLabel('審核狀態').inputValue(),'pending');
-    await checkReceiptTransition(pausedReceipts,reopenEvent.name,'pending',2);
+    // Acknowledged reopen with a lost list read must also invalidate stale
+    // actions, while keeping the known committed status distinct.
+    const reopenFault={action:'reopen',drop:'readback',writes:[],dropped:0};
+    marketReviewFault=reopenFault;
+    try{
+     await d.getByRole('button',{name:'恢復待審'}).click();
+     await d.getByText('審核已儲存，但清單未讀取成功；請重新整理核對',{exact:true}).waitFor();
+     assert.equal(reopenFault.dropped,1);assert.equal(reopenFault.writes.length,1);
+     assert.equal(reopenFault.writes[0].body.reviewStatus,'pending');
+     assert.equal(await d.getByLabel('審核狀態').inputValue(),'pending');
+     assert.equal(await d.getByRole('button',{name:'恢復待審'}).count(),0);
+     await checkReceiptTransition(pausedReceipts,reopenEvent.name,'pending',2);
+     await d.getByRole('button',{name:'重新整理',exact:true}).click();
+     await d.getByRole('button',{name:reopenLabel,exact:true}).waitFor();
+     assert.equal(reopenFault.writes.length,1);
+    }finally{marketReviewFault=null;}
     // Restore only through a fresh explicit review; verify original links survive.
     for(const e of events){
      await d.getByLabel('審核狀態').selectOption(e===reopenEvent?'pending':'paused');
