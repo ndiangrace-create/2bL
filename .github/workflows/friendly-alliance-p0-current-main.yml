@@ -128,6 +128,13 @@ jobs:
           create table public.members(tenant_id text,email text,phone text,fast_pass boolean,member_id text);
           create table public.tenant_settings(tenant_id text,module_flags_json jsonb);
           grant select on public.members,public.tenant_settings to service_role;
+          insert into public.tenant_settings values ('httpfixture','{"requireSocialLinks":false}');
+          insert into public.members(tenant_id,email,phone,fast_pass,member_id) values
+            ('httpfixture','known-mismatch@example.invalid','0987654321',true,'SYNTHETIC-MISMATCH'),
+            ('httpfixture','ambiguous-member@example.invalid','0912345678',true,'SYNTHETIC-DUP-1'),
+            ('httpfixture','ambiguous-member@example.invalid','0912345678',false,'SYNTHETIC-DUP-2'),
+            ('httpfixture','verified-member@example.invalid','0912345678',true,'SYNTHETIC-VERIFIED'),
+            ('another-fixture','verified-member@example.invalid','0987654321',false,'SYNTHETIC-OTHER-TENANT');
           insert into public.sessions(id,tenant_id,max_stalls,dates_json) values
             ('ROUTE_A','httpfixture',1,'[{"date":"2027-01-16","fee":750,"limit":1}]'),
             ('ROUTE_B','httpfixture',10,'[{"date":"2027-02-13","fee":750}]'),
@@ -137,7 +144,8 @@ jobs:
             ('ROUTE_F','httpfixture',10,'[{"date":"2027-02-13","fee":750}]'),
             ('ROUTE_G','httpfixture',10,'[{"date":"2027-01-16","fee":750}]'),
             ('ROUTE_H','httpfixture',10,'[{"date":"2027-02-13","fee":750}]'),
-            ('ROUTE_I','httpfixture',10,'[{"date":"2027-01-16","fee":750}]');
+            ('ROUTE_I','httpfixture',10,'[{"date":"2027-01-16","fee":750}]'),
+            ('ROUTE_J','httpfixture',10,'[{"date":"2027-01-16","fee":750}]');
           update public.sessions set status='關閉' where id='ROUTE_H';
           insert into public.session_bundles(id,tenant_id,session_ids,active) values
             ('ROUTE_AB','httpfixture','ROUTE_A,ROUTE_B',true),

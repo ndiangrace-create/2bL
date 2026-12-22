@@ -19,6 +19,36 @@ export function buildAtomicRouteCandidate(input){
  let {front,worker}=buildNewRegistrationCandidate(input);
  worker=buildBundlePricingBoundaryCandidate(worker);
  worker=buildBundleOwnershipCandidate(worker);
+ // Independent fail-closed read boundary. Do not interpret member or tenant
+ // read failures as an absent row, and use the same verified member for fast-pass.
+ // This is a read-time guard, NOT an in-transaction member/settings lock.
+ const prep=section(worker,'async function prepareRegistration(','// 交易成功之後才跑。');
+ const oldIdentity=section(prep,'  // H-02：','  // 重複報名檢查：');
+ const identity=[
+  "  try {",
+  "    const tsRows=await dbGet(env,'tenant_settings','tenant_id=eq.'+encodeURIComponent(TENANT)+'&select=tenant_id,module_flags_json&limit=2');",
+  "    if(!Array.isArray(tsRows)||tsRows.length>1||tsRows.some(r=>!r||r.tenant_id!==TENANT))throw Error('tenant settings ambiguous');",
+  "    const raw=tsRows[0]?.module_flags_json;",
+  "    const mf=raw==null?{}:typeof raw==='string'?JSON.parse(raw):raw;",
+  "    if(!mf||typeof mf!=='object'||Array.isArray(mf))throw Error('tenant settings invalid');",
+  "    if(mf.requireSocialLinks===true&&TENANT!=='tuibile'){",
+  "      const hasSocial=String(b.fb||b.fb_url||'').trim()||String(b.ig||b.ig_url||'').trim()||String(b.collabUrl||b.collab_url||b.website||b.web||'').trim();",
+  "      if(!hasSocial)return {error:'FB、IG 或官網至少需要填寫一項'};",
+  "    }",
+  "  } catch(_) { return {error:'暫時無法核對報名設定，本次未送出，請稍後再試。'}; }",
+  "  let verifiedMember=null;",
+  "  try {",
+  "    const rows=await dbGet(env,'members','tenant_id=eq.'+encodeURIComponent(TENANT)+'&email=ilike.'+encodeURIComponent(b.email)+'&select=tenant_id,email,phone,fast_pass&limit=2');",
+  "    if(!Array.isArray(rows)||rows.length>1||rows.some(r=>!r||r.tenant_id!==TENANT||normEmail(r.email)!==b.email))throw Error('member lookup ambiguous');",
+  "    verifiedMember=rows[0]||null;",
+  "    if(verifiedMember&&(!String(verifiedMember.phone||'').trim()||!phoneMatches(verifiedMember.phone,b.phone)))return {error:'此 Email 已有會員資料，但手機不一致。請使用原報名手機登入，或聯繫主辦協助。'};",
+  "  } catch(_) { return {error:'暫時無法核對會員資料，本次未送出，請稍後再試。'}; }",
+  ""
+ ].join('\n');
+ const oldFastPass=section(prep,'  let fastPass = false;','  const status =');
+ const checkedPrep=once(once(prep,oldIdentity,identity+'\n'),oldFastPass,
+  "  const fastPass=!!(needReview&&verifiedMember&&(verifiedMember.fast_pass===true||verifiedMember.fast_pass==='true'));\n");
+ worker=once(worker,prep,checkedPrep);
  const single=section(worker,'async function hRegister(env, b, ctx) {','async function createRegistrationFinanceRecords(');
  const txn=section(single,'  // M-01：insert 之前原子鎖定名額。','  await finalizeRegistrationSafely(');
  const replacement=[

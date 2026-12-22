@@ -167,9 +167,10 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  assert.ok(dir,'Expected pinned main checkout for real handler test');
  const input={front:await readFile(dir+'/index.html','utf8'),worker:await readFile(dir+'/worker.js','utf8')};
  const calls=[],finals=[],logs=[];
- let serial=0,gate=null,mode='normal';
+ let serial=0,gate=null,mode='normal',readFault=null;
  async function dbGet(_env,table,query){
   assert.ok(['sessions','session_bundles','registrations','members','tenant_settings'].includes(table),table);
+  if(readFault===table)throw Error('synthetic pre-write read failure');
   const response=await request('/'+table+'?'+query,'service_role');
   assert.equal(response.status,200,JSON.stringify(response));
   assert.ok(Array.isArray(response.body));
@@ -374,6 +375,50 @@ test('reviewed Worker handler composition -> real PostgREST: price, race, reject
  assert.equal(resumed.success,true,JSON.stringify(resumed));assert.equal(resumed.total,1740);
  assert.equal(finals.length,beforeTimeFinals+1);
  console.log('Registration window guard: real clock crossing and paused gap on single and second bundle leg rejected before writes; open registration resumed.');
+
+ // Real member rows and real scoped settings reads, with explicit pre-write
+ // transport failure injection. Neither an ambiguous member nor a lost read
+ // may create a registration, reserve capacity, or create finance records.
+ const beforeIdentity=await state(),beforeIdentityCalls=calls.length,beforeIdentityFinals=finals.length;
+ for(const tag of ['known-mismatch','ambiguous-member']){
+  for(const submit of [
+   ()=>singleRoute(body('ROUTE_J',tag)),
+   ()=>bundleRoute(body('ROUTE_C',tag,{bundleId:'ROUTE_CD'}))
+  ]){
+   const denied=await submit();
+   assert.ok(denied.error?.includes(tag==='known-mismatch'?'手機不一致':'無法核對會員資料'),JSON.stringify(denied));
+   assert.equal(calls.length,beforeIdentityCalls);
+   assert.equal(finals.length,beforeIdentityFinals);
+   assert.deepEqual(await state(),beforeIdentity);
+  }
+ }
+ for(const table of ['members','tenant_settings']){
+  for(const submit of [
+   ()=>singleRoute(body('ROUTE_J','read-failed-'+table)),
+   ()=>bundleRoute(body('ROUTE_C','read-failed-'+table,{bundleId:'ROUTE_CD'}))
+  ]){
+   readFault=table;
+   let denied;
+   try{denied=await submit();}finally{readFault=null;}
+   assert.ok(denied.error?.includes(table==='members'?'無法核對會員資料':'無法核對報名設定'),JSON.stringify(denied));
+   assert.equal(calls.length,beforeIdentityCalls);
+   assert.equal(finals.length,beforeIdentityFinals);
+   assert.deepEqual(await state(),beforeIdentity);
+  }
+ }
+ const verified=await singleRoute(body('ROUTE_J','verified-member'));
+ assert.equal(verified.success,true,JSON.stringify(verified));
+ assert.equal(verified.total,1340);
+ assert.equal(calls.length,beforeIdentityCalls+1);
+ assert.equal(finals.length,beforeIdentityFinals+1);
+ const verifiedId=calls.at(-1).p.p_row.id;
+ const memberReg=await request('/registrations?tenant_id=eq.'+tenant+'&id=eq.'+verifiedId+'&select=id,review_status,payment_status,paid_amount','service_role');
+ assert.equal(memberReg.status,200);
+ assert.equal(memberReg.body.length,1);
+ assert.equal(memberReg.body[0].review_status,'已錄取');
+ assert.equal(memberReg.body[0].payment_status,'未繳費');
+ assert.equal(Number(memberReg.body[0].paid_amount),0);
+ console.log('Member and tenant setting pre-write read guard: single/bundle mismatch, ambiguous identity, injected lookup failure rejected; verified fast-pass persisted. No transactional member/settings lock yet.');
  console.log('Atomic finance verified: registration items and pending invoice records commit with registration/capacity, second-leg SQL failure rolls back both legs, response loss retains complete finance detail. Mail/member/seat effects remain spies.');
 });
 
