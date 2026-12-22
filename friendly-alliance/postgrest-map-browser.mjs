@@ -1147,9 +1147,23 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
     }
     await checkPaused();
+    // Reject and explicitly reopen one original receipt, without restaging or publication.
+    const reopenEvent=events[0], reopenLabel=reopenEvent.name+'｜'+reopenEvent.city+'｜'+reopenEvent.start_date;
+    await d.getByLabel('審核狀態').selectOption('paused');
+    await d.getByRole('button',{name:reopenLabel,exact:true}).click();
+    await d.getByLabel('確認退回，不公開').check();
+    await d.getByRole('button',{name:'退回',exact:true}).click();
+    await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+    await d.getByRole('button',{name:reopenLabel,exact:true}).click();
+    assert.equal(await d.getByRole('button',{name:'核准上架'}).count(),0);
+    await d.getByLabel('確認恢復原收件為待審').check();
+    await d.getByRole('button',{name:'恢復待審'}).click();
+    await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
+    assert.equal(await d.getByLabel('審核狀態').inputValue(),'pending');
+    await checkPaused();
     // Restore only through a fresh explicit review; verify original links survive.
     for(const e of events){
-     await d.getByLabel('審核狀態').selectOption('paused');
+     await d.getByLabel('審核狀態').selectOption(e===reopenEvent?'pending':'paused');
      await d.getByRole('button',{name:e.name+'｜'+e.city+'｜'+e.start_date,exact:true}).click();
      assert.equal(await d.getByRole('link',{name:'開啟原報名網址核對'}).getAttribute('href'),e.application_url);
      assert.equal(await d.getByLabel('確認可公開此活動資訊').isChecked(),false);

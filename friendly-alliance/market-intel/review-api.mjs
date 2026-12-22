@@ -43,14 +43,14 @@ export async function reviewMarketEvent({env,body,loadFreshAdminAuthorization,db
  if(!auth.ok)return auth;
  const {eventId,revision,action,change}=body;
  if(!uuid(eventId)||!Number.isInteger(revision)||revision<0||revision>=2147483647||
- !['approve','pause','reject','correct'].includes(action)||!change||typeof change!=='object'||Array.isArray(change))return fail(400,'請重新確認活動審核資料');
+ !['approve','pause','reject','correct','reopen'].includes(action)||!change||typeof change!=='object'||Array.isArray(change))return fail(400,'請重新確認活動審核資料');
  const allowed=['public_consent','source_verified','location_verified','application_verified_url','source_verified_url','verified_start_date','verified_end_date','verified_address','verified_city','recruitment_status','latitude','longitude'];
  let normalized=change;
  if(action==='correct'){try{normalized=normalizeMarketCorrection(change);}catch{return fail(400,'請確認修正欄位、日期及網址');}}
  else if(Object.keys(change).some(k=>!allowed.includes(k))||(action!=='approve'&&Object.keys(change).length))return fail(400,'請重新確認活動審核資料');
  try{
   const r=await dbRpc(env,'friendly_market_review',{p_tenant:'tuibile',p_actor:auth.staffId,p_id:eventId,p_revision:revision,p_action:action,p_change:normalized});
-  if(r?.outcome==='saved'&&r.revision===revision+1&&r.status===({approve:'active',pause:'paused',reject:'rejected',correct:'pending'})[action])return {ok:true,status:200,reviewStatus:r.status,revision:r.revision};
+  if(r?.outcome==='saved'&&r.revision===revision+1&&r.status===({approve:'active',pause:'paused',reject:'rejected',correct:'pending',reopen:'pending'})[action])return {ok:true,status:200,reviewStatus:r.status,revision:r.revision};
   if(r?.outcome==='no_change')return fail(409,'欄位未變更');
   if(r?.outcome==='not_found')return fail(404,'查無活動');
   if(['stale','invalid_transition'].includes(r?.outcome))return fail(409,'資料已更新或狀態不符，請重新讀取');

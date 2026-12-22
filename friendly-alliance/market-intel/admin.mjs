@@ -286,6 +286,11 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
   if(['active','pending','paused'].includes(row.review_status)){
    const active=row.review_status==='active';controls.append(label(active?'確認立即下架':'確認退回，不公開',confirmed),btn(active?'暫停下架':'退回',()=>{if(!confirmed.checked){msg.textContent='請先勾選確認';return;}void submit(active?'pause':'reject',{});}));
   }
+  if(row.review_status==='rejected'){
+   controls.append(el('p','復原原收件為待審，保留原文、活動識別及歷史紀錄，不會自動上架。'),label('確認恢復原收件為待審',confirmed),btn('恢復待審',()=>{
+    if(!confirmed.checked){msg.textContent='請先勾選確認';return;}void submit('reopen',{});
+   }));
+  }
   detail.append(controls,msg);
  }
  filter.addEventListener('change',()=>void load());

@@ -1,4 +1,4 @@
-import {mountMarketAdmin} from './admin.mjs?v=20261222-source-recovery';
+import {mountMarketAdmin} from './admin.mjs?v=20261222-reopen-review';
 const origin='https://2b-love.com',tenant='tuibile';
 const endpoint='https://2bl-v7.ndiangrace.workers.dev/market-intel/';
 const routes=new Set(['preview','stage','inbox','review','own-location-read','own-location-review']);

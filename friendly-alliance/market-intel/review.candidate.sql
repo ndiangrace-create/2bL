@@ -33,7 +33,7 @@ declare r friendly_alliance.market_event_inbox%rowtype; rec jsonb; next_status t
  today date:=(now() at time zone 'Asia/Taipei')::date;
 begin
  if p_tenant is distinct from 'tuibile' or p_actor is null or p_id is null or p_revision is null or p_revision<0
- or p_revision>=2147483647 or p_action is null or p_action not in ('approve','pause','reject','correct')
+ or p_revision>=2147483647 or p_action is null or p_action not in ('approve','pause','reject','correct','reopen')
  or jsonb_typeof(p_change) is distinct from 'object' then
   raise exception using errcode='22023',message='invalid market review';
  end if;
@@ -41,6 +41,16 @@ begin
  if not found then return jsonb_build_object('outcome','not_found'); end if;
  if r.revision<>p_revision then return jsonb_build_object('outcome','stale'); end if;
  rec:=r.record;
+ if p_action='reopen' then
+  -- Explicit recovery of the original rejected record; never restage or publish.
+  if p_change<>'{}'::jsonb then raise exception using errcode='22023',message='invalid reopen'; end if;
+  if r.review_status<>'rejected' then return jsonb_build_object('outcome','invalid_transition'); end if;
+  update friendly_alliance.market_event_inbox set review_status='pending',revision=r.revision+1,
+   public_snapshot=null,public_start=null,public_end=null,reviewed_at=null,reviewed_by=null where id=r.id;
+  insert into friendly_alliance.market_review_log(inbox_id,actor_id,prior_status,next_status,revision)
+   values(r.id,p_actor,r.review_status,'pending',r.revision+1);
+  return jsonb_build_object('outcome','saved','status','pending','revision',r.revision+1);
+ end if;
  if p_action='correct' then
   -- Identity fields remain immutable here so the original batch deduplication key stays valid.
   -- A live listing must first be paused. A correction always returns to pending.

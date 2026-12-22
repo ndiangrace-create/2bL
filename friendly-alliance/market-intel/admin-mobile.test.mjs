@@ -24,7 +24,7 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  if(route==='inbox')return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};
  if(route==='review'){
   if(stale){stale=false;return {ok:false,status:409,error:'資料已更新，請重新讀取'};}
-  const r=rows[0];r.review_status=p.action==='approve'?'active':p.action==='correct'?'pending':'paused';if(p.action==='correct')r.record={...r.record,...p.change};r.revision++;
+  const r=rows[0];r.review_status=p.action==='approve'?'active':['correct','reopen'].includes(p.action)?'pending':p.action==='reject'?'rejected':'paused';if(p.action==='correct')r.record={...r.record,...p.change};r.revision++;
   return {ok:true,reviewStatus:r.review_status,revision:r.revision};
  }
  throw Error('unexpected route');
@@ -195,10 +195,22 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  assert.equal(await page.getByRole('link',{name:'開啟原報名網址核對'}).getAttribute('href'),'https://example.invalid/new-form');
  assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ await page.getByLabel('確認退回，不公開').check();await click('退回');
+ await page.getByText('審核已儲存，請查看最新狀態').waitFor();
+ assert.equal(await page.getByLabel('審核狀態').inputValue(),'rejected');
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ assert.equal(await page.getByRole('button',{name:'核准上架'}).count(),0);
+ await click('恢復待審');await page.getByText('請先勾選確認',{exact:true}).waitFor();
+ await page.getByLabel('確認恢復原收件為待審').check();await click('恢復待審');
+ await page.getByText('審核已儲存，請查看最新狀態').waitFor();
+ assert.equal(await page.getByLabel('審核狀態').inputValue(),'pending');
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
+ assert.equal(await page.getByRole('link',{name:'開啟原報名網址核對'}).getAttribute('href'),'https://example.invalid/new-form');
  const calls=await page.evaluate(()=>window.calls);
  const previews=calls.filter(x=>x[0]==='preview');assert.equal(previews.length,1);assert.deepEqual(previews[0][1].chunks,firstChunks);
  const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,3);assert.deepEqual(stages[0],stages[1]);assert.deepEqual(stages[1],stages[2]);assert.equal(stages[0][1].source_text,firstChunks.join('\n\n'));assert.equal('chunks' in stages[0][1],false);
- const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,4);assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);assert.equal(reviews[3][1].revision,2);assert.equal(reviews[3][1].action,'correct');assert.deepEqual(reviews[3][1].change,{application_url:'https://example.invalid/new-form',fee:'500'});
+ const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,6);assert.equal(reviews[4][1].action,'reject');assert.equal(reviews[5][1].action,'reopen');assert.deepEqual(reviews[5][1].change,{});assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);assert.equal(reviews[3][1].revision,2);assert.equal(reviews[3][1].action,'correct');assert.deepEqual(reviews[3][1].change,{application_url:'https://example.invalid/new-form',fee:'500'});
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
 

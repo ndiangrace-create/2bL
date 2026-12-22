@@ -30,7 +30,7 @@ function installMarketIntelTile(){
   if(!getFriendlyOwnerSession()||marketOwnerOpening||marketOwnerDialog?.isOpen())return;
   marketOwnerOpening=true;
   try{
-   const mod=await import('/alliance/market-intel/admin-host.mjs?v=20261222-source-recovery');
+   const mod=await import('/alliance/market-intel/admin-host.mjs?v=20261222-reopen-review');
    if(getFriendlyOwnerSession())marketOwnerDialog=await mod.openMarketAdminDialog({getSession:getFriendlyOwnerSession,getSessions:async()=>{if(!getFriendlyOwnerSession())return [];const rows=await api({action:'getSessionDashboard'});if(!getFriendlyOwnerSession())return [];return Array.isArray(rows)?rows.map(s=>({id:String(sessionId(s)),name:String(sessionName(s))})):[];}});
   }catch{toast('暫時無法開啟市集情報管理');}
   finally{marketOwnerOpening=false;}
