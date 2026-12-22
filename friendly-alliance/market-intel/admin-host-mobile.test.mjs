@@ -71,6 +71,11 @@ test('reviewed Settings host: owner-only entry, real transport, revoked session,
  await dialog.getByLabel('串文月份').fill('2027-01');
  await dialog.getByLabel('Facebook 月串原始網址').fill('https://www.facebook.com/groups/example/posts/123/');
  await dialog.getByLabel('公開活動原文').fill('測試公開活動');
+ const hasUnloadWarning=()=>page.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;});
+ assert.equal(await hasUnloadWarning(),true);
+ const sourceDismissed=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/下載備份/);await d.dismiss();});
+ await dialog.getByRole('button',{name:'返回系統設定'}).click();await sourceDismissed;
+ assert.equal(await dialog.getByLabel('公開活動原文').inputValue(),'測試公開活動');
  await dialog.getByRole('button',{name:'依段落建立人工草稿'}).click();
  await dialog.getByRole('group',{name:'活動 1'}).waitFor();
  const dismissed=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/下載備份/);await d.dismiss();});
@@ -79,6 +84,7 @@ test('reviewed Settings host: owner-only entry, real transport, revoked session,
  const accepted=page.waitForEvent('dialog').then(async d=>{assert.match(d.message(),/放棄本頁進度/);await d.accept();});
  await page.keyboard.press('Escape');await accepted;
  assert.equal(await page.locator('dialog[aria-label="全台市集情報管理"]').count(),0);
+ assert.equal(await hasUnloadWarning(),false,'retirement removes unload listener');
  restricted=true;await tile.click();
  await dialog.getByText('目前無法使用市集情報管理。請返回設定確認管理權限。').waitFor();
  assert.equal(await dialog.getByText('隔離市集',{exact:false}).count(),0);

@@ -41,6 +41,19 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  });
  const click=name=>page.getByRole('button',{name,exact:true}).click();
  await page.goto(origin+'/market/index.html');
+ // Raw paste can be backed up before validation or AI, including an oversized first batch.
+ await page.getByLabel('串文月份').fill('2027-01');
+ await page.getByLabel('公開活動原文').fill('字'.repeat(15000));
+ const sourceDownload=page.waitForEvent('download');
+ await click('下載未整理原文');
+ const sourcePath=await (await sourceDownload).path();assert.ok(sourcePath);
+ const sourceBackup=JSON.parse(await readFile(sourcePath,'utf8'));
+ assert.equal(sourceBackup.version,3);assert.equal(sourceBackup.source.raw_fields[0],'字'.repeat(15000));assert.equal(sourceBackup.source.thread_url,'');
+ await page.reload();
+ await page.getByLabel('匯入未送件草稿 JSON').setInputFiles(sourcePath);
+ await page.getByText('已復原未整理原文；請核對來源，再自行整理，不會自動送件。').waitFor();
+ assert.equal(await page.getByLabel('公開活動原文').inputValue(),'字'.repeat(15000));
+ assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='preview'||x[0]==='stage').length),0);
  await page.getByLabel('串文月份').fill('2027-01');
  await page.getByLabel('Facebook 月串原始網址').fill(thread);
  await page.getByLabel('公開活動原文').fill(record.evidence);
