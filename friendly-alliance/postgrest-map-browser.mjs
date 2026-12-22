@@ -986,7 +986,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
    },
    // Use the packaged admin host, real signed test authorization and actual
    // Worker RPCs. The fixture shell avoids unrelated legacy login traffic.
-   async monthlyBatch({auth,source,events,existingMarketName,checkPending,checkActive,checkPaused,manualFallback=false}){
+   async monthlyBatch({auth,source,events,existingMarketName,checkPending,checkActive,checkPaused,checkReceiptTransition,manualFallback=false}){
     async function openAdmin(expectEmpty=true){
      await page.goto(origin+'/alliance/ci-admin.html');
      await page.evaluate(async auth=>{
@@ -1146,7 +1146,7 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
      await d.getByRole('button',{name:'暫停下架'}).click();
      await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
     }
-    await checkPaused();
+    const pausedReceipts=await checkPaused();
     // Reject and explicitly reopen one original receipt, without restaging or publication.
     const reopenEvent=events[0], reopenLabel=reopenEvent.name+'｜'+reopenEvent.city+'｜'+reopenEvent.start_date;
     await d.getByLabel('審核狀態').selectOption('paused');
@@ -1155,13 +1155,14 @@ export async function openPostgrestMapBrowser({mainRoot,worker,env,coverIds=[]})
     await d.getByRole('button',{name:'退回',exact:true}).click();
     await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
     assert.equal(await d.getByLabel('審核狀態').inputValue(),'rejected');
+    await checkReceiptTransition(pausedReceipts,reopenEvent.name,'rejected',1);
     await d.getByRole('button',{name:reopenLabel,exact:true}).click();
     assert.equal(await d.getByRole('button',{name:'核准上架'}).count(),0);
     await d.getByLabel('確認恢復原收件為待審').check();
     await d.getByRole('button',{name:'恢復待審'}).click();
     await d.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
     assert.equal(await d.getByLabel('審核狀態').inputValue(),'pending');
-    await checkPaused();
+    await checkReceiptTransition(pausedReceipts,reopenEvent.name,'pending',2);
     // Restore only through a fresh explicit review; verify original links survive.
     for(const e of events){
      await d.getByLabel('審核狀態').selectOption(e===reopenEvent?'pending':'paused');

@@ -563,6 +563,22 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
   const names=events.map(x=>x.name);
   const matching=rows=>rows.filter(x=>names.includes(x.record.name));
   const visible=async()=>(await req(market)).json.rows.filter(x=>names.includes(x.name));
+  // Verify the partition after reject/reopen rather than requiring both receipts
+  // to remain paused. Confirm original IDs, evidence, URLs and revisions.
+  const receiptTransition=(match,publicRows)=>async(before,target,status,delta)=>{
+   const partitions=await Promise.all(['pending','active','paused','rejected'].map(async key=>[key,match(await list(key))]));
+   const found=partitions.flatMap(([key,rows])=>rows.map(row=>({key,row})));
+   assert.equal(found.length,before.length);
+   for(const prior of before){
+    const hits=found.filter(({row})=>row.id===prior.id);
+    assert.equal(hits.length,1,'receipt identity must survive transition');
+    const {key,row}=hits[0],changed=prior.record.name===target;
+    assert.equal(key,changed?status:'paused');
+    assert.equal(row.revision,prior.revision+(changed?delta:0));
+    assert.deepEqual(row.record,prior.record,'original evidence and application URL must survive');
+   }
+   assert.equal((await publicRows()).length,0,'reject/reopen must never publish');
+  };
   try{
    await mapBrowser.monthlyBatch({auth,source,events,existingMarketName:e.name,
     checkPending:async staged=>{
@@ -574,9 +590,11 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
      assert.deepEqual((await visible()).map(x=>x.application_url).sort(),events.map(x=>x.application_url).sort());
     },
     checkPaused:async()=>{
-     assert.equal(matching(await list('paused')).length,2);
+     const rows=matching(await list('paused'));
+     assert.equal(rows.length,2);
      assert.equal((await visible()).length,0);
-    }});
+     return rows;
+    },checkReceiptTransition:receiptTransition(matching,visible)});
    assert.equal(aiCalls,2);
   }finally{delete env.AI;}
   // Missing AI binding must not block the same human-review lifecycle.
@@ -597,9 +615,11 @@ test('combined Worker and real PostgREST: named RPCs, owner revocation, public m
     assert.deepEqual((await fallbackVisible()).map(x=>x.application_url).sort(),fallbackEvents.map(x=>x.application_url).sort());
    },
    checkPaused:async()=>{
-    assert.equal(fallbackMatching(await list('paused')).length,2);
+    const rows=fallbackMatching(await list('paused'));
+    assert.equal(rows.length,2);
     assert.equal((await fallbackVisible()).length,0);
-   }});
+    return rows;
+   },checkReceiptTransition:receiptTransition(fallbackMatching,fallbackVisible)});
   assert.equal(aiCalls,2,'manual fallback must not make another AI call');
  }
 
