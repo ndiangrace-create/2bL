@@ -22,7 +22,7 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
  extraInputs.forEach((n,i)=>{n.rows=5;extra.append(label('第 '+(i+2)+' 段文字（選填）',n));});
  const rawInputs=[raw,...extraInputs],byteLength=s=>new TextEncoder().encode(s).length;
  source.append(el('legend','1. 月串整理'),label('串文月份',month),label('Facebook 月串原始網址',url),label('文字來源',kind),label('公開活動原文',raw),extra);
- let rows=[],busy=false,generation=0,base=null,monthQueue=null,stageUncertain=false,sourcePending=false;
+ let rows=[],busy=false,reviewBusy=false,generation=0,base=null,monthQueue=null,stageUncertain=false,sourcePending=false;
  const hasSource=()=>rawInputs.some(n=>n.value.trim())||!!url.value.trim();
  const sourceOnly=()=>!monthQueue&&!rows.length&&sourcePending&&hasSource();
  // Include raw paste before AI/manual parsing; processed source alone is not unsaved work.
@@ -175,7 +175,7 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
   const hasDrafts=rows.length>0;
   for(const n of source.querySelectorAll('input,select,textarea,button'))n.disabled=busy||hasDrafts||!!monthQueue;
   for(const n of drafts.querySelectorAll('input,textarea,button'))n.disabled=busy||stageUncertain;
-  preview.disabled=busy||hasDrafts||!!monthQueue?.done;manual.disabled=fallback.disabled=busy||stageUncertain||!!monthQueue?.done;save.disabled=busy||!hasDrafts;exportDraft.disabled=busy||(monthQueue?!remainingBatches().length:!hasDrafts&&!sourceOnly());exportDraft.textContent=monthQueue?'下載整月剩餘進度及草稿':hasDrafts?'下載未送件草稿':'下載未整理原文';backupFile.disabled=busy||hasDrafts||!!monthQueue;
+  preview.disabled=busy||hasDrafts||!!monthQueue?.done;manual.disabled=fallback.disabled=busy||stageUncertain||!!monthQueue?.done;save.disabled=busy||reviewBusy||!hasDrafts;exportDraft.disabled=busy||(monthQueue?!remainingBatches().length:!hasDrafts&&!sourceOnly());exportDraft.textContent=monthQueue?'下載整月剩餘進度及草稿':hasDrafts?'下載未送件草稿':'下載未整理原文';backupFile.disabled=busy||hasDrafts||!!monthQueue;
   monthStatus.textContent=monthQueue?'整月分批：第 '+(monthQueue.index+1)+' / '+monthQueue.batches.length+' 批；'+(monthQueue.done?'本批已處理':'尚待核對或送件')+'。可下載剩餘進度備份。':'';
   monthStatus.hidden=!monthQueue;
   nextMonthBatch.hidden=!monthQueue?.done||monthQueue.index+1>=monthQueue.batches.length;
@@ -219,7 +219,7 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
   message.textContent='已整理 '+rows.length+' 筆；AI 不保證完整，請核對原文及欄位後再送待審。';
  }
  async function stage(){
-  if(busy||!same()||!rows.length)return;
+  if(busy||reviewBusy||!same()||!rows.length)return;
   try{validateSource(base);const p=previewBatch({...base,events:rows});if(p.some(x=>x.issues.some(i=>blocking.has(i))))throw Error();}catch{message.textContent='請先修正所有缺漏，尚未送件';return;}
   // Canonicalize the first attempt to the same public-field shape as a downloaded backup.
   // A lost receipt must never permit edits that change the deduplication key.
@@ -232,32 +232,50 @@ export function mountMarketAdmin(root,{call,getSessions,registerCloseGuard}){
  }
  section.append(source,monthStatus,nextMonthBatch,skipMonthBatch,finishMonthBatch,sourceHint,preview,fallback,manual,drafts,save,backupHint,exportDraft,label('匯入未送件草稿 JSON',backupFile),message);
  const queue=el('section'),filter=select(statuses),list=el('div'),detail=el('div'),qmsg=status(),more=btn('下一頁',()=>void load(true));more.hidden=true;
- let cursor=null,version=0,detailVersion=0;
+ let cursor=null,version=0,detailVersion=0,loadingQueue=false;
  const refresh=btn('重新整理',()=>void load());
  queue.append(el('h2','2. 活動審核'),label('審核狀態',filter),refresh,qmsg,list,more,detail);
- async function load(append=false){
-  const seq=++version;if(!append){cursor=null;list.replaceChildren();detail.replaceChildren();detailVersion++;}
-  more.hidden=true;qmsg.textContent='讀取中';
+ function syncQueue(){
+  const locked=reviewBusy||loadingQueue;
+  filter.disabled=refresh.disabled=more.disabled=locked;
+  for(const n of list.querySelectorAll('button'))n.disabled=locked;
+  for(const n of detail.querySelectorAll('fieldset'))n.disabled=locked;
+ }
+ function clearQueue(){cursor=null;list.replaceChildren();detail.replaceChildren();detailVersion++;more.hidden=true;}
+ async function load(append=false,afterReview=false){
+  if(reviewBusy&&!afterReview)return false;
+  const seq=++version;if(!append)clearQueue();
+  loadingQueue=true;syncQueue();more.hidden=true;qmsg.textContent='讀取中';
   const r=await request('inbox',{reviewStatus:filter.value,after:cursor});
-  if(seq!==version)return;
-  if(!r?.ok||!Array.isArray(r.rows)){qmsg.textContent=r?.error||'無法讀取';more.hidden=!cursor;return;}
+  if(seq!==version)return false;
+  loadingQueue=false;
+  if(!r?.ok||!Array.isArray(r.rows)){clearQueue();syncQueue();qmsg.textContent=(r?.error||'無法讀取')+'；請重新整理';return false;}
   for(const row of r.rows)list.append(btn((row.record?.name||'未命名')+'｜'+(row.record?.city||'')+'｜'+(row.record?.start_date||''),()=>show(row)));
-  cursor=r.next??null;more.hidden=!cursor;qmsg.textContent=list.children.length?'已顯示 '+list.children.length+' 筆':'目前沒有活動';
+  cursor=r.next??null;more.hidden=!cursor;syncQueue();qmsg.textContent=list.children.length?'已顯示 '+list.children.length+' 筆':'目前沒有活動';return true;
  }
  function show(row){
+  if(reviewBusy||loadingQueue)return;
   const seq=++detailVersion,r=row.record??{},msg=status(),controls=el('fieldset'),lat=input('number',row.public_snapshot?.latitude),lon=input('number',row.public_snapshot?.longitude),recruit=select({unknown:'未確認',open:'招募中',closed:'停止招募'});
   lat.step=lon.step='any';lat.min=20;lat.max=27;lon.min=117;lon.max=125;
   detail.replaceChildren(el('h3',r.name||'未命名'),el('p',statuses[row.review_status]||''),el('p',[r.organizer,r.city,r.address,r.start_date,r.end_date,'截止：'+(r.deadline||'未確認')].join('｜')),el('p','費用：'+(r.fee||'未提供')),el('p','原文證據：'+(r.evidence||'')),el('p',(row.issues??[]).map(x=>issues[x]||x).join('；')),safeLink(r.source_url,'開啟 Facebook 原串核對'),safeLink(r.application_url,'開啟原報名網址核對'));
   const consent=input('checkbox'),source=input('checkbox'),location=input('checkbox'),confirmed=input('checkbox');
   // A location acknowledgement applies only to the currently entered coordinates.
   for(const n of [lat,lon])n.addEventListener('input',()=>{if(location.checked){location.checked=false;msg.textContent='座標已變更，請重新核對日期、地址及地圖座標';}});
-  let saving=false;
   async function submit(action,change){
-   if(saving)return;saving=true;controls.disabled=true;qmsg.textContent='審核儲存中，請稍候';
+   if(reviewBusy||loadingQueue||seq!==detailVersion)return;
+   if(busy){msg.textContent='月串整理或送件進行中，請完成後再審核';return;}
+   reviewBusy=true;syncQueue();syncControls();qmsg.textContent='審核儲存中，請稍候';
    const result=await request('review',{eventId:row.id,revision:row.revision,action,change});
-   if(seq!==detailVersion)return;
-   if(result?.ok){filter.value=result.reviewStatus;await load();qmsg.textContent='審核已儲存，請查看最新狀態';return;}
-   saving=false;controls.disabled=false;qmsg.textContent='審核未確認，請核對最新狀態';msg.textContent=result?.error||'儲存未完成';
+   const expected={approve:'active',pause:'paused',reject:'rejected',correct:'pending',reopen:'pending'}[action];
+   if(result?.ok&&result.reviewStatus===expected&&result.revision===row.revision+1){
+    filter.value=expected;const loaded=await load(false,true);
+    qmsg.textContent=loaded?'審核已儲存，請查看最新狀態':'審核已儲存，但清單未讀取成功；請重新整理核對';
+   }else{
+    // A lost or malformed receipt may follow a committed transaction.
+    // Discard all stale row actions and require a fresh read before another write.
+    clearQueue();qmsg.textContent=(result?.error||'審核未確認，請核對最新狀態')+'；請重新整理後核對各狀態，不要重送舊審核';
+   }
+   reviewBusy=false;syncQueue();syncControls();
   }
   if(['pending','paused'].includes(row.review_status)){
    const edit=el('details'), organizer=input('text',r.organizer), deadline=input('date',r.deadline), application=input('url',r.application_url), categories=input('text',(r.categories??[]).join(', ')), fee=input('text',r.fee);

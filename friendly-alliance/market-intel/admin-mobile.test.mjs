@@ -10,7 +10,8 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  const errors=[],unexpected=[];page.on('pageerror',e=>errors.push(String(e)));
  const html=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/market/admin.css"><main class="market-admin"></main><script type="module">
  import {mountMarketAdmin} from '/market/admin.mjs';
- const record=${JSON.stringify(record)};let rows=[],lost=true,malformed=true,stale=true;
+ const record=${JSON.stringify(record)};let rows=[],lost=true,malformed=true,stale=true,lostReview=false,failInbox=false;
+ window.loseReview=()=>{lostReview=true;};window.failNextInbox=()=>{failInbox=true;};
  window.calls=[];
  async function call(route,p){
  window.calls.push([route,structuredClone(p)]);
@@ -21,11 +22,12 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
   if(malformed){malformed=false;return {ok:true,rows:[{outcome:'staged'}]};}
   return {ok:true,rows:[{id:rows[0].id,outcome:'duplicate'}]};
  }
- if(route==='inbox')return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};
+ if(route==='inbox'){if(failInbox){failInbox=false;return {ok:false,error:'隔離清單斷線'};}return {ok:true,rows:rows.filter(r=>r.review_status===p.reviewStatus),next:null};}
  if(route==='review'){
   if(p.action==='reopen')await new Promise(resolve=>{window.releaseReopen=resolve;});
   if(stale){stale=false;return {ok:false,status:409,error:'資料已更新，請重新讀取'};}
   const r=rows[0];r.review_status=p.action==='approve'?'active':['correct','reopen'].includes(p.action)?'pending':p.action==='reject'?'rejected':'paused';if(p.action==='correct')r.record={...r.record,...p.change};r.revision++;
+  if(lostReview){lostReview=false;throw Error('committed but response lost');}
   return {ok:true,reviewStatus:r.review_status,revision:r.revision};
  }
  throw Error('unexpected route');
@@ -170,7 +172,8 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  await page.getByLabel('經度',{exact:true}).fill('120.6');
  await page.getByLabel('已核對日期、地址與地圖座標').check();
  await click('核准上架');
- await page.getByText('資料已更新，請重新讀取').waitFor();
+ await page.getByText('資料已更新，請重新讀取；請重新整理後核對各狀態，不要重送舊審核',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'核准上架',exact:true}).count(),0);
  await click('重新整理');
  await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
  assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
@@ -206,6 +209,9 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  await page.getByText('審核儲存中，請稍候',{exact:true}).waitFor();
  assert.equal(await page.getByText('審核已儲存，請查看最新狀態',{exact:true}).count(),0);
  assert.equal(await page.getByLabel('審核狀態').inputValue(),'rejected');
+ assert.equal(await page.getByLabel('審核狀態').isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'重新整理',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:/隔離市集｜台中市/}).isDisabled(),true);
  await page.evaluate(()=>window.releaseReopen());
  await page.getByText('審核已儲存，請查看最新狀態',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('審核狀態').inputValue(),'pending');
@@ -216,6 +222,23 @@ for(const width of [320,390])test('market owner UI '+width+'px: correction, stag
  const previews=calls.filter(x=>x[0]==='preview');assert.equal(previews.length,1);assert.deepEqual(previews[0][1].chunks,firstChunks);
  const stages=calls.filter(x=>x[0]==='stage');assert.equal(stages.length,3);assert.deepEqual(stages[0],stages[1]);assert.deepEqual(stages[1],stages[2]);assert.equal(stages[0][1].source_text,firstChunks.join('\n\n'));assert.equal('chunks' in stages[0][1],false);
  const reviews=calls.filter(x=>x[0]==='review');assert.equal(reviews.length,6);assert.equal(reviews[4][1].action,'reject');assert.equal(reviews[5][1].action,'reopen');assert.deepEqual(reviews[5][1].change,{});assert.equal(reviews[1][1].change.verified_address,record.address);assert.equal(reviews[2][1].revision,1);assert.equal(reviews[3][1].revision,2);assert.equal(reviews[3][1].action,'correct');assert.deepEqual(reviews[3][1].change,{application_url:'https://example.invalid/new-form',fee:'500'});
+ // A committed reject with a lost receipt must not leave actionable stale rows.
+ await page.evaluate(()=>window.loseReview());
+ await page.getByLabel('確認退回，不公開').check();await click('退回');
+ await page.getByText('連線未完成，請重試；請重新整理後核對各狀態，不要重送舊審核',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'退回',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:/隔離市集｜台中市/}).count(),0);
+ await click('重新整理');await page.getByText('目前沒有活動',{exact:true}).waitFor();
+ await page.getByLabel('審核狀態').selectOption('rejected');
+ await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ await page.getByLabel('確認恢復原收件為待審').check();await click('恢復待審');
+ await page.getByText('審核儲存中，請稍候',{exact:true}).waitFor();
+ await page.evaluate(()=>{window.failNextInbox();window.releaseReopen();});
+ await page.getByText('審核已儲存，但清單未讀取成功；請重新整理核對',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:/隔離市集｜台中市/}).count(),0);
+ await click('重新整理');await page.getByRole('button',{name:/隔離市集｜台中市/}).click();
+ assert.equal(await page.getByLabel('確認可公開此活動資訊').isChecked(),false);
+ assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='review').length),8);
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 });
 
