@@ -16,4 +16,9 @@ assert.ok(drift.differences.some(d=>d.field==='execute:anon'));
 const extra=structuredClone(after);extra.relations.find(r=>r.exists).columns.push({name:'PRIVATE_OBSERVED_COLUMN',type:'text',not_null:false,has_default:false,identity:'',generated:''});
 assert.doesNotMatch(JSON.stringify(compareEvidence(after,extra)),/PRIVATE_OBSERVED_COLUMN/);
 for(const mutate of [x=>x.read_only=false,x=>x.relations.pop(),x=>x.relations[1]=x.relations[0],x=>delete x.functions[0].execute.anon]){const bad=structuredClone(after);mutate(bad);assert.throws(()=>compareEvidence(after,bad),/Invalid or incomplete/);}
+// Two identically malformed inputs must fail even when their relation count matches.
+for(const mutate of [x=>x.relations[0].table='not_a_2bl_catalog_target',x=>x.relations[0].schema=[x.relations[0].schema],x=>x.functions[0].name='unknown_rpc',x=>x.server_version_num=Number(x.server_version_num)]){
+  const bad=structuredClone(after);mutate(bad);
+  assert.throws(()=>compareEvidence(bad,bad),/Invalid or incomplete/);
+}
 console.log('Offline schema comparison: unchanged, upgrade drift, RLS/grants/RPC drift, redaction and invalid input verified.');
