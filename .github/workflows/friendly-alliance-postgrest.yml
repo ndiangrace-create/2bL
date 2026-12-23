@@ -61,7 +61,20 @@ jobs:
           apply "$RUNNER_TEMP/alliance-additive.sql"
           evidence > "$RUNNER_TEMP/schema-after.json"
           node friendly-alliance/schema-evidence.test.mjs "$RUNNER_TEMP/schema-before.json" "$RUNNER_TEMP/schema-after.json"
+          node friendly-alliance/compare-schema-evidence.test.mjs "$RUNNER_TEMP/schema-before.json" "$RUNNER_TEMP/schema-after.json"
+          mkdir -p "$RUNNER_TEMP/schema-reference"
+          cp "$RUNNER_TEMP/schema-before.json" "$RUNNER_TEMP/schema-reference/synthetic-before.json"
+          cp "$RUNNER_TEMP/schema-after.json" "$RUNNER_TEMP/schema-reference/synthetic-after.json"
+          cp friendly-alliance/compare-schema-evidence.mjs "$RUNNER_TEMP/schema-reference/"
+          cp friendly-alliance/schema-evidence-readonly.sql "$RUNNER_TEMP/schema-reference/"
+          cp friendly-alliance/SCHEMA-EVIDENCE.md "$RUNNER_TEMP/schema-reference/"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/schema-reference/FEATURE-SHA.txt"
           # All candidate migrations, including own locations, are applied once above.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 2bl-synthetic-schema-reference-NOT-PRODUCTION
+          path: ${{ runner.temp }}/schema-reference/
+          if-no-files-found: error
       - name: Test versioned bundle RPC against catalog-shaped disposable schema
         shell: bash
         env:
