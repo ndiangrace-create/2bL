@@ -6871,10 +6871,81 @@ async function renderSessionCoordinator(keepId=''){
   if(allowed.presentationSessionId===current.id)appendCoordinatorPresentation(board,current.id);
   for(const r of rows){const item=document.createElement('article');item.className='card';item.style.cssText='margin:10px 0;padding:12px';item.innerHTML='<b>'+safe(r.brand||r.name||'攤商')+'</b><p>'+safe([r.name,r.category,r.products,r.status].filter(Boolean).join('｜'))+'</p>';board.append(item);
    const button=(label,action,body,ask)=>{const b=document.createElement('button');b.className='btn small';b.textContent=label;b.onclick=async()=>{if(ask&&!confirm(ask))return;b.disabled=true;try{await apiPost({action,sessionId:session.id,regId:r.id,...body});await renderSessionCoordinator(session.id);}catch(e){toast(e.message,6000);b.disabled=false;}};item.append(b);};
+   if(allowed.canReview===true&&allowed.canReadRegistrationDetail===true){ const details=document.createElement('button');details.type='button';details.className='btn secondary small';details.textContent='查看完整報名';details.dataset.coordinatorDetail=String(r.id);details.onclick=()=>openCoordinatorRegistrationDetail(session,r,details);item.append(details); }
    if(allowed.canReview&&['待審核','待審','待審核中','審核中','報名成功'].includes(r.status)){if(!r.grouped){button('錄取','sessionCoordinatorReview',{status:'已錄取'},'確認錄取並通知攤商？');button('不錄取','sessionCoordinatorReview',{status:'不錄取'},'確認不錄取並通知攤商？');}else{const text=document.createElement('p');text.textContent='合併報名由平台總管審核';item.append(text);}}
    if(session.checkinEnabled&&r.status==='已錄取')for(const day of r.days||[]){const done=day.status==='已報到';button(day.date+(done?' 取消報到':' 報到'),'sessionCoordinatorCheckin',{mode:done?'undoCheckin':'checkin',activityDate:day.date});}
   }
  }catch(e){board.textContent=e.message||'無法載入指定場次';}
+}
+function coordinatorDetailLink(value,label=''){
+ try {
+  const u=new URL(String(value||''));
+  if(u.protocol==='https:'&&!u.username&&!u.password)return '<a href="'+attr(u.href)+'" target="_blank" rel="noopener noreferrer">'+safe(label||value)+'</a>';
+ }catch{}
+ return safe(label?'連結無效':value);
+}
+function coordinatorRegistrationDetailHtml(d,session){
+ const line=(k,v,link=false)=>String(v??'').trim()?'<div class="k">'+safe(k)+'</div><div style="overflow-wrap:anywhere;white-space:pre-wrap">'+(link?coordinatorDetailLink(v):safe(v))+'</div>':'';
+ const card=(title,content)=>content?'<div class="report-card"><div class="report-title">'+safe(title)+'</div><div class="kv">'+content+'</div></div>':'';
+ const fields=registrationAnswers(d).map(f=>{
+  if(f.key==='registrationProductPhoto'&&f.kind==='registration_product_photo_v1')return '<div class="k">商品照片</div><div>'+coordinatorDetailLink(f.value,'查看商品照片／相簿')+'</div>';
+  if(f.key==='stallDisplayPhoto'&&f.kind==='stall_display_photo_v1')return '<div class="k">'+safe(f.label)+'</div><div><button type="button" class="btn secondary small" data-coordinator-photo>查看照片</button><div data-coordinator-preview role="status"></div></div>';
+  return line(f.label,f.value);
+ }).join('');
+ return '<div class="readable-detail">'+
+  card('攤位與商品',line('品牌',d.brand)+line('類別',d.category)+line('販售商品',d.products)+line('品牌介紹',d.brandIntro))+
+  card('聯絡資料',line('聯絡人',d.name)+line('手機',d.phone)+line('Email',d.email)+line('Facebook',d.fb,true)+line('Instagram',d.ig,true))+
+  card('本場報名',line('場次',session.name)+line('報名日期',(d.selectedDates||[]).join('、')||'未設定')+line('送出時間',d.createdAt)+line('攤位數',d.stallCount)+line('攤位號碼',d.stallNo)+line('自選設備',d.equipmentText||'無')+line('需準備設備（含基本配備）',d.effectiveEquipmentText)+line('其他加購',d.addonText)+line('審核狀態',d.reviewStatus)+line('付款狀態',d.paymentStatus)+line('報到狀態',d.checkinStatus))+
+  card('其他報名回答',fields)+'</div>';
+}
+async function openCoordinatorRegistrationDetail(session,row,opener){
+ openPanel('完整報名｜'+(row.brand||row.name||'攤商'),'限本場已授權的報名資料','<div class="loading" role="status">正在讀取完整報名資料…</div>');
+ const body=$('panelBody'),pending=body.firstElementChild;
+ const back=document.querySelector('#panel .panel-bottom button[onclick="panelBack()"]');
+ if(back)back.textContent='← 返回本場名單';
+ const current=()=>pending.isConnected&&$('panel').classList.contains('show');
+ try{
+  const data=await apiPost({action:'sessionCoordinatorRegistrationDetail',sessionId:session.id,regId:row.id});
+  if(!current())return;
+  if(!data.detail||String(data.detail.id)!==String(row.id))throw Error('無法讀取這筆報名');
+  const d=data.detail;
+  body.innerHTML=coordinatorRegistrationDetailHtml(d,session);
+  const actionBar=document.createElement('div');actionBar.className='card-actions';body.append(actionBar);
+  const close=document.createElement('button');close.type='button';close.className='btn secondary small';close.textContent='返回本場名單';close.onclick=()=>{panelBack();if(opener.isConnected)opener.focus();};actionBar.append(close);
+  if(!row.grouped&&['待審核','待審','待審核中','審核中','報名成功'].includes(d.reviewStatus)){
+   const choices=[];
+   for(const [label,status] of [['錄取','已錄取'],['不錄取','不錄取']]){
+    const btn=document.createElement('button');btn.type='button';btn.className='btn small';btn.textContent=label;choices.push(btn);actionBar.append(btn);
+    btn.onclick=async()=>{
+     if(!confirm('確認'+label+'並通知攤商？'))return;
+     choices.forEach(x=>x.disabled=true);
+     try{
+      await apiPost({action:'sessionCoordinatorReview',sessionId:session.id,regId:row.id,status});
+      await renderSessionCoordinator(session.id);
+      if(actionBar.isConnected){
+       panelBack();toast('審核已儲存');
+       const trigger=Array.from($('scRoster')?.querySelectorAll('[data-coordinator-detail]')||[]).find(b=>b.dataset.coordinatorDetail===String(row.id));trigger?.focus();
+      }
+     }catch(e){toast(e.message,6000);choices.forEach(x=>x.disabled=false);}
+    };
+   }
+  }
+  const photo=body.querySelector('[data-coordinator-photo]');
+  if(photo)photo.onclick=async()=>{
+   const box=body.querySelector('[data-coordinator-preview]');photo.disabled=true;box.textContent='正在讀取照片…';
+   try{
+    const reply=await apiPost({action:'sessionCoordinatorRegistrationPhoto',sessionId:session.id,regId:row.id});
+    if(!box.isConnected)return;
+    box.innerHTML=reply.link?coordinatorDetailLink(reply.link,'開啟攤商提供的照片／相簿'):'';
+    if(reply.imageUrl){
+     const url=new URL(reply.imageUrl);if(url.protocol!=='https:'||url.username||url.password)throw Error('無法開啟照片');
+     const img=document.createElement('img');img.alt='攤位陳列照';img.referrerPolicy='no-referrer';img.style.cssText='display:block;max-width:100%;max-height:60vh;object-fit:contain';
+     img.onerror=()=>img.replaceWith(document.createTextNode('照片無法載入，請重新點選查看'));img.src=url.href;box.prepend(img);
+    }
+   }catch(e){box.textContent=e.message||'照片無法載入';}finally{photo.disabled=false;}
+  };
+  close.focus({preventScroll:true});
+ }catch(e){if(current()){pending.className='notice';pending.textContent=e.message||'無法讀取這筆報名，請返回後再試';}}
 }
 function appendCoordinatorPresentation(board,sessionId){
  const section=document.createElement('section');section.className='card';section.style.cssText='padding:14px;margin:12px 0';board.insertBefore(section,board.querySelector('p:nth-of-type(2)'));

@@ -71,6 +71,14 @@ jobs:
           TEST_WORKER_PATH="$OVERLAY_PRIVATE_DIR/patched.mjs" node scripts/test-admin-member-email-login.mjs
           TEST_WORKER_PATH="$OVERLAY_PRIVATE_DIR/patched.mjs" node scripts/test-idol-coordinator.mjs
 
+      - name: 指定場次報名明細：隔離驗收與正式版本相容檢查（唯讀）
+        if: github.event_name == 'pull_request' && github.head_ref == 'fix/coordinator-registration-detail-20261227' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          VERIFY_COORDINATOR_DETAIL_OVERLAY: 'true'
+        run: |
+          node scripts/test-coordinator-registration-detail.mjs
+          node scripts/cloudflare-readonly-audit.mjs
+
       - name: 正式 API 與 Supabase 唯讀連線測試
         shell: bash
         run: |
