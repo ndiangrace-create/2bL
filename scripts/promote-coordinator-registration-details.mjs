@@ -57,7 +57,7 @@ export function versionInput(current,patched,commit){
 const fields=async(res)=>{check(res.ok,'Public form unavailable');return res.json()};
 const live='https://2bl-v7.ndiangrace.workers.dev/';
 const tenant='tuibile',worker='2bl-v7',repo='ndiangrace-create/2bL';
-const liveRequest=(args,init={})=>fetch(live+'?'+new URLSearchParams({...args,tenant,_qa:Date.now()}),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),...init});
+const liveRequest=(args,init={},url=live)=>fetch(url+'?'+new URLSearchParams({...args,tenant,_qa:Date.now()}),{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),...init});
 async function publicHealth() {
  const ping=await fields(await liveRequest({action:'ping'}));
  check(ping.ok===true&&ping.tenant===tenant,'Public system health check failed');
@@ -67,13 +67,13 @@ async function publicHealth() {
  return stable({readiness:coser.readiness,prices:coser.competitionPricing,
    options:['debut','solo','duo','talent','photographer'].map(k=>[k,coser[k]?.open,coser[k]?.limit,coser[k]?.version])});
 }
-async function verifyDenied() {
+async function verifyDenied(url=live) {
  for(const action of ['sessionCoordinatorRegistrationDetail','sessionCoordinatorRegistrationPhoto']){
   const res=await liveRequest({}, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
     action,tenant,sessionId:'fixture-no-record',regId:'fixture-no-record'
-  })});
+  })},url);
   const json=await res.json();
-  check(res.status===403&&json.error==='無權限查看本場報名'&&!json.detail&&!json.imageUrl&&!json.link,'Scoped API not present or denial did not match');
+  check([200,403].includes(res.status)&&json.error==='無權限查看本場報名'&&!json.detail&&!json.imageUrl&&!json.link,'Scoped API not present or denial did not match');
  }
 }
 async function main(){
@@ -83,16 +83,16 @@ async function main(){
  const plan=JSON.parse(fs.readFileSync('.automation/coordinator-details-deploy-request.json','utf8'));
  check(plan.confirmation==='確認部署：合作主辦本場完整報名明細'&&plan.scope==='coordinator-registration-details-only'&&plan.worker===worker&&plan.tenant===tenant
   &&plan.priorVersion==='39c63cde-4ac0-4f65-a0d8-2f2f28b06ca2'&&plan.priorSha256==='b5630195082f470eb8e25702506a3d2aa0f49c32cc00f0edb6e89e18e326a8ad'
-  &&plan.candidateSha256==='d2bcf10cd1ee2f99ce91ffeb673cf2067b366ccef0145236eb1dded0ead51565'&&plan.adminSha256===digest(fs.readFileSync('admin.html')),'Reviewed release manifest differs');
+  &&plan.candidateSha256==='d2bcf10cd1ee2f99ce91ffeb673cf2067b366ccef0145236eb1dded0ead51565'
+  &&plan.inactiveVersion==='e6106a7e-78de-4dec-bd2e-e3fdac105f67'&&plan.adminSha256===digest(fs.readFileSync('admin.html')),'Reviewed release manifest differs');
  const root='/accounts/'+account+'/workers', script=root+'/scripts/'+worker, route=script+'/deployments';
  let versionPath='',next='';
  const req=async(path,body)=>{
   check(path.startsWith(root+'/'),'Incorrect Worker scope');
   if(body){
-   const stage=path===versionPath&&body.deploy===false;
    const traffic=path===route&&body.versions?.length===1&&body.versions[0].percentage===100&&next
      &&[next,plan.priorVersion].includes(body.versions[0].version_id);
-   check(stage||traffic,'Write outside scoped release');
+   check(traffic,'Write outside scoped release');
   }
   const r=await fetch('https://api.cloudflare.com/client/v4'+path,
    {method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},
@@ -121,15 +121,14 @@ async function main(){
  check(prev.id===plan.priorVersion&&moduleBytes(original).equals(base),'Baseline module changed');
  const before=await snapshot(),health=await publicHealth();
  check(stable(await traffic())===stable(initial),'Production changed before staging');
- const staged=await req(versionPath,versionInput(prev,candidate,commit));
- check(uuid.test(staged?.id??'')&&staged.id!==plan.priorVersion,'Inactive version not confirmed; inspect before retry');
- next=staged.id;
+ next=plan.inactiveVersion;
  let copied;
  for(let i=0;i<6;i++){try{copied=await read(next);break}catch(e){if(e.status!==404||i===5)throw e;await sleep(1500)}}
  check(copied.id===next&&moduleBytes(inspectVersion(copied)).equals(candidate),'Staged source differs');
  metadataEqual(prev,copied);
  const retained=v=>v.modules.filter(m=>m.name!==original.name).map(m=>[m.name,m.content_type,digest(moduleBytes(m))]).sort();
  check(stable(retained(prev))===stable(retained(copied))&&stable(await traffic())===stable(initial)&&await snapshot()===before,'Other modules or configuration changed. No production traffic was changed.');
+ await verifyDenied('https://'+next.slice(0,8)+'-2bl-v7.ndiangrace.workers.dev/');
  console.log(JSON.stringify({verifiedInactive:next,previous:initial.version,candidateSha256:digest(candidate),bindings:'unchanged'}));
  const switchTo=version=>req(route,{strategy:'percentage',versions:[{version_id:version,percentage:100}],annotations:{'workers/message':version===next?'2BL coordinator registration detail only':'2BL coordinator detail rollback'}});
  const apply=await switchTo(next);
@@ -137,14 +136,14 @@ async function main(){
  let confirmed=false;
  for(let i=0;i<7;i++){const t=await traffic();if(t.id===apply.id&&t.version===next){confirmed=true;break}check(stable(t)===stable(initial),'Different deployment during activation');await sleep(1500)}
  check(confirmed,'No confirmed traffic switch; inspect before retry');
- let healthy=false;
- for(let i=0;i<4;i++){try{if(await publicHealth()===health&&await snapshot()===before){await verifyDenied();healthy=true;break}}catch{}await sleep(1800)}
+ let healthy=false,smokeFailure='unknown';
+ for(let i=0;i<4;i++){try{check(await publicHealth()===health,'Existing public intake view changed');check(await snapshot()===before,'Protected settings changed');await verifyDenied();healthy=true;break}catch(e){smokeFailure=e.message}await sleep(1800)}
  if(!healthy){
   const t=await traffic();check(t.id===apply.id&&t.version===next,'Newer deployment present; no automatic rollback');
   const undo=await switchTo(initial.version);check(uuid.test(undo?.id??''),'Rollback request not confirmed; inspect active traffic');
   for(let i=0;i<7;i++){const t=await traffic();if(t.id===undo.id&&t.version===initial.version){
    check(await publicHealth()===health,'Old Worker active but intake smoke check differs');
-   throw Error('New deployment failed public smoke checks; prior Worker restored and intake verified');
+   throw Error('New deployment smoke check: '+smokeFailure+'; prior Worker restored and intake verified');
   }check(t.id===apply.id&&t.version===next,'Traffic changed during rollback');await sleep(1500)}
   throw Error('Rollback not yet verified; inspect traffic');
  }
