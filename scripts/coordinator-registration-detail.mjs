@@ -13,35 +13,12 @@ export function applyCoordinatorRegistrationDetail(source) {
   if([...text.matchAll(new RegExp(re.source,'g'))].length!==1)throw Error('Unexpected active Worker: '+label);
   return text.replace(re,replacement);
  };
- const auth=/if\s*\(\s*!ids\.includes\(sid\)\s*\)\s*return jsonErr\(["']這場不在你的授權清單["'],\s*403\);/;
- const handlerStart=source.indexOf('async function hSessionCoordinator(');
- const handlerEnd=source.indexOf('async function hAddStaff(',handlerStart+1);
- if(handlerStart<0||handlerEnd<0||source.indexOf('async function hSessionCoordinator(',handlerStart+1)>=0)
-   throw Error('Missing unique native coordinator handler');
- const handler=source.slice(handlerStart,handlerEnd);
- if(!/loadFreshAdminAuthorization\(env,\s*b\.email,\s*b\.token,\s*tid\)/.test(handler)||
-    !/coordinatorCanReview/.test(handler)||!handler.includes('sessionCoordinatorRoster'))
-   throw Error('Native coordinator authorization differs');
- const next=once(handler,auth,m=>m+`
- if(action==='${detailRoute}'||action==='${photoRoute}') {
-  if(auth.coordinatorCanReview!==true)return jsonErr('這個帳號只有報到權限',403);
-  if(action==='${detailRoute}'&&b.probe===true)return jsonOk({supported:true});
-  const regId=typeof b.regId==='string'?b.regId.trim():'';
-  if(!/^[A-Za-z0-9_-]{1,120}$/.test(regId))return jsonErr('找不到本場報名',404);
-  const filter='tenant_id=eq.'+encodeURIComponent(tid)+'&session_id=eq.'+encodeURIComponent(sid)+'&id=eq.'+encodeURIComponent(regId);
-  const [reg,...duplicates]=await dbGet(env,'registrations',filter+'&select=*');
-  if(!reg||duplicates.length||String(reg.tenant_id)!==tid||String(reg.session_id)!==sid||String(reg.id)!==regId)
-     return jsonErr('找不到本場報名',404);
-  if(action==='${photoRoute}')return coordinatorScopedRegistrationPhoto(env,tid,regId,reg);
-  const session=await getSessionRow(env,sid,tid);
-  if(!session||String(session.id)!==sid)return jsonErr('找不到指定場次',404);
-  return jsonOk({detail:coordinatorScopedRegistrationDetail(reg,session)});
- }
-`,'coordinator scope');
- let patched=source.slice(0,handlerStart)+coordinatorHelpers.toString().match(/\/\* START_COORD_HELPERS \*\/([^]*?)\/\* END_COORD_HELPERS \*\//)[1]+next+source.slice(handlerEnd);
- const dispatch=/if\s*\(\s*action\s*===\s*["']sessionCoordinatorReview["']\s*\|\|\s*action\s*===\s*["']sessionCoordinatorCheckin["'][^\r\n]{0,140}\)\s*return hSessionCoordinator\(env,\s*action,\s*b\);/;
- patched=once(patched,dispatch,m=>"if(action==='"+detailRoute+"'||action==='"+photoRoute+"')return hSessionCoordinator(env,action,b);\n  "+m,'POST dispatcher');
- for(const name of ['stallDisplayPhotoLink','stallDisplayPhotoPath','stallDisplayStorage','_registrationDates','_effectiveEquipmentMapForReg','_equipmentTextFromMap','addonSummaryFromJson','equipSummaryFromJson','_payStatus','_reviewStatus','_checkinStatus']){
+ const native=/async function hSessionCoordinator\(/;
+ const helpers=coordinatorHelpers.toString().match(/\/\* START_COORD_HELPERS \*\/([^]*?)\/\* END_COORD_HELPERS \*\//)[1];
+ let patched=once(source,native,m=>helpers+m,'native coordinator handler');
+ const dispatch=/if\s*\([^\r\n]{0,300}["']sessionCoordinatorReview["'][^\r\n]{0,300}\)\s*\{?\s*return hSessionCoordinator\(env,\s*action,\s*b\);/;
+ patched=once(patched,dispatch,m=>"if(action==='"+detailRoute+"'||action==='"+photoRoute+"')return hCoordinatorRegistrationDetails(env,action,b);\n  "+m,'POST dispatcher');
+ for(const name of ['loadFreshAdminAuthorization','getSessionRow','stallDisplayPhotoLink','stallDisplayPhotoPath','stallDisplayStorage','_registrationDates','_effectiveEquipmentMapForReg','_equipmentTextFromMap','addonSummaryFromJson','equipSummaryFromJson','_payStatus','_reviewStatus','_checkinStatus']){
   if(!new RegExp('function '+name+'\\(').test(source))throw Error('Missing canonical helper '+name);
  }
  return patched;
@@ -49,6 +26,26 @@ export function applyCoordinatorRegistrationDetail(source) {
 
 function coordinatorHelpers() {
 /* START_COORD_HELPERS */
+async function hCoordinatorRegistrationDetails(env,action,b) {
+ const tid=b._tenantId, sid=typeof b.sessionId==='string'?b.sessionId.trim():'';
+ if(tid!=='tuibile'||!/^[A-Za-z0-9_-]{1,120}$/.test(sid))return jsonErr('無權限查看本場報名',403);
+ const auth=await loadFreshAdminAuthorization(env,b.email,b.token,tid);
+ if(auth?.role!=='session_coordinator'||auth.coordinatorCanReview!==true||!auth.allowedSessionIds?.includes(sid))
+  return jsonErr('無權限查看本場報名',403);
+ if(action==='sessionCoordinatorRegistrationDetail'&&b.probe===true)return jsonOk({supported:true});
+ const regId=typeof b.regId==='string'?b.regId.trim():'';
+ if(!/^[A-Za-z0-9_-]{1,120}$/.test(regId))return jsonErr('找不到本場報名',404);
+ const filter='tenant_id=eq.'+encodeURIComponent(tid)+'&session_id=eq.'+encodeURIComponent(sid)+'&id=eq.'+encodeURIComponent(regId);
+ const [reg,...duplicates]=await dbGet(env,'registrations',filter+'&select=*');
+ if(!reg||duplicates.length||String(reg.tenant_id)!==tid||String(reg.session_id)!==sid||String(reg.id)!==regId)
+   return jsonErr('找不到本場報名',404);
+ if(action==='sessionCoordinatorRegistrationPhoto')return coordinatorScopedRegistrationPhoto(env,tid,regId,reg);
+ const session=await getSessionRow(env,sid,tid);
+ if(!session||String(session.id)!==sid||(session.tenant_id&&String(session.tenant_id)!==tid))
+   return jsonErr('找不到指定場次',404);
+ return jsonOk({detail:coordinatorScopedRegistrationDetail(reg,session)});
+}
+
 function coordinatorScopedRegistrationDetail(reg,session) {
  const txt=v=>typeof v==='string'||typeof v==='number'||typeof v==='boolean'?String(v):'';
  const answers=safeJson(reg.custom_fields_json,[]);

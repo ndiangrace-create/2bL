@@ -18,6 +18,8 @@ function _reviewStatus(r){return r.review_status}
 function _payStatus(r){return r.payment_status}
 function _checkinStatus(r){return r.checkin_status}
 `+extract('function equipSummaryFromJson(', 'function addonSummaryFromJson(')+extract('function addonSummaryFromJson(', '\nfunction ')+`
+async function loadFreshAdminAuthorization(...args){return freshFixtureAuth(...args)}
+async function getSessionRow(...args){return fixtureSession(...args)}
 async function hSessionCoordinator(env,action,b){
  const tid=b._tenantId,auth=await loadFreshAdminAuthorization(env,b.email,b.token,tid);
  if(auth?.role!=='session_coordinator')return jsonErr('無權限',403);
@@ -52,8 +54,8 @@ let queries=0,signs=0,role='session_coordinator',canReview=true,revoked=false,ig
 const session={id:'idol',addons_json:[]};
 const ctx=vm.createContext({
  rows, jsonOk:x=>x,jsonErr:(error,status)=>({error,status}),safeJson:(v,f)=>typeof v==='string'?JSON.parse(v):v??f,
- loadFreshAdminAuthorization:async()=>revoked?null:({role,allowedSessionIds:['idol','future-ye'],coordinatorCanReview:canReview}),
- getSessionRow:async(_,id,tenant)=>tenant==='tuibile'?{...session,id}:null,
+ freshFixtureAuth:async()=>revoked?null:({role,allowedSessionIds:['idol','future-ye'],coordinatorCanReview:canReview}),
+ fixtureSession:async(_,id,tenant)=>tenant==='tuibile'?{...session,id}:null,
  dbGet:async(_,table,q)=>{
   queries++;assert.equal(table,'registrations');
   const params=new URLSearchParams(q);
@@ -71,6 +73,8 @@ vm.runInContext(worker,ctx);
 const D='sessionCoordinatorRegistrationDetail',P='sessionCoordinatorRegistrationPhoto';
 const call=(act=D, sessionId='idol',regId='reg-idol')=>ctx.post({},act,{_tenantId:'tuibile',email:'lead@example.invalid',token:'fixture',sessionId,regId});
 const {detail:d}=await call();
+assert.equal((await ctx.post({},D,{_tenantId:'tuibile',sessionId:'idol',probe:true})).supported,true);
+assert.equal((await ctx.post({},D,{_tenantId:'other',sessionId:'idol',probe:true})).status,403);
 assert.deepEqual(JSON.parse(JSON.stringify(d.selectedDates)),['2027-03-06','2027-03-07']);
 for(const key of ['name','phone','email','brandIntro','products','category','fb','equipmentText','addonText','reviewStatus','paymentStatus'])assert.ok(d[key],key);
 assert.equal(d.customFields[0].value,'2 公尺');
@@ -92,5 +96,5 @@ assert.ok((await call('sessionCoordinatorSavePresentation')).presentationUnchang
 await ctx.post({},'sessionCoordinatorReview',{_tenantId:'tuibile',sessionId:'idol',regId:'reg-idol',status:'已錄取'});
 assert.equal((await call()).detail.reviewStatus,'已錄取');
 assert.throws(()=>applyCoordinatorRegistrationDetail(worker),/already present/);
-assert.throws(()=>applyCoordinatorRegistrationDetail(fixture.replace('這場不在你的授權清單','權限不足')),/scope/);
+assert.throws(()=>applyCoordinatorRegistrationDetail(fixture.replace('return hSessionCoordinator(env,action,b);','return null;')),/POST dispatcher/);
 console.log('PASS original routes, assigned IDOL + existing series, field projection, review readback, cross-session/tenant, check-in-only, revoked, photo path/TTL, and overlay guards.');
