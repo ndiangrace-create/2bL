@@ -1,0 +1,34 @@
+name: 2BL 指定場次報名明細（受保護發布）
+on:
+  push:
+    branches: [main]
+    paths: [.automation/coordinator-details-deploy-request.json]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  stage-and-verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: 驗證已審閱的工作檔及權限
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --name-only HEAD^ HEAD | grep -Fx '.automation/coordinator-details-deploy-request.json'
+          node --check scripts/promote-coordinator-registration-details.mjs
+          node scripts/test-coordinator-registration-detail.mjs
+          node scripts/test-coordinator-release-package.mjs
+      - name: 建立無流量候選、逐項比對，再發布已確認的唯一變更
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/promote-coordinator-registration-details.mjs
