@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || "";
@@ -166,6 +167,22 @@ if (process.env.OVERLAY_PRIVATE_DIR || process.env.AUDIT_VERSION_FROM_TRAFFIC ==
   ({ sourceBytes, sourceContentType, entrypoint, parts: deployedParts } = await decodeWorkerContent(contentBytes, contentType));
 }
 const deployedSha256 = crypto.createHash("sha256").update(sourceBytes).digest("hex");
+let coordinatorDetailCandidateSha;
+if (process.env.VERIFY_COORDINATOR_DETAIL_OVERLAY === "true") {
+  if (!auditedActiveVersion?.id) throw new Error("明細檢查必須使用目前正式流量的唯讀版本");
+  const { applyCoordinatorRegistrationDetail } = await import('./coordinator-registration-detail.mjs');
+  const candidate = applyCoordinatorRegistrationDetail(sourceBytes.toString('utf8'));
+  if (spawnSync(process.execPath, ['--input-type=module','--check'], {input:candidate}).status !== 0)
+    throw new Error('協作報名明細：候選程式語法檢查未通過');
+  const confirm = await cf(`/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/deployments`);
+  const traffic = confirm.deployments?.[0] ?? (Array.isArray(confirm)?confirm[0]:null);
+  if (traffic?.id !== currentDeployment?.id || traffic?.versions?.length !== 1 ||
+      traffic?.versions?.[0]?.version_id !== auditedActiveVersion.id || Number(traffic?.versions?.[0]?.percentage)!==100)
+    throw new Error('協作報名明細：唯讀檢查期間正式版本改變，請重新驗證');
+  coordinatorDetailCandidateSha = crypto.createHash('sha256').update(candidate).digest('hex');
+  console.log(JSON.stringify({coordinatorRegistrationDetail:'candidate syntax verified',activeVersion:auditedActiveVersion.id,sourceSha256:deployedSha256,candidateSha256:coordinatorDetailCandidateSha,writes:0}));
+}
+
 
 const currentVersion = auditedActiveVersion || (Array.isArray(versions?.items)
   ? versions.items[0]
@@ -196,6 +213,7 @@ const report = {
   deployed_content_sha256: deployedSha256,
   deployed_content_type: sourceContentType,
   deployed_entrypoint: entrypoint,
+  ...(coordinatorDetailCandidateSha?{coordinator_registration_detail_candidate_sha256:coordinatorDetailCandidateSha}:{}),
   deployed_parts: deployedParts,
   compatibility_date: String(settings?.compatibility_date || ""),
   compatibility_flags: Array.isArray(settings?.compatibility_flags) ? settings.compatibility_flags : [],

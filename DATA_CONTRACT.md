@@ -165,3 +165,7 @@
 - 範圍：Verified 僅指此次前台說明顯示與正式讀取；本輪未建立正式測試會員／報名，不宣稱驗證過新的會員登入或金流寫入。Worker、Schema、RLS、帳號、角色、計價、提交、退款、排位與通知未改。
 - 回復：原 index.html 427623 bytes，SHA-256 `ef31c42e618f0e147c7e9e9c4ac301d6d52b11dea781b40a055682ea04edc83f`，來源 `707f2a3e3c45a0ae13c0c13c3403d1784960f8de`。回復只替換 index.html，不回復整份舊 Worker。
 - 原計價／主辦代報工作仍未完成；600×4＋500＝2900既有規則不變，仍需核對目前正式完整 Worker 來源。
+
+### 指定場次合作主辦報名明細（2026-12-27 工作分支，未部署）
+
+`sessionCoordinatorRegistrationDetail` 與 `sessionCoordinatorRegistrationPhoto` 由 `admin.html` 以原後台登入 POST 呼叫；適用於既有 `session_coordinator` 且已有審核權限的帳號。沿用原系列／指定單場的授權解析；查 `registrations` 時必須同時鎖租戶、場次與報名，且重新比對回傳各鍵。只回傳本場審核必須的明細與各狀態摘要，不回傳銀行、金額、發票、內部備註或照片物件路徑；照片照原私有儲存流程簽發 120 秒連結。這兩個動作皆不寫資料庫；彼此與原錄取、報到和文案 API 獨立，不改 schema。
