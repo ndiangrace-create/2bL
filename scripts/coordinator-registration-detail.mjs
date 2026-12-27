@@ -22,11 +22,10 @@ export function applyCoordinatorRegistrationDetail(source) {
  if(!/loadFreshAdminAuthorization\(env,\s*b\.email,\s*b\.token,\s*tid\)/.test(handler)||
     !/coordinatorCanReview/.test(handler)||!handler.includes('sessionCoordinatorRoster'))
    throw Error('Native coordinator authorization differs');
- const feature= /presentationSessionId:\s*auth\.coordinatorPresentationId\s*\|\|\s*["']{2}/;
- const advertised=once(handler,feature,m=>m+',canReadRegistrationDetail:auth.coordinatorCanReview===true','coordinator capability response');
- const next=once(advertised,auth,m=>m+`
+ const next=once(handler,auth,m=>m+`
  if(action==='${detailRoute}'||action==='${photoRoute}') {
   if(auth.coordinatorCanReview!==true)return jsonErr('這個帳號只有報到權限',403);
+  if(action==='${detailRoute}'&&b.probe===true)return jsonOk({supported:true});
   const regId=typeof b.regId==='string'?b.regId.trim():'';
   if(!/^[A-Za-z0-9_-]{1,120}$/.test(regId))return jsonErr('找不到本場報名',404);
   const filter='tenant_id=eq.'+encodeURIComponent(tid)+'&session_id=eq.'+encodeURIComponent(sid)+'&id=eq.'+encodeURIComponent(regId);
