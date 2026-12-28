@@ -196,7 +196,10 @@ if(process.env.GITHUB_REPOSITORY==='ndiangrace-create/2bL' && process.env.GITHUB
   }finally{fs.rmSync(fixtures,{recursive:true,force:true});}
   const seen=await cf(`/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/deployments`);
   if(seen.deployments?.[0]?.id!==currentDeployment?.id)throw new Error('Worker changed during audit');
-  console.log(JSON.stringify({foodSafety:'current-worker and public HTML patches parse',activeVersion:auditedActiveVersion.id,sha256:deployedSha256,writes:0}));
+  const pages=await cf(`/accounts/${ACCOUNT_ID}/pages/projects?per_page=100`,{optional:true});
+  const exact=(Array.isArray(pages)?pages:[]).filter(p=>Array.isArray(p?.domains)&&p.domains.some(d=>d==='2b-love.com'));
+  const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
+  console.log(JSON.stringify({foodSafety:'current-worker and public HTML patches parse',activeVersion:auditedActiveVersion.id,sourceSha256:deployedSha256,candidateSha256:hash(worker),frontSha256:hash(front),adminSha256:hash(admin),pagesAccessible:!pages?.unavailable,pagesDomainMatches:exact.length,pagesGitLinked:exact.length===1?Boolean(exact[0].source):null,writes:0}));
 }
 let coordinatorDetailCandidateSha;
 if (process.env.VERIFY_COORDINATOR_DETAIL_OVERLAY === "true") {
