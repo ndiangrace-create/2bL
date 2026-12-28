@@ -185,7 +185,13 @@ if(process.env.GITHUB_REPOSITORY==='ndiangrace-create/2bL' && process.env.GITHUB
       fs.writeFileSync(file,value,{mode:0o600,flag:'wx'});
       return file;
     });
-    if(spawnSync(process.execPath,['scripts/test-fengle-food-safety.mjs',...inputs],{stdio:'ignore',timeout:15000}).status!==0)throw new Error('Food safety active-source isolated fixture failed');
+    const fixture=spawnSync(process.execPath,['scripts/test-fengle-food-safety.mjs',...inputs],{encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']});
+    if(fixture.status!==0){
+      const at=fixture.stderr?.match(/test-fengle-food-safety\.mjs:\d+:\d+/g)?.[0]||'unknown';
+      const kind=fixture.stderr?.match(/(?:Assertion|Reference|Syntax|Type|Range)Error/)?.[0]||'unknown';
+      const sym=fixture.stderr?.match(/ReferenceError: ([A-Za-z0-9_$]+) is not defined/)?.[1]||'';
+      throw new Error('Food safety active-source isolated fixture failed: '+kind+' '+at+' '+sym);
+    }
     console.log('Food safety active-source isolated fixture passed');
   }finally{fs.rmSync(fixtures,{recursive:true,force:true});}
   const seen=await cf(`/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/deployments`);
