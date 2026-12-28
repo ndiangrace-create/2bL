@@ -14,7 +14,7 @@ function segment(src,a,b,fn){
 }
 export function patchWorker(src){
  if(src.includes('FOOD_SAFETY_PROOF_BUCKET'))throw Error('Already patched');
- src=once(src,/const STALL_DISPLAY_PHOTO_BUCKET\s*=/,m=>workerPart+'\n'+m);
+ src=once(src,/\b(?:const|let|var)\s+STALL_DISPLAY_PHOTO_BUCKET\s*=/,m=>workerPart+'\n'+m);
  src=once(src,/if\s*\(stallDisplayPhoto\.error\)\s*return\s*\{\s*error:\s*stallDisplayPhoto\.error\s*\};/,m=>m+`
   const foodSafetyProof=collectFoodSafetyProof(ses,b,TENANT,id,stallCategory,categoryRule,stallDisplayPhoto.answers);
   if(foodSafetyProof?.error)return {error:foodSafetyProof.error};`);
