@@ -17,13 +17,12 @@ export function patchWorker(src){
  src=once(src,/\b(?:const|let|var)\s+STALL_DISPLAY_PHOTO_BUCKET\s*=/,m=>workerPart+'\n'+m);
  src=once(src,/if\s*\(stallDisplayPhoto\.error\)\s*return\s*\{\s*error:\s*stallDisplayPhoto\.error\s*\};/,m=>m+`
   const foodSafetyProof=collectFoodSafetyProof(ses,b,TENANT,id,stallCategory,categoryRule,stallDisplayPhoto.answers);
-  if(foodSafetyProof?.error)return {error:foodSafetyProof.error};`);
- src=once(src,/return \{\s*ses,\s*id,\s*row,\s*stallDisplayPhoto,/,m=>m+' foodSafetyProof,');
+  if(foodSafetyProof?.error)return {error:foodSafetyProof.error};
+  if(foodSafetyProof?.bytes)stallDisplayPhoto.foodSafetyProof=foodSafetyProof;`);
  src=segment(src,'async function saveRegistrationStallPhotos(','async function prepareRegistration(',s=>{
   s=once(s,/for\s*\(const prep of preps\)\s*\{/,m=>m+`
-      if(prep.foodSafetyProof?.bytes) await saveFoodSafetyProof(env,prep.foodSafetyProof);`);
+      if(prep.stallDisplayPhoto?.foodSafetyProof?.bytes) await saveFoodSafetyProof(env,prep.stallDisplayPhoto?.foodSafetyProof);`);
   s=once(s,/await Promise\.all\(touched\.map\(prep=>cleanupUnlinkedStallPhoto/,m=>'await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));\n    '+m);
-  s=once(s,/return ['"]陳列照上傳失敗，報名尚未送出。請再試一次或改貼連結['"];\s*/,m=>"if(preps.some(p=>p.foodSafetyProof?.bytes))return '附件上傳失敗，報名尚未送出，請再試一次';\n    "+m);
   s=once(s,/await Promise\.all\(preps\.map\(prep=>cleanupUnlinkedStallPhoto[^\n]+\);/,m=>m+"\n  if(result?.ok===false&&result.commitUncertain!==true) await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));");
   return s;
  });
@@ -76,12 +75,12 @@ async function saveFoodSafetyProof(env,f){
  if(!res.ok)throw Error('Food safety attachment storage failed');
 }
 async function cleanupFoodSafetyProof(env,tid,p){
- if(!p.foodSafetyProof?.path)return;
+ if(!p.stallDisplayPhoto?.foodSafetyProof?.path)return;
  try{
   const rows=await dbGet(env,'registrations','tenant_id=eq.'+tid+'&id=eq.'+encodeURIComponent(p.id)+'&select=id');
   if(!Array.isArray(rows)||rows.length)return;
   const {base,headers}=stallDisplayStorage(env);
-  await fetch(base+'/object/'+FOOD_SAFETY_PROOF_BUCKET,{method:'DELETE',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[p.foodSafetyProof.path]})});
+  await fetch(base+'/object/'+FOOD_SAFETY_PROOF_BUCKET,{method:'DELETE',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[p.stallDisplayPhoto?.foodSafetyProof.path]})});
  }catch{}
 }
 async function hGetFoodSafetyProof(env,b){
