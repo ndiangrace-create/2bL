@@ -20,9 +20,12 @@ export function patchWorker(src){
   if(foodSafetyProof?.error)return {error:foodSafetyProof.error};
   if(foodSafetyProof?.bytes)stallDisplayPhoto.foodSafetyProof=foodSafetyProof;`);
  src=segment(src,'async function saveRegistrationStallPhotos(','async function cleanupRejectedRegistrationPhotos(',s=>{
+  const signature=s.match(/^async function saveRegistrationStallPhotos\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*,\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*,\s*([A-Za-z_$][A-Za-z0-9_$]*)/);
+  if(!signature)throw Error('Unrecognized save parameters');
+  const [,envName,tenantName,prepName]=signature;
   s=once(s,/for\s*\(const prep of preps\)\s*\{/,m=>m+`
       if(prep.stallDisplayPhoto?.foodSafetyProof?.bytes) await saveFoodSafetyProof(env,prep.stallDisplayPhoto.foodSafetyProof);`);
-  return once(s,/\bcatch\s*(?:\([^)]*\)\s*)?\{/,m=>m+'\n    await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));');
+  return once(s,/\bcatch\s*(?:\([^)]*\)\s*)?\{/,m=>m+'\n    await Promise.all('+prepName+'.map(prep=>cleanupFoodSafetyProof('+envName+','+tenantName+',prep)));');
  });
  src=once(src,/async function cleanupRejectedRegistrationPhotos\s*\(([^()\n]+)\)\s*\{/, (m,args)=>{
   const [env,tenant,preps,result]=args.split(',').map(x=>x.trim().split('=')[0].trim());
