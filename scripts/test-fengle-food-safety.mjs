@@ -34,7 +34,7 @@ assert.equal(collect('no','','餐飲',activation,'other'),null);
 assert.equal(collect('no','','餐飲',{...activation,modules_json:{}}),null);
 const ans=[{key:'registrationFoodSafetyProof',kind:'private_food_safety_proof_v1',ext:'evil'}],att=collect('yes',pdf,'',activation,tid,ans);
 assert.equal(ans.length,1);assert.equal(ans[0].ext,'pdf');assert.ok(!('path'in ans[0])&&!('bytes'in ans[0]));
-const prep={id,foodSafetyProof:att};
+const prep={id,stallDisplayPhoto:{foodSafetyProof:att}};
 assert.equal(await stub.saveRegistrationStallPhotos({},tid,[prep]),'');
 assert.equal(stub.calls.at(-1).method,'POST');
 await stub.cleanupRejectedRegistrationPhotos({},tid,[prep],{ok:false,commitUncertain:true});
