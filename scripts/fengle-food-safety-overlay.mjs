@@ -24,7 +24,11 @@ export function patchWorker(src){
       if(prep.stallDisplayPhoto?.foodSafetyProof?.bytes) await saveFoodSafetyProof(env,prep.stallDisplayPhoto.foodSafetyProof);`);
   return once(s,/\bcatch\s*(?:\([^)]*\)\s*)?\{/,m=>m+'\n    await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));');
  });
- src=once(src,/async function cleanupRejectedRegistrationPhotos\s*\(\s*env,\s*tenant,\s*preps,\s*result\s*\)\s*\{/,m=>m+'\n  if(result?.ok===false&&result.commitUncertain!==true) await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));');
+ src=once(src,/async function cleanupRejectedRegistrationPhotos\s*\(([^()\n]+)\)\s*\{/, (m,args)=>{
+  const [env,tenant,preps,result]=args.split(',').map(x=>x.trim().split('=')[0].trim());
+  if(![env,tenant,preps,result].every(x=>/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(x||'')))throw Error('Unrecognized cleanup parameters');
+  return m+'\n  if('+result+'?.ok===false&&'+result+'?.commitUncertain!==true) await Promise.all('+preps+'.map(prep=>cleanupFoodSafetyProof('+env+','+tenant+',prep)));';
+ });
  src=once(src,/case\s+["']getStallDisplayPhoto["']\s*:/,m=>'case "getFoodSafetyProof": return hGetFoodSafetyProof(env,b);\n    '+m);
  return src;
 }
