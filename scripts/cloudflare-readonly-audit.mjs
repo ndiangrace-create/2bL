@@ -167,6 +167,19 @@ if (process.env.OVERLAY_PRIVATE_DIR || process.env.AUDIT_VERSION_FROM_TRAFFIC ==
   ({ sourceBytes, sourceContentType, entrypoint, parts: deployedParts } = await decodeWorkerContent(contentBytes, contentType));
 }
 const deployedSha256 = crypto.createHash("sha256").update(sourceBytes).digest("hex");
+if(process.env.GITHUB_REPOSITORY==='ndiangrace-create/2bL' && process.env.GITHUB_EVENT_NAME==='pull_request' && process.env.GITHUB_HEAD_REF==='work/fengle-food-safety-proof'){
+  if(!auditedActiveVersion?.id)throw new Error('Food safety verification requires active production version');
+  const {patchWorker,patchFront,patchAdmin}=await import('./fengle-food-safety-overlay.mjs');
+  const loadHtml=async url=>{const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error('Unable to read public page baseline');return response.text();};
+  const [front,admin]=await Promise.all([loadHtml('https://2b-love.com/'),loadHtml('https://2b-love.com/admin.html?tenant=tuibile')]);
+  const worker=patchWorker(sourceBytes.toString('utf8'));
+  const check=code=>{ if(spawnSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']}).status!==0)throw new Error('Food safety syntax check failed'); };
+  check(worker);
+  for(const html of [patchFront(front),patchAdmin(admin)])for(const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))if(match[1].trim())check(match[1]);
+  const seen=await cf(`/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/deployments`);
+  if(seen.deployments?.[0]?.id!==currentDeployment?.id)throw new Error('Worker changed during audit');
+  console.log(JSON.stringify({foodSafety:'current-worker and public HTML patches parse',activeVersion:auditedActiveVersion.id,sha256:deployedSha256,writes:0}));
+}
 let coordinatorDetailCandidateSha;
 if (process.env.VERIFY_COORDINATOR_DETAIL_OVERLAY === "true") {
   if (!auditedActiveVersion?.id) throw new Error("明細檢查必須使用目前正式流量的唯讀版本");
