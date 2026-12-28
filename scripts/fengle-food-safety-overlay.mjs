@@ -19,13 +19,12 @@ export function patchWorker(src){
   const foodSafetyProof=collectFoodSafetyProof(ses,b,TENANT,id,stallCategory,categoryRule,stallDisplayPhoto.answers);
   if(foodSafetyProof?.error)return {error:foodSafetyProof.error};
   if(foodSafetyProof?.bytes)stallDisplayPhoto.foodSafetyProof=foodSafetyProof;`);
- src=segment(src,'async function saveRegistrationStallPhotos(','async function prepareRegistration(',s=>{
+ src=segment(src,'async function saveRegistrationStallPhotos(','async function cleanupRejectedRegistrationPhotos(',s=>{
   s=once(s,/for\s*\(const prep of preps\)\s*\{/,m=>m+`
-      if(prep.stallDisplayPhoto?.foodSafetyProof?.bytes) await saveFoodSafetyProof(env,prep.stallDisplayPhoto?.foodSafetyProof);`);
-  s=once(s,/await Promise\.all\(touched\.map\(prep=>cleanupUnlinkedStallPhoto/,m=>'await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));\n    '+m);
-  s=once(s,/await Promise\.all\(preps\.map\(prep=>cleanupUnlinkedStallPhoto[^\n]+\);/,m=>m+"\n  if(result?.ok===false&&result.commitUncertain!==true) await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));");
-  return s;
+      if(prep.stallDisplayPhoto?.foodSafetyProof?.bytes) await saveFoodSafetyProof(env,prep.stallDisplayPhoto.foodSafetyProof);`);
+  return once(s,/\bcatch\s*(?:\([^)]*\)\s*)?\{/,m=>m+'\n    await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));');
  });
+ src=once(src,/async function cleanupRejectedRegistrationPhotos\s*\(\s*env,\s*tenant,\s*preps,\s*result\s*\)\s*\{/,m=>m+'\n  if(result?.ok===false&&result.commitUncertain!==true) await Promise.all(preps.map(prep=>cleanupFoodSafetyProof(env,tenant,prep)));');
  src=once(src,/case\s+["']getStallDisplayPhoto["']\s*:/,m=>'case "getFoodSafetyProof": return hGetFoodSafetyProof(env,b);\n    '+m);
  return src;
 }
