@@ -9,7 +9,7 @@ const save=w.slice(w.indexOf('async function saveRegistrationStallPhotos('),w.in
 const sid='SES_5c1f464a6844423b9bc3',tid='tuibile',id='REG_fixture';
 const activation={id:sid,modules_json:{foodSafetyProof:true}};
 const stub={
- Uint8Array,Set,atob,registrationFormJson:v=>v??{},safeJson:v=>v??[],
+ __name:v=>v,Uint8Array,Set,atob,registrationFormJson:v=>v??{},safeJson:v=>v??[],
  jsonErr:(error,status)=>({error,status}),jsonOk:v=>v,
  stallDisplayStorage:()=>({base:'https://fixture.invalid/storage/v1',headers:{}}),
  verifyStaff:async()=>true,_authAllowsSession:(a,s)=>a.allowedSessionIds===null||a.allowedSessionIds.includes(s),
