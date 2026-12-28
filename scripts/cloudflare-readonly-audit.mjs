@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import os from 'node:os';
+import path from 'node:path';
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 
@@ -176,6 +178,16 @@ if(process.env.GITHUB_REPOSITORY==='ndiangrace-create/2bL' && process.env.GITHUB
   const check=code=>{ if(spawnSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']}).status!==0)throw new Error('Food safety syntax check failed'); };
   check(worker);
   for(const html of [patchFront(front),patchAdmin(admin)])for(const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))if(match[1].trim())check(match[1]);
+  const fixtures=fs.mkdtempSync(path.join(os.tmpdir(),'fengle-food-verify-'));
+  try{
+    const inputs=[sourceBytes,front,admin].map((value,index)=>{
+      const file=path.join(fixtures,'test-'+index);
+      fs.writeFileSync(file,value,{mode:0o600,flag:'wx'});
+      return file;
+    });
+    if(spawnSync(process.execPath,['scripts/test-fengle-food-safety.mjs',...inputs],{stdio:'ignore',timeout:15000}).status!==0)throw new Error('Food safety active-source isolated fixture failed');
+    console.log('Food safety active-source isolated fixture passed');
+  }finally{fs.rmSync(fixtures,{recursive:true,force:true});}
   const seen=await cf(`/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/deployments`);
   if(seen.deployments?.[0]?.id!==currentDeployment?.id)throw new Error('Worker changed during audit');
   console.log(JSON.stringify({foodSafety:'current-worker and public HTML patches parse',activeVersion:auditedActiveVersion.id,sha256:deployedSha256,writes:0}));
