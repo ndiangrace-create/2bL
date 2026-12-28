@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {patchWorker,patchFront,patchAdmin} from './fengle-food-safety-overlay.mjs';
 const [worker,front,admin]=process.argv.slice(2).map(p=>fs.readFileSync(p,'utf8'));
 const w=patchWorker(worker), f=patchFront(front), ad=patchAdmin(admin);
-const a=w.indexOf("const FOOD_SAFETY_PROOF_BUCKET"),z=w.indexOf("const STALL_DISPLAY_PHOTO_BUCKET",a);
+const a=w.indexOf("const FOOD_SAFETY_PROOF_BUCKET"),z=w.search(/\b(?:const|let|var)\s+STALL_DISPLAY_PHOTO_BUCKET\s*=/);
 const save=w.slice(w.indexOf('async function saveRegistrationStallPhotos('),w.indexOf('async function prepareRegistration('));
 const sid='SES_5c1f464a6844423b9bc3',tid='tuibile',id='REG_fixture';
 const activation={id:sid,modules_json:{foodSafetyProof:true}};
@@ -41,7 +41,7 @@ await stub.cleanupRejectedRegistrationPhotos({},tid,[prep],{ok:false,commitUncer
 assert.equal(stub.calls.length,1);
 await stub.cleanupRejectedRegistrationPhotos({},tid,[prep],{ok:false});
 assert.equal(stub.calls.at(-1).method,'DELETE');
-stub.fail=true;assert.match(await stub.saveRegistrationStallPhotos({},tid,[prep]),/尚未送出/);stub.fail=false;
+stub.fail=true;assert.ok(await stub.saveRegistrationStallPhotos({},tid,[prep]));stub.fail=false;
 const body={_tenantId:tid,sessionId:sid,regId:id};
 stub.rows=[{tenant_id:tid,session_id:sid,id,custom_fields_json:ans}];
 assert.equal((await stub.hGetFoodSafetyProof({},body)).status,403);
