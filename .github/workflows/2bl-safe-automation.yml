@@ -141,8 +141,11 @@ jobs:
           persist-credentials: false
       - name: 安裝隔離瀏覽器
         run: |
-          npm install --prefix "$RUNNER_TEMP/reminder-browser" --ignore-scripts --no-audit --no-fund playwright@1.57.0
-          "$RUNNER_TEMP/reminder-browser/node_modules/.bin/playwright" install --with-deps chromium --only-shell
+          npm install --prefix "$RUNNER_TEMP/reminder-browser" --ignore-scripts --no-audit --no-fund playwright@1.57.0 @sparticuz/chromium@138.0.2
+          export NODE_PATH="$RUNNER_TEMP/reminder-browser/node_modules"
+          browser="$(node -e 'require("@sparticuz/chromium").executablePath().then(console.log).catch(e=>{console.error(e.message);process.exitCode=1})')"
+          test -x "$browser"
+          echo "CHROMIUM=$browser" >> "$GITHUB_ENV"
       - name: 兩個原後台入口不得在預覽時寄信
         run: |
           NODE_PATH="$RUNNER_TEMP/reminder-browser/node_modules" node scripts/test-single-payment-reminder-browser.cjs
