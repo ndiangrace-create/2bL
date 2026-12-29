@@ -3092,7 +3092,7 @@ async function sendPaymentReminder(regId,btn,sid){
   dialog.style.cssText='width:min(560px,calc(100% - 24px));max-height:90dvh;overflow:auto;color:#182525;background:#fff;border:1px solid #b4c8c6;border-radius:16px;padding:20px';
   try{
     const args={action:'sendPaymentReminder',regId,sessionId:sid};
-    const p=await apiPost({...args,preview:true});
+    const p=await apiPost({...args,action:'previewSinglePaymentReminder'});
     if(!p?.previewKey) throw Error('無法取得提醒信預覽，沒有寄信');
     dialog.innerHTML='<h2 id="paymentReminderTitle" style="margin-top:0">寄繳費提醒</h2>'
       +'<p>收件人：'+safe(p.to)+'</p><p>應繳金額：NT$ '+safe(p.amountText)+'</p>'
