@@ -91,7 +91,18 @@ if(!actionQA(base).includes('remindPayment')||['付款待確認','已繳費','�
 // Simulate the assembled entrypoint with no network, production rows or mail.
 const assert=(ok,label)=>{if(!ok)throw Error('Reminder fixture failed: '+label);};
 const baseReg={id:'REG_TEST',session_id:'SES_TEST',email:'recipient@example.invalid',review_status:'已錄取',payment_status:'未繳費',total_amount:800,paid_amount:100,admin_note:'保留原備註'};
-let row={...baseReg},sends=0,writes=0,deny=false;
+let row={...baseReg},sends=0,writes=0,deny=false,rejectTransport=false;
+// Run the candidate's real mail adapter, with only the final provider boundary replaced.
+const providerBoundary=async(url,init)=>{
+  assert(url==='https://api.resend.com/emails'&&init.method==='POST','native provider endpoint');
+  const h=new Headers(init.headers), p=JSON.parse(init.body);
+  assert(h.get('Authorization')==='Bearer fixture-no-secret'&&h.get('Idempotency-Key')?.startsWith('payment-reminder/'),'native headers');
+  assert(p.to?.length===1&&p.to[0]===baseReg.email&&p.subject==='測試信'&&p.html==='應繳700','exact recipient, subject and HTML');
+  sends++;return new Response(JSON.stringify(rejectTransport?{message:'fixture rejection'}:{id:'fixture-delivered'}),{status:rejectTransport?422:200});
+};
+const nativeMail=new Function('fetch','logError','FALLBACK_EMAIL_FROM','FALLBACK_EMAIL_REPLY','console',trim(candidate,one(parsed,'sendEmail'))+'\nreturn sendEmail;')(
+  providerBoundary,()=>{},'fixture@example.invalid','fixture@example.invalid',{error:()=>{}}
+);
 const deps={
   verifyStaff:async(_e,_m,_t,_tenant,role,sid)=>!deny&&role==='review'&&sid==='SES_TEST',
   dbGet:async(_e,_table,filter)=>filter.includes('tenant_id=eq.TEST&session_id=eq.SES_TEST&id=eq.REG_TEST')?[{...row}]:[],
@@ -103,12 +114,12 @@ const deps={
   emailDateText:()=>'',safeJson:()=>[],emailMoneyText:String,getDisplayName:()=>'',safeNum:Number,equipSummaryFromJson:()=>'無',
   applyEmailVars:x=>x,emailWrap:x=>x,renderEmailTemplateBody:(x,y)=>x+y.應繳金額,
   sha256Hex:async x=>sha(x),logEmailDelivery:async()=>{},nowTaipeiText:()=> '測試時間',
-  sendEmail:async(_e,to,_subject,body,_tc,key)=>{assert(to===baseReg.email&&body==='應繳700'&&key.startsWith('payment-reminder/'),'matched preview and recipient');sends++;return {ok:true};},
+  sendEmail:nativeMail,
   dbUpdate:async(_e,_t,_f,p)=>{writes++;row={...row,...p};}
 };
 const reminderSource=['paymentReminderIneligible','hSendPaymentReminder'].map(x=>trim(candidate,one(parsed,x))).join('\n');
 const reminder=new Function(...Object.keys(deps),reminderSource+'\nreturn hSendPaymentReminder;')(...Object.values(deps));
-const run=extra=>reminder({}, {_tenantId:'TEST',sessionId:'SES_TEST',regId:'REG_TEST',...extra});
+const run=extra=>reminder({RESEND_KEY:'fixture-no-secret'}, {_tenantId:'TEST',sessionId:'SES_TEST',regId:'REG_TEST',...extra});
 const preview=await run({preview:true});
 assert(preview.amountText==='700'&&sends===0&&writes===0,'read-only preview and balance');
 assert((await run({})).error&&sends===0,'confirmation required');
@@ -117,9 +128,12 @@ for(const payment_status of ['付款待確認','已繳費','免費']){
   row={...baseReg,payment_status};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'skip '+payment_status);
 }
 row={...baseReg,total_amount:999};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'reject stale preview');
-row={...baseReg};assert((await run({previewKey:preview.previewKey})).historySaved&&sends===1&&writes===1&&row.admin_note.includes('保留原備註'),'verified simulated send history');
-assert((await run({previewKey:preview.previewKey})).alreadySent&&sends===1,'same-day deduplication');
-console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportReused:true,optionalReminderKeyAdded:mailHunks.length>0,actionFixturesPassed:true,isolatedReminderFlowPassed:true,syntaxValid:true,writes:0}));
+row={...baseReg};rejectTransport=true;
+assert((await run({previewKey:preview.previewKey})).error&&sends===1&&writes===0,'provider rejection does not save sent history');
+rejectTransport=false;
+assert((await run({previewKey:preview.previewKey})).historySaved&&sends===2&&writes===1&&row.admin_note.includes('保留原備註'),'provider success saves history');
+assert((await run({previewKey:preview.previewKey})).alreadySent&&sends===2,'same-day deduplication');
+console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportReused:true,optionalReminderKeyAdded:mailHunks.length>0,actionFixturesPassed:true,isolatedReminderFlowPassed:true,nativeProviderBoundaryPassed:true,syntaxValid:true,writes:0}));
 
 // Check this exact candidate, not the older worker.js in the repository. Nothing
 // from the private runner workspace is included in artifacts or emitted in logs.
