@@ -7383,7 +7383,7 @@ async function hMarkPaymentScreenshot(env, b) {
 // 後台單筆提醒：預覽與確認共用同一份正式金額及信件內容。
 function paymentReminderIneligible(reg) {
   if (_reviewStatus(reg)!=='已錄取') return '尚未錄取，不寄繳費提醒';
-  if (!['未繳費','待付款','未付款',''].includes(_payStatus(reg))) return '這筆不是未繳費，已回報、已繳費或免費的報名不寄提醒';
+  if (!['未繳費','待付款','未付款','','待確認','付款待確認'].includes(_payStatus(reg))) return '這筆不是未繳費或付款待確認，已繳費或免費的報名不寄提醒';
   if (isCapacityInactiveTransferStatus(_transferStatus(reg))) return '這筆正在退費或已退費，不寄繳費提醒';
   if (reg.bundle_group_id||reg.payment_group_id) return '這筆屬於合併繳費，不能寄單筆金額提醒';
   if (String(reg.seat_choice_intent||'')==='paid' && !['reserved','locked'].includes(String(reg.seat_choice_status||''))) return '報名者還沒完成加價選位，暫不寄金額提醒';
@@ -7414,19 +7414,23 @@ async function hSendPaymentReminder(env,b) {
     '場次名稱':sessionName,'報名日期':dates,'活動日期':dates,'攤位數':String(safeNum(reg.stall_count)||1),
     '設備':equipSummaryFromJson(reg.equipment_json)||'無','應繳金額':amountText};
   const subject=applyEmailVars(tpl.subject,vars);
-  const html=emailWrap(renderEmailTemplateBody(tpl.body,vars,tc,regId),tc);
+  const pendingReconciliation=['待確認','付款待確認'].includes(_payStatus(reg));
+  const bodyHtml=renderEmailTemplateBody(tpl.body,vars,tc,regId);
+  const originalHtml=emailWrap(bodyHtml,tc);
+  const html=pendingReconciliation?emailWrap('<p>若您已付款，請勿重複付款。主辦方可能仍在對帳，請忽略本提醒。</p>'+bodyHtml,tc):originalHtml;
   const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
-  const previewKey=await sha256Hex(JSON.stringify([tenantId,requestedSid,regId,day,to,subject,html,amount]));
+  const deliveryKey=await sha256Hex(JSON.stringify([tenantId,requestedSid,regId,day,to,subject,originalHtml,amount]));
+  const previewKey=pendingReconciliation?await sha256Hex(JSON.stringify([deliveryKey,_payStatus(reg),html])):deliveryKey;
   if(b.preview===true) return jsonOk({to,amountText,subject,html,previewKey});
   if(b.previewKey!==previewKey) return jsonErr('信件內容或報名資料可能已更新，請返回並重新預覽。沒有寄信。');
   // 出信前重讀，避免預覽之後才回報付款或變更金額時寄錯。
   const fresh=await readReg();
-  if (!fresh || paymentReminderIneligible(fresh) || ['email','total_amount','amount','paid_amount','selected_dates_json','equipment_json','stall_count','name','brand_name','brand'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(reg[k]))) {
+  if (!fresh || paymentReminderIneligible(fresh) || _payStatus(fresh)!==_payStatus(reg) || ['email','total_amount','amount','paid_amount','selected_dates_json','equipment_json','stall_count','name','brand_name','brand'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(reg[k]))) {
     return jsonErr('報名或付款狀態已變更，沒有寄出。請重新整理。');
   }
-  const marker='〔'+previewKey.slice(0,16)+'〕';
+  const marker='〔'+deliveryKey.slice(0,16)+'〕';
   if(String(fresh.admin_note||'').includes(marker)) return jsonOk({success:true,alreadySent:true});
-  const result=await sendEmail(env,to,subject,html,tc,'payment-reminder/'+previewKey);
+  const result=await sendEmail(env,to,subject,html,tc,'payment-reminder/'+deliveryKey);
   await logEmailDelivery(env,tenantId,'payment_reminder',to,result,{actorEmail:b.email,actorRole:'staff',targetId:regId,targetTable:'registrations',subject,reason:'manual_confirmed'});
   if(!result?.ok) return jsonErr('寄送未能確認，可在同一個視窗重試，不會重複寄出同一封信');
   let historySaved=true;
