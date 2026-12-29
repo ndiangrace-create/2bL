@@ -5490,7 +5490,7 @@ function todoStageButtons(r,kind){
   const _paidR=/已繳費|已付款/.test(String(r.paymentStatus||r.payStatus||r.payment_status||''));
   const cancelBtn=_paidR?btn('refund','取消／退費'):btn('cancelUnpaid','取消');
   if(kind==='pending') return btn('approve','錄取')+btn('reject','不錄取')+btn('waitlist','備取')+cancelBtn;
-  if(kind==='paymentPending') return btn('confirmPayment','確認付款')+btn('markUnpaid','退回未繳費')+cancelBtn+btn('note','備註','secondary');
+  if(kind==='paymentPending') return btn('confirmPayment','確認付款')+btn('markUnpaid','退回未繳費')+(r.availableActions?.includes('remindPaymentPending')?btn('remindPayment','寄繳費提醒'):'')+cancelBtn+btn('note','備註','secondary');
   if(kind==='unpaid') return btn('confirmPayment','確認付款')+(r.availableActions?.includes('remindPayment')?btn('remindPayment','寄繳費提醒'):'')+cancelBtn+btn('note','備註','secondary');
   if(kind==='checkin') return btn('checkin','報到')+cancelBtn+btn('note','備註','secondary');
   if(kind==='refund') return btn('refund','處理退費')+btn('markRefunded','標記已退費')+btn('note','備註','secondary');
