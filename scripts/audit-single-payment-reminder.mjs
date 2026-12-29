@@ -145,6 +145,22 @@ try {
   });
   const baseline = await readFile(join(scratch,'.automation','data-contract-report.json'),'utf8').then(JSON.parse,()=>null);
   await rm(join(scratch,'.automation','data-contract-report.json'),{force:true});
+  // Refresh just the six known stale entries, based on the live 2BL PostgreSQL
+  // catalog read-back on 2026-12-29 and exact-Worker preflight 52476350211.
+  // This is private, candidate-scoped evidence; the committed shared snapshot stays unchanged.
+  const contractFile = join(scratch,'.automation','supabase-schema-audit.json');
+  const snapshot = JSON.parse(await readFile(contractFile,'utf8'));
+  if(snapshot.project?.id!=='douhmxipedgpfbvfynbq'||snapshot.project?.name!=='2bl') throw Error('Unexpected schema snapshot');
+  const verified = {
+    tables:['admin_retired_member_emails'],
+    routines:['admin_correct_member_email','admin_relink_one_registration','coser_confirm_native_transfer','coser_open_solo_door_profile','coser_review_open_photo']
+  };
+  for(const [list,reportKey] of [['tables','unknown_tables'],['routines','unknown_routines']]){
+    if(JSON.stringify([...(baseline?.[reportKey]??[])].sort())!==JSON.stringify([...verified[list]].sort()))
+      throw Error('Baseline dependencies changed; review fresh read-back before continuing');
+    snapshot.inventory[list]=[...new Set([...snapshot.inventory[list],...verified[list]])].sort();
+  }
+  await writeFile(contractFile,JSON.stringify(snapshot),{mode:0o600});
   await writeFile(join(scratch,'worker.js'),candidate,{mode:0o600});
   const contract = spawnSync(process.execPath,[join(cwd,'scripts/verify-data-contract.mjs'),'--strict'],{
     cwd:scratch,env:{...isolatedEnv,DATA_CONTRACT_ROOT:scratch},stdio:'ignore',timeout:30000
