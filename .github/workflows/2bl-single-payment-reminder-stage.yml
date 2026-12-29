@@ -1,0 +1,64 @@
+name: 2BL 單筆提醒｜受保護候選（不切流量）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: audit 只讀；test-and-stage 隔離試寄後只建立不切流量的版本
+        type: choice
+        options: [audit, test-and-stage]
+        default: audit
+        required: true
+  push:
+    branches: [main]
+    paths: [.github/workflows/2bl-single-payment-reminder-stage.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      REMINDER_CANDIDATE_COMMIT: 96aac51210d63178a03145c340b1fb5ad8e2ac40
+      REMINDER_EXPECTED_WORKER_SHA256: 6c0baca32ae1dc01fb38eb1c681a9111e00554be0504446f4f8e07326f0e3bdd
+      REMINDER_EXPECTED_ADMIN_SHA256: de8bf50fd88e95462cc03a44f28c1897257750b9d8036d01dce6be40a7d95b68
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REMINDER_CANDIDATE_COMMIT }}
+          persist-credentials: false
+      - name: 核對測試寄信資源是否已就緒（不公開值）
+        env:
+          QA_KEY: ${{ secrets.REMINDER_QA_RESEND_KEY }}
+          QA_FROM: ${{ secrets.REMINDER_QA_FROM }}
+        run: |
+          if [[ -n "$QA_KEY" && -n "$QA_FROM" ]]; then
+            echo 'isolated_resend_binding_ready=true'
+          else
+            echo 'isolated_resend_binding_ready=false'
+          fi
+      - name: 裝置隔離驗收和精準封裝工具（不提供正式憑證）
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REMINDER_CANDIDATE_COMMIT"
+          node scripts/single-reminder-protected-stage.test.mjs
+          npm install --prefix "$RUNNER_TEMP/reminder-browser" --ignore-scripts --no-audit --no-fund acorn@8.15.0 playwright@1.57.0 @sparticuz/chromium@138.0.2
+          export NODE_PATH="$RUNNER_TEMP/reminder-browser/node_modules"
+          export CHROMIUM="$(node -e 'require("@sparticuz/chromium").executablePath().then(console.log).catch(e=>{console.error(e.message);process.exitCode=1})')"
+          test -x "$CHROMIUM"
+          node scripts/test-single-payment-reminder-browser.cjs
+      - name: 驗證候選和精確綁定、僅應要求預備候選（不改任何正式流量）
+        env:
+          REMINDER_PROTECTED_AUDIT: 'true'
+          REMINDER_PROTECTED_MODE: ${{ inputs.mode || 'audit' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          REMINDER_QA_RESEND_KEY: ${{ inputs.mode == 'test-and-stage' && secrets.REMINDER_QA_RESEND_KEY || '' }}
+          REMINDER_QA_FROM: ${{ inputs.mode == 'test-and-stage' && secrets.REMINDER_QA_FROM || '' }}
+        run: |
+          export REMINDER_ACORN_PATH="$RUNNER_TEMP/reminder-browser/node_modules/acorn/dist/acorn.mjs"
+          node scripts/audit-single-payment-reminder.mjs
