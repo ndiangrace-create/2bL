@@ -73,4 +73,35 @@ const actionQA=new Function('_reviewStatus','_payStatus','_checkinStatus','_tran
   r=>r.review_status,r=>r.payment_status,r=>r.checkin_status,r=>r.transfer_status,x=>['已繳費','已付款'].includes(x),x=>/退費/.test(x||''));
 const base={review_status:'已錄取',payment_status:'未繳費',email:'test@example.invalid'};
 if(!actionQA(base).includes('remindPayment')||['付款待確認','已繳費','免費'].some(payment_status=>actionQA({...base,payment_status}).includes('remindPayment')))throw Error('Manual reminder action criteria failed');
-console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportReused:true,optionalReminderKeyAdded:mailHunks.length>0,actionFixturesPassed:true,syntaxValid:true,writes:0}));
+// Simulate the assembled entrypoint with no network, production rows or mail.
+const assert=(ok,label)=>{if(!ok)throw Error('Reminder fixture failed: '+label);};
+const baseReg={id:'REG_TEST',session_id:'SES_TEST',email:'recipient@example.invalid',review_status:'已錄取',payment_status:'未繳費',total_amount:800,paid_amount:100,admin_note:'保留原備註'};
+let row={...baseReg},sends=0,writes=0,deny=false;
+const deps={
+  verifyStaff:async(_e,_m,_t,_tenant,role,sid)=>!deny&&role==='review'&&sid==='SES_TEST',
+  dbGet:async(_e,_table,filter)=>filter.includes('tenant_id=eq.TEST&session_id=eq.SES_TEST&id=eq.REG_TEST')?[{...row}]:[],
+  jsonErr:error=>({error}),jsonOk:data=>data,
+  _reviewStatus:r=>r.review_status,_payStatus:r=>r.payment_status,_transferStatus:r=>r.transfer_status,
+  isCapacityInactiveTransferStatus:x=>/退費/.test(x||''),
+  getSessionName:async()=> '測試場',getSessionType:async()=>'',getTenantCtx:async()=>({name:'測試'}),
+  getEmailTemplateOrDefault:async()=>({subject:'測試信',body:'應繳',is_active:true}),
+  emailDateText:()=>'',safeJson:()=>[],emailMoneyText:String,getDisplayName:()=>'',safeNum:Number,equipSummaryFromJson:()=>'無',
+  applyEmailVars:x=>x,emailWrap:x=>x,renderEmailTemplateBody:(x,y)=>x+y.應繳金額,
+  sha256Hex:async x=>sha(x),logEmailDelivery:async()=>{},nowTaipeiText:()=> '測試時間',
+  sendEmail:async(_e,to,_subject,body,_tc,key)=>{assert(to===baseReg.email&&body==='應繳700'&&key.startsWith('payment-reminder/'),'matched preview and recipient');sends++;return {ok:true};},
+  dbUpdate:async(_e,_t,_f,p)=>{writes++;row={...row,...p};}
+};
+const reminderSource=['paymentReminderIneligible','hSendPaymentReminder'].map(x=>trim(candidate,one(parsed,x))).join('\n');
+const reminder=new Function(...Object.keys(deps),reminderSource+'\nreturn hSendPaymentReminder;')(...Object.values(deps));
+const run=extra=>reminder({}, {_tenantId:'TEST',sessionId:'SES_TEST',regId:'REG_TEST',...extra});
+const preview=await run({preview:true});
+assert(preview.amountText==='700'&&sends===0&&writes===0,'read-only preview and balance');
+assert((await run({})).error&&sends===0,'confirmation required');
+deny=true;assert((await run({preview:true})).error,'access denied');deny=false;
+for(const payment_status of ['付款待確認','已繳費','免費']){
+  row={...baseReg,payment_status};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'skip '+payment_status);
+}
+row={...baseReg,total_amount:999};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'reject stale preview');
+row={...baseReg};assert((await run({previewKey:preview.previewKey})).historySaved&&sends===1&&writes===1&&row.admin_note.includes('保留原備註'),'verified simulated send history');
+assert((await run({previewKey:preview.previewKey})).alreadySent&&sends===1,'same-day deduplication');
+console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportReused:true,optionalReminderKeyAdded:mailHunks.length>0,actionFixturesPassed:true,isolatedReminderFlowPassed:true,syntaxValid:true,writes:0}));
