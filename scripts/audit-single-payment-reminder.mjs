@@ -56,7 +56,22 @@ if(old.params.length!==2||list.params.length!==1||!/case\s+['"]sendPaymentRemind
 const incoming=trim(patchSource,one(patch,'paymentReminderIneligible'))+'\n'+trim(patchSource,one(patch,'hSendPaymentReminder'));
 const oldList=source.slice(list.start,list.id.start)+'paymentReminderOriginalAvailableActions'+source.slice(list.id.end,list.end);
 const newList=oldList+'\nfunction _adminRegAvailableActions(r){ const actions=paymentReminderOriginalAvailableActions(r); if(!Array.isArray(actions)) throw Error("Unexpected action list"); if(!paymentReminderIneligible(r)&&!actions.includes("remindPayment")) actions.push("remindPayment"); return actions; }';
-const hunks=[[old.start,old.end,incoming],[list.start,list.end,newList],...mailHunks].sort((a,b)=>b[0]-a[0]);
+const needle=/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/g;
+const dispatch=[...source.matchAll(needle)];
+if(dispatch.length!==1||source.includes('previewSinglePaymentReminder'))throw Error('Existing reminder dispatch is ambiguous');
+const dispatchPos=dispatch[0].index;
+const previewRoute='case "previewSinglePaymentReminder": return hSendPaymentReminder(env, {...b,preview:true});';
+const liveAstCases=[];
+(function scan(n){
+  if(!n||typeof n.type!=='string')return;
+  if(n.type==='SwitchCase'&&n.test?.value==='sendPaymentReminder')liveAstCases.push(n);
+  for(const x of Object.values(n)){if(Array.isArray(x))x.forEach(scan);else if(x&&typeof x==='object')scan(x);}
+})(live);
+const caseBody=liveAstCases[0]?.consequent?.[0], call=caseBody?.argument;
+if(liveAstCases.length!==1||liveAstCases[0].start!==dispatchPos||caseBody?.type!=='ReturnStatement'||call?.type!=='CallExpression'||call.callee?.name!=='hSendPaymentReminder'||call.arguments?.some(x=>x.type!=='Identifier')||call.arguments?.length!==2)throw Error('Existing reminder action args differ');
+const [envArg,bodyArg]=call.arguments.map(x=>x.name);
+const previewHunk=previewRoute.replace(/\benv\b/,envArg).replace(/\.\.\.b\b/,'...'+bodyArg);
+const hunks=[[old.start,old.end,incoming],[list.start,list.end,newList],[dispatchPos,dispatchPos,previewHunk+'\n'],...mailHunks].sort((a,b)=>b[0]-a[0]);
 let candidate=source;
 for(const [start,end,text] of hunks) candidate=candidate.slice(0,start)+text+candidate.slice(end);
 const parsed=parse(candidate,opt);
