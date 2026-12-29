@@ -120,3 +120,43 @@ row={...baseReg,total_amount:999};assert((await run({previewKey:preview.previewK
 row={...baseReg};assert((await run({previewKey:preview.previewKey})).historySaved&&sends===1&&writes===1&&row.admin_note.includes('保留原備註'),'verified simulated send history');
 assert((await run({previewKey:preview.previewKey})).alreadySent&&sends===1,'same-day deduplication');
 console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportReused:true,optionalReminderKeyAdded:mailHunks.length>0,actionFixturesPassed:true,isolatedReminderFlowPassed:true,syntaxValid:true,writes:0}));
+
+// Check this exact candidate, not the older worker.js in the repository. Nothing
+// from the private runner workspace is included in artifacts or emitted in logs.
+const { cp, mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
+const { join } = await import('node:path');
+const { tmpdir } = await import('node:os');
+const scratch = await mkdtemp(join(tmpdir(), '2bl-reminder-package-'));
+const isolatedEnv = Object.fromEntries(
+  ['PATH','HOME','LANG','CI','GITHUB_ACTIONS','SYSTEMROOT'].flatMap(
+    n => process.env[n] === undefined ? [] : [[n,process.env[n]]]
+  )
+);
+try {
+  const cwd = process.cwd();
+  await mkdir(join(scratch,'.automation'));
+  for (const file of ['index.html','admin.html','onsite.html','social.html','wrangler.jsonc','.automation/supabase-schema-audit.json']) {
+    await cp(join(cwd,file),join(scratch,file));
+  }
+  await cp(join(cwd,'supabase'),join(scratch,'supabase'),{recursive:true});
+  await writeFile(join(scratch,'worker.js'),candidate,{mode:0o600});
+  const contract = spawnSync(process.execPath,[join(cwd,'scripts/verify-data-contract.mjs'),'--strict'],{
+    cwd:scratch,env:{...isolatedEnv,DATA_CONTRACT_ROOT:scratch},stdio:'ignore',timeout:30000
+  });
+  const packageCheck = spawnSync('npx',['--yes','wrangler@4.102.0','deploy','--config','wrangler.jsonc','--dry-run','--strict','--outdir','build'],{
+    cwd:scratch,env:{...isolatedEnv,WRANGLER_SEND_METRICS:'false'},stdio:'ignore',timeout:120000
+  });
+  const report = await readFile(join(scratch,'.automation','data-contract-report.json'),'utf8').then(JSON.parse,()=>null);
+  console.log(JSON.stringify({
+    candidateDigest:sha(candidate),
+    strictDataContractPassed:contract.status===0,
+    dataContractBlockerCount:report?.blockers?.length??null,
+    unknownTableCount:report?.unknown_tables?.length??null,
+    unknownRoutineCount:report?.unknown_routines?.length??null,
+    dryRunBundlePassed:packageCheck.status===0,
+    writesToProduction:0
+  }));
+  if(contract.status!==0||packageCheck.status!==0) throw Error('Exact candidate did not clear all offline checks');
+} finally {
+  await rm(scratch,{recursive:true,force:true});
+}
