@@ -1296,6 +1296,7 @@
 @media(max-width:620px){.gb-product-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.gb-product-card{max-width:none}.gb-product-card-add{min-height:180px}.gb-product-card-body{padding:6px}.gb-product-card-title{font-size:12px}.gb-product-card-price{font-size:13px}.gb-product-card-meta{font-size:9px}.gb-price-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.gb-price-row{padding:7px!important}.gb-price-row .gb-price-thumb{width:42px;height:42px;flex-basis:42px}.gb-price-fields{grid-template-columns:1fr}.gb-bulk-grid{grid-template-columns:1fr}.gb-price-master-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.gb-manager-card{padding:8px}.gb-manager-card b{font-size:13px}.gb-manager-card span{font-size:10px}}
 
 
+#sessionGalleryFiles{max-width:100%;margin:8px 0}.session-gallery-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding:8px 0}.session-gallery-row img{width:52px;height:52px;object-fit:contain;background:#fff;border-radius:6px}.session-gallery-actions{display:flex;gap:4px;flex-wrap:wrap}.session-gallery-actions button:disabled{opacity:.45}
 </style>
 <link rel="icon" type="image/jpeg" href="https://raw.githubusercontent.com/ndiangrace-create/2bL/main/logo.jpg"><link rel="apple-touch-icon" href="https://raw.githubusercontent.com/ndiangrace-create/2bL/main/logo.jpg">
 <style>
@@ -5015,6 +5016,7 @@ function sessionSettingsForm(s, agreementTemplates=[]){
   +'<div class="form-field full"><label>本場收款設定</label><select id="set_paymentProfileId" onchange="updatePaymentProfilePreview()">'+paymentProfileOptionsHtml(paymentProfiles,currentPaymentProfileId)+'</select><div id="set_paymentProfilePreview">'+paymentProfilePreviewHtml(currentPaymentProfileId)+'</div><div class="sub">付款帳戶、LINE Pay、信用卡皆依本場指定的收款設定顯示。</div></div>'
   +'<div class="form-field full"><label>場次說明</label><textarea id="set_desc" style="min-height:128px">'+safe(s.desc||s.description||'')+'</textarea></div>'
   +'<div class="form-field full"><label>主視覺圖片</label><input type="hidden" id="set_cover" value="'+attr(s.cover||s.coverUrl||s.cover_url||'')+'"><div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><button type="button" class="btn secondary" style="padding:8px 14px" onclick="document.getElementById(\'coverFileInput\').click()">📤 上傳圖片</button><input type="file" id="coverFileInput" accept="image/*" style="display:none" onchange="uploadCoverFile(this)"><span style="font-size:12px;color:#888">自動裁成 1:1（四周補白、不裁切）並壓縮，永久有效</span></div><img id="coverPreview" src="'+attr(s.cover||s.coverUrl||s.cover_url||'')+'" style="'+((s.cover||s.coverUrl||s.cover_url)?'':'display:none;')+'width:180px;height:180px;object-fit:contain;background:#fff;border:1px solid #EADFC8;border-radius:10px;margin-top:8px" onerror="this.style.display=\'none\'"></div>'
+  +sessionGallerySettingsHtml(s)
   +'<div class="form-field full"><div class="org-row"><div class="form-field"><label>主辦單位</label><input id="set_organizer" value="'+attr(s.organizer||'')+'"></div><div class="form-field"><label>合作單位</label>'+coorgInputsHtml(s)+'</div></div></div>'
   +'</div></div>'
   +'<div class="report-card"><div class="report-title">活動日期 & 時段</div><div class="compact-actions"><button type="button" class="btn small" onclick="addSessionDateRow()">＋ 新增單日</button><button type="button" class="btn small" onclick="addSessionDateRangeRow()">＋ 新增整檔區段</button><button type="button" class="btn secondary small" onclick="copySessionDateRow()">複製上一個</button></div><div class="date-head-row"><span>單日日期</span><span>顯示名</span><span>開始</span><span>結束</span><span>單日費用</span><span>名額</span><span></span></div><div id="set_datesRows"></div><div class="sub">單日與整檔區段可並存；整檔只建立一個報名選項、收一次整檔費用，既有單日資料格式不變。</div></div>'
@@ -5049,11 +5051,16 @@ function sessionSettingsForm(s, agreementTemplates=[]){
 async function saveSessionSettings(sid,btn){
   const old=btn.textContent; btn.disabled=true; btn.textContent='檢查中…';
   try{
+    if($('sessionGalleryEditor')?.dataset.uploading) throw Error('等活動相簿上傳完成後，再儲存場次設定');
     const dates=collectSessionDates();
     const name=$('set_name').value.trim(); if(!name) throw new Error('場次名稱不可空白');
     syncAgreementTemplateSelection();
     btn.textContent='儲存中…';
     const modules={...sessionModules(AdminState.registrationFormSession||sessionById(sid)),equipment:!!$('mod_equipment')?.checked,addons:!!$('mod_addons')?.checked,agreement:!!$('mod_agreement')?.checked,seats:!!$('mod_seats')?.checked,invoice:!!$('mod_invoice')?.checked};
+    if($('set_registrationGallery')&&activeTenant()==='tuibile'){
+      const photos=registrationGalleryUrls(safeJson($('set_registrationGallery').value,[]));
+      if(photos.length) modules.registrationGallery=photos; else delete modules.registrationGallery;
+    }
     if($('set_form_enabled'))modules.registrationForm=collectRegistrationFormSettings();
     if($('set_stall_category_on')){const cfg=collectRegistrationStallCategorySettings();if(cfg.enabled||Object.hasOwn(modules,'registrationStallCategory'))modules.registrationStallCategory=cfg;}
     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
@@ -7217,6 +7224,71 @@ function makeSquarePaddedImage(file){
     };
     reader.readAsDataURL(file);
   });
+}
+function registrationGalleryUrls(value){
+  if(!Array.isArray(value)) return [];
+  return [...new Set(value.filter(url=>typeof url==='string' && /^https:\/\/douhmxipedgpfbvfynbq\.supabase\.co\/storage\/v1\/object\/public\/covers\/tuibile\/[0-9]+_[a-z0-9]+\.jpg$/.test(url)))].slice(0,8);
+}
+function sessionGallerySettingsHtml(s){
+  if(activeTenant()!=='tuibile') return '';
+  const value=registrationGalleryUrls(sessionModules(s).registrationGallery);
+  return '<section class="form-field full" id="sessionGalleryEditor" aria-label="活動相簿"><label for="sessionGalleryFiles">活動相簿</label>'
+    +'<div class="sub">原封面保留為第一張。可一次選多張，最多加 8 張；調整後請儲存場次設定。</div>'
+    +'<input type="hidden" id="set_registrationGallery" value="'+attr(JSON.stringify(value))+'">'
+    +'<input type="file" id="sessionGalleryFiles" multiple accept="image/jpeg,image/png,image/webp" onchange="uploadSessionGallery(this)">'
+    +'<div id="sessionGalleryStatus" class="sub" role="status"></div><div id="sessionGalleryRows">'+sessionGalleryRowsHtml(value)+'</div></section>';
+}
+function sessionGalleryRowsHtml(photos){
+  return photos.map((url,i)=>'<div class="session-gallery-row">'
+    +'<img src="'+attr(url)+'" alt="相簿第 '+(i+1)+' 張" loading="lazy">'
+    +'<span>第 '+(i+1)+' 張</span><div class="session-gallery-actions">'
+    +'<button type="button" class="btn secondary small" onclick="changeSessionGallery('+i+',-1)" '+(i===0?'disabled':'')+' aria-label="第 '+(i+1)+' 張往前移">往前</button> '
+    +'<button type="button" class="btn secondary small" onclick="changeSessionGallery('+i+',1)" '+(i===photos.length-1?'disabled':'')+' aria-label="第 '+(i+1)+' 張往後移">往後</button> '
+    +'<button type="button" class="btn secondary small" onclick="changeSessionGallery('+i+',0)" aria-label="移除第 '+(i+1)+' 張">移除</button></div></div>').join('');
+}
+function redrawSessionGallery(field,photos){
+  if(!field.isConnected) return;
+  field.value=JSON.stringify(photos);
+  $('sessionGalleryRows').innerHTML=sessionGalleryRowsHtml(photos);
+}
+function changeSessionGallery(i,direction){
+  const field=$('set_registrationGallery');
+  if(!field || $('sessionGalleryEditor').dataset.uploading) return;
+  const photos=registrationGalleryUrls(safeJson(field.value,[]));
+  const dest=i+direction;
+  if(i<0||i>=photos.length||dest<0||dest>=photos.length) return;
+  if(direction) [photos[i],photos[dest]]=[photos[dest],photos[i]];
+  else photos.splice(i,1);
+  redrawSessionGallery(field,photos);
+}
+async function uploadSessionGallery(input){
+  const editor=input.closest('#sessionGalleryEditor'), field=$('set_registrationGallery'), status=$('sessionGalleryStatus');
+  if(!editor||!field||editor.dataset.uploading||activeTenant()!=='tuibile') return;
+  const photos=registrationGalleryUrls(safeJson(field.value,[]));
+  const files=Array.from(input.files||[]);
+  if(!files.length) return;
+  if(files.length>8-photos.length){status.textContent='最多再加 '+(8-photos.length)+' 張，請重新選取。'; input.value='';return;}
+  editor.dataset.uploading='1'; input.disabled=true;
+  const rows=$('sessionGalleryRows'); rows.inert=true;
+  const failed=[];
+  try{
+    for(let i=0;i<files.length;i++){
+      if(!editor.isConnected) break;
+      const file=files[i];
+      status.textContent='正在上傳 '+(i+1)+'／'+files.length+'…';
+      try{
+        if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>20*1024*1024) throw Error('請選 20 MB 以下的 JPG、PNG 或 WebP');
+        const image=await makeSquarePaddedImage(file);
+        if(!editor.isConnected || activeTenant()!=='tuibile') break;
+        const res=await apiPost({action:'uploadCover',image});
+        const [url]=registrationGalleryUrls([res?.url]);
+        if(!url) throw Error('未取得圖片網址');
+        if(!photos.includes(url)) photos.push(url);
+        redrawSessionGallery(field,photos);
+      }catch(e){failed.push(file.name+'（'+e.message+'）');}
+    }
+    if(editor.isConnected) status.textContent=failed.length?'以下圖片未加入：'+failed.join('、')+'。已成功的圖片可先儲存。':'圖片已加入，請儲存場次設定。';
+  }finally{delete editor.dataset.uploading;input.value='';input.disabled=false;rows.inert=false;}
 }
 async function uploadCoverFile(input){
   const f = input && input.files && input.files[0];

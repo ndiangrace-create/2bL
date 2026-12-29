@@ -169,3 +169,9 @@
 ### 指定場次合作主辦報名明細（2026-12-27 工作分支，未部署）
 
 `sessionCoordinatorRegistrationDetail` 與 `sessionCoordinatorRegistrationPhoto` 由 `admin.html` 以原後台登入 POST 呼叫；適用於既有 `session_coordinator` 且已有審核權限的帳號。沿用原系列／指定單場的授權解析；查 `registrations` 時必須同時鎖租戶、場次與報名，且重新比對回傳各鍵。只回傳本場審核必須的明細與各狀態摘要，不回傳銀行、金額、發票、內部備註或照片物件路徑；照片照原私有儲存流程簽發 120 秒連結。這兩個動作皆不寫資料庫；彼此與原錄取、報到和文案 API 獨立，不改 schema。
+
+### 兔彼樂場次活動相簿（2026-12-30，Pending 部署）
+
+- 設定：`sessions.modules_json.registrationGallery` 為 0–8 張已排序的圖片網址，空相簿省略；`cover_url` 維持原主視覺與分享圖。
+- 現有 `uploadCover` 寫入該租戶的公開圖片；現有 `updateSession` 儲存場次設定，`getSession`／`frontBootstrap` 讀回。同一份資料用於共用報名頁，不新增欄位、Worker action 或權限。
+- 圖片是主辦公開的活動素材，不是參加者上傳的私密附件。移除只取消本場顯示，不刪除可能共用的檔案。功能限定兔彼樂租戶。
