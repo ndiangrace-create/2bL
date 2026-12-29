@@ -38,9 +38,15 @@ if(mail.params.length!==6||!/Idempotency-Key/i.test(mailCode)||!source.includes(
 const getRegs=one(live,'hGetMyRegs');
 const getSource=trim(source,getRegs);
 const fieldAnchor='      officialGroup,\n';
-if(getSource.split(fieldAnchor).length!==2||getSource.includes('paymentLineCardText')||!getSource.includes('phoneMatches(r.phone,phone)')||!getSource.includes('officialGroupForMemberRegistration(r, tenantCtx)'))throw Error('Personal record merge/authentication differs');
+const compactGet=getSource.replace(/\s+/g,'');
+const diagnostics={officialGroupAnchors:getSource.split(fieldAnchor).length-1,payLast5Anchor:getSource.includes('payLast5:'),ownershipFilter:/phoneMatches\([^)]*\.phone,phone\)/.test(compactGet),verifiedMemberSession:getSource.includes('verifyMemberSessionToken'),originalCopyField:getSource.includes('paymentLineCardText'),directGroupResolver:getSource.includes('officialGroupForMemberRegistration'),hasTenantCtx:/\btenantCtx\b/.test(getSource),hasSession:/\bconst\s+s\s*=/.test(getSource)};
+console.log(JSON.stringify({memberCopyAnchors:diagnostics}));
+if(!diagnostics.ownershipFilter||!diagnostics.verifiedMemberSession||!diagnostics.hasTenantCtx||!diagnostics.hasSession||diagnostics.originalCopyField)throw Error('Personal record merge/authentication differs');
+const additionalFieldAnchor='      payMethod:r.payment_method';
+const chosenAnchor=diagnostics.officialGroupAnchors===1?fieldAnchor:additionalFieldAnchor;
+if(getSource.split(chosenAnchor).length!==2)throw Error('No unique authenticated member record return anchor');
 const paymentHelper=trim(patchSource,one(patch,'memberReportedPaymentCardText'));
-const memberNext=paymentHelper+'\n'+getSource.replace(fieldAnchor,'      paymentLineCardText:memberReportedPaymentCardText(r,s,tenantCtx),\n'+fieldAnchor);
+const memberNext=paymentHelper+'\n'+getSource.replace(chosenAnchor,'      paymentLineCardText:memberReportedPaymentCardText(r,s,tenantCtx),\n'+chosenAnchor);
 const h=one(live,'hSendPaymentReminder');
 const hunks=[[getRegs.start,getRegs.end,memberNext],[h.start,h.end,trim(patchSource,one(patch,'hSendPaymentReminder'))]].sort((a,b)=>b[0]-a[0]);
 let candidate=source;
