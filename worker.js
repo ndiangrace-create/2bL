@@ -7385,7 +7385,7 @@ function paymentReminderIneligible(reg) {
   if (_reviewStatus(reg)!=='已錄取') return '尚未錄取，不寄繳費提醒';
   if (!['未繳費','待付款','未付款',''].includes(_payStatus(reg))) return '這筆不是未繳費，已回報、已繳費或免費的報名不寄提醒';
   if (isCapacityInactiveTransferStatus(_transferStatus(reg))) return '這筆正在退費或已退費，不寄繳費提醒';
-  if (reg.bundle_group_id) return '這是合併繳費的套組，不能寄單筆金額提醒';
+  if (reg.bundle_group_id||reg.payment_group_id) return '這筆屬於合併繳費，不能寄單筆金額提醒';
   if (String(reg.seat_choice_intent||'')==='paid' && !['reserved','locked'].includes(String(reg.seat_choice_status||''))) return '報名者還沒完成加價選位，暫不寄金額提醒';
   if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(reg.email||'').trim())) return '這筆沒有有效的 Email，無法寄信';
   return '';
@@ -10005,7 +10005,11 @@ async function routePost(env, action, b, ctx, req) {
     case 'confirmPayment':      return hConfirmPayment(env,b);
     case 'markPaymentScreenshot': return hMarkPaymentScreenshot(env,b);
     case 'saveRegNote': return hSaveRegNote(env,b);
-    case 'previewSinglePaymentReminder': return hSendPaymentReminder(env,{...b,preview:true});
+    case 'previewSinglePaymentReminder': {
+      const guard = await authorizeAdminAction(env,'sendPaymentReminder',b);
+      if (guard?.error) return jsonErr(guard.error,403);
+      return hSendPaymentReminder(env,{...b,preview:true});
+    }
     case 'sendPaymentReminder': return hSendPaymentReminder(env,b);
     case 'adminCancelReg':      return hAdminCancelReg(env,b);
     case 'refundDeposit':       return hRefundDeposit(env,b);

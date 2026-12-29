@@ -21,7 +21,7 @@ const live=parse(source,opt), patch=parse(patchSource,opt);
 const top=(ast,name)=>ast.body.filter(x=>x.type==='FunctionDeclaration'&&x.id?.name===name);
 function one(ast,name){const f=top(ast,name);if(f.length!==1) throw Error('Required native function not unique: '+name);return f[0];}
 const trim=(s,n)=>s.slice(n.start,n.end);
-const required=['verifyStaff','dbGet','dbUpdate','getSessionName','getSessionType','getTenantCtx','getEmailTemplateOrDefault','emailDateText','emailMoneyText','safeJson','getDisplayName','safeNum','equipSummaryFromJson','applyEmailVars','emailWrap','renderEmailTemplateBody','logEmailDelivery','nowTaipeiText','sha256Hex','_reviewStatus','_payStatus','_transferStatus','isCapacityInactiveTransferStatus'];
+const required=['authorizeAdminAction','verifyStaff','dbGet','dbUpdate','getSessionName','getSessionType','getTenantCtx','getEmailTemplateOrDefault','emailDateText','emailMoneyText','safeJson','getDisplayName','safeNum','equipSummaryFromJson','applyEmailVars','emailWrap','renderEmailTemplateBody','logEmailDelivery','nowTaipeiText','sha256Hex','_reviewStatus','_payStatus','_transferStatus','isCapacityInactiveTransferStatus'];
 for(const name of required)one(live,name);
 if(top(live,'paymentReminderIneligible').length||top(live,'paymentReminderOriginalAvailableActions').length) throw Error('Existing manual reminder variant needs explicit comparison');
 const old=one(live,'hSendPaymentReminder'), list=one(live,'_adminRegAvailableActions'), mail=one(live,'sendEmail');
@@ -60,7 +60,6 @@ const needle=/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentRemind
 const dispatch=[...source.matchAll(needle)];
 if(dispatch.length!==1||source.includes('previewSinglePaymentReminder'))throw Error('Existing reminder dispatch is ambiguous');
 const dispatchPos=dispatch[0].index;
-const previewRoute='case "previewSinglePaymentReminder": return hSendPaymentReminder(env, {...b,preview:true});';
 const liveAstCases=[];
 (function scan(n){
   if(!n||typeof n.type!=='string')return;
@@ -70,7 +69,25 @@ const liveAstCases=[];
 const caseBody=liveAstCases[0]?.consequent?.[0], call=caseBody?.argument;
 if(liveAstCases.length!==1||liveAstCases[0].start!==dispatchPos||caseBody?.type!=='ReturnStatement'||call?.type!=='CallExpression'||call.callee?.name!=='hSendPaymentReminder'||call.arguments?.some(x=>x.type!=='Identifier')||call.arguments?.length!==2)throw Error('Existing reminder action args differ');
 const [envArg,bodyArg]=call.arguments.map(x=>x.name);
-const previewHunk=previewRoute.replace(/\benv\b/,envArg).replace(/\.\.\.b\b/,'...'+bodyArg);
+const previewHunk=`case "previewSinglePaymentReminder": { const guard = await authorizeAdminAction(${envArg},"sendPaymentReminder",${bodyArg}); if (guard?.error) return jsonErr(guard.error,403); return hSendPaymentReminder(${envArg}, {...${bodyArg},preview:true}); }`;
+const caseFixture=new (Object.getPrototypeOf(async function(){}).constructor)(
+  envArg,bodyArg,'fixtureAction','authorizeAdminAction','hSendPaymentReminder','jsonErr','switch(fixtureAction){'+previewHunk+'}');
+let guardedCalls=0,previewCalls=0;
+for(const blocked of [true,false]){
+  const b={fixture:true};
+  const out=await caseFixture({},b,'previewSinglePaymentReminder', async(_env,action,input)=>{
+    if(action!=='sendPaymentReminder'||input!==b)throw Error('Preview authorization or scope differs from Send');
+    guardedCalls++;
+    return blocked?{error:'series denial'}:null;
+  }, async(_env,input)=>{
+    if(input.preview!==true||input.fixture!==true)throw Error('Preview lost its read-only flag');
+    previewCalls++;
+    return 'preview';
+  },(error,status)=>[error,status]);
+  if(blocked?(out?.[0]!=='series denial'||out?.[1]!==403||previewCalls!==0):out!=='preview')throw Error('Preview dispatcher authorization fixture failed');
+}
+if(guardedCalls!==2||previewCalls!==1)throw Error('Preview dispatcher unexpectedly skipped scope');
+
 const hunks=[[old.start,old.end,incoming],[list.start,list.end,newList],[dispatchPos,dispatchPos,previewHunk+'\n'],...mailHunks].sort((a,b)=>b[0]-a[0]);
 let candidate=source;
 for(const [start,end,text] of hunks) candidate=candidate.slice(0,start)+text+candidate.slice(end);
@@ -88,7 +105,7 @@ const actionQA=new Function('_reviewStatus','_payStatus','_checkinStatus','_tran
   r=>r.review_status,r=>r.payment_status,r=>r.checkin_status,r=>r.transfer_status,x=>['已繳費','已付款'].includes(x),x=>/退費/.test(x||''));
 const base={review_status:'已錄取',payment_status:'未繳費',email:'test@example.invalid',total_amount:800,paid_amount:100};
 if(!actionQA(base).includes('remindPayment')||['付款待確認','已繳費','免費'].some(payment_status=>actionQA({...base,payment_status}).includes('remindPayment')))throw Error('Manual reminder action criteria failed');
-for(const row of [{...base,bundle_group_id:'fixture'},{...base,paid_amount:800},{...base,email:''},{...base,seat_choice_intent:'paid',seat_choice_status:'pending'}]){
+for(const row of [{...base,bundle_group_id:'fixture'},{...base,payment_group_id:'fixture'},{...base,paid_amount:800},{...base,email:''},{...base,seat_choice_intent:'paid',seat_choice_status:'pending'}]){
   const actual=actionQA(row),original=actionQA(base);
   if(actual.includes('remindPayment')||JSON.stringify(actual)!==JSON.stringify(original.filter(a=>a!=='remindPayment')))throw Error('Reminder availability changed another action or accepted an ineligible row');
 }
@@ -131,6 +148,7 @@ deny=true;assert((await run({preview:true})).error,'access denied');deny=false;
 for(const payment_status of ['付款待確認','已繳費','免費']){
   row={...baseReg,payment_status};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'skip '+payment_status);
 }
+row={...baseReg,payment_group_id:'fixture'};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'grouped payment must not send');
 row={...baseReg,total_amount:999};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'reject stale preview');
 row={...baseReg};rejectTransport=true;
 assert((await run({previewKey:preview.previewKey})).error&&sends===1&&writes===0,'provider rejection does not save sent history');
