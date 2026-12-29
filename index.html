@@ -9111,6 +9111,7 @@ async function mountPublic(root,api){
  if(coserGuestDraft?.owner&&coserGuestDraft.owner!==owner&&owner)clearCoserGuestDraft();
  const draft=coserGuestDraft&&(!coserGuestDraft.owner||coserGuestDraft.owner===owner)?coserGuestDraft:null;
  const pricing=coserPrice(published);
+ const needsCoserName=authenticated&&!String(lastContact?.name??"").trim();
  if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>${escape(api.activityLine||'')}</p><form autocomplete="off">
@@ -9120,6 +9121,7 @@ async function mountPublic(root,api){
  <fieldset data-agreements hidden disabled><legend>確認各項規範</legend>
  ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${escape(itemLabel(k,config[k]))}</legend><p class="rules">${escape(config[k].rule)}</p>${check('agree_'+k,'我已閱讀並同意這一項的規範。')}</fieldset>`).join('')}
  </fieldset>
+ ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
  <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'沒有報名雙人賽時，聯絡方式會沿用目前會員資料。':'填好再按送出，屆時才需要登入。登入後會回到本表確認，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
  </form>`;
  const headings=root.querySelector('form > section');
@@ -9178,6 +9180,7 @@ async function mountPublic(root,api){
   for(const t of form.querySelectorAll('[data-when]')){
    const [n,v]=t.dataset.when.split('|');set(t,val(n)===v);
   }
+  set(form.querySelector('[data-coser-contact-name]'),needsCoserName&&picked.length>0&&!has('solo')&&!has('duo'));
   const note=form.querySelector('[data-coser-submit-note]');
   if(authenticated&&note)note.textContent=has('duo')?'本次聯絡方式以雙人隊伍內選定的主要聯絡人為準。':'本次聯絡方式沿用已登入的 2BL 會員資料。';
   for(const t of form.querySelectorAll('[data-performer]'))set(t,false);
@@ -9226,7 +9229,7 @@ async function mountPublic(root,api){
    keepContestDraft(agreements);api.onLogin?.();return;
   }
   const p=entries.duo?.players?.[Number(entries.duo?.primary)-1]??entries.solo?.players?.[0];
-  const source=p?{name:p.name,nickname:p.alias,phone:p.mobile,email:p.email}:lastContact;
+  const source=p?{name:p.name,nickname:p.alias,phone:p.mobile,email:p.email}:needsCoserName?{...lastContact,name:val('coser_contact_name').trim()}:lastContact;
   const contact=Object.fromEntries(['name','nickname','phone','email'].map(k=>[k,String(source?.[k]??'').trim()]));
   if(!contact.nickname)contact.nickname=contact.name;
   if(!contact.name||!contact.phone||!contact.email){status.textContent='會員聯絡資料不完整。請到會員資料補上姓名、手機與電子信箱，再回到本表報名。';return;}
