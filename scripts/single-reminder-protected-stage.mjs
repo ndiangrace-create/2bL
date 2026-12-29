@@ -12,7 +12,7 @@ const stable=x=>JSON.stringify(ordered(x));
 export async function verifyProviderFixture({nativeMailSource,handlerSource,deps,baseReg,env,fetcher=fetch}){
   const key=env.REMINDER_QA_RESEND_KEY,from=env.REMINDER_QA_FROM;
   assert.ok(key&&/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(from??''),'Protected isolated Resend credential and sender not configured');
-  const to='delivered+2bl-payment-reminder@resend.dev';
+  const to=baseReg.payment_status==='待確認'?'delivered+2bl-payment-pending-reminder@resend.dev':'delivered+2bl-payment-reminder@resend.dev';
   let sends=0,saves=0,notes=0,accepted=false,row={...baseReg,email:to};
   const checkedFetch=async(url,init)=>{
     const body=JSON.parse(init.body),h=new Headers(init.headers);
@@ -29,6 +29,7 @@ export async function verifyProviderFixture({nativeMailSource,handlerSource,deps
     const response=await fetcher(url,{...init,redirect:'error'});
     const result=await response.clone().json().catch(()=>null);
     accepted=response.ok&&typeof result?.id==='string'&&result.id.length>0;
+    if(!accepted)console.log(JSON.stringify({isolatedProviderStatus:response.status}));
     return response;
   };
   const mail=new Function('fetch','logError','FALLBACK_EMAIL_FROM','FALLBACK_EMAIL_REPLY','console',nativeMailSource+'\nreturn sendEmail;')(
