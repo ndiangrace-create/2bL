@@ -39,6 +39,24 @@ for(const [label,before,after] of edits){
 if(misses.length) {
   const anchors=['async function sendEmail(','function _adminRegAvailableActions(','async function hSendPaymentReminder(', "case 'sendPaymentReminder':"];
   console.log(JSON.stringify({activeVerified:true,missingExactEdits:misses,namedContracts:anchors.map(x=>[x,bytes.toString('utf8').split(x).length-1])}));
+  const live=bytes.toString('utf8');
+  const count=(pattern)=>[...live.matchAll(pattern)].length;
+  // Print severable diagnostics, not active code or any values taken from Tenant/Cloudflare config.
+  const structure={
+    carriageReturns:count(/\r/g),
+    dispatcher:{direct:count(/case\s+['"]sendPaymentReminder['"]/g),regAction:count(/case\s+['"]adminRegAction['"]/g),remindBranch:count(/(?:regAction|action)\s*===\s*['"]remindPayment['"]/g),reminderRefs:count(/\bhSendPaymentReminder\b/g)},
+    oldStatusGuard:count(/尚未錄取|不適合寄待付款提醒/g),
+    liveHasEmailIdempotency:count(/Idempotency-Key/gi)>0,
+    counts:Object.fromEntries(['verifyStaff','getEmailTemplateOrDefault','renderEmailTemplateBody','emailWrap','logEmailDelivery','sha256Hex','getSessionName','getSessionType','isCapacityInactiveTransferStatus','_transferStatus'].map(fn=>[fn,count(new RegExp('(?:async )?function '+fn+'\\b','g'))])),
+    reviewedLandmarks:{
+      sendEmailHeader:live.includes("headers:{'Authorization':\u0060Bearer \u0024{env.RESEND_KEY}\u0060,'Content-Type':'application/json'},"),
+      actionFallback:live.includes("else actions.push('confirmPayment','markPaymentReported','cancelUnpaid');"),
+      afterSendEmail:live.includes('// emailWrap'),
+      afterReminder:live.includes('// adminCancelReg（'),
+      sameAdminActionCall:live.includes("if (action === 'remindPayment') return hSendPaymentReminder(")
+    }
+  };
+  console.log(JSON.stringify({structure}));
   throw Error('Active code differs at listed anchors; manually reconcile before deployment');
 }
 for(const anchor of ["case 'sendPaymentReminder': return hSendPaymentReminder(env,b);","await verifyStaff(env,b.email,b.token,tenantId,'review',requestedSid)","Idempotency-Key"]){
