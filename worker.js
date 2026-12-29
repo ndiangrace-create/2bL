@@ -2636,7 +2636,7 @@ async function hMemberSession(env, p) {
 
 function memberReportedPaymentCardText(reg, session, tenantCtx, email, phone) {
   if(!email||!phone||![reg.email,reg.member_id].filter(Boolean).some(x=>normEmail(x)===normEmail(email))||!phoneMatches(reg.phone,phone))return '';
-  if(String(tenantCtx?.slug||'')!=='tuibile'||_reviewStatus(reg)!=='已錄取'||!['待確認','付款待確認','已回報'].includes(_payStatus(reg))||isCapacityInactiveTransferStatus(_transferStatus(reg)))return '';
+  if(String(tenantCtx?.id||'')!=='tuibile'||_reviewStatus(reg)!=='已錄取'||!['待確認','付款待確認','已回報'].includes(_payStatus(reg))||isCapacityInactiveTransferStatus(_transferStatus(reg)))return '';
   const saved=String(reg.payment_line_card_text||'').trim();
   if(saved)return saved;
   const reported=Number(reg.payment_report_amount);
@@ -7428,7 +7428,7 @@ async function hSendPaymentReminder(env,b) {
   const pendingReconciliation=['待確認','付款待確認'].includes(_payStatus(reg));
   const bodyHtml=renderEmailTemplateBody(tpl.body,vars,tc,regId);
   const originalHtml=emailWrap(bodyHtml,tc);
-  const useOwnerCopy=pendingReconciliation&&String(tc?.slug||tenantId)==='tuibile';
+  const useOwnerCopy=pendingReconciliation&&String(tc?.id||tenantId)==='tuibile';
   const subject=useOwnerCopy?"請補傳付款資料，以便對帳與劃位":originalSubject;
   const html=useOwnerCopy?emailWrap("<p>您好，目前尚未收到您回傳的付款卡片與轉帳截圖，因此這筆報名尚未完成對帳與劃位。</p><p>若您已完成轉帳，請盡速登入 <a href=\"https://2b-love.com\">2b-love.com</a>，到「我的紀錄」找到這筆報名，點「複製付款卡片」，將複製的內容和轉帳截圖一起傳到該場次的官方 LINE，方便我們核對款項並安排攤位。</p><p>若您尚未繳費，請盡速完成繳款<br>依照流程回傳，謝謝！<br>兔彼樂共創活動</p>",tc):pendingReconciliation?emailWrap('<p>若您已付款，請勿重複付款。主辦方可能仍在對帳，請忽略本提醒。</p>'+bodyHtml,tc):originalHtml;
   const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
