@@ -2634,7 +2634,8 @@ async function hMemberSession(env, p) {
   });
 }
 
-function memberReportedPaymentCardText(reg, session, tenantCtx) {
+function memberReportedPaymentCardText(reg, session, tenantCtx, email, phone) {
+  if(!email||!phone||![reg.email,reg.member_id].filter(Boolean).some(x=>normEmail(x)===normEmail(email))||!phoneMatches(reg.phone,phone))return '';
   if(String(tenantCtx?.slug||'')!=='tuibile'||_reviewStatus(reg)!=='已錄取'||!['待確認','付款待確認','已回報'].includes(_payStatus(reg))||isCapacityInactiveTransferStatus(_transferStatus(reg)))return '';
   const saved=String(reg.payment_line_card_text||'').trim();
   if(saved)return saved;
@@ -2717,7 +2718,7 @@ async function hGetMyRegs(env, p) {
       agreementAccepted:r.agreement_accepted||false, agreementVersion:r.agreement_version||'',
       paymentProfile:payPub, paymentProfileName:payPub.paymentProfileName, paymentOwnerMode:payPub.paymentOwnerMode,
       allowedPaymentMethods:payPub.allowedMethods, bankAccount:payPub.bankAccount, linepay:payPub.linepay, card:payPub.card,
-      paymentLineCardText:memberReportedPaymentCardText(r,s,tenantCtx),
+      paymentLineCardText:memberReportedPaymentCardText(r,s,tenantCtx,email,phone),
       officialGroup,
     };
   })));
