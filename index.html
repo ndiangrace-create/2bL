@@ -7615,7 +7615,7 @@ function renderMyRegs(regs){
               ? `<div class="m-record-alert warn">已回報，等待主辦確認<div style="margin-top:8px"><button type="button" onclick="undoPaymentReport('${r.id}')" style="font-size:16px;font-weight:800;padding:10px 14px;border:0;border-radius:12px;background:#FAE1DD;cursor:pointer">付款失敗？撤回重新付款</button></div></div>`
               : '')));
 
-    let actions='';
+    let actions=memberReportedPaymentCopyButton(r);
     if(canPay){
       actions+= u.bundle
         ? `<button class="m-action-btn" onclick="startBundlePay('${r.id}')" style="background:var(--g);color:#fff;border:none">前往繳費</button>`
@@ -7922,6 +7922,7 @@ function openRegDetail(regId){
     ${registrationAnswersHtml(reg)}
     ${canPay?`<button onclick="document.getElementById('regDetailModal').remove();showPayPage('${reg.id}',this.dataset.ses,'${Number(reg.total||0)}');" data-ses="${escHtml(reg.sessionName||reg.sesName||'場次')}" style="width:100%;background:var(--g);color:#fff;border:none;padding:13px;border-radius:10px;font-size:18px;font-weight:900;cursor:pointer;margin-bottom:8px">前往繳費</button>`:''}
     ${isCancelledReg(reg)?`<div style="background:#f3f4f6;color:#666;border-radius:10px;padding:11px;margin-bottom:8px;font-size:18px;font-weight:900;text-align:center">已取消，報名紀錄保留</div>`:(isPendingPayText(reg.payStatus)?`<div style="background:#fff8ed;color:#92400e;border-radius:10px;padding:11px;margin-bottom:8px;font-size:18px;font-weight:900;text-align:center">已回報，等待主辦確認</div>`:'')}
+    ${memberReportedPaymentCopyButton(reg)}
     ${officialGroupCardHtml(reg)}
     ${stallSelectionHtml(reg)}
     ${canPreNotice?`<button onclick="openPreEventNotice('${reg.id}');document.getElementById('regDetailModal').remove();" style="width:100%;background:var(--g);color:#fff;border:none;padding:13px;border-radius:10px;font-size:18px;font-weight:900;cursor:pointer;margin-bottom:8px">查看行前通知</button>`:''}
@@ -8182,12 +8183,22 @@ function showPaymentSuccess(cardText){
   const card=$('paymentCopyCard');
   if(card) card.textContent=cardText||'';
 }
-function copyPaymentCard(){
-  const text = ST_currentPaymentCard || $('paymentCopyCard')?.textContent || '';
+function memberReportedPaymentCopyButton(r){
+  if(!r?.id||!isPendingPayText(r.payStatus)||!String(r.paymentLineCardText||'').trim())return '';
+  return '<button type="button" class="m-action-btn" data-reg-id="'+escHtml(r.id)+'" onclick="copyReportedPaymentCard(this)">複製付款卡片</button>';
+}
+function copyReportedPaymentCard(button){
+  const r=findMyRegById(button?.dataset?.regId);
+  const text=String(r?.paymentLineCardText||'').trim();
+  if(!r||!isPendingPayText(r.payStatus)||!text){toast('找不到付款卡片，請重新載入我的紀錄。');return;}
+  copyPaymentCard(text,button);
+}
+function copyPaymentCard(savedText, triggerButton){
+  const text = typeof savedText==='string' ? savedText : (ST_currentPaymentCard || $('paymentCopyCard')?.textContent || '');
   if(!text){ toast('沒有可複製的付款卡片'); return; }
   const done=()=>{
     toast('已複製付款卡片，請貼到官方 LINE，並一起傳付款截圖');
-    const b=document.querySelector('.payment-copy-btn');
+    const b=triggerButton||document.querySelector('.payment-copy-btn');
     if(b){ const o=b.getAttribute('data-label')||b.textContent; b.setAttribute('data-label',o); b.textContent='✓ 已複製！請貼到官方 LINE'; b.disabled=true; setTimeout(()=>{ b.textContent=o; b.disabled=false; },2200); }
   };
   const fallback=()=>{
