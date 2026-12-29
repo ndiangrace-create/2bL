@@ -1,0 +1,51 @@
+name: 2BL 重複會員清理｜驗收與候選（不切流量）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: audit-only, or stage without changing traffic
+        type: choice
+        options: [audit, stage]
+        default: audit
+      reviewed_sha:
+        description: Prior audit Worker SHA-256 (stage only)
+        type: string
+        required: false
+  push:
+    branches: [main]
+    paths: [.github/workflows/2bl-safe-member-cleanup-stage.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/main'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      EXPECTED_COMMIT: a3e4c6980b7aec2215b5682988543296a56dcf87
+      EXPECTED_CLOUDFLARE_VERSION_ID: aba1a924-6727-4ac6-bf64-d0312628b60d
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.EXPECTED_COMMIT }}
+          persist-credentials: false
+      - name: Test permission and transactional rules with synthetic members only
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.3.15
+          node scripts/test-safe-duplicate-member.mjs
+          node --check scripts/safe-duplicate-member-worker.mjs
+      - name: Read exact active Worker and verify candidate; stage only when requested
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MODE: ${{ inputs.mode || 'audit' }}
+          REVIEWED_MEMBER_CLEANUP_SHA: ${{ inputs.reviewed_sha || '' }}
+        run: |
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/member-cleanup"
+          node scripts/stage-safe-duplicate-member.mjs "$MODE"
