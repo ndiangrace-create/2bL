@@ -15,7 +15,7 @@ if(protectedRun){
   if(!/^[a-f0-9]{40}$/.test(pin??'')||pin!==local)throw Error('Wrong protected candidate checkout');
 }
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const expectedVersion='e6106a7e-78de-4dec-bd2e-e3fdac105f67',expectedDigest='d2bcf10cd1ee2f99ce91ffeb673cf2067b366ccef0145236eb1dded0ead51565';
+const expectedVersion='a96aa545-32c7-4389-813f-bf79a52f66ee',expectedDigest='6c0baca32ae1dc01fb38eb1c681a9111e00554be0504446f4f8e07326f0e3bdd';
 const get=async route=>{
   if(!route.startsWith('/accounts/'+CLOUDFLARE_ACCOUNT_ID+'/workers/')) throw Error('Unexpected Cloudflare URL');
   const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});
@@ -33,79 +33,18 @@ function one(ast,name){const f=top(ast,name);if(f.length!==1) throw Error('Requi
 const trim=(s,n)=>s.slice(n.start,n.end);
 const required=['authorizeAdminAction','verifyStaff','dbGet','dbUpdate','getSessionName','getSessionType','getTenantCtx','getEmailTemplateOrDefault','emailDateText','emailMoneyText','safeJson','getDisplayName','safeNum','equipSummaryFromJson','applyEmailVars','emailWrap','renderEmailTemplateBody','logEmailDelivery','nowTaipeiText','sha256Hex','_reviewStatus','_payStatus','_transferStatus','isCapacityInactiveTransferStatus'];
 for(const name of required)one(live,name);
-if(top(live,'paymentReminderIneligible').length||top(live,'paymentReminderOriginalAvailableActions').length) throw Error('Existing manual reminder variant needs explicit comparison');
-const old=one(live,'hSendPaymentReminder'), list=one(live,'_adminRegAvailableActions'), mail=one(live,'sendEmail');
-const mailCode=trim(source,mail);
-const last=mail.params[5];
-const idempotencyArg=last?.name??last?.left?.name??'';
-console.log(JSON.stringify({activeVerified:true,namesPresent:required.length,existingMailTransport:{parameterCount:mail.params.length,sixthParameterName:idempotencyArg,hasHeader:/Idempotency-Key/i.test(mailCode)},existingReminderContract:{takesBody:old.params.length===2,hasDirectDispatch:/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/.test(source)}}));
-if(!/Idempotency-Key/i.test(mailCode)) throw Error('Existing transport must support idempotency');
-const mailHunks=[];
-if(mail.params.length===5){
-  // Preserve the existing fallback: only the new call supplies this optional key.
-  const ancestry=[];
-  function walk(n,parents=[]){
-    if(!n||typeof n.type!=='string')return;
-    if((n.type==='Property'&&n.key?.value==='Idempotency-Key')||(n.type==='AssignmentExpression'&&n.left?.property?.value==='Idempotency-Key')) ancestry.push([n,parents]);
-    for(const child of Object.values(n)){
-      if(Array.isArray(child)) for(const k of child)walk(k,[...parents,n]);
-      else if(child&&typeof child==='object') walk(child,[...parents,n]);
-    }
-  }
-  walk(mail);
-  if(ancestry.length!==1)throw Error('Existing idempotency header not unique');
-  const [header,parents]=ancestry[0], value=header.value??header.right;
-  const guard=[...parents].reverse().find(n=>n.type==='ConditionalExpression'&&n.consequent.start<=header.start&&header.end<=n.consequent.end||n.type==='IfStatement'&&n.consequent.start<=header.start&&header.end<=n.consequent.end);
-  if(!value||!guard||guard.test.end>=value.start)throw Error('Existing header is not behind a recognized guard');
-  const key='singlePaymentReminderKey';
-  mailHunks.push([mail.params[4].end,mail.params[4].end,', '+key+'=""'],
-    [guard.test.start,guard.test.end,key+' || ('+trim(source,guard.test)+')'],
-    [value.start,value.end,key+' || ('+trim(source,value)+')']);
-}else if(mail.params.length!==6||!/idemp/i.test(idempotencyArg)) throw Error('Unsupported native mail idempotency signature');
-if(old.params.length!==2||list.params.length!==1||!/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/.test(source)) throw Error('Existing dispatch or list contract differs');
-const incoming=trim(patchSource,one(patch,'paymentReminderIneligible'))+'\n'+trim(patchSource,one(patch,'hSendPaymentReminder'));
-const oldList=source.slice(list.start,list.id.start)+'paymentReminderOriginalAvailableActions'+source.slice(list.id.end,list.end);
-const newList=oldList+'\nfunction _adminRegAvailableActions(r){ const actions=paymentReminderOriginalAvailableActions(r); if(!Array.isArray(actions)) throw Error("Unexpected action list"); const amount=Math.max(0,(Number(r.total_amount)||Number(r.amount)||0)-(Number(r.paid_amount)||0)); if(paymentReminderIneligible(r)||!Number.isFinite(amount)||amount<=0) return actions.filter(a=>a!=="remindPayment"); if(!actions.includes("remindPayment")) actions.push("remindPayment"); return actions; }';
-const needle=/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/g;
-const dispatch=[...source.matchAll(needle)];
-if(dispatch.length!==1||source.includes('previewSinglePaymentReminder'))throw Error('Existing reminder dispatch is ambiguous');
-const dispatchPos=dispatch[0].index;
-const liveAstCases=[];
-(function scan(n){
-  if(!n||typeof n.type!=='string')return;
-  if(n.type==='SwitchCase'&&n.test?.value==='sendPaymentReminder')liveAstCases.push(n);
-  for(const x of Object.values(n)){if(Array.isArray(x))x.forEach(scan);else if(x&&typeof x==='object')scan(x);}
-})(live);
-const caseBody=liveAstCases[0]?.consequent?.[0], call=caseBody?.argument;
-if(liveAstCases.length!==1||liveAstCases[0].start!==dispatchPos||caseBody?.type!=='ReturnStatement'||call?.type!=='CallExpression'||call.callee?.name!=='hSendPaymentReminder'||call.arguments?.some(x=>x.type!=='Identifier')||call.arguments?.length!==2)throw Error('Existing reminder action args differ');
-const [envArg,bodyArg]=call.arguments.map(x=>x.name);
-const previewHunk=`case "previewSinglePaymentReminder": { const guard = await authorizeAdminAction(${envArg},"sendPaymentReminder",${bodyArg}); if (guard?.error) return jsonErr(guard.error,403); return hSendPaymentReminder(${envArg}, {...${bodyArg},preview:true}); }`;
-const caseFixture=new (Object.getPrototypeOf(async function(){}).constructor)(
-  envArg,bodyArg,'fixtureAction','authorizeAdminAction','hSendPaymentReminder','jsonErr','switch(fixtureAction){'+previewHunk+'}');
-let guardedCalls=0,previewCalls=0;
-for(const blocked of [true,false]){
-  const b={fixture:true};
-  const out=await caseFixture({},b,'previewSinglePaymentReminder', async(_env,action,input)=>{
-    if(action!=='sendPaymentReminder'||input!==b)throw Error('Preview authorization or scope differs from Send');
-    guardedCalls++;
-    return blocked?{error:'series denial'}:null;
-  }, async(_env,input)=>{
-    if(input.preview!==true||input.fixture!==true)throw Error('Preview lost its read-only flag');
-    previewCalls++;
-    return 'preview';
-  },(error,status)=>[error,status]);
-  if(blocked?(out?.[0]!=='series denial'||out?.[1]!==403||previewCalls!==0):out!=='preview')throw Error('Preview dispatcher authorization fixture failed');
-}
-if(guardedCalls!==2||previewCalls!==1)throw Error('Preview dispatcher unexpectedly skipped scope');
-
-const hunks=[[old.start,old.end,incoming],[list.start,list.end,newList],[dispatchPos,dispatchPos,previewHunk+'\n'],...mailHunks].sort((a,b)=>b[0]-a[0]);
+const mail=one(live,'sendEmail'), mailCode=trim(source,mail), mailHunks=[];
+if(mail.params.length!==6||!/Idempotency-Key/i.test(mailCode)||!source.includes('previewSinglePaymentReminder'))throw Error('Wrong baseline reminder contract');
+const edits=Object.fromEntries(['paymentReminderIneligible','hSendPaymentReminder'].map(n=>[n,trim(patchSource,one(patch,n))]));
+const list=one(live,'_adminRegAvailableActions'), originalList=trim(source,list);
+const oldListTail='if(!actions.includes("remindPayment")) actions.push("remindPayment"); return actions;';
+if(originalList.split(oldListTail).length!==2||!originalList.includes('paymentReminderOriginalAvailableActions'))throw Error('Wrong baseline list wrapper');
+edits._adminRegAvailableActions=originalList.replace(oldListTail,'if (["待確認","付款待確認"].includes(_payStatus(r))) return actions.filter(a=>a!=="remindPayment").concat("remindPaymentPending"); '+oldListTail);
+const hunks=Object.entries(edits).map(([name,value])=>{const n=one(live,name);return [n.start,n.end,value]}).sort((a,b)=>b[0]-a[0]);
 let candidate=source;
-for(const [start,end,text] of hunks) candidate=candidate.slice(0,start)+text+candidate.slice(end);
+for(const [a,b,v] of hunks)candidate=candidate.slice(0,a)+v+candidate.slice(b);
 const parsed=parse(candidate,opt);
-if(!mailHunks.length&&trim(candidate,one(parsed,'sendEmail'))!==mailCode)throw Error('Original mail transport changed unexpectedly');
-for(const [start,end,text] of hunks.slice().reverse()){
-  if(start>end||!text)throw Error('Invalid approved overlay');
-}
+if(trim(candidate,one(parsed,'sendEmail'))!==mailCode)throw Error('Mail transport is not part of this change');
 const syntax=spawnSync(process.execPath,['--input-type=module','--check'],{input:candidate,stdio:['pipe','ignore','ignore']});
 if(syntax.status!==0)throw Error('Candidate syntax failed');
 // Test production action-list behavior in isolation; no real member data and no provider requests.
@@ -114,7 +53,13 @@ const listSource=names.map(x=>trim(candidate,one(parsed,x))).join('\n');
 const actionQA=new Function('_reviewStatus','_payStatus','_checkinStatus','_transferStatus','isPaidStatus','isCapacityInactiveTransferStatus',listSource+'\nreturn _adminRegAvailableActions;')(
   r=>r.review_status,r=>r.payment_status,r=>r.checkin_status,r=>r.transfer_status,x=>['已繳費','已付款'].includes(x),x=>/退費/.test(x||''));
 const base={review_status:'已錄取',payment_status:'未繳費',email:'test@example.invalid',total_amount:800,paid_amount:100};
-if(!actionQA(base).includes('remindPayment')||['付款待確認','已繳費','免費'].some(payment_status=>actionQA({...base,payment_status}).includes('remindPayment')))throw Error('Manual reminder action criteria failed');
+if(!actionQA(base).includes('remindPayment'))throw Error('Existing unpaid action was removed');
+for(const payment_status of ['待確認','付款待確認']){
+  const row={...base,payment_status};
+  if(!actionQA(row).includes('remindPaymentPending')||actionQA(row).includes('remindPayment')||!actionQA(row).includes('markUnpaid')||!actionQA(row).includes('confirmPayment'))throw Error('Pending card action criteria failed');
+  if(actionQA({...row,payment_group_id:'group'}).includes('remindPaymentPending')||actionQA({...row,paid_amount:800}).includes('remindPaymentPending'))throw Error('Pending card exposed invalid action');
+}
+for(const status of ['已繳費','免費'])if(actionQA({...base,payment_status:status}).some(a=>a.startsWith('remindPayment')))throw Error('Paid or free row exposed reminder');
 for(const row of [{...base,bundle_group_id:'fixture'},{...base,payment_group_id:'fixture'},{...base,paid_amount:800},{...base,email:''},{...base,seat_choice_intent:'paid',seat_choice_status:'pending'}]){
   const actual=actionQA(row),original=actionQA(base);
   if(actual.includes('remindPayment')||JSON.stringify(actual)!==JSON.stringify(original.filter(a=>a!=='remindPayment')))throw Error('Reminder availability changed another action or accepted an ineligible row');
@@ -155,16 +100,25 @@ const preview=await run({preview:true});
 assert(preview.amountText==='700'&&sends===0&&writes===0,'read-only preview and balance');
 assert((await run({})).error&&sends===0,'confirmation required');
 deny=true;assert((await run({preview:true})).error,'access denied');deny=false;
-for(const payment_status of ['付款待確認','已繳費','免費']){
+for(const payment_status of ['已繳費','免費']){
   row={...baseReg,payment_status};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'skip '+payment_status);
 }
 row={...baseReg,payment_group_id:'fixture'};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'grouped payment must not send');
 row={...baseReg,total_amount:999};assert((await run({previewKey:preview.previewKey})).error&&sends===0,'reject stale preview');
+row={...baseReg,payment_status:'待確認'};
+const pending=await run({preview:true});
+assert(pending.amountText==='700'&&pending.html.includes('請勿重複付款')&&sends===0&&writes===0,'reported payment preview is read-only and warns against duplicate payment');
+assert((await run({previewKey:preview.previewKey})).error&&sends===0,'unpaid preview not accepted after payment report');
+row={...baseReg,payment_status:'已繳費'};
+assert((await run({previewKey:pending.previewKey})).error&&sends===0,'confirmed payment rejected after pending preview');
 row={...baseReg};rejectTransport=true;
 assert((await run({previewKey:preview.previewKey})).error&&sends===1&&writes===0,'provider rejection does not save sent history');
 rejectTransport=false;
 assert((await run({previewKey:preview.previewKey})).historySaved&&sends===2&&writes===1&&row.admin_note.includes('保留原備註'),'provider success saves history');
 assert((await run({previewKey:preview.previewKey})).alreadySent&&sends===2,'same-day deduplication');
+row={...row,payment_status:'付款待確認'};
+const secondPending=await run({preview:true});
+assert((await run({previewKey:secondPending.previewKey})).alreadySent&&sends===2&&writes===1&&row.payment_status==='付款待確認','no repeated mail or state change across payment-report transition');
 console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportReused:true,optionalReminderKeyAdded:mailHunks.length>0,actionFixturesPassed:true,isolatedReminderFlowPassed:true,nativeProviderBoundaryPassed:true,syntaxValid:true,writes:0}));
 
 // Check this exact candidate, not the older worker.js in the repository. Nothing
@@ -249,10 +203,12 @@ try {
   if(protectedRun){
     const expect=process.env.REMINDER_EXPECTED_WORKER_SHA256;
     const expectedAdmin=process.env.REMINDER_EXPECTED_ADMIN_SHA256;
-    if(sha(candidate)!==expect||sha(await readFile('admin.html'))!==expectedAdmin)throw Error('Protected Worker or frontend differs from the reviewed build');
+    const exactAdmin=sha(await readFile('admin.html'));
+    console.log(JSON.stringify({pendingReminderCandidateSha:sha(candidate),pendingReminderAdminSha:exactAdmin}));
+    if(mode==='test-and-stage'&&(sha(candidate)!==expect||exactAdmin!==expectedAdmin))throw Error('Protected Worker or frontend differs from the reviewed build');
     if(mode==='test-and-stage'){
       const mailProof=await verifyProviderFixture({
-        nativeMailSource:trim(candidate,one(parsed,'sendEmail')),handlerSource:reminderSource,deps,baseReg,env:process.env
+        nativeMailSource:trim(candidate,one(parsed,'sendEmail')),handlerSource:reminderSource,deps,baseReg:{...baseReg,payment_status:'待確認'},env:process.env
       });
       console.log(JSON.stringify(mailProof));
       const create=async(path,data)=>{
