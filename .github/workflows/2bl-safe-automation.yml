@@ -79,6 +79,10 @@ jobs:
           node scripts/test-coordinator-registration-detail.mjs
           node scripts/cloudflare-readonly-audit.mjs
 
+      - name: 單筆繳費提醒與現役 Worker 相容核對（唯讀）
+        if: ${{ (success() || failure()) && github.event_name == 'pull_request' && github.head_ref == 'work/single-payment-reminder' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: node scripts/audit-single-payment-reminder.mjs
+
       - name: 正式 API 與 Supabase 唯讀連線測試
         shell: bash
         run: |
