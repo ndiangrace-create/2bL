@@ -47,13 +47,15 @@ async function checkFlow(browser,mobile){
       }
     `+entrypoints+`
       document.querySelector('[aria-label="場次"]').innerHTML=actionButtons({id:'R-A',sessionId:'S-A',availableActions:['remindPayment','confirmPayment']});
-      document.querySelector('[aria-label="待辦"]').innerHTML=todoStageButtons({id:'R-B',sessionId:'S-B',availableActions:['remindPayment']},'unpaid');
-      document.querySelector('[aria-label="不適用"]').innerHTML=todoStageButtons({id:'R-C',sessionId:'S-C',availableActions:['confirmPayment']},'unpaid');
+      document.querySelector('[aria-label="待辦"]').innerHTML=todoStageButtons({id:'R-B',sessionId:'S-B',availableActions:['remindPaymentPending']},'paymentPending');
+      document.querySelector('[aria-label="不適用"]').innerHTML=todoStageButtons({id:'R-C',sessionId:'S-C',availableActions:['confirmPayment']},'paymentPending');
     `});
     const button=area=>page.getByRole('region',{name:area}).getByRole('button',{name:'寄繳費提醒'});
     const dialog=page.getByRole('dialog',{name:'寄繳費提醒'});
     const send=dialog.getByRole('button',{name:'確認寄出'});
     assert.equal(await button('不適用').count(),0);
+    assert.equal(await page.getByRole('region',{name:'待辦'}).getByRole('button',{name:'退回未繳費'}).count(),1);
+    assert.equal(await button('待辦').count(),1);
     await page.evaluate(()=>{mode='slow'});
     await button('場次').click();
     await button('待辦').click(); // An unresolved preview on another card must not stack dialogs.
