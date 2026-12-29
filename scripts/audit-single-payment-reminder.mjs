@@ -139,6 +139,12 @@ try {
     await cp(join(cwd,file),join(scratch,file));
   }
   await cp(join(cwd,'supabase'),join(scratch,'supabase'),{recursive:true});
+  await writeFile(join(scratch,'worker.js'),source,{mode:0o600});
+  const baselineCheck = spawnSync(process.execPath,[join(cwd,'scripts/verify-data-contract.mjs'),'--strict'],{
+    cwd:scratch,env:{...isolatedEnv,DATA_CONTRACT_ROOT:scratch},stdio:'ignore',timeout:30000
+  });
+  const baseline = await readFile(join(scratch,'.automation','data-contract-report.json'),'utf8').then(JSON.parse,()=>null);
+  await rm(join(scratch,'.automation','data-contract-report.json'),{force:true});
   await writeFile(join(scratch,'worker.js'),candidate,{mode:0o600});
   const contract = spawnSync(process.execPath,[join(cwd,'scripts/verify-data-contract.mjs'),'--strict'],{
     cwd:scratch,env:{...isolatedEnv,DATA_CONTRACT_ROOT:scratch},stdio:'ignore',timeout:30000
@@ -147,7 +153,16 @@ try {
     cwd:scratch,env:{...isolatedEnv,WRANGLER_SEND_METRICS:'false'},stdio:'ignore',timeout:120000
   });
   const report = await readFile(join(scratch,'.automation','data-contract-report.json'),'utf8').then(JSON.parse,()=>null);
+  const added = key => baseline && report
+    ? (report[key]??[]).filter(x=>!(baseline[key]??[]).some(y=>JSON.stringify(x)===JSON.stringify(y))).length
+    : null;
   console.log(JSON.stringify({
+    baselineStrictPassed:baselineCheck.status===0,
+    baselineUnknownTableCount:baseline?.unknown_tables?.length??null,
+    baselineUnknownRoutineCount:baseline?.unknown_routines?.length??null,
+    candidateAddedUnknownTables:added('unknown_tables'),
+    candidateAddedUnknownRoutines:added('unknown_routines'),
+    candidateAddedBlockers:added('blockers'),
     candidateDigest:sha(candidate),
     strictDataContractPassed:contract.status===0,
     dataContractBlockerCount:report?.blockers?.length??null,
