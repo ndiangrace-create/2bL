@@ -35,11 +35,18 @@ jobs:
         env:
           QA_KEY: ${{ secrets.REMINDER_QA_RESEND_KEY }}
           QA_FROM: ${{ secrets.REMINDER_QA_FROM }}
+          PREEXISTING_MAIL_KEY: ${{ secrets.RESEND_KEY || secrets.RESEND_API_KEY }}
+          PREEXISTING_MAIL_FROM: ${{ secrets.MAIL_FROM }}
         run: |
           if [[ -n "$QA_KEY" && -n "$QA_FROM" ]]; then
             echo 'isolated_resend_binding_ready=true'
           else
             echo 'isolated_resend_binding_ready=false'
+          fi
+          if [[ -n "$PREEXISTING_MAIL_KEY" && -n "$PREEXISTING_MAIL_FROM" ]]; then
+            echo 'existing_shared_provider_binding_ready=true'
+          else
+            echo 'existing_shared_provider_binding_ready=false'
           fi
       - name: 裝置隔離驗收和精準封裝工具（不提供正式憑證）
         run: |
@@ -57,8 +64,8 @@ jobs:
           REMINDER_PROTECTED_MODE: ${{ inputs.mode || 'audit' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          REMINDER_QA_RESEND_KEY: ${{ inputs.mode == 'test-and-stage' && secrets.REMINDER_QA_RESEND_KEY || '' }}
-          REMINDER_QA_FROM: ${{ inputs.mode == 'test-and-stage' && secrets.REMINDER_QA_FROM || '' }}
+          REMINDER_QA_RESEND_KEY: ${{ inputs.mode == 'test-and-stage' && ((secrets.REMINDER_QA_RESEND_KEY && secrets.REMINDER_QA_FROM) && secrets.REMINDER_QA_RESEND_KEY || secrets.RESEND_KEY || secrets.RESEND_API_KEY) || '' }}
+          REMINDER_QA_FROM: ${{ inputs.mode == 'test-and-stage' && ((secrets.REMINDER_QA_RESEND_KEY && secrets.REMINDER_QA_FROM) && secrets.REMINDER_QA_FROM || secrets.MAIL_FROM) || '' }}
         run: |
           export REMINDER_ACORN_PATH="$RUNNER_TEMP/reminder-browser/node_modules/acorn/dist/acorn.mjs"
           node scripts/audit-single-payment-reminder.mjs
