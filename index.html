@@ -5414,7 +5414,7 @@ function renderDynFormFull(s, isNew=false){
 
   }
 
-  html+=contractSection+feeSummary;
+  html+=contractSection+(isFengleCooperation(s)?'':feeSummary);
   const dynEl=$('dynForm');
   // banner 放在 dynForm 前面（form-hero 和 dynForm 之間）
   let bannerEl=document.getElementById('regStatusBanner');
@@ -6074,7 +6074,7 @@ function renderPublicSessionDetails(s){
     if(notes.notes.length&&existing){const desc=s.registrationFenglePrices?notes.description.split('\n').filter(line=>!/^(?:[・▍■]\s*)?(?:主辦提供[｜：][^\n]*帳篷|主辦單位提供[^\n]*帳篷|餐車類別不提供帳篷)/.test(line.trim())).join('\n'):notes.description;if(desc)existing.textContent=desc;else existing.remove();}
     publicSessionDetailsSections(card,s,dates,notes.notes);
   }
-  if(!rows.length) return;
+  if(isFengleCooperation(s)||!rows.length) return;
   const publicItems=document.createElement('ul');
   publicItems.id='publicActivityDatesAndFees';
   publicItems.style.cssText='margin:8px 0;padding-left:20px;line-height:1.65';
@@ -6467,6 +6467,7 @@ function renderFengleExactQuote(s,dates,stalls,{early,rate,days,total,deposit,eq
 function renderStandardRegistrationQuote(s,dates,{early,original,discount,subtotal,deposit,equipment,addons,total}){
   const el=$('fengleExactQuote');
   if(!el||s.registrationFenglePrices&&!ST.bundleAddon)return;
+  if(isFengleCooperation(s)){el.hidden=true;el.textContent='';return;}
   const money=n=>'NT$'+Number(n).toLocaleString('zh-TW');
   const bundle=!!ST.bundleAddon;
   const isMarket=!s.type||s.type==='市集場次';
@@ -6699,7 +6700,7 @@ async function initAgreementArea(session) {
     ST._agreementViewed   = true;
     ST._agreementAccepted = true;
     if (badge) badge.style.display = 'none';
-    if (submitBtn) { submitBtn.style.display = 'block'; submitBtn.disabled = false; submitBtn.textContent = '送出報名'; submitBtn.style.opacity = '1'; }
+    if (submitBtn) { submitBtn.style.display = 'block'; submitBtn.disabled = false; submitBtn.textContent = isFengleCooperation(session)?'送出合作意願':'送出報名'; submitBtn.style.opacity = '1'; }
   };
   if (!agreementRequiredOn(session && session.agreementRequired)) {
     setUnlocked();
@@ -6713,7 +6714,7 @@ async function initAgreementArea(session) {
     content: (session && session.agreementContent) || '',
     version: (session && session.agreementVersion) || ''
   };
-  if (submitBtn) { submitBtn.style.display = 'block'; submitBtn.disabled = false; submitBtn.textContent = '送出報名'; submitBtn.style.opacity = '1'; }
+  if (submitBtn) { submitBtn.style.display = 'block'; submitBtn.disabled = false; submitBtn.textContent = isFengleCooperation(session)?'送出合作意願':'送出報名'; submitBtn.style.opacity = '1'; }
   if (badge) badge.style.display = 'none';
   if (session && session.id) {
     try {
