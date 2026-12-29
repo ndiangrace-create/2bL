@@ -127,3 +127,22 @@ jobs:
             .automation/supabase-schema-audit.json
           if-no-files-found: warn
           retention-days: 14
+
+  reminder-browser:
+    name: 單筆繳費提醒｜桌面與手機隔離驗收
+    if: github.repository == 'ndiangrace-create/2bL' && github.event_name == 'pull_request' && github.head_ref == 'work/single-payment-reminder' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 安裝隔離瀏覽器
+        run: |
+          npm install --prefix "$RUNNER_TEMP/reminder-browser" --ignore-scripts --no-audit --no-fund playwright@1.57.0
+          "$RUNNER_TEMP/reminder-browser/node_modules/.bin/playwright" install --with-deps chromium --only-shell
+      - name: 兩個原後台入口不得在預覽時寄信
+        run: |
+          NODE_PATH="$RUNNER_TEMP/reminder-browser/node_modules" node scripts/test-single-payment-reminder-browser.cjs
