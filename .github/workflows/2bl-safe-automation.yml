@@ -148,4 +148,5 @@ jobs:
           echo "CHROMIUM=$browser" >> "$GITHUB_ENV"
       - name: 兩個原後台入口不得在預覽時寄信
         run: |
+          node scripts/single-reminder-protected-stage.test.mjs
           NODE_PATH="$RUNNER_TEMP/reminder-browser/node_modules" node scripts/test-single-payment-reminder-browser.cjs

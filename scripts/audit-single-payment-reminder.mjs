@@ -2,8 +2,18 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { getVerifiedSource } from './read-active-2bl.mjs';
+import { stageSingleReminder,verifyProviderFixture } from './single-reminder-protected-stage.mjs';
 const {GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_EVENT_NAME,GITHUB_HEAD_REF,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN}=process.env;
-if(GITHUB_ACTIONS!=='true'||GITHUB_REPOSITORY!=='ndiangrace-create/2bL'||GITHUB_EVENT_NAME!=='pull_request'||GITHUB_HEAD_REF!=='work/single-payment-reminder'||!CLOUDFLARE_API_TOKEN) throw Error('Read-only workflow scope mismatch');
+const mode=process.env.REMINDER_PROTECTED_MODE||'audit';
+const protectedRun=GITHUB_EVENT_NAME==='workflow_dispatch'&&process.env.GITHUB_REF==='refs/heads/main';
+const pullAudit=GITHUB_EVENT_NAME==='pull_request'&&GITHUB_HEAD_REF==='work/single-payment-reminder'&&mode==='audit';
+if(GITHUB_ACTIONS!=='true'||GITHUB_REPOSITORY!=='ndiangrace-create/2bL'||(!protectedRun&&!pullAudit)||
+   !['audit','test-and-stage'].includes(mode)||!CLOUDFLARE_API_TOKEN) throw Error('Scoped workflow required');
+if(protectedRun){
+  const pin=process.env.REMINDER_CANDIDATE_COMMIT;
+  const local=spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8',timeout:5000}).stdout?.trim();
+  if(!/^[a-f0-9]{40}$/.test(pin??'')||pin!==local)throw Error('Wrong protected candidate checkout');
+}
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const expectedVersion='e6106a7e-78de-4dec-bd2e-e3fdac105f67',expectedDigest='d2bcf10cd1ee2f99ce91ffeb673cf2067b366ccef0145236eb1dded0ead51565';
 const get=async route=>{
@@ -236,6 +246,34 @@ try {
     writesToProduction:0
   }));
   if(contract.status!==0||packageCheck.status!==0) throw Error('Exact candidate did not clear all offline checks');
+  if(protectedRun){
+    const expect=process.env.REMINDER_EXPECTED_WORKER_SHA256;
+    const expectedAdmin=process.env.REMINDER_EXPECTED_ADMIN_SHA256;
+    if(sha(candidate)!==expect||sha(await readFile('admin.html'))!==expectedAdmin)throw Error('Protected Worker or frontend differs from the reviewed build');
+    if(mode==='test-and-stage'){
+      const mailProof=await verifyProviderFixture({
+        nativeMailSource:trim(candidate,one(parsed,'sendEmail')),handlerSource:reminderSource,deps,baseReg,env:process.env
+      });
+      console.log(JSON.stringify(mailProof));
+      const create=async(path,data)=>{
+        const prefix='/accounts/'+CLOUDFLARE_ACCOUNT_ID+'/workers/workers/';
+        if(!path.startsWith(prefix)||!/^[-_A-Za-z0-9]{1,90}\/versions$/.test(path.slice(prefix.length))||data?.deploy!==false)
+          throw Error('Unauthorized write path');
+        const response=await fetch('https://api.cloudflare.com/client/v4'+path,{
+          method:'POST',headers:{Authorization:'Bearer '+CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},
+          body:JSON.stringify(data),redirect:'error',signal:AbortSignal.timeout(30_000)
+        });
+        if(!response.ok)throw Error('Inactive version request failed with HTTP '+response.status+'; inspect before retry');
+        const p=await response.json();
+        if(!p.success||!p.result)throw Error('Inactive version response not confirmed; inspect before retry');
+        return p.result;
+      };
+      console.log(JSON.stringify(await stageSingleReminder({
+        get,create,account:CLOUDFLARE_ACCOUNT_ID,commit:process.env.REMINDER_CANDIDATE_COMMIT,
+        expectedVersion,liveDigest:expectedDigest,candidateDigest:expect,candidate:Buffer.from(candidate),mailProof
+      })));
+    }
+  }
 } finally {
   await rm(scratch,{recursive:true,force:true});
 }
