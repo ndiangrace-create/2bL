@@ -5113,7 +5113,7 @@ function renderDynFormFull(s, isNew=false){
         } else if (status==='已取消'||status==='不錄取') {
           msg=`你曾報名此場次（${status}），可重新報名。`; bg='#FAEEC7'; icon='⚠️';
         } else if (status==='已錄取' && (payStatus==='已繳費'||payStatus==='免費')) {
-          msg=isFengleCooperation(s)?'✅ 已收到合作意願，主辦將與您聯繫，不需繳費。':`✅ 你已完成報名並繳費，請等待通知。`; bg='#DDEAD1'; icon='';
+          msg=isFengleCooperation(s)?'✅ 已收到合作意願，我們會與您聯繫確認細節。':`✅ 你已完成報名並繳費，請等待通知。`; bg='#DDEAD1'; icon='';
         } else if (status==='已錄取') {
           msg=`✅ 你已報名此場次，目前狀態：${status}（${payStatus}）。`; bg='#DDEAD1'; icon='';
         } else if (status==='待審核') {
@@ -5797,7 +5797,7 @@ function showRegisterSuccess(res, ses, email){
       +(sesName?'<div style="font-size:17px;color:#444;margin-bottom:6px">'+esc(sesName)+'</div>':'')
       +(regNo?'<div style="font-size:16px;color:#666">報名編號：<b>'+esc(regNo)+'</b></div>':'')
       +'<div style="background:#DDEAD1;border-radius:14px;padding:14px;margin:14px 0;font-size:16px;line-height:1.8;text-align:left">'
-        +(isFengleCooperation(ses)?'謝謝您的回覆。我們會與您聯繫確認合作細節，不需繳費。':'接下來：<br>1. 主辦會進行審核，結果將寄到您的 Email<br>2. 錄取後會收到繳費通知<br>3. 隨時可到「我的紀錄」查看進度')
+        +(isFengleCooperation(ses)?'謝謝您的回覆。我們會與您聯繫確認合作細節。':'接下來：<br>1. 主辦會進行審核，結果將寄到您的 Email<br>2. 錄取後會收到繳費通知<br>3. 隨時可到「我的紀錄」查看進度')
       +'</div>'
       +(email?'<div style="font-size:16px;color:#666;margin-bottom:14px">通知信會寄到：'+esc(email)+'</div>':'')
       +'<button onclick="closeRegSuccessAndGoRecords()" style="width:100%;font-size:19px;font-weight:900;padding:15px;border:0;border-radius:14px;background:#DDEAD1;cursor:pointer;margin-bottom:8px">查看我的紀錄</button>'
