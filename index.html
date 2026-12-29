@@ -4607,7 +4607,37 @@ async function stallPhotoEncode(file) {
     return result;
   } finally { URL.revokeObjectURL(url); }
 }
+// 2027 Fengle cooperation interest: one 0-dollar standard registration, existing permissions.
+const FENGLE_COOPERATION_ID='SES_7215e5f643bd40e49665';
+function isFengleCooperation(s){
+ return TENANT_ID==='tuibile'&&String(s?.id||'')===FENGLE_COOPERATION_ID&&s.type==='合作申請';
+}
+function fengleCooperationFields(){
+ return [
+  {key:'fengleCoopOrg',label:'合作單位／品牌',type:'text',required:true,maxLength:100},
+  {key:'fengleCoopSessions',label:'有興趣的活動場次',type:'multiselect',required:true,options:['1/16–17 小老闆迎新春','2/13–14 甜蜜情人節','3/6–7 IDOL 小角落','3/13–14 幻日祭 Coser 全國大賽','場次可再談']},
+  {key:'fengleCoopSupport',label:'可協助的事項',type:'multiselect',options:['在地宣傳（里民 LINE、公告欄或社群）','邀請居民與親子家庭參與或報名擺攤','引介社區團體、商圈或店家','提供人力、設備、節目或體驗','可協助轉知，暫不列名協辦']},
+  {key:'fengleCoopSponsor',label:'贊助方式（店家或企業選填）',type:'multiselect',options:['提供物資、好禮或優惠券','指定項目經費贊助']},
+  {key:'fengleCoopDetails',label:'可提供的項目、數量或補充說明（選填）',type:'textarea',maxLength:500}
+ ];
+}
+function registrationCustomFieldValue(field,index){
+ const el=$('cf_'+index);
+ if(field.type==='multiselect'){
+   const checked=Array.from(el?.querySelectorAll('input[type=checkbox]:checked')||[],item=>item.value);
+   return (field.options||[]).filter(option=>checked.includes(option)).join('、');
+ }
+ const v=String(el?.value||'');
+ return field.maxLength?v.trim().slice(0,field.maxLength):v;
+}
+function registrationCustomFieldCheckboxes(f,i){
+ return '<fieldset id="cf_'+i+'" tabindex="-1" style="border:0;padding:0;margin:0;min-width:0">'
+ +'<legend style="color:#555;margin-bottom:8px">'+escHtml(f.label)+'，可複選</legend>'
+ +(f.options||[]).map(o=>'<label style="display:flex;gap:10px;align-items:center;min-height:44px;padding:8px 0"><input type="checkbox" value="'+escHtml(o)+'" style="width:22px;height:22px;flex:none"><span>'+escHtml(o)+'</span></label>').join('')
+ +'</fieldset>';
+}
 function registrationCustomFields(session) {
+  if(isFengleCooperation(session)) return fengleCooperationFields();
   const modules=registrationFormJson(session && (session.modules ?? session.modules_json), {});
   const fields=registrationFormJson(session && (session.customFields ?? session.custom_fields_json ?? modules.customFields), []);
   return Array.isArray(fields) ? fields.filter(f=>f && f.label && f.enabled!==false) : [];
@@ -4734,9 +4764,10 @@ function registrationFormInputError(session) {
   }
   const fields=registrationCustomFields(session);
   for(let i=0;i<fields.length;i++) {
-    const value=String($('cf_'+i)?.value||'').trim();
+    const value=registrationCustomFieldValue(fields[i],i).trim();
     if(fields[i].required && !value) { $('cf_'+i)?.focus(); return '請填寫'+fields[i].label; }
   }
+  if(isFengleCooperation(session)&&![2,3].some(i=>registrationCustomFieldValue(fields[i],i))){ $('cf_2')?.focus(); return '請至少勾選一項可協助的事項或贊助方式'; }
   return '';
 }
 
@@ -5082,7 +5113,7 @@ function renderDynFormFull(s, isNew=false){
         } else if (status==='已取消'||status==='不錄取') {
           msg=`你曾報名此場次（${status}），可重新報名。`; bg='#FAEEC7'; icon='⚠️';
         } else if (status==='已錄取' && (payStatus==='已繳費'||payStatus==='免費')) {
-          msg=`✅ 你已完成報名並繳費，請等待通知。`; bg='#DDEAD1'; icon='';
+          msg=isFengleCooperation(s)?'✅ 已收到合作意願，主辦將與您聯繫，不需繳費。':`✅ 你已完成報名並繳費，請等待通知。`; bg='#DDEAD1'; icon='';
         } else if (status==='已錄取') {
           msg=`✅ 你已報名此場次，目前狀態：${status}（${payStatus}）。`; bg='#DDEAD1'; icon='';
         } else if (status==='待審核') {
@@ -5269,13 +5300,15 @@ function renderDynFormFull(s, isNew=false){
     customFields.forEach((f,i)=>{
       html+=`<div class="form-card-new">
         <div class="form-card-title-new" style="font-size:17px;margin-bottom:10px">${esc(f.label)}${f.required?` <span style="color:#e74c3c;font-size:16px">必填</span>`:''}</div>`;
-      if(f.type==='select'&&f.options){
+      if(f.type==='multiselect'&&Array.isArray(f.options)){
+        html+=registrationCustomFieldCheckboxes(f,i);
+      }else if(f.type==='select'&&f.options){
         html+=`<select id="cf_${i}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;background:#fff">
           <option value="">請選擇</option>
           ${(f.options||[]).map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}
         </select>`;
       } else if(f.type==='textarea'){
-        html+=`<textarea id="cf_${i}" rows="3" placeholder="${esc(f.placeholder||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;resize:none"></textarea>`;
+        html+=`<textarea id="cf_${i}" rows="3" ${f.maxLength?`maxlength="${f.maxLength}"`:``} placeholder="${esc(f.placeholder||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;resize:none"></textarea>`;
       } else {
         html+=`<input type="${f.type==='number'?'number':'text'}" id="cf_${i}" placeholder="${esc(f.placeholder||f.label||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit">`;
       }
@@ -5426,7 +5459,7 @@ function renderDynFormFull(s, isNew=false){
     subBtn.style.display='block';
     subBtn.disabled=false;
     subBtn.classList.add('submit-btn-new');
-    subBtn.textContent='送出報名';
+    subBtn.textContent=isFengleCooperation(s)?'送出合作意願':'送出報名';
   }
 
   // 阻斷性修正：每次重繪報名表後，都必須重新初始化合約狀態。
@@ -5760,11 +5793,11 @@ function showRegisterSuccess(res, ses, email){
     d.style.cssText='position:fixed;inset:0;z-index:9200;background:rgba(20,20,20,.55);display:flex;align-items:center;justify-content:center;padding:16px';
     d.innerHTML='<div style="background:#fff;border-radius:20px;padding:22px 18px;width:min(460px,94vw);max-height:92vh;overflow:auto;text-align:center">'
       +'<div style="font-size:44px;line-height:1">✅</div>'
-      +'<div style="font-size:22px;font-weight:900;margin:8px 0 4px">報名已送出成功</div>'
+      +'<div style="font-size:22px;font-weight:900;margin:8px 0 4px">'+(isFengleCooperation(ses)?'已收到合作意願':'報名已送出成功')+'</div>'
       +(sesName?'<div style="font-size:17px;color:#444;margin-bottom:6px">'+esc(sesName)+'</div>':'')
       +(regNo?'<div style="font-size:16px;color:#666">報名編號：<b>'+esc(regNo)+'</b></div>':'')
       +'<div style="background:#DDEAD1;border-radius:14px;padding:14px;margin:14px 0;font-size:16px;line-height:1.8;text-align:left">'
-        +'接下來：<br>1. 主辦會進行審核，結果將寄到您的 Email<br>2. 錄取後會收到繳費通知<br>3. 隨時可到「我的紀錄」查看進度'
+        +(isFengleCooperation(ses)?'謝謝您的回覆。我們會與您聯繫確認合作細節，不需繳費。':'接下來：<br>1. 主辦會進行審核，結果將寄到您的 Email<br>2. 錄取後會收到繳費通知<br>3. 隨時可到「我的紀錄」查看進度')
       +'</div>'
       +(email?'<div style="font-size:16px;color:#666;margin-bottom:14px">通知信會寄到：'+esc(email)+'</div>':'')
       +'<button onclick="closeRegSuccessAndGoRecords()" style="width:100%;font-size:19px;font-weight:900;padding:15px;border:0;border-radius:14px;background:#DDEAD1;cursor:pointer;margin-bottom:8px">查看我的紀錄</button>'
@@ -6086,7 +6119,7 @@ async function openSession(sessionId, options={}){
     renderPublicSessionDetails(fresh);
     if(window.mountCoserExperienceInSession&&await window.mountCoserExperienceInSession(fresh,$("dynForm"),flow))return;
     if(fresh.registrationOpen!==true || publicSessionAtCapacity(fresh)){ showRegistrationUnavailable(fresh); return; }
-    $('dynForm').innerHTML='<button class="btn-submit" id="startSessionRegistrationBtn" type="button">我要報名</button>';
+    $('dynForm').innerHTML='<button class="btn-submit" id="startSessionRegistrationBtn" type="button">'+(isFengleCooperation(fresh)?'填寫合作意願':'我要報名')+'</button>';
     $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));
   }catch(e){
     if(!activeSessionDetailsFlow(flow)) return;
@@ -6879,7 +6912,7 @@ async function submitReg(ev){
     const body={
       action:'register',sessionId:s.id,email,name,phone,stallCount:ST.stallCount||1,invoiceType,
       invoiceCarrier:($('f_invoiceCarrier')?.value||'').trim(),taxId:($('f_taxId')?.value||'').trim(),invoiceTitle:(($('f_invoiceTitle')?.value||'')||($('f_company')?.value||'')).trim(),invoiceEmail:(($('f_invoiceEmail')?.value||'').trim()||($('f_personalInvoiceEmail')?.value||'').trim()||email),selectedDates,
-      brand:($('f_brand')?.value||M.brand||M.brand_name||'').trim(),sellCat:(M.sellCat||M.sell_category||'').trim(),brandIntro:($('f_brandIntro')?.value||M.brandIntro||M.brand_intro||'').trim(),sellItem:($('f_sellItem')?.value||'').trim(),sellLink:M.sellLink||M.sell_link||'',photo:M.photo||M.photo_url||'',equip:{...(ST.equipQty||{})},addonQty:{...(ST.addonQty||{})},fb:($('f_fb')?.value||M.fb||M.fb_url||'').trim(),ig:($('f_ig')?.value||M.ig||M.ig_url||'').trim(),collabUrl:(M.collabUrl||M.collab_url||M.website||M.web||'').trim(),remark:(($('f_note')?.value||'')||($('f_remark')?.value||'')).trim(),stallNumber:'',seatChoiceIntent:(ST.seatChoiceIntent==='paid'?'paid':'auto'),participantsJson:participants,adultCount:participants.adultCount,childCount:participants.childCount,childAges:participants.childAges,customFields:registrationCustomFields(s).map((cf,i)=>({key:cf.key||cf.label,label:cf.label,value:document.getElementById('cf_'+i)?.value||''})),
+      brand:($('f_brand')?.value||M.brand||M.brand_name||'').trim(),sellCat:(M.sellCat||M.sell_category||'').trim(),brandIntro:($('f_brandIntro')?.value||M.brandIntro||M.brand_intro||'').trim(),sellItem:($('f_sellItem')?.value||'').trim(),sellLink:M.sellLink||M.sell_link||'',photo:M.photo||M.photo_url||'',equip:{...(ST.equipQty||{})},addonQty:{...(ST.addonQty||{})},fb:($('f_fb')?.value||M.fb||M.fb_url||'').trim(),ig:($('f_ig')?.value||M.ig||M.ig_url||'').trim(),collabUrl:(M.collabUrl||M.collab_url||M.website||M.web||'').trim(),remark:(($('f_note')?.value||'')||($('f_remark')?.value||'')).trim(),stallNumber:'',seatChoiceIntent:(ST.seatChoiceIntent==='paid'?'paid':'auto'),participantsJson:participants,adultCount:participants.adultCount,childCount:participants.childCount,childAges:participants.childAges,customFields:registrationCustomFields(s).map((cf,i)=>({key:cf.key||cf.label,label:cf.label,value:registrationCustomFieldValue(cf,i)})),
       // ── 合約同意（後端必須收到這兩個欄位才建立報名）──
       agreementViewed:   ST._agreementViewed   !== false,
       agreementAccepted: ST._agreementAccepted !== false,
