@@ -156,10 +156,13 @@ try {
   const added = key => baseline && report
     ? (report[key]??[]).filter(x=>!(baseline[key]??[]).some(y=>JSON.stringify(x)===JSON.stringify(y))).length
     : null;
-  // Report identifiers only when they're already published on the default branch.
+  // Report identifiers only when they're already published in this repository.
   // Names present only in the live Worker and all live schema contents stay private.
-  const isPublished = name => /^[a-z][a-z0-9_]*$/.test(name) &&
-    spawnSync('git',['grep','-q','-w','-F','-e',name,'origin/main','--','*.js','*.mjs','*.sql','*.json','*.patch'],{
+  const publicRefs = spawnSync('git',['for-each-ref','--format=%(refname)','refs/remotes/origin'],{
+    cwd,env:isolatedEnv,encoding:'utf8',timeout:3000
+  }).stdout?.split('\n').filter(r=>r.startsWith('refs/remotes/origin/')&&r!=='refs/remotes/origin/HEAD')??[];
+  const isPublished = name => /^[a-z][a-z0-9_]*$/.test(name) && publicRefs.length>0 &&
+    spawnSync('git',['grep','-q','-w','-F','-e',name,...publicRefs,'--','*.js','*.mjs','*.sql','*.json','*.patch'],{
       cwd,env:isolatedEnv,stdio:'ignore',timeout:3000
     }).status===0;
   const publicReferences = key => (report?.[key]??[]).filter(isPublished);
