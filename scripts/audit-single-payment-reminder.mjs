@@ -61,6 +61,7 @@ if(recordObjects.length!==1)throw Error('No unique authenticated member record o
 const memberOut=recordObjects[0], idValue=memberOut.properties.find(p=>keyName(p)==='id')?.value;
 if(idValue?.type!=='MemberExpression'||idValue.object?.type!=='Identifier'||idValue.property?.name!=='id')throw Error('Unknown member record row shape');
 const memberRowName=idValue.object.name, at=memberOut.properties.find(p=>keyName(p)==='payLast5').start;
+const paymentHelper=trim(patchSource,one(patch,'memberReportedPaymentCardText'));
 const memberNext=paymentHelper+'\n'+source.slice(getRegs.start,at)+'paymentLineCardText:memberReportedPaymentCardText('+memberRowName+',s,tenantCtx,'+ownEmail+','+ownPhone+'), '+source.slice(at,getRegs.end);
 const h=one(live,'hSendPaymentReminder');
 const hunks=[[getRegs.start,getRegs.end,memberNext],[h.start,h.end,trim(patchSource,one(patch,'hSendPaymentReminder'))]].sort((a,b)=>b[0]-a[0]);
