@@ -4866,8 +4866,52 @@ function collectRegistrationStallCategorySettings() {
   const rules=getRegistrationStallCategoryRules().filter(r=>options.includes(r.option));
   return {enabled,options,...(rules.length?{rules}:{})};
 }
+function isFengleCooperationSettings(s){
+ return activeTenant()==='tuibile'&&sessionId(s)==='SES_7215e5f643bd40e49665'&&['合作洽詢','合作申請'].includes(s?.type);
+}
+function fengleCooperationFields(s){
+ const defaults=[{"key":"fengleCoopOrg","label":"合作單位／品牌","type":"text","required":true,"maxLength":100,"placeholder":"例如：○○里辦公處、○○議員服務處、○○店家"},{"key":"fengleCoopSessions","label":"有興趣的活動場次","type":"multiselect","required":true,"options":["1/16–17 小老闆迎新春","2/13–14 甜蜜情人節","3/6–7 IDOL 小角落","3/13–14 幻日祭 Coser 全國大賽","場次可再談"]},{"key":"fengleCoopSupport","label":"合作方式（可複選）","type":"multiselect","options":["有興趣擔任協辦單位，洽談活動宣傳列名","協助轉發活動訊息（不需列名）","邀請里民、親子家庭或社區團體參與","推薦在地店家或攤商","提供人力、設備、節目或體驗"]},{"key":"fengleCoopSponsor","label":"活動贊助意願（選填）","type":"multiselect","help":"贊助內容確認後，經您同意，將在現場服務台的贊助感謝板列名；露出名稱和方式由雙方確認。","options":["提供物資或優惠券","洽談指定活動項目贊助"]},{"key":"fengleCoopDetails","label":"可提供的項目、數量或補充說明（選填）","type":"textarea","maxLength":500},{"key":"fengleCoopContact","label":"本次聯絡人姓名","type":"text","required":true,"maxLength":80},{"key":"fengleCoopLine","label":"聯絡人 LINE ID（選填）","type":"text","maxLength":80,"placeholder":"如果方便用 LINE 聯繫，請留下 ID"}];
+ const data=registrationFormJson(s?.customFields ?? s?.custom_fields_json,[]);
+ const map=new Map((Array.isArray(data)?data:[]).filter(x=>x&&x.key).map(x=>[x.key,x]));
+ return defaults.map(f=>{
+   const saved=map.get(f.key);
+   if(!saved)return f;
+   const label=String(saved.label||'').trim().slice(0,100)||f.label;
+   const options=f.options&&Array.isArray(saved.options)?[...new Set(saved.options.map(x=>String(x||'').trim().slice(0,100)).filter(Boolean))].slice(0,12):null;
+   return {...f,label,...(options?.length?{options}:{}),...(f.help?{help:String(saved.help??f.help).trim().slice(0,400)}:{})};
+ });
+}
+
+function fengleCooperationSettingsHtml(session){
+ const fields=fengleCooperationFields(session);
+ return '<div class="report-card" id="fengleCooperationSettings"><div class="report-title">報名表設定｜合作意願</div>'
+ +'<p class="sub">這裡就是邀請卡掃碼後看到的題目。活動場次、合作方式、贊助選項都可編輯；每行是一個選項。填完才核對 Email 和手機。</p>'
+ +fields.map(f=>'<fieldset style="margin:12px 0;padding:12px;border:1px solid var(--line);min-width:0"><legend>'+safe(f.label)+(f.required?'（必填）':'')+'</legend>'
+ +'<div class="form-field full"><label for="fengle_label_'+f.key+'">前台題目</label><input id="fengle_label_'+f.key+'" maxlength="100" value="'+attr(f.label)+'"></div>'
+ +(f.options?'<div class="form-field full"><label for="fengle_options_'+f.key+'">可勾選選項（每行一項）</label><textarea id="fengle_options_'+f.key+'" rows="'+Math.min(6,f.options.length+1)+'">'+safe(f.options.join('\n'))+'</textarea></div>':'')
+ +(f.help!==undefined?'<div class="form-field full"><label for="fengle_help_'+f.key+'">補充說明</label><textarea id="fengle_help_'+f.key+'" rows="3" maxlength="400">'+safe(f.help)+'</textarea></div>':'')
+ +'</fieldset>').join('')
+ +'<p class="sub">合作方式與贊助意願至少擇一；LINE ID 選填。儲存後不會改動以前的回覆。</p></div>';
+}
+function collectFengleCooperationSettings(session){
+ const fields=fengleCooperationFields(session).map(f=>{
+  const label=String($('fengle_label_'+f.key)?.value||'').trim();
+  if(!label||label.length>100)throw Error('請填好每一題的題目（不超過 100 字）');
+  const u={...f,label,enabled:true};
+  if(f.options){
+   const options=String($('fengle_options_'+f.key)?.value||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   if(!options.length||options.length>12||options.some(x=>x.length>100)||new Set(options).size!==options.length)throw Error(label+'：請填 1 至 12 個不重複的選項，每個不超過 100 字');
+   u.options=options;
+  }
+  if(f.help!==undefined)u.help=String($('fengle_help_'+f.key)?.value||'').trim().slice(0,400);
+  return u;
+ });
+ const old=registrationFormJson(session?.customFields ?? session?.custom_fields_json,[]);
+ return [...fields,...(Array.isArray(old)?old.filter(x=>x?.key&&!fields.some(f=>f.key===x.key)):[])];
+}
 function registrationFormSettingsHtml(session) {
   AdminState.registrationFormSession=session;
+  if(isFengleCooperationSettings(session))return fengleCooperationSettingsHtml(session);
   if(activeTenant()==='tuibile'&&sessionId(session)===coserOpsSid){
     const body=currentUserCanEditCoserSettings()?'<div id="coserSessionSettingsPanel"><div class="loading">正在讀取四項報名設定…</div></div>':'<div class="sub">這四項報名規則需由主辦或總管理員調整。</div>';
     return '<div class="report-card" id="coser-native-form-settings"><div class="report-title">報名表設定｜幻日祭四項</div><p class="sub">對外活動日期、地點、封面與場次說明沿用這一頁上方的場次基本設定。這裡只調整四項收件規則；攝影師出勤日期不會改變活動日期。</p>'+body+'</div>';
@@ -5023,7 +5067,8 @@ async function saveSessionSettings(sid,btn){
     if(modules.agreement && $('set_agreementRequired')?.checked && !agreementVersion) throw new Error('請先選擇合約版本，或按「＋ 新增本場次合約」建立後再選用');
     const registrationSchedule=collectRegistrationSchedule(dates,true);
     const body={action:'updateSession',id:sid,sessionId:sid,eventId:($('set_eventId')?.value||'').trim(),name,type:mappedType,region:$('set_region').value.trim(),venue:$('set_venue').value.trim(),organizer:$('set_organizer').value.trim(),coorg:collectCoorgValues().join('，'),theme:'',fee:$('set_fee').value,deposit:$('set_deposit').value,limit:$('set_limit').value,maxStalls:$('set_maxStalls').value,status:$('set_status').value,needReview:$('set_reviewMode').value==='review',desc:$('set_desc').value,cover:$('set_cover').value.trim(),portals:[entry],dates,multiDayTiers:collectMultiDayTiers(),registrationSchedule,modules,basicEquip:$('set_basicEquip')?.value||'',agreementRequired:modules.agreement ? !!$('set_agreementRequired')?.checked : false,agreementTitle:$('set_agreementTitle')?.value.trim()||'',agreementVersion:agreementVersion,paymentProfileId:($('set_paymentProfileId')?.value||'').trim()};
-    if($('set_form_enabled')&&modules.registrationForm?.enabled) body.customFields=registrationFormFieldDefinitions(AdminState.registrationFormSession).map((f,i)=>({...f,enabled:!!$('set_custom_'+i)?.checked,required:!!$('set_custom_'+i)?.checked}));
+    if($('fengleCooperationSettings')&&isFengleCooperationSettings(AdminState.registrationFormSession)&&sessionId(AdminState.registrationFormSession)===sid)body.customFields=collectFengleCooperationSettings(AdminState.registrationFormSession);
+    else if($('set_form_enabled')&&modules.registrationForm?.enabled) body.customFields=registrationFormFieldDefinitions(AdminState.registrationFormSession).map((f,i)=>({...f,enabled:!!$('set_custom_'+i)?.checked,required:!!$('set_custom_'+i)?.checked}));
     if(modules.equipment) body.equip=collectSessionEquip();
     if(modules.addons) body.addons=collectSessionAddons();
     if(modules.invoice) body.invoiceTax=collectSessionInvoiceTax();
