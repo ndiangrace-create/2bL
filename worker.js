@@ -10005,6 +10005,7 @@ async function routePost(env, action, b, ctx, req) {
     case 'confirmPayment':      return hConfirmPayment(env,b);
     case 'markPaymentScreenshot': return hMarkPaymentScreenshot(env,b);
     case 'saveRegNote': return hSaveRegNote(env,b);
+    case 'previewSinglePaymentReminder': return hSendPaymentReminder(env,{...b,preview:true});
     case 'sendPaymentReminder': return hSendPaymentReminder(env,b);
     case 'adminCancelReg':      return hAdminCancelReg(env,b);
     case 'refundDeposit':       return hRefundDeposit(env,b);
