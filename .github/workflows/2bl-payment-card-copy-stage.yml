@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      REMINDER_CANDIDATE_COMMIT: 704cfd3e2b3497ba10f481877be107861bc931c1
+      REMINDER_CANDIDATE_COMMIT: bddd1a9d6602cb0b2fe931349c24936add0ccbef
       REMINDER_EXPECTED_WORKER_SHA256: ${{ inputs.worker_sha || '' }}
       REMINDER_EXPECTED_ADMIN_SHA256: ${{ inputs.admin_sha || '' }}
     steps:
