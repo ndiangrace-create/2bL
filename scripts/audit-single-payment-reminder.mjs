@@ -29,18 +29,40 @@ const mailCode=trim(source,mail);
 const last=mail.params[5];
 const idempotencyArg=last?.name??last?.left?.name??'';
 console.log(JSON.stringify({activeVerified:true,namesPresent:required.length,existingMailTransport:{parameterCount:mail.params.length,sixthParameterName:idempotencyArg,hasHeader:/Idempotency-Key/i.test(mailCode)},existingReminderContract:{takesBody:old.params.length===2,hasDirectDispatch:/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/.test(source)}}));
-if(mail.params.length!==6||!/idemp/i.test(idempotencyArg)||!/Idempotency-Key/i.test(mailCode)) throw Error('Keep native mail unchanged until its idempotency signature is verified');
+if(!/Idempotency-Key/i.test(mailCode)) throw Error('Existing transport must support idempotency');
+const mailHunks=[];
+if(mail.params.length===5){
+  // Preserve the existing fallback: only the new call supplies this optional key.
+  const ancestry=[];
+  function walk(n,parents=[]){
+    if(!n||typeof n.type!=='string')return;
+    if((n.type==='Property'&&n.key?.value==='Idempotency-Key')||(n.type==='AssignmentExpression'&&n.left?.property?.value==='Idempotency-Key')) ancestry.push([n,parents]);
+    for(const child of Object.values(n)){
+      if(Array.isArray(child)) for(const k of child)walk(k,[...parents,n]);
+      else if(child&&typeof child==='object') walk(child,[...parents,n]);
+    }
+  }
+  walk(mail);
+  if(ancestry.length!==1)throw Error('Existing idempotency header not unique');
+  const [header,parents]=ancestry[0], value=header.value??header.right;
+  const guard=[...parents].reverse().find(n=>n.type==='ConditionalExpression'&&n.consequent.start<=header.start&&header.end<=n.consequent.end||n.type==='IfStatement'&&n.consequent.start<=header.start&&header.end<=n.consequent.end);
+  if(!value||!guard||guard.test.end>=value.start)throw Error('Existing header is not behind a recognized guard');
+  const key='singlePaymentReminderKey';
+  mailHunks.push([mail.params[4].end,mail.params[4].end,', '+key+'=""'],
+    [guard.test.start,guard.test.end,key+' || ('+trim(source,guard.test)+')'],
+    [value.start,value.end,key+' || ('+trim(source,value)+')']);
+}else if(mail.params.length!==6||!/idemp/i.test(idempotencyArg)) throw Error('Unsupported native mail idempotency signature');
 if(old.params.length!==2||list.params.length!==1||!/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/.test(source)) throw Error('Existing dispatch or list contract differs');
 const incoming=trim(patchSource,one(patch,'paymentReminderIneligible'))+'\n'+trim(patchSource,one(patch,'hSendPaymentReminder'));
 const oldList=source.slice(list.start,list.id.start)+'paymentReminderOriginalAvailableActions'+source.slice(list.id.end,list.end);
 const newList=oldList+'\nfunction _adminRegAvailableActions(r){ const actions=paymentReminderOriginalAvailableActions(r); if(!Array.isArray(actions)) throw Error("Unexpected action list"); if(!paymentReminderIneligible(r)&&!actions.includes("remindPayment")) actions.push("remindPayment"); return actions; }';
-const hunks=[[old.start,old.end,incoming],[list.start,list.end,newList]].sort((a,b)=>b[0]-a[0]);
+const hunks=[[old.start,old.end,incoming],[list.start,list.end,newList],...mailHunks].sort((a,b)=>b[0]-a[0]);
 let candidate=source;
 for(const [start,end,text] of hunks) candidate=candidate.slice(0,start)+text+candidate.slice(end);
 const parsed=parse(candidate,opt);
-if(trim(candidate,one(parsed,'sendEmail'))!==mailCode)throw Error('Original SMTP transport changed');
+if(!mailHunks.length&&trim(candidate,one(parsed,'sendEmail'))!==mailCode)throw Error('Original mail transport changed unexpectedly');
 for(const [start,end,text] of hunks.slice().reverse()){
-  if(start>=end||!text)throw Error('Invalid approved overlay');
+  if(start>end||!text)throw Error('Invalid approved overlay');
 }
 const syntax=spawnSync(process.execPath,['--input-type=module','--check'],{input:candidate,stdio:['pipe','ignore','ignore']});
 if(syntax.status!==0)throw Error('Candidate syntax failed');
@@ -51,4 +73,4 @@ const actionQA=new Function('_reviewStatus','_payStatus','_checkinStatus','_tran
   r=>r.review_status,r=>r.payment_status,r=>r.checkin_status,r=>r.transfer_status,x=>['已繳費','已付款'].includes(x),x=>/退費/.test(x||''));
 const base={review_status:'已錄取',payment_status:'未繳費',email:'test@example.invalid'};
 if(!actionQA(base).includes('remindPayment')||['付款待確認','已繳費','免費'].some(payment_status=>actionQA({...base,payment_status}).includes('remindPayment')))throw Error('Manual reminder action criteria failed');
-console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportPreserved:true,actionFixturesPassed:true,syntaxValid:true,writes:0}));
+console.log(JSON.stringify({worker:publicReport.worker,activeVersion:expectedVersion,activeDigest:expectedDigest,candidateDigest:sha(candidate),typedOverlayRanges:hunks.length,nativeMailTransportReused:true,optionalReminderKeyAdded:mailHunks.length>0,actionFixturesPassed:true,syntaxValid:true,writes:0}));
