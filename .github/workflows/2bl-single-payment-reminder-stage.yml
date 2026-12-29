@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      REMINDER_CANDIDATE_COMMIT: 06a796779eb0bad4ca4cce2b6a359acefc261c1b
+      REMINDER_CANDIDATE_COMMIT: 96aac51210d63178a03145c340b1fb5ad8e2ac40
       REMINDER_EXPECTED_WORKER_SHA256: 6c0baca32ae1dc01fb38eb1c681a9111e00554be0504446f4f8e07326f0e3bdd
       REMINDER_EXPECTED_ADMIN_SHA256: de8bf50fd88e95462cc03a44f28c1897257750b9d8036d01dce6be40a7d95b68
     steps:
@@ -53,6 +53,7 @@ jobs:
           node scripts/test-single-payment-reminder-browser.cjs
       - name: 驗證候選和精確綁定、僅應要求預備候選（不改任何正式流量）
         env:
+          REMINDER_PROTECTED_AUDIT: 'true'
           REMINDER_PROTECTED_MODE: ${{ inputs.mode || 'audit' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
