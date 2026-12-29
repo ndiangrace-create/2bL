@@ -15,7 +15,7 @@ if(protectedRun){
   if(!/^[a-f0-9]{40}$/.test(pin??'')||pin!==local)throw Error('Wrong protected candidate checkout');
 }
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const expectedVersion='a96aa545-32c7-4389-813f-bf79a52f66ee',expectedDigest='6c0baca32ae1dc01fb38eb1c681a9111e00554be0504446f4f8e07326f0e3bdd';
+const expectedVersion='6aac7efa-5f51-4e86-96bc-c9c8c48dfeb6',expectedDigest='ce031cfee5d15bb861a8a7209ef000e7fbe8d1008d8e9c0d1b6900813b95f11c';
 const get=async route=>{
   if(!route.startsWith('/accounts/'+CLOUDFLARE_ACCOUNT_ID+'/workers/')) throw Error('Unexpected Cloudflare URL');
   const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});
@@ -35,16 +35,22 @@ const required=['authorizeAdminAction','verifyStaff','dbGet','dbUpdate','getSess
 for(const name of required)one(live,name);
 const mail=one(live,'sendEmail'), mailCode=trim(source,mail), mailHunks=[];
 if(mail.params.length!==6||!/Idempotency-Key/i.test(mailCode)||!source.includes('previewSinglePaymentReminder'))throw Error('Wrong baseline reminder contract');
-const edits=Object.fromEntries(['paymentReminderIneligible','hSendPaymentReminder'].map(n=>[n,trim(patchSource,one(patch,n))]));
-const list=one(live,'_adminRegAvailableActions'), originalList=trim(source,list);
-const oldListTail='if(!actions.includes("remindPayment")) actions.push("remindPayment"); return actions;';
-if(originalList.split(oldListTail).length!==2||!originalList.includes('paymentReminderOriginalAvailableActions'))throw Error('Wrong baseline list wrapper');
-edits._adminRegAvailableActions=originalList.replace(oldListTail,'if (["待確認","付款待確認"].includes(_payStatus(r))) return actions.filter(a=>a!=="remindPayment").concat("remindPaymentPending"); '+oldListTail);
-const hunks=Object.entries(edits).map(([name,value])=>{const n=one(live,name);return [n.start,n.end,value]}).sort((a,b)=>b[0]-a[0]);
+const getRegs=one(live,'hGetMyRegs');
+const getSource=trim(source,getRegs);
+const fieldAnchor='      officialGroup,\n';
+if(getSource.split(fieldAnchor).length!==2||getSource.includes('paymentLineCardText')||!getSource.includes('phoneMatches(r.phone,phone)')||!getSource.includes('officialGroupForMemberRegistration(r, tenantCtx)'))throw Error('Personal record merge/authentication differs');
+const paymentHelper=trim(patchSource,one(patch,'memberReportedPaymentCardText'));
+const memberNext=paymentHelper+'\n'+getSource.replace(fieldAnchor,'      paymentLineCardText:memberReportedPaymentCardText(r,s,tenantCtx),\n'+fieldAnchor);
+const h=one(live,'hSendPaymentReminder');
+const hunks=[[getRegs.start,getRegs.end,memberNext],[h.start,h.end,trim(patchSource,one(patch,'hSendPaymentReminder'))]].sort((a,b)=>b[0]-a[0]);
 let candidate=source;
 for(const [a,b,v] of hunks)candidate=candidate.slice(0,a)+v+candidate.slice(b);
 const parsed=parse(candidate,opt);
 if(trim(candidate,one(parsed,'sendEmail'))!==mailCode)throw Error('Mail transport is not part of this change');
+const copyCard=new Function('_reviewStatus','_payStatus','_transferStatus','isCapacityInactiveTransferStatus','buildPaymentLineCardText',paymentHelper+'\nreturn memberReportedPaymentCardText;')(r=>r.review_status,r=>r.payment_status,r=>r.transfer_status,t=>/退費/.test(t||''),(r,s,m,n)=>[s,m,n].join('|'));
+const reportCardRow={review_status:'已錄取',payment_status:'待確認',payment_report_amount:700,payment_method:'轉帳',payment_line_card_text:'已存的原卡片'};
+const fakeTenant={slug:'tuibile'}, cardSession={name:'測試場'};
+if(copyCard(reportCardRow,cardSession,fakeTenant)!=='已存的原卡片'||copyCard({...reportCardRow,payment_line_card_text:''},cardSession,fakeTenant)!=='測試場|轉帳|700'||copyCard({...reportCardRow,payment_status:'已繳費'},cardSession,fakeTenant)||copyCard(reportCardRow,cardSession,{slug:'unrelated'})||copyCard({...reportCardRow,transfer_status:'退費中'},cardSession,fakeTenant)||copyCard({...reportCardRow,payment_line_card_text:'',payment_group_id:'group'},cardSession,fakeTenant))throw Error('Member payment-card scope or source check failed');
 const syntax=spawnSync(process.execPath,['--input-type=module','--check'],{input:candidate,stdio:['pipe','ignore','ignore']});
 if(syntax.status!==0)throw Error('Candidate syntax failed');
 // Test production action-list behavior in isolation; no real member data and no provider requests.
@@ -203,12 +209,12 @@ try {
   if(protectedRun){
     const expect=process.env.REMINDER_EXPECTED_WORKER_SHA256;
     const expectedAdmin=process.env.REMINDER_EXPECTED_ADMIN_SHA256;
-    const exactAdmin=sha(await readFile('admin.html'));
-    console.log(JSON.stringify({pendingReminderCandidateSha:sha(candidate),pendingReminderAdminSha:exactAdmin}));
+    const exactAdmin=sha(await readFile('index.html'));
+    console.log(JSON.stringify({pendingReminderCandidateSha:sha(candidate),paymentCardSiteSha:exactAdmin}));
     if(mode==='test-and-stage'&&(sha(candidate)!==expect||exactAdmin!==expectedAdmin))throw Error('Protected Worker or frontend differs from the reviewed build');
     if(mode==='test-and-stage'){
       const mailProof=await verifyProviderFixture({
-        nativeMailSource:trim(candidate,one(parsed,'sendEmail')),handlerSource:reminderSource,deps,baseReg:{...baseReg,payment_status:'待確認'},env:process.env
+        nativeMailSource:trim(candidate,one(parsed,'sendEmail')),handlerSource:reminderSource,deps,baseReg:{...baseReg,payment_status:'待確認'},env:process.env,ownerCopy:true
       });
       console.log(JSON.stringify(mailProof));
       const create=async(path,data)=>{
