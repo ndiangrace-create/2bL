@@ -81,7 +81,11 @@ jobs:
 
       - name: 單筆繳費提醒與現役 Worker 相容核對（唯讀）
         if: ${{ (success() || failure()) && github.event_name == 'pull_request' && github.head_ref == 'work/single-payment-reminder' && github.event.pull_request.head.repo.full_name == github.repository }}
-        run: node scripts/audit-single-payment-reminder.mjs
+        run: |
+          set -euo pipefail
+          export REMINDER_ACORN_PATH="$RUNNER_TEMP/2bl-reminder-parser/node_modules/acorn/dist/acorn.mjs"
+          env -u CLOUDFLARE_ACCOUNT_ID -u CLOUDFLARE_API_TOKEN npm install --prefix "$RUNNER_TEMP/2bl-reminder-parser" --ignore-scripts --no-audit --no-fund acorn@8.15.0
+          node scripts/audit-single-payment-reminder.mjs
 
       - name: 正式 API 與 Supabase 唯讀連線測試
         shell: bash
