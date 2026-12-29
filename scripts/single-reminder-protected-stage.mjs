@@ -12,7 +12,7 @@ const stable=x=>JSON.stringify(ordered(x));
 export async function verifyProviderFixture({nativeMailSource,handlerSource,deps,baseReg,env,ownerCopy=false,fetcher=fetch}){
   const key=env.REMINDER_QA_RESEND_KEY,from=env.REMINDER_QA_FROM;
   assert.ok(key&&/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(from??''),'Protected isolated Resend credential and sender not configured');
-  const to=ownerCopy?'delivered+2bl-payment-card-copy@resend.dev':baseReg.payment_status==='待確認'?'delivered+2bl-payment-pending-reminder@resend.dev':'delivered+2bl-payment-reminder@resend.dev';
+  const to=ownerCopy?'delivered+2bl-payment-card-tenant@resend.dev':baseReg.payment_status==='待確認'?'delivered+2bl-payment-pending-reminder@resend.dev':'delivered+2bl-payment-reminder@resend.dev';
   let sends=0,saves=0,notes=0,accepted=false,row={...baseReg,email:to};
   const checkedFetch=async(url,init)=>{
     const body=JSON.parse(init.body),h=new Headers(init.headers);
@@ -51,7 +51,7 @@ export async function verifyProviderFixture({nativeMailSource,handlerSource,deps
       assert.equal(t,'TEST');assert.equal(kind,'payment_reminder');assert.equal(recipient,to);
       if(delivery.ok)saves++;
     },
-    getTenantCtx:async()=>({name:'隔離測試',slug:ownerCopy?'tuibile':'fixture-tenant',emailFrom:from,emailReplyTo:from}),
+    getTenantCtx:async()=>({name:'隔離測試',id:ownerCopy?'tuibile':'fixture-tenant',slug:'profile-alias',emailFrom:from,emailReplyTo:from}),
     getEmailTemplateOrDefault:async()=>({subject:'[2BL 隔離驗收] 單筆繳費提醒',body:'測試應繳',is_active:true}),
   };
   const handler=new Function(...Object.keys(f),handlerSource+'\nreturn hSendPaymentReminder;')(...Object.values(f));
