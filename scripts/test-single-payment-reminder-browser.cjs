@@ -105,11 +105,36 @@ async function checkFlow(browser,mobile){
     assert.deepEqual(errors,[]);
   }finally{await page.close()}
 }
+async function checkMemberCopy(browser,mobile){
+ const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
+ try{
+ const site=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ assert.ok(site.includes("let actions=memberReportedPaymentCopyButton(r);"));
+ const st=site.indexOf('function memberReportedPaymentCopyButton('), en=site.indexOf('// ── URL 深連結',st);
+ assert.ok(st>=0&&en>st);
+ await page.setContent('<main id="member"></main>');
+ await page.addScriptTag({content:`
+ const toast=()=>{},$=()=>null,ST_currentPaymentCard='舊的其他卡片';
+ const copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>copied.push(text)}});
+ const rows={a:{id:'a',payStatus:'待確認',paymentLineCardText:'原本保存的付款卡片'},b:{id:'b',payStatus:'已繳費',paymentLineCardText:'不能顯示'},c:{id:'c',payStatus:'待確認'}};
+ const findMyRegById=id=>rows[id],isPendingPayText=v=>['待確認','付款待確認'].includes(v),escHtml=String;
+ `+site.slice(st,en)+`
+ document.querySelector('#member').innerHTML=Object.values(rows).map(memberReportedPaymentCopyButton).join('');
+ `});
+ const copy=page.getByRole('button',{name:'複製付款卡片',exact:true});
+ assert.equal(await copy.count(),1);await copy.click();
+ assert.deepEqual(await page.evaluate(()=>copied),['原本保存的付款卡片']);
+ assert.equal(await page.evaluate(()=>rows.a.payStatus),'待確認');
+ }finally{await page.close();}
+}
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM || undefined,headless:true,args:['--no-sandbox']});
   try{
     await checkFlow(browser,false);
     await checkFlow(browser,true);
+    await checkMemberCopy(browser,false);
+    await checkMemberCopy(browser,true);
+    console.log('PASS member record clipboard: own saved card, pending-only, desktop and 390px; no payment write.');
     console.log('PASS desktop and 390px: session/todo, cancellation, strict preview contract, stale preview, confirmation, duplicate, protected preview; zero network calls.');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
