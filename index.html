@@ -4876,7 +4876,7 @@ function showEmailStep(s){
       <div class="fcard-t" style="background:#DDEAD1;color:#111">🔍 先查找會員資料</div>
       <div class="fcard-body">
         <div style="font-size:16px;color:#555;margin-bottom:12px;line-height:1.7">
-          ${isFengleCooperation(s)?'剛才填寫的內容已保留。請輸入 <b>Email＋手機</b> 核對聯絡資料，再確認送出。':registrationFormSettings(s)?.enabled?'輸入 <b>Email＋手機</b> 核對身分，接著填寫本場要求的資料。':'輸入 <b>Email＋手機</b> 查找會員資料。找到資料會自動帶入；第一次使用則進入會員資料填寫。'}
+          ${(isFengleCooperation(s)||ST._sessionDetailsFlow?.standardDraft)?'剛才填寫的內容已保留。請輸入 <b>Email＋手機</b> 核對聯絡資料，再確認送出。':registrationFormSettings(s)?.enabled?'輸入 <b>Email＋手機</b> 核對身分，接著填寫本場要求的資料。':'輸入 <b>Email＋手機</b> 查找會員資料。找到資料會自動帶入；第一次使用則進入會員資料填寫。'}
         </div>
         <label>Email</label>
         <input type="email" id="step1Email" placeholder="your@email.com" inputmode="email" value="${esc(getMemberEmail())}">
@@ -5159,9 +5159,122 @@ function renumberRegistrationCards(){
     if(badge.getClientRects().length)badge.textContent=String(step++);
   }
 }
-function renderDynFormFull(s, isNew=false){
+
+// Shared visitor-first registration. This draft lives in the current form flow only.
+function standardGuestRegistrationEnabled(s){
+  return TENANT_ID==='tuibile' && !!s?.id && !isFengleCooperation(s);
+}
+function standardGuestFormShape(s){
+  return JSON.stringify([s.type,s.dates,s.equip,s.addons,s.modules,s.maxStalls,s.bundleIds,
+    s.registrationFenglePrices,s.registrationEarlyBird,s.multiDayTiers,s.seatPricingEnabled]);
+}
+function standardGuestExactText(s){
+  return registrationCustomFields(s).map((f,i)=>({
+    key:String(f.key||f.label), type:String(f.type||'text'), label:String(f.label),
+    value:f.type==='multiselect'?Array.from($('cf_'+i)?.querySelectorAll('input[type=checkbox]:checked')||[],x=>x.value):registrationCustomFieldValue(f,i)
+  }));
+}
+function captureStandardGuestDraft(s,flow){
+  const h=$('dynForm'), photo=stallPhotoDraftFor(s), products=registrationProductsDraftFor(s), cat=stallCategoryDraftFor(s), terms=ST._agreementData;
+  flow.standardDraft={
+    sessionId:String(s.id), shape:standardGuestFormShape(s), bundleId:String(ST.bundleAddon||''),
+    dates:(s.dates||[]).filter((_,i)=>$('dp_'+i)?.checked).map(frontSessionDateSelectionKey),
+    stallCount:ST.stallCount,equip:{...ST.equipQty},addons:{...ST.addonQty},seat:ST.seatChoiceIntent,
+    categories:{...cat.choices},categoryDetails:JSON.parse(JSON.stringify(cat.details)),
+    photo:{type:photo.type,link:photo.link,file:photo.file},products:{text:products.text,photoLink:products.photoLink},
+    note:String(h?.querySelector('#f_note')?.value||''),custom:standardGuestExactText(s),
+    terms:ST._agreementViewed&&ST._agreementAccepted&&terms?.version&&terms?.content
+      ?{version:String(terms.version),content:String(terms.content)}:null
+  };
+}
+function restoreStandardGuestOptions(s,flow){
+  const d=flow?.standardDraft;
+  if(!d||String(s.id)!==d.sessionId||!activeSessionDetailsFlow(flow))return null;
+  const unchanged=standardGuestFormShape(s)===d.shape;
+  const host=$('dynForm');
+  if(!unchanged){
+    host?.insertAdjacentHTML('afterbegin','<p role="status" class="form-card-new">活動選項或費用剛更新了，請重新核對場次、設備及金額。</p>');
+  }else{
+    const bundles=Array.from(host?.querySelectorAll('.bundleAddonChk')||[]);
+    const bundle=bundles.find(x=>x.value===d.bundleId&&!x.disabled);
+    if(bundle){bundle.checked=true;ST.bundleAddon=bundle.value;}
+    for(const [i,row] of (s.dates||[]).entries()){
+      const cb=$('dp_'+i);
+      if(cb&&!cb.disabled)cb.checked=d.dates.includes(frontSessionDateSelectionKey(row));
+    }
+    let cur=Number(d.stallCount)||1;
+    cur=Math.max(1,Math.min(Number(s.maxStalls)||999,cur));
+    ST.stallCount=cur;
+    if($('stallDisplay'))$('stallDisplay').textContent=String(cur);
+    for(const k of Object.keys(ST.equipQty||{})){
+      if(s.equip?.[k]?.open!==true&&s.equip?.[k]?.open!=='true')continue;
+      const n=Number(d.equip[k]);if(Number.isFinite(n)&&n>=0)ST.equipQty[k]=n;
+    }
+    for(const k of Object.keys(ST.addonQty||{})){
+      const n=Number(d.addons[k]);if(Number.isFinite(n)&&n>=0)ST.addonQty[k]=n;
+      if($('addon_num_'+k))$('addon_num_'+k).textContent=String(ST.addonQty[k]);
+    }
+    if($('seatIntentChk')&&d.seat==='paid'){ST.seatChoiceIntent='paid';$('seatIntentChk').checked=true;}
+    const cats=stallCategoryDraftFor(s);
+    for(const f of stallCategorySelections(s)){
+      if(!f.options.includes(d.categories[f.id]))continue;
+      cats.choices[f.id]=d.categories[f.id];cats.details[f.id]=d.categoryDetails[f.id]||{};
+    }
+    renderStallCategoryFields(s);
+    if($('stallPhotoSection')&&!$('stallPhotoSection').hidden){
+      const photo=stallPhotoDraftFor(s);
+      Object.assign(photo,d.photo);
+      if($('stallPhotoType'))$('stallPhotoType').value=photo.type;
+      if($('stallPhotoLink'))$('stallPhotoLink').value=photo.link;
+      if($('stallPhotoFileStatus'))$('stallPhotoFileStatus').textContent=photo.file?.name||'';
+      if($('stallPhotoRemove'))$('stallPhotoRemove').hidden=!photo.file;
+    }
+    if($('f_productText')&&$('f_productPhotoLink')){
+      Object.assign(registrationProductsDraftFor(s),d.products);
+      $('f_productText').value=d.products.text;$('f_productPhotoLink').value=d.products.photoLink;
+    }
+  }
+  if($('f_note'))$('f_note').value=d.note;
+  registrationCustomFields(s).forEach((f,i)=>{
+    const n=$('cf_'+i),old=d.custom.find(o=>o.key===String(f.key||f.label)&&o.label===String(f.label)&&o.type===String(f.type||'text'));
+    if(!n||!old)return;
+    if(f.type==='multiselect'&&Array.isArray(old.value)){n.querySelectorAll('input[type=checkbox]').forEach(x=>{x.checked=old.value.includes(x.value);});}
+    else if(n.tagName!=='SELECT'||Array.from(n.options).some(o=>o.value===old.value))n.value=old.value;
+  });
+  updateFee();
+  return d;
+}
+function restoreGuestAgreement(d,s,flow){
+  if(!d?.terms||!activeSessionDetailsFlow(flow)||String(ST.currentSession?.id)!==String(s.id))return;
+  const a=ST._agreementData;
+  if(!ST._agreementRequired||String(a?.version)!==d.terms.version||String(a?.content)!==d.terms.content)return;
+  ST._agreementViewed=true;ST._agreementAccepted=true;
+  if($('contractDoneBadge'))$('contractDoneBadge').style.display='inline-block';
+}
+function previewStandardRegistration(s,flow){
+  if(!standardGuestRegistrationEnabled(s)||!activeSessionDetailsFlow(flow))return false;
+  flow.standardGuest=true;
+  renderDynFormFull(s,false,{guest:true});
+  return true;
+}
+function continueStandardGuestRegistration(s,flow){
+  if(!flow.standardGuest||flow.phase!=='details')return false;
+  const error=$('standardGuestError');
+  const hasDate=(s.dates||[]).length<=1||(s.dates||[]).some((_,i)=>$('dp_'+i)?.checked);
+  const message=!hasDate?'請至少選一個參加日期或整檔區段。'
+    :collectStallCategoryChoices(s).error||registrationProductsInputError(s)||stallPhotoFormError(s)
+    ||(registrationCustomFields(s).find((f,i)=>f.required&&!registrationCustomFieldValue(f,i).trim())?.label||'');
+  if(message){if(error)error.textContent=message.startsWith('請')?message:'請填寫'+message;return false;}
+  if(error)error.textContent='';
+  captureStandardGuestDraft(s,flow);
+  flow.standardGuest=false;
+  void startSessionRegistration(flow);
+  return false;
+}
+function renderDynFormFull(s, isNew=false, options={}){
+  const guest=options.guest===true;
   ST.seatChoiceIntent='auto';
-  const V=ST.member||{};
+  const V=guest?{}:(ST.member||{});
   const formSettings=registrationFormSettings(s),fieldSwitches=!!formSettings?.enabled;
   const email=ST.memberEmail||V.email||'';
   const vFb=V.fb||V.fb_url||'';
@@ -5188,7 +5301,7 @@ function renderDynFormFull(s, isNew=false){
 
   let html='',feeSummary='';
   // ── 已報名狀態提示（非同步查詢，不阻塞報名表渲染）──
-  const _email = getMemberEmail();
+  const _email = guest?'':getMemberEmail();
   if (_email && s && s.id) {
     api({ action:'getMyRegs', email:_email, phone:memberSafePhone()||'', _t:Date.now() })
       .then(regs => {
@@ -5419,7 +5532,9 @@ function renderDynFormFull(s, isNew=false){
     ${vWeb?`<a href="${esc(vWeb)}" target="_blank" class="social-icon-new">🌐</a>`:''}
   </div>`:'';
 
-  if(fieldSwitches){
+  if(guest){
+    html+='<div class="form-card-new"><p style="margin:0;color:#444;line-height:1.65">可先選日期、填寫本場題目並查看金額。按送出才會核對聯絡資料，已填內容會保留。</p><p role="alert" id="standardGuestError" style="color:#8b1c1c"></p></div>';
+  }else if(fieldSwitches){
     html+=registrationMemberFieldsHtml(s,V,email);
   } else if(isNew){
     html+=`<div class="form-card-new card-green">
@@ -5460,7 +5575,8 @@ function renderDynFormFull(s, isNew=false){
   }
   html+=`<input type="hidden" id="f_remark" value="">`;
 
-  if(fieldSwitches) {
+  if(guest){ /* identity and invoicing fields are loaded after contact verification */ }
+  else if(fieldSwitches) {
     if(formSettings.fields.invoice) html+=registrationInvoiceFieldsHtml(V,email);
   } else {
   // ── ⑤ 發票資訊 ──
@@ -5503,7 +5619,9 @@ function renderDynFormFull(s, isNew=false){
   bindStallPhotoFields(s);
   renderStallCategoryFields(s);
   bindRegistrationProductsFields(s);
-  syncMemberIntoCurrentRegForm(ST.member||{});
+  if(!guest)syncMemberIntoCurrentRegForm(ST.member||{});
+  const activeFlow=ST._sessionDetailsFlow;
+  const kept=guest?null:restoreStandardGuestOptions(s,activeFlow);
 
   // 表單欄位變動時自動儲存（刷新還原用）
   setTimeout(()=>{
@@ -5538,7 +5656,7 @@ function renderDynFormFull(s, isNew=false){
 
   // 阻斷性修正：每次重繪報名表後，都必須重新初始化合約狀態。
   // 避免「合約讀完但送出仍 disabled」或沿用上一場次合約狀態。
-  initAgreementArea(s);
+  void initAgreementArea(s).then(()=>restoreGuestAgreement(kept,s,activeFlow));
   // 用實際顯示的卡片順序重新編號，隱藏區塊不佔序。
   renumberRegistrationCards();
 
@@ -6194,6 +6312,12 @@ async function openSession(sessionId, options={}){
     if(window.mountCoserExperienceInSession&&await window.mountCoserExperienceInSession(fresh,$("dynForm"),flow))return;
     if(fresh.registrationOpen!==true || publicSessionAtCapacity(fresh)){ showRegistrationUnavailable(fresh); return; }
     if(renderFengleCooperationGuest(fresh,flow))return;
+    if(standardGuestRegistrationEnabled(fresh)){
+      if(!Array.isArray(ST.bundles)||!ST.bundles.length){
+        try{const b=await api({action:'getBundlesPublic'});if(!activeSessionDetailsFlow(flow))return;ST.bundles=Array.isArray(b)?b:[];}catch(e){}
+      }
+      if(previewStandardRegistration(fresh,flow))return;
+    }
     $('dynForm').innerHTML='<button class="btn-submit" id="startSessionRegistrationBtn" type="button">'+(isFengleCooperation(fresh)?'填寫合作意願':'我要報名')+'</button>';
     $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));
   }catch(e){
@@ -6904,6 +7028,8 @@ function isConfirmedRegistrationResponse(res, action){
 async function submitReg(ev){
   if(ev && ev.preventDefault) ev.preventDefault();
   const btn=$('submitBtn');
+  const draftFlow=ST._sessionDetailsFlow;
+  if(draftFlow?.standardGuest&&activeSessionDetailsFlow(draftFlow))return continueStandardGuestRegistration(ST.currentSession,draftFlow);
   if(ST.__submitting){ toast('報名送出中，請稍候…'); return false; }
   const showFormError=(msg)=>{const el=$('formError');if(el){el.style.display='block';el.innerHTML='❌ 錯誤：'+msg+'<br><span style="font-size:16px;font-weight:400;color:#666">（截圖此錯誤訊息，方便排查）</span>'; try{el.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}}};
   const hideFormError=()=>{const el=$('formError');if(el)el.style.display='none';};
