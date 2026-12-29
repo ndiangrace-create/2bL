@@ -22,7 +22,7 @@ export async function verifyProviderFixture({nativeMailSource,handlerSource,deps
     assert.equal(body.from,from);
     assert.equal(body.reply_to,from);
     assert.equal(body.subject,'[2BL 隔離驗收] 單筆繳費提醒');
-    assert.equal(body.html,'測試應繳700');
+    assert.equal(body.html,baseReg.payment_status==='待確認'?'<p>若您已付款，請勿重複付款。主辦方可能仍在對帳，請忽略本提醒。</p>測試應繳700':'測試應繳700');
     assert.match(h.get('Idempotency-Key')??'',/^payment-reminder\/[a-f0-9]{64}$/);
     assert.ok(h.get('Authorization')==='Bearer '+key);
     assert.equal(++sends,1,'No retries allowed');
