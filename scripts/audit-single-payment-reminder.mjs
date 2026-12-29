@@ -15,7 +15,7 @@ if(protectedRun){
   if(!/^[a-f0-9]{40}$/.test(pin??'')||pin!==local)throw Error('Wrong protected candidate checkout');
 }
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const expectedVersion='6aac7efa-5f51-4e86-96bc-c9c8c48dfeb6',expectedDigest='ce031cfee5d15bb861a8a7209ef000e7fbe8d1008d8e9c0d1b6900813b95f11c';
+const expectedVersion='ee01151b-528a-4a08-b348-d3ea881d29ce',expectedDigest='48cd7ba0ed48d78607444b48b3bc5ae19342e2881d3ba01bb04a53f67568d640';
 const get=async route=>{
   if(!route.startsWith('/accounts/'+CLOUDFLARE_ACCOUNT_ID+'/workers/')) throw Error('Unexpected Cloudflare URL');
   const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});
@@ -35,45 +35,20 @@ const required=['authorizeAdminAction','verifyStaff','dbGet','dbUpdate','getSess
 for(const name of required)one(live,name);
 const mail=one(live,'sendEmail'), mailCode=trim(source,mail), mailHunks=[];
 if(mail.params.length!==6||!/Idempotency-Key/i.test(mailCode)||!source.includes('previewSinglePaymentReminder'))throw Error('Wrong baseline reminder contract');
-const getRegs=one(live,'hGetMyRegs');
-const getSource=trim(source,getRegs);
-const fieldAnchor='      officialGroup,\n';
-const compactGet=getSource.replace(/\s+/g,'');
-const diagnostics={officialGroupAnchors:getSource.split(fieldAnchor).length-1,payLast5Anchor:getSource.includes('payLast5:'),ownershipFilter:/phoneMatches\([^)]*\.phone,phone\)/.test(compactGet),verifiedMemberSession:getSource.includes('verifyMemberSessionToken'),originalCopyField:getSource.includes('paymentLineCardText'),directGroupResolver:getSource.includes('officialGroupForMemberRegistration'),hasTenantCtx:/\btenantCtx\b/.test(getSource),hasSession:/\bconst\s+s\s*=/.test(getSource)};
-console.log(JSON.stringify({memberCopyAnchors:diagnostics}));
-const sessionVars=getRegs.body.body.filter(n=>n.type==='VariableDeclaration').flatMap(n=>n.declarations).filter(n=>n.id?.type==='Identifier'&&n.init&&trim(source,n.init).includes('verifyMemberSessionToken(')).map(n=>n.id.name);
-const input=getRegs.params[1]?.type==='Identifier'?getRegs.params[1].name:'';
-if(!diagnostics.verifiedMemberSession||!diagnostics.hasTenantCtx||!diagnostics.hasSession||diagnostics.originalCopyField||sessionVars.length!==1||!input)throw Error('Cannot pin verified identity and member card return');
-const [sessionVar]=sessionVars;
-const ownEmail='('+sessionVar+' ? '+sessionVar+'.email : '+input+'?.memberToken ? "" : '+input+'?.email)';
-const ownPhone='('+sessionVar+' ? '+sessionVar+'.phone : '+input+'?.memberToken ? "" : '+input+'?.phone)';
-const recordObjects=[];
-const keyName=p=>p?.type==='Property'&&!p.computed?(p.key.name??p.key.value):null;
-(function collect(n){
-  if(!n||typeof n.type!=='string')return;
-  if(n.type==='ObjectExpression'){
-    const keys=n.properties.map(keyName);
-    if(keys.includes('id')&&keys.includes('sessionId')&&keys.includes('payStatus')&&keys.includes('payLast5'))recordObjects.push(n);
-  }
-  for(const v of Object.values(n))if(Array.isArray(v))v.forEach(collect);else if(v&&typeof v==='object')collect(v);
-})(getRegs);
-if(recordObjects.length!==1)throw Error('No unique authenticated member record object: '+recordObjects.length);
-const memberOut=recordObjects[0], idValue=memberOut.properties.find(p=>keyName(p)==='id')?.value;
-if(idValue?.type!=='MemberExpression'||idValue.object?.type!=='Identifier'||idValue.property?.name!=='id')throw Error('Unknown member record row shape');
-const memberRowName=idValue.object.name, at=memberOut.properties.find(p=>keyName(p)==='payLast5').start;
+const getSource=trim(source,one(live,'hGetMyRegs'));
+if(!getSource.includes('paymentLineCardText:memberReportedPaymentCardText(')||!getSource.includes('verifyMemberSessionToken'))throw Error('Existing verified member copy wiring missing');
 const paymentHelper=trim(patchSource,one(patch,'memberReportedPaymentCardText'));
-const memberNext=paymentHelper+'\n'+source.slice(getRegs.start,at)+'paymentLineCardText:memberReportedPaymentCardText('+memberRowName+',s,tenantCtx,'+ownEmail+','+ownPhone+'), '+source.slice(at,getRegs.end);
-const h=one(live,'hSendPaymentReminder');
-const hunks=[[getRegs.start,getRegs.end,memberNext],[h.start,h.end,trim(patchSource,one(patch,'hSendPaymentReminder'))]].sort((a,b)=>b[0]-a[0]);
+const edits={memberReportedPaymentCardText:paymentHelper,hSendPaymentReminder:trim(patchSource,one(patch,'hSendPaymentReminder'))};
+const hunks=Object.entries(edits).map(([name,next])=>{const old=one(live,name);return [old.start,old.end,next];}).sort((a,b)=>b[0]-a[0]);
 let candidate=source;
 for(const [a,b,v] of hunks)candidate=candidate.slice(0,a)+v+candidate.slice(b);
 const parsed=parse(candidate,opt);
 if(trim(candidate,one(parsed,'sendEmail'))!==mailCode)throw Error('Mail transport is not part of this change');
 const copyCard=new Function('_reviewStatus','_payStatus','_transferStatus','isCapacityInactiveTransferStatus','buildPaymentLineCardText','normEmail','phoneMatches',paymentHelper+'\nreturn memberReportedPaymentCardText;')(r=>r.review_status,r=>r.payment_status,r=>r.transfer_status,t=>/退費/.test(t||''),(r,s,m,n)=>[s,m,n].join('|'),x=>String(x).toLowerCase(),(x,y)=>x===y);
 const reportCardRow={email:'member@example.invalid',phone:'0900000000',review_status:'已錄取',payment_status:'待確認',payment_report_amount:700,payment_method:'轉帳',payment_line_card_text:'已存的原卡片'};
-const fakeTenant={slug:'tuibile'}, cardSession={name:'測試場'};
+const fakeTenant={id:'tuibile',slug:'profile-alias'}, cardSession={name:'測試場'};
 const forOwner=(r,t=fakeTenant)=>copyCard(r,cardSession,t,'member@example.invalid','0900000000');
-if(forOwner(reportCardRow)!=='已存的原卡片'||forOwner({...reportCardRow,payment_line_card_text:''})!=='測試場|轉帳|700'||forOwner({...reportCardRow,payment_status:'已繳費'})||forOwner(reportCardRow,{slug:'unrelated'})||forOwner({...reportCardRow,transfer_status:'退費中'})||forOwner({...reportCardRow,payment_line_card_text:'',payment_group_id:'group'})||forOwner({...reportCardRow,email:'other@example.invalid'})||forOwner({...reportCardRow,phone:'0911000000'}))throw Error('Member payment-card scope or source check failed');
+if(forOwner(reportCardRow)!=='已存的原卡片'||forOwner({...reportCardRow,payment_line_card_text:''})!=='測試場|轉帳|700'||forOwner({...reportCardRow,payment_status:'已繳費'})||forOwner(reportCardRow,{id:'another-tenant',slug:'tuibile'})||forOwner({...reportCardRow,transfer_status:'退費中'})||forOwner({...reportCardRow,payment_line_card_text:'',payment_group_id:'group'})||forOwner({...reportCardRow,email:'other@example.invalid'})||forOwner({...reportCardRow,phone:'0911000000'}))throw Error('Member payment-card scope or source check failed');
 const syntax=spawnSync(process.execPath,['--input-type=module','--check'],{input:candidate,stdio:['pipe','ignore','ignore']});
 if(syntax.status!==0)throw Error('Candidate syntax failed');
 // Test production action-list behavior in isolation; no real member data and no provider requests.
