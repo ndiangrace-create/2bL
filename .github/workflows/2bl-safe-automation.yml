@@ -79,6 +79,14 @@ jobs:
           node scripts/test-coordinator-registration-detail.mjs
           node scripts/cloudflare-readonly-audit.mjs
 
+      - name: 單筆繳費提醒與現役 Worker 相容核對（唯讀）
+        if: ${{ (success() || failure()) && github.event_name == 'pull_request' && github.head_ref == 'work/single-payment-reminder' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          export REMINDER_ACORN_PATH="$RUNNER_TEMP/2bl-reminder-parser/node_modules/acorn/dist/acorn.mjs"
+          env -u CLOUDFLARE_ACCOUNT_ID -u CLOUDFLARE_API_TOKEN npm install --prefix "$RUNNER_TEMP/2bl-reminder-parser" --ignore-scripts --no-audit --no-fund acorn@8.15.0
+          node scripts/audit-single-payment-reminder.mjs
+
       - name: 正式 API 與 Supabase 唯讀連線測試
         shell: bash
         run: |
@@ -119,3 +127,26 @@ jobs:
             .automation/supabase-schema-audit.json
           if-no-files-found: warn
           retention-days: 14
+
+  reminder-browser:
+    name: 單筆繳費提醒｜桌面與手機隔離驗收
+    if: github.repository == 'ndiangrace-create/2bL' && github.event_name == 'pull_request' && github.head_ref == 'work/single-payment-reminder' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 安裝隔離瀏覽器
+        run: |
+          npm install --prefix "$RUNNER_TEMP/reminder-browser" --ignore-scripts --no-audit --no-fund playwright@1.57.0 @sparticuz/chromium@138.0.2
+          export NODE_PATH="$RUNNER_TEMP/reminder-browser/node_modules"
+          browser="$(node -e 'require("@sparticuz/chromium").executablePath().then(console.log).catch(e=>{console.error(e.message);process.exitCode=1})')"
+          test -x "$browser"
+          echo "CHROMIUM=$browser" >> "$GITHUB_ENV"
+      - name: 兩個原後台入口不得在預覽時寄信
+        run: |
+          node scripts/single-reminder-protected-stage.test.mjs
+          NODE_PATH="$RUNNER_TEMP/reminder-browser/node_modules" node scripts/test-single-payment-reminder-browser.cjs

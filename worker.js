@@ -1315,7 +1315,7 @@ function calcEquipTotal(equip, equipJsonStr, stallCount, basicEquip='') {
 }
 
 // ── SECTION 9: Email 工具（Resend API）─────────────────────────
-async function sendEmail(env, to, subject, htmlBody, tenantCtx) {
+async function sendEmail(env, to, subject, htmlBody, tenantCtx, idempotencyKey='') {
   // 相容舊寫法 sendEmail(env,{to,subject,html})，避免 SaaS 平台通知失效。
   if (to && typeof to === 'object' && !Array.isArray(to)) {
     const payload = to;
@@ -1337,7 +1337,7 @@ async function sendEmail(env, to, subject, htmlBody, tenantCtx) {
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method:'POST',
-      headers:{'Authorization':`Bearer ${env.RESEND_KEY}`,'Content-Type':'application/json'},
+      headers:{'Authorization':`Bearer ${env.RESEND_KEY}`,'Content-Type':'application/json',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{})},
       body:JSON.stringify({from:emailFrom, to:Array.isArray(to)?to:[to], subject, html:htmlBody, reply_to:emailReplyTo}),
       signal:ctrl.signal,
     });
@@ -4152,7 +4152,10 @@ function _adminRegAvailableActions(r) {
   if (review === '待審核' || review === '報名成功' || review === '') actions.push('approve','reject','waitlist');
   if (review === '已錄取' && !isPaidStatus(pay) && pay !== '免費' && !['申請退費','已退費','refunded'].includes(transfer)) {
     if (pay === '待確認' || pay === '付款待確認') actions.push('confirmPayment','markUnpaid');
-    else actions.push('confirmPayment','markPaymentReported','cancelUnpaid');
+    else {
+      actions.push('confirmPayment','markPaymentReported','cancelUnpaid');
+      if (!paymentReminderIneligible(r)) actions.push('remindPayment');
+    }
     // 錄取後若尚未繳費，仍要能改判為不錄取／備取（原本錄取完就再也按不到，主辦只能手動改資料庫）
     actions.push('reject','waitlist');
   }
@@ -7377,34 +7380,65 @@ async function hMarkPaymentScreenshot(env, b) {
 }
 
 
-// sendPaymentReminder（後台手動寄出待付款提醒，支援 email_templates 與 [按鈕:...] 語法）
-async function hSendPaymentReminder(env, b) {
-  const TENANT = (b && b._tenantId);
-  const regId = b.regId || b.id;
-  if (!regId) return jsonErr('缺少 regId');
-  const rows = await dbGet(env,'registrations',`tenant_id=eq.${TENANT}&id=eq.${encodeURIComponent(regId)}&select=*`);
-  if (!rows.length) return jsonErr('找不到報名');
-  const reg = rows[0];
-  const sessionId = b.sessionId || b.session_id || reg.session_id;
-  if (!await verifyStaff(env,b.email,b.token,TENANT,'review',sessionId)) return jsonErr('無權限');
-  if (!reg.email) return jsonErr('此報名沒有 Email，無法寄信');
-  if (_reviewStatus(reg) !== '已錄取') return jsonErr('尚未錄取，不適合寄待付款提醒');
-  if (isPaidStatus(_payStatus(reg)) || _payStatus(reg) === '免費') return jsonErr('此報名已完成付款或為免費，不需寄待付款提醒');
-  if (isCapacityInactiveTransferStatus(reg.transfer_status) || _reviewStatus(reg)==='已取消') return jsonErr('此報名已取消或進入退費流程，不能寄待付款提醒');
-  const sesName = await getSessionName(env, sessionId, TENANT);
-  const sesType = await getSessionType(env, sessionId, TENANT);
-  const tc = await getTenantCtx(env, TENANT);
-  const selectedDates = safeJson(reg.selected_dates_json, []);
-  const datesText = Array.isArray(selectedDates) ? selectedDates.map(d => typeof d==='object' ? (d.date || d.value || d.label || '') : String(d||'')).filter(Boolean).join('、') : String(selectedDates || '');
-  const displayName = getDisplayName(reg.name, reg.brand_name||reg.brand||'', sesType);
-  const amount = Number(reg.amount || reg.total_amount || reg.registration_total_amount || 0) || 0;
-  const result = await mailDeadlineReminder(env, reg.email, displayName, sesName, reg.id, amount, selectedDates, reg.equipment_json, '', tc);
-  if (result && result.disabled) return jsonErr('這封信目前已停用，未寄出');
-  if (!result || !result.ok) return jsonErr('寄信失敗：'+((result&&result.error)||'未知錯誤'));
-  const oldNote = String(reg.admin_note||'').trim();
-  const append = `[後台] 已寄出待付款提醒 ${nowTaipeiText()}`;
-  await dbUpdate(env,'registrations',`tenant_id=eq.${TENANT}&id=eq.${encodeURIComponent(reg.id)}`,{reminder_sent:true,admin_note:(oldNote ? oldNote + ' ' : '') + append}).catch(()=>{});
-  return jsonOk({success:true, to:reg.email, subject});
+// 後台單筆提醒：預覽與確認共用同一份正式金額及信件內容。
+function paymentReminderIneligible(reg) {
+  if (_reviewStatus(reg)!=='已錄取') return '尚未錄取，不寄繳費提醒';
+  if (!['未繳費','待付款','未付款',''].includes(_payStatus(reg))) return '這筆不是未繳費，已回報、已繳費或免費的報名不寄提醒';
+  if (isCapacityInactiveTransferStatus(_transferStatus(reg))) return '這筆正在退費或已退費，不寄繳費提醒';
+  if (reg.bundle_group_id||reg.payment_group_id) return '這筆屬於合併繳費，不能寄單筆金額提醒';
+  if (String(reg.seat_choice_intent||'')==='paid' && !['reserved','locked'].includes(String(reg.seat_choice_status||''))) return '報名者還沒完成加價選位，暫不寄金額提醒';
+  if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(reg.email||'').trim())) return '這筆沒有有效的 Email，無法寄信';
+  return '';
+}
+async function hSendPaymentReminder(env,b) {
+  const tenantId=b?._tenantId, regId=String(b?.regId||b?.id||'').trim();
+  const requestedSid=String(b?.sessionId||b?.session_id||'').trim();
+  if(!tenantId || !regId || !requestedSid) return jsonErr('缺少報名或場次資料');
+  if(!await verifyStaff(env,b.email,b.token,tenantId,'review',requestedSid)) return jsonErr('無權限');
+  const filter=`tenant_id=eq.${encodeURIComponent(tenantId)}&session_id=eq.${encodeURIComponent(requestedSid)}&id=eq.${encodeURIComponent(regId)}`;
+  const readReg=async()=> (await dbGet(env,'registrations',filter+'&select=*'))[0];
+  const reg=await readReg();
+  if(!reg) return jsonErr('找不到本場的這筆報名');
+  const blocked=paymentReminderIneligible(reg);
+  if(blocked) return jsonErr(blocked);
+  const amount=Math.max(0,(Number(reg.total_amount)||Number(reg.amount)||0)-(Number(reg.paid_amount)||0));
+  if(!Number.isFinite(amount)||amount<=0) return jsonErr('這筆沒有未繳金額，不寄繳費提醒');
+  const [sessionName,sessionType,tc,tpl]=await Promise.all([
+    getSessionName(env,requestedSid,tenantId),getSessionType(env,requestedSid,tenantId),
+    getTenantCtx(env,tenantId),getEmailTemplateOrDefault(env,tenantId,'payment_reminder')
+  ]);
+  if(tpl.is_active===false) return jsonErr('「繳費期限提醒」信件模板已停用，未寄出');
+  const dates=emailDateText(safeJson(reg.selected_dates_json,[]))||'未設定';
+  const amountText=emailMoneyText(amount),to=String(reg.email).trim();
+  const vars={'主辦名稱':tc?.name||FALLBACK_TENANT_NAME,'顯示名稱':getDisplayName(reg.name,reg.brand_name||reg.brand||'',sessionType),
+    '場次名稱':sessionName,'報名日期':dates,'活動日期':dates,'攤位數':String(safeNum(reg.stall_count)||1),
+    '設備':equipSummaryFromJson(reg.equipment_json)||'無','應繳金額':amountText};
+  const subject=applyEmailVars(tpl.subject,vars);
+  const html=emailWrap(renderEmailTemplateBody(tpl.body,vars,tc,regId),tc);
+  const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+  const previewKey=await sha256Hex(JSON.stringify([tenantId,requestedSid,regId,day,to,subject,html,amount]));
+  if(b.preview===true) return jsonOk({to,amountText,subject,html,previewKey});
+  if(b.previewKey!==previewKey) return jsonErr('信件內容或報名資料可能已更新，請返回並重新預覽。沒有寄信。');
+  // 出信前重讀，避免預覽之後才回報付款或變更金額時寄錯。
+  const fresh=await readReg();
+  if (!fresh || paymentReminderIneligible(fresh) || ['email','total_amount','amount','paid_amount','selected_dates_json','equipment_json','stall_count','name','brand_name','brand'].some(k=>JSON.stringify(fresh[k])!==JSON.stringify(reg[k]))) {
+    return jsonErr('報名或付款狀態已變更，沒有寄出。請重新整理。');
+  }
+  const marker='〔'+previewKey.slice(0,16)+'〕';
+  if(String(fresh.admin_note||'').includes(marker)) return jsonOk({success:true,alreadySent:true});
+  const result=await sendEmail(env,to,subject,html,tc,'payment-reminder/'+previewKey);
+  await logEmailDelivery(env,tenantId,'payment_reminder',to,result,{actorEmail:b.email,actorRole:'staff',targetId:regId,targetTable:'registrations',subject,reason:'manual_confirmed'});
+  if(!result?.ok) return jsonErr('寄送未能確認，可在同一個視窗重試，不會重複寄出同一封信');
+  let historySaved=true;
+  try{
+    const latest=await readReg();
+    if(!latest) historySaved=false;
+    else if(!String(latest.admin_note||'').includes(marker)){
+      const append='[後台] 已寄出待付款提醒 '+nowTaipeiText()+' '+marker;
+      await dbUpdate(env,'registrations',filter,{reminder_sent:true,admin_note:[String(latest.admin_note||'').trim(),append].filter(Boolean).join(' ')});
+    }
+  } catch(e){historySaved=false;}
+  return jsonOk({success:true,historySaved});
 }
 
 // adminCancelReg（後台取消未繳費／待確認報名，保留資料不刪除）
@@ -9971,6 +10005,11 @@ async function routePost(env, action, b, ctx, req) {
     case 'confirmPayment':      return hConfirmPayment(env,b);
     case 'markPaymentScreenshot': return hMarkPaymentScreenshot(env,b);
     case 'saveRegNote': return hSaveRegNote(env,b);
+    case 'previewSinglePaymentReminder': {
+      const guard = await authorizeAdminAction(env,'sendPaymentReminder',b);
+      if (guard?.error) return jsonErr(guard.error,403);
+      return hSendPaymentReminder(env,{...b,preview:true});
+    }
     case 'sendPaymentReminder': return hSendPaymentReminder(env,b);
     case 'adminCancelReg':      return hAdminCancelReg(env,b);
     case 'refundDeposit':       return hRefundDeposit(env,b);
