@@ -156,7 +156,16 @@ try {
   const added = key => baseline && report
     ? (report[key]??[]).filter(x=>!(baseline[key]??[]).some(y=>JSON.stringify(x)===JSON.stringify(y))).length
     : null;
+  // Report identifiers only when they're already published on the default branch.
+  // Names present only in the live Worker and all live schema contents stay private.
+  const isPublished = name => /^[a-z][a-z0-9_]*$/.test(name) &&
+    spawnSync('git',['grep','-q','-w','-F','-e',name,'origin/main','--','*.js','*.mjs','*.sql','*.json','*.patch'],{
+      cwd,env:isolatedEnv,stdio:'ignore',timeout:3000
+    }).status===0;
+  const publicReferences = key => (report?.[key]??[]).filter(isPublished);
   console.log(JSON.stringify({
+    publicUnknownTables:publicReferences('unknown_tables'),
+    publicUnknownRoutines:publicReferences('unknown_routines'),
     baselineStrictPassed:baselineCheck.status===0,
     baselineUnknownTableCount:baseline?.unknown_tables?.length??null,
     baselineUnknownRoutineCount:baseline?.unknown_routines?.length??null,
