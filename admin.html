@@ -2853,7 +2853,7 @@ function actionButtons(r){
   }
   return out||'<span class="tag">目前無可操作動作</span>';
 }
-function actionButton(id,a,sid=''){ const m={approve:'錄取',reject:'不錄取',waitlist:'備取',markPaymentReported:'已回報',confirmPayment:'確認付款',markUnpaid:'未繳費',cancelUnpaid:'未繳費取消',checkin:'報到',undoCheckin:'取消報到',refund:'取消／退費',partialDayRefund:'調整日期／單日退費'}; return '<button class="btn small secondary" onclick="runRegAction(\''+attr(id)+'\',\''+attr(a)+'\',this,\''+attr(sid)+'\')">'+safe(m[a]||'操作')+'</button>'; }
+function actionButton(id,a,sid=''){ const m={approve:'錄取',reject:'不錄取',waitlist:'備取',markPaymentReported:'已回報',remindPayment:'寄繳費提醒',confirmPayment:'確認付款',markUnpaid:'未繳費',cancelUnpaid:'未繳費取消',checkin:'報到',undoCheckin:'取消報到',refund:'取消／退費',partialDayRefund:'調整日期／單日退費'}; return '<button class="btn small secondary" onclick="runRegAction(\''+attr(id)+'\',\''+attr(a)+'\',this,\''+attr(sid)+'\')">'+safe(m[a]||'操作')+'</button>'; }
 function dayOpsHtml(r){
   const rows=Array.isArray(r&&r.dayOps)?r.dayOps:[];
   if(!rows.length)return '';
@@ -3084,18 +3084,51 @@ async function confirmAdminRefund(regId,sid){
 
 async function sendPaymentReminder(regId,btn,sid){
   if(!regId || !sid){ toast('缺少報名或場次資料，無法寄提醒',5000); return; }
-  if(!await uiConfirm('確定要寄出待付款提醒信？')) return;
-  const old=btn ? btn.textContent : '';
-  if(btn){ btn.disabled=true; btn.textContent='寄信中…'; }
+  if(btn?.disabled || document.getElementById('paymentReminderDialog')) return;
+  if(btn) btn.disabled=true;
+  const dialog=document.createElement('dialog');
+  dialog.id='paymentReminderDialog';
+  dialog.setAttribute('aria-labelledby','paymentReminderTitle');
+  dialog.style.cssText='width:min(560px,calc(100% - 24px));max-height:90dvh;overflow:auto;color:#182525;background:#fff;border:1px solid #b4c8c6;border-radius:16px;padding:20px';
   try{
-    const res=await apiPost({action:'sendPaymentReminder',regId,sessionId:sid});
-    toast('已寄出待付款提醒信'+(res && res.to ? '：'+res.to : ''),5000);
-    if(AdminState.currentPage==='todos') await loadTodos();
-  }catch(e){
-    toast('提醒信寄送失敗：'+e.message,8000);
-  }finally{
-    if(btn){ btn.disabled=false; btn.textContent=old; }
-  }
+    const args={action:'sendPaymentReminder',regId,sessionId:sid};
+    const p=await apiPost({...args,preview:true});
+    if(!p?.previewKey) throw Error('無法取得提醒信預覽，沒有寄信');
+    dialog.innerHTML='<h2 id="paymentReminderTitle" style="margin-top:0">寄繳費提醒</h2>'
+      +'<p>收件人：'+safe(p.to)+'</p><p>應繳金額：NT$ '+safe(p.amountText)+'</p>'
+      +'<p>主旨：'+safe(p.subject)+'</p>'
+      +'<iframe sandbox="" referrerpolicy="no-referrer" title="提醒信內容" style="width:100%;height:280px;border:1px solid #ccc;border-radius:8px"></iframe>'
+      +'<p role="status"></p><div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px">'
+      +'<button type="button" class="btn secondary" data-cancel>返回</button><button type="button" class="btn" data-send>確認寄出</button></div>';
+    const frame=dialog.querySelector('iframe');
+    frame.tabIndex=-1;
+    frame.inert=true;
+    frame.style.pointerEvents='none';
+    frame.srcdoc='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; form-action \'none\'">'+p.html;
+    document.body.appendChild(dialog);
+    dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+    const send=dialog.querySelector('[data-send]'), cancel=dialog.querySelector('[data-cancel]'), status=dialog.querySelector('[role=status]');
+    dialog.addEventListener('cancel',e=>{if(send.disabled)e.preventDefault();});
+    send.onclick=async()=>{
+      if(send.disabled) return;
+      send.disabled=cancel.disabled=true; status.textContent='寄信中…';
+      try{
+        const res=await apiPost({...args,previewKey:p.previewKey});
+        dialog.close();
+        toast(res.alreadySent?'今天已寄過相同提醒，沒有重複寄送':(res.historySaved===false?'提醒信已寄出，但報名備註未更新':'已寄出繳費提醒信'),5000);
+        if(AdminState.currentPage==='todos') await loadTodos();
+        else await refreshCurrentPage();
+      }catch(e){
+        status.textContent=e.message||'未能確認寄送。請先檢查紀錄再試。';
+        send.disabled=false; cancel.disabled=false;
+      }
+    };
+    await new Promise((resolve,reject)=>{
+      dialog.addEventListener('close',resolve,{once:true});
+      try{dialog.showModal(); cancel.focus();}catch(e){reject(e);}
+    });
+  }catch(e){ toast(e.message||'無法開啟提醒信預覽，沒有寄信',8000); }
+  finally{dialog.remove();if(btn)btn.disabled=false;}
 }
 
 async function openPartialDayRefundPanel(regId,sid){
@@ -5456,7 +5489,7 @@ function todoStageButtons(r,kind){
   const cancelBtn=_paidR?btn('refund','取消／退費'):btn('cancelUnpaid','取消');
   if(kind==='pending') return btn('approve','錄取')+btn('reject','不錄取')+btn('waitlist','備取')+cancelBtn;
   if(kind==='paymentPending') return btn('confirmPayment','確認付款')+btn('markUnpaid','退回未繳費')+cancelBtn+btn('note','備註','secondary');
-  if(kind==='unpaid') return btn('confirmPayment','確認付款')+btn('remindPayment','提醒')+cancelBtn+btn('note','備註','secondary');
+  if(kind==='unpaid') return btn('confirmPayment','確認付款')+btn('remindPayment','寄繳費提醒')+cancelBtn+btn('note','備註','secondary');
   if(kind==='checkin') return btn('checkin','報到')+cancelBtn+btn('note','備註','secondary');
   if(kind==='refund') return btn('refund','處理退費')+btn('markRefunded','標記已退費')+btn('note','備註','secondary');
   if(kind==='dataIssue') return '<button class="btn small secondary" onclick="openRegDetail(\''+attr(id)+'\')">完整資料</button>'+cancelBtn+btn('note','備註','secondary');
