@@ -4621,7 +4621,7 @@ function isUnlistedFengleCooperation(s){
  return TENANT_ID==='tuibile'&&String(s?.id||s?.sessionId||'')===FENGLE_COOPERATION_ID;
 }
 function isFengleCooperation(s){
- return isUnlistedFengleCooperation(s)&&s.type==='合作申請';
+ return isUnlistedFengleCooperation(s)&&['合作申請','合作洽詢'].includes(s.type);
 }
 if(new URLSearchParams(location.search).get('ses')===FENGLE_COOPERATION_ID){
  const robots=document.createElement('meta');robots.name='robots';robots.content='noindex, nofollow';document.head.appendChild(robots);
@@ -5103,7 +5103,7 @@ function renderDynFormFull(s, isNew=false){
   const hasRangeDates=dates.some(frontSessionDateIsRange);
   const hasNamedDateOptions=dates.some(d=>String(d&&d.label||'').trim());
   const sType=s.type||'市集場次';
-  const isCollab=sType==='合作申請';
+  const isCollab=sType==='合作申請'||isFengleCooperation(s);
   const isMkt=sType==='市集場次'||sType==='通路寄賣';
   const equipDefs=Object.entries(s.equip||{}).filter(([k,v])=>v&&(v.open===true||v.open==='true'));
   const addons=(s.addons||[]).map((a,i)=>({...a,_idx:i})).filter(a=>a.open===true||a.open==='true');
@@ -5996,7 +5996,7 @@ function publicSessionDetailsSections(card,s,dates,notices){
     panel.append(group);
   };
   const joinStrings=(xs)=>[...new Set(xs.map(x=>typeof x==='string'?x.trim():'').filter(Boolean))].join('、');
-  const isCollab=(s.type||'市集場次')==='合作申請';
+  const isCollab=(s.type||'市集場次')==='合作申請'||isFengleCooperation(s);
   if(!isCollab){
     const eq=Object.entries(s.equip||{}).filter(([,v])=>v&&typeof v==='object');
     const unit={桌:'張',椅子:'張',椅:'張',帳篷:'頂',野餐墊:'張',桌布:'張',燈:'盞',電:'份'};
