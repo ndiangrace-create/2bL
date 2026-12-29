@@ -5787,11 +5787,71 @@ async function saveMemberNote(email){
     renderMembers();
   }catch(e){ toast('儲存失敗：'+((e&&e.message)?e.message:e),7000); }
 }
+
+function safeDuplicatePhone(value){
+ const digits=String(value||'').replace(/[^0-9]/g,'');
+ return /^8869[0-9]{8}$/.test(digits)?'0'+digits.slice(3):digits;
+}
+function safeDuplicateMemberButton(email,phone,counts){
+ return activeTenant()==='tuibile'&&isPlatformSuperAdmin()&&email!=='—'&&(counts.get(safeDuplicatePhone(phone))||0)>1
+  ? '<button type="button" class="btn secondary small" data-member-cleanup-open="'+attr(email)+'">清理重複會員</button>':'';
+}
+function openSafeDuplicateMember(target){
+ if(activeTenant()!=='tuibile'||!isPlatformSuperAdmin())return;
+ const rows=AdminState.members||[];
+ const focused=rows.find(x=>String(x.email||'').toLowerCase()===target.toLowerCase());
+ const phone=safeDuplicatePhone(focused?.phone||focused?.mobile);
+ if(!/^09[0-9]{8}$/.test(phone))return;
+ const peers=rows.filter(x=>x.email&&String(x.email).toLowerCase()!==target.toLowerCase()&&safeDuplicatePhone(x.phone||x.mobile)===phone);
+ if(!peers.length)return;
+ openPanel('清理重複會員','先比對兩筆資料，再決定保留哪個。只處理沒有相關紀錄的帳號，不會合併資料。',
+ '<form id="safe-member-cleanup" data-target="'+attr(target)+'"><div class="form-field"><label for="safe-member-keep">要保留的帳號</label><select id="safe-member-keep">'
+ +peers.map(x=>'<option value="'+attr(x.email)+'">'+safe(memberName(x))+'｜'+safe(x.email)+'</option>').join('')
+ +'</select></div><button type="button" class="btn secondary" data-member-cleanup-preview>檢查兩筆紀錄</button><div id="safe-member-preview" role="status"></div></form>');
+ $('safe-member-cleanup')?.addEventListener('submit',e=>e.preventDefault());
+ $('safe-member-keep')?.addEventListener('change',()=>{const e=$('safe-member-preview');if(e)e.replaceChildren();});
+}
+async function safeMemberCleanupPreview(button){
+ const form=$('safe-member-cleanup'),out=$('safe-member-preview'),keep=$('safe-member-keep')?.value,target=form?.dataset.target;
+ if(!target||!keep||!out||!isPlatformSuperAdmin()||activeTenant()!=='tuibile')return;
+ button.disabled=true; $('safe-member-keep').disabled=true;out.textContent='檢查中…';
+ try {
+  const r=await apiPost({action:'adminPreviewSafeMemberCleanup',targetEmail:target,keepEmail:keep});
+  if(!r?.ok||r.target!==target.toLowerCase()||r.keep!==keep.toLowerCase()||!Array.isArray(r.blocked)||!Array.isArray(r.keptRecords))throw Error(r?.error||'暫時無法安全檢查，未做變更。');
+  out.innerHTML='<div class="form-grid" style="margin-top:12px"><div class="report-card"><b>擬清理</b><div style="overflow-wrap:anywhere">'+safe(r.target)+'</div><div>'+safe(r.blocked.length?'不能刪除：'+[...new Set(r.blocked)].join('、'):'未查到關聯紀錄')+'</div></div>'
+  +'<div class="report-card"><b>保留</b><div style="overflow-wrap:anywhere">'+safe(r.keep)+'</div><div>'+safe(r.keptRecords.length?[...new Set(r.keptRecords)].join('、'):'未查到關聯紀錄')+'</div></div></div>'
+  +(r.permitted===true&&r.expected?'<div class="form-field"><label for="safe-member-confirm">親自輸入要刪除的 Email 確認</label><input type="email" id="safe-member-confirm" autocomplete="off"></div><button type="button" class="btn danger" data-member-cleanup-remove data-expected="'+attr(r.expected)+'" data-keep="'+attr(r.keep)+'">刪除這一筆空白會員</button>':'');
+ }catch(e){out.textContent=e.message||'檢查未完成，不會刪除。';}
+ finally{button.disabled=false;const el=$('safe-member-keep');if(el)el.disabled=false;}
+}
+async function safeMemberCleanupRemove(button){
+ const form=$('safe-member-cleanup'),target=form?.dataset.target,keep=$('safe-member-keep')?.value;
+ const confirmation=$('safe-member-confirm')?.value.trim().toLowerCase();
+ if(!target||!keep||!isPlatformSuperAdmin()||activeTenant()!=='tuibile'||keep.toLowerCase()!==button.dataset.keep)return;
+ if(confirmation!==target.toLowerCase())return toast('請輸入擬刪除帳號的完整 Email。');
+ button.disabled=true;$('safe-member-keep').disabled=true;
+ try{
+  const r=await apiPost({action:'adminRemoveSafeDuplicateMember',targetEmail:target,keepEmail:keep,confirmation,expected:button.dataset.expected});
+  if(!r?.success||r.removed!==confirmation)throw Error(r?.error||'未確認刪除結果，請刷新會員列表後再看。');
+  closeAllPanels();await loadMembers();toast('已刪除指定空白會員；保留帳號未變更。');
+ }catch(e){if($('safe-member-preview'))$('safe-member-preview').textContent=e.message||'未完成，請重新檢查。';}
+ finally{const el=$('safe-member-keep');if(el)el.disabled=false;}
+}
+document.addEventListener('click', e=>{
+ const button=e.target?.closest?.('[data-member-cleanup-open],[data-member-cleanup-preview],[data-member-cleanup-remove]');
+ if(!button)return;
+ if(button.hasAttribute('data-member-cleanup-open'))return openSafeDuplicateMember(button.dataset.memberCleanupOpen);
+ if(button.hasAttribute('data-member-cleanup-preview'))return void safeMemberCleanupPreview(button);
+ if(button.hasAttribute('data-member-cleanup-remove'))return void safeMemberCleanupRemove(button);
+});
+
 function renderMembers(){
   const box=$('memberList');
   if(!box) return;
   const kw=($('memberSearch')?.value||'').trim().toLowerCase();
   let list=Array.isArray(AdminState.members)?AdminState.members.slice():[];
+  const dupCounts=new Map();
+  for(const m of list){const p=safeDuplicatePhone(m.phone||m.mobile);if(/^09[0-9]{8}$/.test(p))dupCounts.set(p,(dupCounts.get(p)||0)+1);}
   if(kw) list=list.filter(m=>memberSearchText(m).includes(kw));
   list.sort((a,b)=>String(memberBrand(a)).localeCompare(String(memberBrand(b)),'zh-Hant'));
   if(!list.length){
@@ -5818,7 +5878,7 @@ function renderMembers(){
       +'<div class="member-note">'+safe(intro)+'</div>'
       +'<div class="member-actions"><button class="btn secondary small" onclick="openMemberHistory(\''+key+'\')">歷史報名</button>'
       +'<button class="btn secondary small" onclick="openMemberDetail(\''+attr(email)+'\')">資料／修改</button>'
-      +'<button class="btn small" onclick="openAdminManualRegistration(\''+attr(email)+'\')">代報名</button></div>'
+      +'<button class="btn small" onclick="openAdminManualRegistration(\''+attr(email)+'\')">代報名</button>'+safeDuplicateMemberButton(email,phone,dupCounts)+'</div>'
     +'</article>';
   }
   box.innerHTML=html;
