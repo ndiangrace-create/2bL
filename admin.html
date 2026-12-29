@@ -5820,15 +5820,16 @@ async function safeMemberCleanupPreview(button){
   if(!r?.ok||r.target!==target.toLowerCase()||r.keep!==keep.toLowerCase()||!Array.isArray(r.blocked)||!Array.isArray(r.keptRecords))throw Error(r?.error||'暫時無法安全檢查，未做變更。');
   out.innerHTML='<div class="form-grid" style="margin-top:12px"><div class="report-card"><b>擬清理</b><div style="overflow-wrap:anywhere">'+safe(r.target)+'</div><div>'+safe(r.blocked.length?'不能刪除：'+[...new Set(r.blocked)].join('、'):'未查到關聯紀錄')+'</div></div>'
   +'<div class="report-card"><b>保留</b><div style="overflow-wrap:anywhere">'+safe(r.keep)+'</div><div>'+safe(r.keptRecords.length?[...new Set(r.keptRecords)].join('、'):'未查到關聯紀錄')+'</div></div></div>'
-  +(r.permitted===true&&r.expected?'<div class="form-field"><label for="safe-member-confirm">親自輸入要刪除的 Email 確認</label><input type="email" id="safe-member-confirm" autocomplete="off"></div><button type="button" class="btn danger" data-member-cleanup-remove data-expected="'+attr(r.expected)+'" data-keep="'+attr(r.keep)+'">刪除這一筆空白會員</button>':'');
+  +(r.permitted===true&&r.expected?'<p class="sub">只刪除「擬清理」這一筆，不會刪除「保留」帳號。</p><button type="button" class="btn danger" data-member-cleanup-remove data-expected="'+attr(r.expected)+'" data-keep="'+attr(r.keep)+'" data-remove-target="'+attr(r.target)+'">確認刪除</button>':'');
  }catch(e){out.textContent=e.message||'檢查未完成，不會刪除。';}
  finally{button.disabled=false;const el=$('safe-member-keep');if(el)el.disabled=false;}
 }
 async function safeMemberCleanupRemove(button){
  const form=$('safe-member-cleanup'),target=form?.dataset.target,keep=$('safe-member-keep')?.value;
- const confirmation=$('safe-member-confirm')?.value.trim().toLowerCase();
- if(!target||!keep||!isPlatformSuperAdmin()||activeTenant()!=='tuibile'||keep.toLowerCase()!==button.dataset.keep)return;
- if(confirmation!==target.toLowerCase())return toast('請輸入擬刪除帳號的完整 Email。');
+ const confirmation=String(target||'').toLowerCase();
+ if(!confirmation||!keep||!isPlatformSuperAdmin()||activeTenant()!=='tuibile'||button.disabled||!button.dataset.expected||
+  confirmation!==button.dataset.removeTarget||keep.toLowerCase()!==button.dataset.keep||!form.contains(button))return;
+ if(!window.confirm('確定刪除這筆重複會員？\n\n刪除：'+confirmation+'\n保留：'+keep+'\n\n這個動作無法復原。'))return;
  button.disabled=true;$('safe-member-keep').disabled=true;
  try{
   const r=await apiPost({action:'adminRemoveSafeDuplicateMember',targetEmail:target,keepEmail:keep,confirmation,expected:button.dataset.expected});
