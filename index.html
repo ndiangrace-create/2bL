@@ -3062,7 +3062,14 @@ async function api(params){
   try{
     const r=await fetch(API_BASE+'?'+qs,{cache:'no-store',signal:ctrl?ctrl.signal:undefined});
     if(!r.ok){toast&&toast('⚠️ 連線失敗，請稍後再試');return{error:'fail'};}
-    return await r.json();
+    const result=await r.json();
+    if(params.action==='frontBootstrap'&&Array.isArray(result?.sessions)){
+      return {...result,sessions:result.sessions.filter(item=>!isUnlistedFengleCooperation(item))};
+    }
+    if(params.action==='getSessions'&&Array.isArray(result)){
+      return result.filter(item=>!isUnlistedFengleCooperation(item));
+    }
+    return result;
   }
   catch(e){
     const aborted=(e&&(e.name==='AbortError'));
@@ -3186,7 +3193,7 @@ function renderRecentSessions(){
   const allSessions = (window.ST && ST.allSessionsData) ? ST.allSessionsData : [];
   let sessions = allSessions
     .filter(s=>{
-      if(s.status==='closed'||s.status==='archived'||s.status==='cancelled'||s.isHidden||s.testMode||s.internal) return false;
+      if(isUnlistedFengleCooperation(s)||s.status==='closed'||s.status==='archived'||s.status==='cancelled'||s.isHidden||s.testMode||s.internal) return false;
       return true;
     });
   sessions = sortSessionsByUpcoming(sessions);
@@ -3860,6 +3867,7 @@ function eventSessionCount(eventId){
   return all.length;
 }
 function isOpenSession(s){
+  if(isUnlistedFengleCooperation(s))return false;
   const st=String(s?.status||'').trim();
   return !st || st==='報名中' || st==='開放中';
 }
@@ -4609,15 +4617,21 @@ async function stallPhotoEncode(file) {
 }
 // 2027 Fengle cooperation interest: one 0-dollar standard registration, existing permissions.
 const FENGLE_COOPERATION_ID='SES_7215e5f643bd40e49665';
+function isUnlistedFengleCooperation(s){
+ return TENANT_ID==='tuibile'&&String(s?.id||s?.sessionId||'')===FENGLE_COOPERATION_ID;
+}
 function isFengleCooperation(s){
- return TENANT_ID==='tuibile'&&String(s?.id||'')===FENGLE_COOPERATION_ID&&s.type==='合作申請';
+ return isUnlistedFengleCooperation(s)&&s.type==='合作申請';
+}
+if(new URLSearchParams(location.search).get('ses')===FENGLE_COOPERATION_ID){
+ const robots=document.createElement('meta');robots.name='robots';robots.content='noindex, nofollow';document.head.appendChild(robots);
 }
 function fengleCooperationFields(){
  return [
   {key:'fengleCoopOrg',label:'合作單位／品牌',type:'text',required:true,maxLength:100},
   {key:'fengleCoopSessions',label:'有興趣的活動場次',type:'multiselect',required:true,options:['1/16–17 小老闆迎新春','2/13–14 甜蜜情人節','3/6–7 IDOL 小角落','3/13–14 幻日祭 Coser 全國大賽','場次可再談']},
   {key:'fengleCoopSupport',label:'可協助的事項',type:'multiselect',options:['在地宣傳（里民 LINE、公告欄或社群）','邀請居民與親子家庭參與或報名擺攤','引介社區團體、商圈或店家','提供人力、設備、節目或體驗','可協助轉知，暫不列名協辦']},
-  {key:'fengleCoopSponsor',label:'活動贊助意願（選填）',type:'multiselect',options:['提供物資或優惠券','洽談指定活動項目贊助']},
+  {key:'fengleCoopSponsor',label:'活動贊助意願（選填）',type:'multiselect',help:'贊助內容確認後，經您同意，將在現場服務台的贊助感謝板列名；露出名稱和方式由雙方確認。',options:['提供物資或優惠券','洽談指定活動項目贊助']},
   {key:'fengleCoopDetails',label:'可提供的項目、數量或補充說明（選填）',type:'textarea',maxLength:500}
  ];
 }
@@ -4633,6 +4647,7 @@ function registrationCustomFieldValue(field,index){
 function registrationCustomFieldCheckboxes(f,i){
  return '<fieldset id="cf_'+i+'" tabindex="-1" style="border:0;padding:0;margin:0;min-width:0">'
  +'<legend style="color:#555;margin-bottom:8px">'+escHtml(f.label)+'，可複選</legend>'
+ +(f.help?'<p style="color:#555;margin:0 0 8px;line-height:1.65">'+escHtml(f.help)+'</p>':'')
  +(f.options||[]).map(o=>'<label style="display:flex;gap:10px;align-items:center;min-height:44px;padding:8px 0"><input type="checkbox" value="'+escHtml(o)+'" style="width:22px;height:22px;flex:none"><span>'+escHtml(o)+'</span></label>').join('')
  +'</fieldset>';
 }
@@ -5799,7 +5814,7 @@ function showRegisterSuccess(res, ses, email){
       +'<div style="background:#DDEAD1;border-radius:14px;padding:14px;margin:14px 0;font-size:16px;line-height:1.8;text-align:left">'
         +(isFengleCooperation(ses)?'謝謝您的回覆。我們會與您聯繫確認合作細節。':'接下來：<br>1. 主辦會進行審核，結果將寄到您的 Email<br>2. 錄取後會收到繳費通知<br>3. 隨時可到「我的紀錄」查看進度')
       +'</div>'
-      +(email?'<div style="font-size:16px;color:#666;margin-bottom:14px">通知信會寄到：'+esc(email)+'</div>':'')
+      +(email?'<div style="font-size:16px;color:#666;margin-bottom:14px">'+(isFengleCooperation(ses)?'聯絡信箱：':'通知信會寄到：')+esc(email)+'</div>':'')
       +'<button onclick="closeRegSuccessAndGoRecords()" style="width:100%;font-size:19px;font-weight:900;padding:15px;border:0;border-radius:14px;background:#DDEAD1;cursor:pointer;margin-bottom:8px">查看我的紀錄</button>'
       +'<button onclick="var m=document.getElementById(\'regSuccessModal\');if(m)m.remove();document.body.style.overflow=\'\';" style="width:100%;font-size:17px;font-weight:800;padding:13px;border:0;border-radius:14px;background:#eee;cursor:pointer">關閉</button>'
       +'</div>';
@@ -8340,7 +8355,7 @@ if(document.readyState==='loading'){
   // 開放狀態判斷唯一來源（與上方 isOpenSession 同一份規則：未設定或報名中／開放中皆為開放）。
   // 注意：這裡不可呼叫 isOpenSession，因為下方 window.isOpenSession = openSess 會覆蓋它，
   // 互相呼叫會造成無限遞迴、前台卡在載入中。
-  function openSess(s){ const st=String(s?.status||'').trim(); return !st || st==='報名中' || st==='開放中'; }
+  function openSess(s){ if(isUnlistedFengleCooperation(s))return false; const st=String(s?.status||'').trim(); return !st || st==='報名中' || st==='開放中'; }
   function asArr(v){ return Array.isArray(v)?v:[]; }
   function uniqueSessions(list){ return [...new Map(asArr(list).filter(Boolean).map(s=>[String(s.id),s])).values()]; }
   function saveEmail(email){ try{ localStorage.setItem('tb_member_email', email||''); localStorage.removeItem('tb_member'); }catch(e){} }
