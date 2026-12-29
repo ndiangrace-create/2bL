@@ -55,7 +55,7 @@ if(mail.params.length===5){
 if(old.params.length!==2||list.params.length!==1||!/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/.test(source)) throw Error('Existing dispatch or list contract differs');
 const incoming=trim(patchSource,one(patch,'paymentReminderIneligible'))+'\n'+trim(patchSource,one(patch,'hSendPaymentReminder'));
 const oldList=source.slice(list.start,list.id.start)+'paymentReminderOriginalAvailableActions'+source.slice(list.id.end,list.end);
-const newList=oldList+'\nfunction _adminRegAvailableActions(r){ const actions=paymentReminderOriginalAvailableActions(r); if(!Array.isArray(actions)) throw Error("Unexpected action list"); if(!paymentReminderIneligible(r)&&!actions.includes("remindPayment")) actions.push("remindPayment"); return actions; }';
+const newList=oldList+'\nfunction _adminRegAvailableActions(r){ const actions=paymentReminderOriginalAvailableActions(r); if(!Array.isArray(actions)) throw Error("Unexpected action list"); const amount=Math.max(0,(Number(r.total_amount)||Number(r.amount)||0)-(Number(r.paid_amount)||0)); if(paymentReminderIneligible(r)||!Number.isFinite(amount)||amount<=0) return actions.filter(a=>a!=="remindPayment"); if(!actions.includes("remindPayment")) actions.push("remindPayment"); return actions; }';
 const needle=/case\s+['"]sendPaymentReminder['"]\s*:\s*return hSendPaymentReminder\s*\(/g;
 const dispatch=[...source.matchAll(needle)];
 if(dispatch.length!==1||source.includes('previewSinglePaymentReminder'))throw Error('Existing reminder dispatch is ambiguous');
@@ -86,8 +86,12 @@ const names=['_adminRegAvailableActions','paymentReminderOriginalAvailableAction
 const listSource=names.map(x=>trim(candidate,one(parsed,x))).join('\n');
 const actionQA=new Function('_reviewStatus','_payStatus','_checkinStatus','_transferStatus','isPaidStatus','isCapacityInactiveTransferStatus',listSource+'\nreturn _adminRegAvailableActions;')(
   r=>r.review_status,r=>r.payment_status,r=>r.checkin_status,r=>r.transfer_status,x=>['已繳費','已付款'].includes(x),x=>/退費/.test(x||''));
-const base={review_status:'已錄取',payment_status:'未繳費',email:'test@example.invalid'};
+const base={review_status:'已錄取',payment_status:'未繳費',email:'test@example.invalid',total_amount:800,paid_amount:100};
 if(!actionQA(base).includes('remindPayment')||['付款待確認','已繳費','免費'].some(payment_status=>actionQA({...base,payment_status}).includes('remindPayment')))throw Error('Manual reminder action criteria failed');
+for(const row of [{...base,bundle_group_id:'fixture'},{...base,paid_amount:800},{...base,email:''},{...base,seat_choice_intent:'paid',seat_choice_status:'pending'}]){
+  const actual=actionQA(row),original=actionQA(base);
+  if(actual.includes('remindPayment')||JSON.stringify(actual)!==JSON.stringify(original.filter(a=>a!=='remindPayment')))throw Error('Reminder availability changed another action or accepted an ineligible row');
+}
 // Simulate the assembled entrypoint with no network, production rows or mail.
 const assert=(ok,label)=>{if(!ok)throw Error('Reminder fixture failed: '+label);};
 const baseReg={id:'REG_TEST',session_id:'SES_TEST',email:'recipient@example.invalid',review_status:'已錄取',payment_status:'未繳費',total_amount:800,paid_amount:100,admin_note:'保留原備註'};
