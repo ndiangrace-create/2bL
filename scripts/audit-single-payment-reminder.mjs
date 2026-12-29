@@ -5,7 +5,7 @@ import { getVerifiedSource } from './read-active-2bl.mjs';
 import { stageSingleReminder,verifyProviderFixture } from './single-reminder-protected-stage.mjs';
 const {GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_EVENT_NAME,GITHUB_HEAD_REF,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN}=process.env;
 const mode=process.env.REMINDER_PROTECTED_MODE||'audit';
-const protectedRun=GITHUB_EVENT_NAME==='workflow_dispatch'&&process.env.GITHUB_REF==='refs/heads/main';
+const protectedRun=process.env.GITHUB_REF==='refs/heads/main'&&(GITHUB_EVENT_NAME==='workflow_dispatch'||(GITHUB_EVENT_NAME==='push'&&mode==='audit'&&process.env.REMINDER_PROTECTED_AUDIT==='true'));
 const pullAudit=GITHUB_EVENT_NAME==='pull_request'&&GITHUB_HEAD_REF==='work/single-payment-reminder'&&mode==='audit';
 if(GITHUB_ACTIONS!=='true'||GITHUB_REPOSITORY!=='ndiangrace-create/2bL'||(!protectedRun&&!pullAudit)||
    !['audit','test-and-stage'].includes(mode)||!CLOUDFLARE_API_TOKEN) throw Error('Scoped workflow required');
@@ -19,7 +19,7 @@ const expectedVersion='e6106a7e-78de-4dec-bd2e-e3fdac105f67',expectedDigest='d2b
 const get=async route=>{
   if(!route.startsWith('/accounts/'+CLOUDFLARE_ACCOUNT_ID+'/workers/')) throw Error('Unexpected Cloudflare URL');
   const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(25000)});
-  if(!r.ok) throw Error('Cloudflare read-only request failed with HTTP '+r.status);
+  if(!r.ok){const e=Error('Cloudflare read-only request failed with HTTP '+r.status);e.status=r.status;throw e;}
   const p=await r.json();if(!p.success||!p.result)throw Error('Missing audit result');return p.result;
 };
 const {bytes,publicReport}=await getVerifiedSource({get,account:CLOUDFLARE_ACCOUNT_ID,expectedVersion,expectedDigest});
