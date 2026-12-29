@@ -4651,6 +4651,84 @@ function registrationCustomFieldCheckboxes(f,i){
  +(f.options||[]).map(o=>'<label style="display:flex;gap:10px;align-items:center;min-height:44px;padding:8px 0"><input type="checkbox" value="'+escHtml(o)+'" style="width:22px;height:22px;flex:none"><span>'+escHtml(o)+'</span></label>').join('')
  +'</fieldset>';
 }
+function registrationCustomFieldsHtml(s){
+  let html='';
+  // ── 自訂欄位（如有）──
+  const customFields=registrationCustomFields(s);
+  if(customFields.length){
+    customFields.forEach((f,i)=>{
+      html+=`<div class="form-card-new">
+        <div class="form-card-title-new" style="font-size:17px;margin-bottom:10px">${esc(f.label)}${f.required?` <span style="color:#e74c3c;font-size:16px">必填</span>`:''}</div>`;
+      if(f.type==='multiselect'&&Array.isArray(f.options)){
+        html+=registrationCustomFieldCheckboxes(f,i);
+      }else if(f.type==='select'&&f.options){
+        html+=`<select id="cf_${i}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;background:#fff">
+          <option value="">請選擇</option>
+          ${(f.options||[]).map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}
+        </select>`;
+      } else if(f.type==='textarea'){
+        html+=`<textarea id="cf_${i}" rows="3" ${f.maxLength?`maxlength="${f.maxLength}"`:``} placeholder="${esc(f.placeholder||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;resize:none"></textarea>`;
+      } else {
+        html+=`<input type="${f.type==='number'?'number':'text'}" id="cf_${i}" placeholder="${esc(f.placeholder||f.label||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit">`;
+      }
+      html+=`</div>`;
+    });
+  }
+
+  return html;
+}
+
+function captureFengleCooperationDraft(s){
+  return registrationCustomFields(s).map((field,i)=>{
+    const node=$('cf_'+i);
+    if(field.type==='multiselect'){
+      return Array.from(node?.querySelectorAll('input[type=checkbox]:checked')||[],x=>x.value);
+    }
+    return registrationCustomFieldValue(field,i);
+  });
+}
+function restoreFengleCooperationDraft(s,flow){
+  if(!isFengleCooperation(s)||!activeSessionDetailsFlow(flow)||!Array.isArray(flow.fengleDraft))return;
+  registrationCustomFields(s).forEach((f,i)=>{
+    const node=$('cf_'+i), value=flow.fengleDraft[i];
+    if(!node)return;
+    if(f.type==='multiselect'){
+      if(!Array.isArray(value))return;
+      node.querySelectorAll('input[type=checkbox]').forEach(x=>{x.checked=value.includes(x.value);});
+    }else if(typeof value==='string')node.value=value;
+  });
+}
+function renderFengleCooperationGuest(s,flow){
+  if(!isFengleCooperation(s)||!activeSessionDetailsFlow(flow))return false;
+  const host=$('dynForm');
+  if(!host)return false;
+  host.innerHTML='<section id="fengleGuestForm" aria-label="合作意願表">'
+    +'<div class="form-card-new"><div class="form-card-title-new">填寫合作意願</div>'
+    +'<p style="margin:8px 0 0;line-height:1.65;color:#444">可以先閱讀並勾選下方項目。送出前才會核對聯絡資料。</p></div>'
+    +registrationCustomFieldsHtml(s)
+    +'<div class="form-card-new"><p id="fengleGuestIssue" role="alert" style="color:#8b1c1c"></p>'
+    +'<button id="startSessionRegistrationBtn" class="btn-submit" type="button">送出合作意願</button></div>'
+    +'</section>';
+  restoreFengleCooperationDraft(s,flow);
+  const btn=$('startSessionRegistrationBtn'),error=$('fengleGuestIssue');
+  btn.addEventListener('click',()=>{
+    if(!activeSessionDetailsFlow(flow)||flow.phase!=='details')return;
+    const fields=registrationCustomFields(s);
+    for(let i=0;i<fields.length;i++){
+      if(!fields[i].required||registrationCustomFieldValue(fields[i],i).trim())continue;
+      error.textContent=fields[i].type==='multiselect'?'請至少勾選一個場次，或選「場次可再談」。':'請填寫合作單位／品牌。';
+      $('cf_'+i)?.focus();
+      return;
+    }
+    if(![2,3].some(i=>registrationCustomFieldValue(fields[i],i))){
+      error.textContent='請至少勾選一項可協助的事項或贊助方式。';$('cf_2')?.focus();return;
+    }
+    error.textContent='';
+    flow.fengleDraft=captureFengleCooperationDraft(s);
+    void startSessionRegistration(flow);
+  });
+  return true;
+}
 function registrationCustomFields(session) {
   if(isFengleCooperation(session)) return fengleCooperationFields();
   const modules=registrationFormJson(session && (session.modules ?? session.modules_json), {});
@@ -4798,7 +4876,7 @@ function showEmailStep(s){
       <div class="fcard-t" style="background:#DDEAD1;color:#111">🔍 先查找會員資料</div>
       <div class="fcard-body">
         <div style="font-size:16px;color:#555;margin-bottom:12px;line-height:1.7">
-          ${registrationFormSettings(s)?.enabled?'輸入 <b>Email＋手機</b> 核對身分，接著填寫本場要求的資料。':'輸入 <b>Email＋手機</b> 查找會員資料。找到資料會自動帶入；第一次使用則進入會員資料填寫。'}
+          ${isFengleCooperation(s)?'剛才填寫的內容已保留。請輸入 <b>Email＋手機</b> 核對聯絡資料，再確認送出。':registrationFormSettings(s)?.enabled?'輸入 <b>Email＋手機</b> 核對身分，接著填寫本場要求的資料。':'輸入 <b>Email＋手機</b> 查找會員資料。找到資料會自動帶入；第一次使用則進入會員資料填寫。'}
         </div>
         <label>Email</label>
         <input type="email" id="step1Email" placeholder="your@email.com" inputmode="email" value="${esc(getMemberEmail())}">
@@ -5309,27 +5387,7 @@ function renderDynFormFull(s, isNew=false){
   html+=registrationProductsFieldsHtml(s);
   html+=stallPhotoFormHtml(s);
 
-  // ── 自訂欄位（如有）──
-  const customFields=registrationCustomFields(s);
-  if(customFields.length){
-    customFields.forEach((f,i)=>{
-      html+=`<div class="form-card-new">
-        <div class="form-card-title-new" style="font-size:17px;margin-bottom:10px">${esc(f.label)}${f.required?` <span style="color:#e74c3c;font-size:16px">必填</span>`:''}</div>`;
-      if(f.type==='multiselect'&&Array.isArray(f.options)){
-        html+=registrationCustomFieldCheckboxes(f,i);
-      }else if(f.type==='select'&&f.options){
-        html+=`<select id="cf_${i}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;background:#fff">
-          <option value="">請選擇</option>
-          ${(f.options||[]).map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}
-        </select>`;
-      } else if(f.type==='textarea'){
-        html+=`<textarea id="cf_${i}" rows="3" ${f.maxLength?`maxlength="${f.maxLength}"`:``} placeholder="${esc(f.placeholder||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit;resize:none"></textarea>`;
-      } else {
-        html+=`<input type="${f.type==='number'?'number':'text'}" id="cf_${i}" placeholder="${esc(f.placeholder||f.label||'')}" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;font-family:inherit">`;
-      }
-      html+=`</div>`;
-    });
-  }
+  html+=registrationCustomFieldsHtml(s);
 
   // 有備註與其他填寫項目時，先填完再讀合約。
   const contractSection=`<div class="form-card-new card-purple" id="contractCard">
@@ -5441,6 +5499,7 @@ function renderDynFormFull(s, isNew=false){
     if(dynElParent) dynElParent.insertBefore(bannerEl, dynEl);
   }
   if(dynEl) dynEl.innerHTML=html;
+  restoreFengleCooperationDraft(s,ST._sessionDetailsFlow);
   bindStallPhotoFields(s);
   renderStallCategoryFields(s);
   bindRegistrationProductsFields(s);
@@ -6134,6 +6193,7 @@ async function openSession(sessionId, options={}){
     renderPublicSessionDetails(fresh);
     if(window.mountCoserExperienceInSession&&await window.mountCoserExperienceInSession(fresh,$("dynForm"),flow))return;
     if(fresh.registrationOpen!==true || publicSessionAtCapacity(fresh)){ showRegistrationUnavailable(fresh); return; }
+    if(renderFengleCooperationGuest(fresh,flow))return;
     $('dynForm').innerHTML='<button class="btn-submit" id="startSessionRegistrationBtn" type="button">'+(isFengleCooperation(fresh)?'填寫合作意願':'我要報名')+'</button>';
     $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));
   }catch(e){
