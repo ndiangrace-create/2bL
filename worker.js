@@ -2634,6 +2634,15 @@ async function hMemberSession(env, p) {
   });
 }
 
+function memberReportedPaymentCardText(reg, session, tenantCtx) {
+  if(String(tenantCtx?.slug||'')!=='tuibile'||_reviewStatus(reg)!=='已錄取'||!['待確認','付款待確認','已回報'].includes(_payStatus(reg))||isCapacityInactiveTransferStatus(_transferStatus(reg)))return '';
+  const saved=String(reg.payment_line_card_text||'').trim();
+  if(saved)return saved;
+  const reported=Number(reg.payment_report_amount);
+  const method=String(reg.payment_method||'').trim();
+  if(reg.payment_group_id||reg.bundle_group_id||!Number.isFinite(reported)||reported<=0||!method)return '';
+  return buildPaymentLineCardText(reg,session?.name||reg.session_name,method,reported,session);
+}
 // getMyRegs
 async function hGetMyRegs(env, p) {
   const TENANT = (p && p._tenantId);
@@ -2708,6 +2717,7 @@ async function hGetMyRegs(env, p) {
       agreementAccepted:r.agreement_accepted||false, agreementVersion:r.agreement_version||'',
       paymentProfile:payPub, paymentProfileName:payPub.paymentProfileName, paymentOwnerMode:payPub.paymentOwnerMode,
       allowedPaymentMethods:payPub.allowedMethods, bankAccount:payPub.bankAccount, linepay:payPub.linepay, card:payPub.card,
+      paymentLineCardText:memberReportedPaymentCardText(r,s,tenantCtx),
       officialGroup,
     };
   })));
@@ -7413,14 +7423,16 @@ async function hSendPaymentReminder(env,b) {
   const vars={'主辦名稱':tc?.name||FALLBACK_TENANT_NAME,'顯示名稱':getDisplayName(reg.name,reg.brand_name||reg.brand||'',sessionType),
     '場次名稱':sessionName,'報名日期':dates,'活動日期':dates,'攤位數':String(safeNum(reg.stall_count)||1),
     '設備':equipSummaryFromJson(reg.equipment_json)||'無','應繳金額':amountText};
-  const subject=applyEmailVars(tpl.subject,vars);
+  const originalSubject=applyEmailVars(tpl.subject,vars);
   const pendingReconciliation=['待確認','付款待確認'].includes(_payStatus(reg));
   const bodyHtml=renderEmailTemplateBody(tpl.body,vars,tc,regId);
   const originalHtml=emailWrap(bodyHtml,tc);
-  const html=pendingReconciliation?emailWrap('<p>若您已付款，請勿重複付款。主辦方可能仍在對帳，請忽略本提醒。</p>'+bodyHtml,tc):originalHtml;
+  const useOwnerCopy=pendingReconciliation&&String(tc?.slug||tenantId)==='tuibile';
+  const subject=useOwnerCopy?"請補傳付款資料，以便對帳與劃位":originalSubject;
+  const html=useOwnerCopy?emailWrap("<p>您好，目前尚未收到您回傳的付款卡片與轉帳截圖，因此這筆報名尚未完成對帳與劃位。</p><p>若您已完成轉帳，請盡速登入 <a href=\"https://2b-love.com\">2b-love.com</a>，到「我的紀錄」找到這筆報名，點「複製付款卡片」，將複製的內容和轉帳截圖一起傳到該場次的官方 LINE，方便我們核對款項並安排攤位。</p><p>若您尚未繳費，請盡速完成繳款<br>依照流程回傳，謝謝！<br>兔彼樂共創活動</p>",tc):pendingReconciliation?emailWrap('<p>若您已付款，請勿重複付款。主辦方可能仍在對帳，請忽略本提醒。</p>'+bodyHtml,tc):originalHtml;
   const day=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
-  const deliveryKey=await sha256Hex(JSON.stringify([tenantId,requestedSid,regId,day,to,subject,originalHtml,amount]));
-  const previewKey=pendingReconciliation?await sha256Hex(JSON.stringify([deliveryKey,_payStatus(reg),html])):deliveryKey;
+  const deliveryKey=await sha256Hex(JSON.stringify([tenantId,requestedSid,regId,day,to,originalSubject,originalHtml,amount]));
+  const previewKey=pendingReconciliation?await sha256Hex(JSON.stringify((useOwnerCopy?[deliveryKey,_payStatus(reg),subject,html]:[deliveryKey,_payStatus(reg),html]))):deliveryKey;
   if(b.preview===true) return jsonOk({to,amountText,subject,html,previewKey});
   if(b.previewKey!==previewKey) return jsonErr('信件內容或報名資料可能已更新，請返回並重新預覽。沒有寄信。');
   // 出信前重讀，避免預覽之後才回報付款或變更金額時寄錯。
