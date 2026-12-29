@@ -4626,14 +4626,17 @@ function isFengleCooperation(s){
 if(new URLSearchParams(location.search).get('ses')===FENGLE_COOPERATION_ID){
  const robots=document.createElement('meta');robots.name='robots';robots.content='noindex, nofollow';document.head.appendChild(robots);
 }
-function fengleCooperationFields(){
- return [
-  {key:'fengleCoopOrg',label:'合作單位／品牌',type:'text',required:true,maxLength:100},
-  {key:'fengleCoopSessions',label:'有興趣的活動場次',type:'multiselect',required:true,options:['1/16–17 小老闆迎新春','2/13–14 甜蜜情人節','3/6–7 IDOL 小角落','3/13–14 幻日祭 Coser 全國大賽','場次可再談']},
-  {key:'fengleCoopSupport',label:'可協助的事項',type:'multiselect',options:['在地宣傳（里民 LINE、公告欄或社群）','邀請居民與親子家庭參與或報名擺攤','引介社區團體、商圈或店家','提供人力、設備、節目或體驗','可協助轉知，暫不列名協辦']},
-  {key:'fengleCoopSponsor',label:'活動贊助意願（選填）',type:'multiselect',help:'贊助內容確認後，經您同意，將在現場服務台的贊助感謝板列名；露出名稱和方式由雙方確認。',options:['提供物資或優惠券','洽談指定活動項目贊助']},
-  {key:'fengleCoopDetails',label:'可提供的項目、數量或補充說明（選填）',type:'textarea',maxLength:500}
- ];
+function fengleCooperationFields(s){
+ const defaults=[{"key":"fengleCoopOrg","label":"合作單位／品牌","type":"text","required":true,"maxLength":100,"placeholder":"例如：○○里辦公處、○○議員服務處、○○店家"},{"key":"fengleCoopSessions","label":"有興趣的活動場次","type":"multiselect","required":true,"options":["1/16–17 小老闆迎新春","2/13–14 甜蜜情人節","3/6–7 IDOL 小角落","3/13–14 幻日祭 Coser 全國大賽","場次可再談"]},{"key":"fengleCoopSupport","label":"合作方式（可複選）","type":"multiselect","options":["有興趣擔任協辦單位，洽談活動宣傳列名","協助轉發活動訊息（不需列名）","邀請里民、親子家庭或社區團體參與","推薦在地店家或攤商","提供人力、設備、節目或體驗"]},{"key":"fengleCoopSponsor","label":"活動贊助意願（選填）","type":"multiselect","help":"贊助內容確認後，經您同意，將在現場服務台的贊助感謝板列名；露出名稱和方式由雙方確認。","options":["提供物資或優惠券","洽談指定活動項目贊助"]},{"key":"fengleCoopDetails","label":"可提供的項目、數量或補充說明（選填）","type":"textarea","maxLength":500},{"key":"fengleCoopContact","label":"本次聯絡人姓名","type":"text","required":true,"maxLength":80},{"key":"fengleCoopLine","label":"聯絡人 LINE ID（選填）","type":"text","maxLength":80,"placeholder":"如果方便用 LINE 聯繫，請留下 ID"}];
+ const data=registrationFormJson(s?.customFields ?? s?.custom_fields_json,[]);
+ const map=new Map((Array.isArray(data)?data:[]).filter(x=>x&&x.key).map(x=>[x.key,x]));
+ return defaults.map(f=>{
+   const saved=map.get(f.key);
+   if(!saved)return f;
+   const label=String(saved.label||'').trim().slice(0,100)||f.label;
+   const options=f.options&&Array.isArray(saved.options)?[...new Set(saved.options.map(x=>String(x||'').trim().slice(0,100)).filter(Boolean))].slice(0,12):null;
+   return {...f,label,...(options?.length?{options}:{}),...(f.help?{help:String(saved.help??f.help).trim().slice(0,400)}:{})};
+ });
 }
 function registrationCustomFieldValue(field,index){
  const el=$('cf_'+index);
@@ -4712,7 +4715,7 @@ function renderFengleCooperationGuest(s,flow){
   if(!host)return false;
   host.innerHTML='<section id="fengleGuestForm" aria-label="合作意願表">'
     +'<div class="form-card-new"><div class="form-card-title-new">填寫合作意願</div>'
-    +'<p style="margin:8px 0 0;line-height:1.65;color:#444">可以先閱讀並勾選下方項目。送出前才會核對聯絡資料。</p></div>'
+    +'<p style="margin:8px 0 0;line-height:1.65;color:#444">可先勾選場次與合作方式，再填聯絡人。送出前才會核對 Email 和手機。</p></div>'
     +registrationCustomFieldsHtml(s)
     +fengleCooperationContactHtml(s)
     +'<div class="form-card-new"><p id="fengleGuestIssue" role="alert" style="color:#8b1c1c"></p>'
@@ -4725,7 +4728,7 @@ function renderFengleCooperationGuest(s,flow){
     const fields=registrationCustomFields(s);
     for(let i=0;i<fields.length;i++){
       if(!fields[i].required||registrationCustomFieldValue(fields[i],i).trim())continue;
-      error.textContent=fields[i].type==='multiselect'?'請至少勾選一個場次，或選「場次可再談」。':'請填寫合作單位／品牌。';
+      error.textContent=fields[i].type==='multiselect'?'請至少勾選一個活動場次。':'請填寫「'+fields[i].label+'」。';
       $('cf_'+i)?.focus();
       return;
     }
@@ -4739,7 +4742,7 @@ function renderFengleCooperationGuest(s,flow){
   return true;
 }
 function registrationCustomFields(session) {
-  if(isFengleCooperation(session)) return fengleCooperationFields();
+  if(isFengleCooperation(session)) return fengleCooperationFields(session);
   const modules=registrationFormJson(session && (session.modules ?? session.modules_json), {});
   const fields=registrationFormJson(session && (session.customFields ?? session.custom_fields_json ?? modules.customFields), []);
   return Array.isArray(fields) ? fields.filter(f=>f && f.label && f.enabled!==false) : [];
