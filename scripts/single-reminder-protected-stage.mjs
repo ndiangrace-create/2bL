@@ -9,10 +9,10 @@ const ordered=value=>Array.isArray(value)?value.map(ordered):
   value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,ordered(value[k])])):value;
 const stable=x=>JSON.stringify(ordered(x));
 
-export async function verifyProviderFixture({nativeMailSource,handlerSource,deps,baseReg,env,fetcher=fetch}){
+export async function verifyProviderFixture({nativeMailSource,handlerSource,deps,baseReg,env,ownerCopy=false,fetcher=fetch}){
   const key=env.REMINDER_QA_RESEND_KEY,from=env.REMINDER_QA_FROM;
   assert.ok(key&&/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(from??''),'Protected isolated Resend credential and sender not configured');
-  const to=baseReg.payment_status==='待確認'?'delivered+2bl-payment-pending-reminder@resend.dev':'delivered+2bl-payment-reminder@resend.dev';
+  const to=ownerCopy?'delivered+2bl-payment-card-copy@resend.dev':baseReg.payment_status==='待確認'?'delivered+2bl-payment-pending-reminder@resend.dev':'delivered+2bl-payment-reminder@resend.dev';
   let sends=0,saves=0,notes=0,accepted=false,row={...baseReg,email:to};
   const checkedFetch=async(url,init)=>{
     const body=JSON.parse(init.body),h=new Headers(init.headers);
@@ -21,8 +21,8 @@ export async function verifyProviderFixture({nativeMailSource,handlerSource,deps
     assert.deepEqual(body.to,[to]);
     assert.equal(body.from,from);
     assert.equal(body.reply_to,from);
-    assert.equal(body.subject,'[2BL 隔離驗收] 單筆繳費提醒');
-    assert.equal(body.html,baseReg.payment_status==='待確認'?'<p>若您已付款，請勿重複付款。主辦方可能仍在對帳，請忽略本提醒。</p>測試應繳700':'測試應繳700');
+    assert.equal(body.subject,ownerCopy?"請補傳付款資料，以便對帳與劃位":'[2BL 隔離驗收] 單筆繳費提醒');
+    assert.equal(body.html,ownerCopy?"<p>您好，目前尚未收到您回傳的付款卡片與轉帳截圖，因此這筆報名尚未完成對帳與劃位。</p><p>若您已完成轉帳，請盡速登入 <a href=\"https://2b-love.com\">2b-love.com</a>，到「我的紀錄」找到這筆報名，點「複製付款卡片」，將複製的內容和轉帳截圖一起傳到該場次的官方 LINE，方便我們核對款項並安排攤位。</p><p>若您尚未繳費，請盡速完成繳款<br>依照流程回傳，謝謝！<br>兔彼樂共創活動</p>":baseReg.payment_status==='待確認'?'<p>若您已付款，請勿重複付款。主辦方可能仍在對帳，請忽略本提醒。</p>測試應繳700':'測試應繳700');
     assert.match(h.get('Idempotency-Key')??'',/^payment-reminder\/[a-f0-9]{64}$/);
     assert.ok(h.get('Authorization')==='Bearer '+key);
     assert.equal(++sends,1,'No retries allowed');
@@ -51,7 +51,7 @@ export async function verifyProviderFixture({nativeMailSource,handlerSource,deps
       assert.equal(t,'TEST');assert.equal(kind,'payment_reminder');assert.equal(recipient,to);
       if(delivery.ok)saves++;
     },
-    getTenantCtx:async()=>({name:'隔離測試',emailFrom:from,emailReplyTo:from}),
+    getTenantCtx:async()=>({name:'隔離測試',slug:ownerCopy?'tuibile':'fixture-tenant',emailFrom:from,emailReplyTo:from}),
     getEmailTemplateOrDefault:async()=>({subject:'[2BL 隔離驗收] 單筆繳費提醒',body:'測試應繳',is_active:true}),
   };
   const handler=new Function(...Object.keys(f),handlerSource+'\nreturn hSendPaymentReminder;')(...Object.values(f));
