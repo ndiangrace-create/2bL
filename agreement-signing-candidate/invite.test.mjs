@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';import {PGlite} from '@electric-sql/pglite';import {readFileSync} from 'node:fs';import {agreementSignerId} from './worker-adapter.mjs';import {agreementRevision} from './service.mjs';import {issuePartnerLink,claimPartnerLink} from './invite.mjs';
+const db=new PGlite();await db.exec('create role anon;create role authenticated;create role service_role;');for(const f of ['private-proof.sql','invite.sql'])await db.exec(readFileSync(f,'utf8'));
+const env={AGREEMENT_SIGNING_IDENTITY_KEY:'a'.repeat(64),AGREEMENT_SIGNING_INVITE_KEY:'b'.repeat(64)},tenant='fixture',actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,tenant,'partner@example.invalid'),scope='00000000-0000-4000-8000-000000000011',reg='REG-COSER-fixture-duo';
+const A={title:'合成雙人合約',content:'原規範',version:'d1',privacyDisclosure:{title:'notice',content:'synthetic',version:'p1'}};A.revision=await agreementRevision(A);
+await db.query('insert into bl_agreement_private.signing_scopes(id,tenant,session_id,registration_id,role,signer_id,signer_label,document,enabled,source_registration_created_at) values($1,$2,$3,$4,$5,$6,$7,$8,true,$9)',[scope,tenant,'SES_fixture',reg,'duo-2',actor,'合成',JSON.stringify(A),new Date(Date.now()-1000).toISOString()]);
+const dbRpc=async(e,fn,args)=>{const keys=Object.keys(args);await db.exec('set role service_role');try{return (await db.query('select public.'+fn+'('+keys.map((k,i)=>k+' => $'+(i+1)).join(',')+') as result',keys.map(k=>args[k]))).rows[0].result;}finally{await db.exec('reset role');}};
+const link=await issuePartnerLink(env,{scopeId:scope,signerId:actor,frontendUrl:'https://fixture.invalid/index.html'},dbRpc);
+const token=new URL(link.opaqueUrl).hash.split('=')[1];assert.match(token,/^[0-9a-f]{64}$/);assert.ok(!link.opaqueUrl.includes(reg));
+assert.equal(await issuePartnerLink(env,{scopeId:scope,signerId:actor,frontendUrl:'https://fixture.invalid/index.html'},dbRpc),null);
+const deps={dbRpc,verifyMemberSessionToken:async(e,t,token)=>({member:{x:1},email:token==='partner'?'partner@example.invalid':'representative@example.invalid'})};
+assert.equal(await claimPartnerLink(env,{tenant,memberToken:'rep',inviteToken:token},deps),null);
+assert.equal(await claimPartnerLink(env,{tenant:'other',memberToken:'partner',inviteToken:token},deps),null);
+const d=await claimPartnerLink(env,{tenant,memberToken:'partner',inviteToken:token},deps);assert.equal(d.registrationId,reg);assert.equal(d.agreementSigningRole,'duo-2');
+assert.deepEqual(await claimPartnerLink(env,{tenant,memberToken:'partner',inviteToken:token},deps),d);
+assert.equal((await db.query('select count(*)::int n from bl_agreement_private.signed_proofs')).rows[0].n,0);
+await db.close();console.log('PASS actual Postgres opaque invitation: wrong account/tenant denied, one active invite, correct partner existing team receipt, never signs on claim');
