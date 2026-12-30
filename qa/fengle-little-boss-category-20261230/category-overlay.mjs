@@ -67,7 +67,7 @@ function workerAnchorPattern(anchor){
    const arrow=anchor.slice(i).match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*=>/);
    if(arrow){parts.push('(?:'+quote(arrow[1])+'|'+quote('(')+'\\s*'+quote(arrow[1])+'\\s*'+quote(')')+')\\s*=>');i+=arrow[0].length;continue;}
    const word=anchor.slice(i).match(/^[A-Za-z_$][A-Za-z0-9_$]*|^\d+/);
-   if(word){parts.push(quote(word[0]));i+=word[0].length;}
+   if(word){parts.push(['const','let','var'].includes(word[0])?'(?:const|let|var)':quote(word[0]));i+=word[0].length;}
    else{parts.push(quote(c));i++;}
  }
  return new RegExp(parts.join('\\s*'),'g');
@@ -76,7 +76,7 @@ function onceWorker(s,a,b){
  if(s.split(a).length===2)return s.replace(a,()=>b);
  const re=workerAnchorPattern(a);
  if([...s.matchAll(re)].length!==1)throw Error('Missing/repeated semantic worker anchor: '+a.slice(0,150));
- return s.replace(re,()=>b);
+ return s.replace(re,matched=>{const expect=a.match(/^\s*(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/);const actual=matched.match(/^\s*(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/);return expect&&actual&&expect[2]===actual[2]?b.replace(new RegExp('^\\s*'+expect[1]+'\\s+'+expect[2]+'\\b'),m=>m.replace(expect[1],actual[1])):b;});
 }
 export function worker(s){
  s=onceWorker(s,'function collectFoodSafetyProof(session,b,tenant,id,stallCategory,rule,answers){',`const LITTLE_BOSS_FOOD_CATEGORY_SID=${JSON.stringify(SID)};
