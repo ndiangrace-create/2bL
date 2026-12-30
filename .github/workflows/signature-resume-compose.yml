@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 347fef4f7a34ea491a4b965a2b133d040db1461a
+          ref: 58ee65af11fb6bedb73206082d5ed1ea4e1c3ad4
           persist-credentials: false
       - name: Pin exact isolated source modules
         run: |
@@ -31,8 +31,9 @@ jobs:
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = f949370e8f79f0e9e6d58fc3d52f1f37011cfdf5
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = 54d7dc27f000ed8eed619aaea164d23d76ab011f
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = b3ebbf053362252db8926dea1e933229e9866d64
-          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 76130d1a7da46e8df8354cc0962f52a98d2425a6
+          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = d0c24bef0156c39fb8669ab687074b98e74cf07f
           test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
+          test "$(git hash-object "$base/service.mjs")" = ae9f88a12437df09d91f78262c21a603bcbf904c
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
