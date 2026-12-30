@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';import {planCoserSigning,committedCoserDescriptors} from './coser-link.mjs';
+const key='a'.repeat(64),players=[{name:'合成甲',email:'a@example.invalid'},{name:'合成乙',email:'b@example.invalid'}];
+const args={tenant:'fixture',sessionId:'SES_fixture',kind:'duo',acceptedVersion:'duo_rule_v1',compiledPlayers:players,verifiedRepresentativeEmail:players[1].email,key,readGroupAgreement:async()=>({title:'大賽雙人',content:'原規範',version:'duo_rule_v1',privacyDisclosure:{title:'告知',content:'簽名使用保存',version:'p1'}})};
+const plan=await planCoserSigning(args);assert.ok(plan.available);assert.deepEqual(plan.signers.map(s=>s.isRepresentative),[false,true]);assert.notEqual(plan.signers[0].signerId,plan.signers[1].signerId);assert.ok(!JSON.stringify(plan).includes('@'));
+assert.equal((await planCoserSigning({...args,compiledPlayers:[players[0],{...players[1],email:players[0].email}]})).reason,'paper-required-shared-or-missing-email');
+assert.equal((await planCoserSigning({...args,acceptedVersion:'other'})).reason,'rule-version-changed');
+const receiptId='REG-COSER-fixture-duo', deliveries=[];
+const read=async p=>({enabled:true,id:p.scopeId,registrationId:receiptId,role:p.role,signerId:p.signerId,agreement:{revision:p.revision}});
+const ds=await committedCoserDescriptors({plan,receiptId,resolveCommitted:read,issueOpaqueLink:async()=>({opaqueUrl:'https://fixture.invalid/synthetic'}),queuePartnerDelivery:async d=>deliveries.push(d)});
+assert.deepEqual(ds,[{registrationId:receiptId,agreementSigningAvailable:true,agreementSigningRole:'duo-2'}]);assert.equal(deliveries.length,1);assert.equal(deliveries[0].role,'duo-1');assert.ok(!JSON.stringify(ds).includes('synthetic'));
+assert.equal(await committedCoserDescriptors({plan,receiptId,resolveCommitted:async()=>null}),null);console.log('PASS Coser server plan: distinct signers, correct representative, no email in stored plan, no partner descriptor leakage, paper fallback, uncommitted receipt denied');
