@@ -9,7 +9,7 @@ const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
 const unb64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 const safeMail=s=>typeof s==='string'&&/^[a-z0-9._%+-]+@[a-z0-9.-]+\.invalid$/i.test(s)&&s.length<=254;
 const normMail=s=>String(s??'').trim().normalize('NFKC').toLowerCase();
-const inviteRole=x=>x==='duo-1'||x==='duo-2';
+const inviteRole=x=>['duo-1','duo-2','talent','debut','photographer'].includes(x);
 const aad=d=>bytes(JSON.stringify(['2BL-signing-invite-outbox/v1',d.tenant,d.sessionId,d.scopeId,d.signerId,d.role,d.revision,d.inviteId]));
 async function digest(key,token){
  const k=await crypto.subtle.importKey('raw',raw(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
