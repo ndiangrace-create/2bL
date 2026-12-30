@@ -5,7 +5,7 @@ CREATE TABLE public.coser_native_review_outbox(
  tenant_id text NOT NULL, session_id text NOT NULL, receipt_id uuid NOT NULL, kind text NOT NULL,
  registration_id text NOT NULL REFERENCES public.registrations(id), actor_id text NOT NULL,
  decision text NOT NULL CHECK(decision IN ('accepted','rejected','supplement','paid')),
- state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','claimed','accepted','rejected','unknown')),
+ state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','claimed','accepted','rejected','unknown','superseded')),
  provider_id text, claimed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
  FOREIGN KEY(tenant_id,session_id,receipt_id,kind) REFERENCES public.coser_entry(tenant_id,session_id,receipt_id,kind),
  CHECK((state='accepted')=(provider_id IS NOT NULL))
@@ -85,4 +85,31 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.coser_native_review(text,text,uuid,text,text,text,text,text,text,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.coser_native_review(text,text,uuid,text,text,text,text,text,text,jsonb) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.coser_native_claim_notice(p_t text,p_s text,p_n uuid,p_reg text,p_actor text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE reg public.registrations%rowtype; outbox public.coser_native_review_outbox%rowtype; valid boolean;
+BEGIN
+ IF p_t IS DISTINCT FROM 'tuibile' OR p_s IS DISTINCT FROM 'SES_46f5567c897d42a181d6' OR p_n IS NULL OR nullif(trim(p_actor),'') IS NULL
+ THEN RETURN jsonb_build_object('ok',false,'code','scope'); END IF;
+ SELECT * INTO reg FROM public.registrations WHERE (tenant_id,session_id,id)=(p_t,p_s,p_reg) FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','missing'); END IF;
+ SELECT * INTO outbox FROM public.coser_native_review_outbox WHERE
+ (tenant_id,session_id,id,registration_id,actor_id)=(p_t,p_s,p_n,p_reg,p_actor) FOR UPDATE;
+ IF NOT FOUND OR outbox.state<>'pending' THEN RETURN jsonb_build_object('ok',false,'code','not-pending'); END IF;
+ valid:=CASE outbox.decision
+ WHEN 'accepted' THEN reg.review_status='已錄取'
+ WHEN 'rejected' THEN reg.review_status='不錄取'
+ WHEN 'supplement' THEN reg.review_status='待補件'
+ WHEN 'paid' THEN reg.review_status='已錄取' AND reg.payment_status='已繳費' AND reg.total_amount>0 AND reg.paid_amount=reg.total_amount
+ ELSE false END;
+ IF valid IS DISTINCT FROM true THEN
+  UPDATE public.coser_native_review_outbox SET state='superseded',finished_at=now() WHERE id=p_n;
+  RETURN jsonb_build_object('ok',false,'code','superseded');
+ END IF;
+ UPDATE public.coser_native_review_outbox SET state='claimed',claimed_at=now() WHERE id=p_n AND state='pending';
+ RETURN jsonb_build_object('ok',FOUND);
+END $$;
+REVOKE ALL ON FUNCTION public.coser_native_claim_notice(text,text,uuid,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.coser_native_claim_notice(text,text,uuid,text,text) TO service_role;
 COMMIT;
