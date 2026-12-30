@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f9f4dce311db654b175ea0db1af1996aa5c08940
+          ref: a4ec9ec7b52f227a8f644129eb14b61b1aab5ffe
           persist-credentials: false
       - name: Pin exact isolated source modules
         run: |
@@ -25,9 +25,10 @@ jobs:
           base=agreement-signing-candidate/phase2-unverified
           test "$(git hash-object "$base/active-provenance.mjs")" = c12f913794ebf51cf4b6ae1a4b1a71496655eb51
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = f93aad4dbdc06f15cb1f1146dddb7cf6347dacd8
-          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 92e7cbed95252dc3efc9308244b2f95c1ba58b35
-          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 68f55bee2d8f616a5b93595ac0a1c4af94794535
-          test "$(git hash-object "$base/signature-protected-owner-probe.mjs")" = 75d615cd376dc83143b5401f90d90094ae74cee9
+          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = d62052015dccfd6fcb5ddce01a054506f8840a90
+          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 6d229d87175c75c3cee27e9b3d45d56fbee97fb1
+          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
+          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = aadef21f7c8d94922b462d3eb18c026d8a1222d7
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -65,13 +66,24 @@ jobs:
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
           }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
           JS
-      - name: Exact protection owner metadata only
+      - name: Isolated ordinary exact Worker registration/OTP/signature regression
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
           base="$RUNNER_TEMP/signing-tools/recipe"
-          env -i PATH="$PATH" node "$base/signature-protected-owner-probe.mjs" "$dir/base.mjs" >"$dir/owners.json" 2>"$dir/owners.err"
-          node -e 'const q=require(process.argv[1]);console.log("SIGNING_OWNER_META "+JSON.stringify(q));' "$dir/owners.json"
+          set +e
+          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect-native "$dir/base.mjs" "$base/inspect-options-native.unreviewed.json" >"$dir/native-inspect.json" 2>"$dir/native-inspect.err"
+          inspect_status=$?
+          env -i PATH="$PATH" node --experimental-vm-modules "$base/active-native-vm-smoke.mjs" "$dir/base.mjs" "$base/inspect-options-native.unreviewed.json" >"$dir/native-mock.json" 2>"$dir/native-mock.err"
+          mock_status=$?
+          set -e
+          node --input-type=module - "$dir" "$inspect_status" "$mock_status" <<'JS'
+          import fs from 'node:fs';const [d,i,m]=process.argv.slice(2);let a={},b={};try{a=JSON.parse(fs.readFileSync(d+'/native-inspect.json','utf8'))}catch{}try{b=JSON.parse(fs.readFileSync(d+'/native-mock.json','utf8'))}catch{}
+          console.log('NATIVE_REBASE_INSPECT '+JSON.stringify({status:+i,allAnchorsUnique:a.allAnchorsUnique,anchors:a.anchors?.map(x=>({id:x.id,count:x.count}))}));
+          console.log('NATIVE_REBASE_MOCK '+JSON.stringify({status:+m,passed:b.passed,stage:b.stage,candidateSha:b.candidateSha,replacementCount:b.replacementCount,protectedOwners:b.protectedOwners,retainedAnchors:b.retainedAnchors,stats:b.stats,authProbe:b.authProbe,lastResponse:b.lastResponse,errorType:b.errorType}));
+          JS
+          if [ "$inspect_status" -ne 0 ]; then grep -E -o "Aborted: (Protected owner missing/ambiguous: [A-Za-z0-9_]+|[A-Za-z0-9_ -]{1,100}source[A-Za-z0-9_ -]{1,100}|[A-Za-z0-9_ -]{1,100}anchor[A-Za-z0-9_: -]{1,100}|[A-Za-z0-9_ -]{1,100}owner[A-Za-z0-9_: -]{1,100})" "$dir/native-inspect.err" | head -n2 || true; fi
+          if [ "$inspect_status" -ne 0 ] || [ "$mock_status" -ne 0 ]; then echo NATIVE_REBASE_BLOCKED; exit 1; fi
       - name: Remove ephemeral inputs
         if: always()
         run: |
