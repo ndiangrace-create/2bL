@@ -18,4 +18,5 @@ end $f$;
 revoke all on function public.bl_agreement_candidate_invite_mail_lease_ready(text,text,uuid),public.bl_agreement_candidate_invite_mail_finish_ready(text,text,uuid,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.bl_agreement_candidate_invite_mail_lease_ready(text,text,uuid),public.bl_agreement_candidate_invite_mail_finish_ready(text,text,uuid,uuid,text) to service_role;
 revoke all on function public.bl_agreement_candidate_invite_mail_lease(text,text,uuid),public.bl_agreement_candidate_invite_mail_finish(text,text,uuid,uuid,text) from service_role;
+revoke all on function public.bl_agreement_candidate_issue_invite(uuid,uuid,uuid,text) from service_role;
 commit;
