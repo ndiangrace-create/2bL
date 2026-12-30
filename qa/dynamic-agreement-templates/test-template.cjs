@@ -10,7 +10,8 @@ const original=structuredClone(rows);
  for(let i=4;i<=24;i++){const x=await context.hCreateAgreementTemplate({AGREEMENT_TEMPLATE_V2_ENABLED:'true'},{email:'admin',_tenantId:'mock',label:'新增'+i,title:'標題'+i,version:'V'+i,content:'新正文'+i});assert.equal(x.slot_no,i);}
  assert.deepEqual(rows.slice(0,3),original);
  assert.equal((await context.hCreateAgreementTemplate({AGREEMENT_TEMPLATE_V2_ENABLED:'true'},{email:'admin',label:'衝突',title:'新標題',version:'V2',content:'不應寫入'})).status,409);
- const got=await context.hGetAgreementTemplate({AGREEMENT_TEMPLATE_V2_ENABLED:'true'},{_tenantId:'mock'});
+ assert.equal((await context.hGetAgreementTemplate({AGREEMENT_TEMPLATE_V2_ENABLED:'true'},{_tenantId:'mock'})).error,'無權限');
+ const got=await context.hGetAgreementTemplate({AGREEMENT_TEMPLATE_V2_ENABLED:'true'},{_tenantId:'mock',email:'admin'});
  assert.equal(got.length,24);assert.equal(got[1].content,original[1].content);assert.equal(got[23].slot_no,24);
  console.log('PASS handler: 24 independent slots, original 1–3 unchanged, role/flag and duplicate guards');
  const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),bin=require(process.env.CHROMIUM_MODULE||'@sparticuz/chromium');
