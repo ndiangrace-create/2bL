@@ -226,7 +226,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   await downloadCoserStaffWorkbook({mode,endpoint,session,kind});
   notice(kind==='all'?'已下載含總覽與各項分頁的 Excel。':'已產出此項目 Excel。');
  });}
- header.append(refresh,button('下載完整 Excel',()=>download('all')),button('下載所選項目 Excel',()=>{
+ header.append(refresh,button(onsite?'下載錄取報到 Excel':'下載審核摘要 Excel',()=>download('all')),button('下載所選項目 Excel',()=>{
   if(kinds.value==='all'){notice('先選一個項目再下載。',true);return;}
   return download(kinds.value);
  }));
