@@ -3,7 +3,7 @@ import {createAgreementSigningService,capacityConfirmed} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const ROLE=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
-const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine']);
+const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningAdminIndividualExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine']);
 const fail=code=>({ok:false,code});
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -71,6 +71,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
   }
   const store={find:s=>rpc('find',{s}),commit:p=>rpc('commit',{p}),
     pageExport:o=>rpc('export',{p_tenant:o.tenant,p_session_id:o.sessionId,p_actor:o.actorId,p_limit:o.limit,p_cursor:o.cursor,p_proof_ids:o.proofIds}),
+    exportOne:o=>rpc('export_one',{p_tenant:o.tenant,p_session_id:o.sessionId,p_actor:o.actorId,p_registration_id:o.registrationId,p_role:o.role}),
     ...(typeof loadDateRoster==='function'?{pageRoster:o=>loadDateRoster(env,{...o,staffRequest:{email:p.email,token:p.token}})}:{})};
   const service=createAgreementSigningService({resolveMemberScope:member,resolveAdminScope:q=>staff(q,'document'),resolveRosterScope:q=>staff(q,'roster'),store});
   try{
@@ -82,8 +83,9 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
    else if(action==='agreementSigningAdminAvailability'){
     const [doc,roster]=await Promise.all([staff(p,'document'),staff(p,'roster')]);
     let activityDates=[];if(roster&&typeof loadActivityDates==='function'){const d=await loadActivityDates(env,{tenant:p.tenant,sessionId:p.sessionId});if(Array.isArray(d)&&d.length<=31&&d.every(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x))&&new Set(d).size===d.length)activityDates=d;}
-    out={ok:true,agreementSigningAdminExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function'&&activityDates.length>0,activityDates};
-   }else if(action==='agreementSigningAdminExport')out=await service.adminExport(p);
+    out={ok:true,agreementSigningAdminExportAvailable:!production&&!!doc,agreementSigningAdminIndividualExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function'&&activityDates.length>0,activityDates};
+   }else if(action==='agreementSigningAdminExport')out=production?fail('unavailable'):await service.adminExport(p);
+   else if(action==='agreementSigningAdminIndividualExport')out=await service.adminIndividualExport(p);
    else if(action==='agreementSigningOnsiteRoster')out=await service.onsiteRoster(p);
    else if(action==='agreementSigningMine'){
     if(typeof p.memberToken!=='string'||!p.memberToken||!ID.test(p.sessionId??'')||typeof assertSession!=='function'||!await assertSession(env,p.tenant,p.sessionId))return cors(fail('unavailable'),403);
