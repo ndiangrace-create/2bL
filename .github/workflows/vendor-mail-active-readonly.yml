@@ -1,0 +1,74 @@
+name: Vendor mail exact active read-only audit
+on:
+  push:
+    branches: [qa/vendor-mail-active-readonly-20261231]
+    paths: [.github/workflows/vendor-mail-active-readonly.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/vendor-mail-active-readonly-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0259c36ceef21c2623194c4911e3e6ec32f06415
+          persist-credentials: false
+      - name: Check review-pinned code and run synthetic provider tests
+        run: |
+          set -euo pipefail
+          base="qa/vendor-registration-email"
+          test "$(git hash-object "$base/overlay.mjs")" = bc2409f72845e7439e889b383247e737da4776cb
+          test "$(git hash-object "$base/handlers.js")" = f378ab12939d8bca1046507533d0880ec081ed0c
+          node "$base/test-vendor-email.mjs"
+      - name: Read active version only, verify fingerprint in ephemeral runner
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const expectedId='d8a5458c-9430-49fe-9882-51e57a072f6a', expectedSha='2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627';
+          const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
+          const root='/accounts/'+account+'/workers';
+          async function get(route){
+            const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
+            if(!r.ok)throw new Error('Cloudflare GET HTTP '+r.status);
+            const b=await r.json(); if(b.success!==true||b.result==null)throw new Error('GET result rejected'); return b.result;
+          }
+          try{
+            if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw new Error('Reviewed protection or account unavailable');
+            const active=(await get(root+'/scripts/2bl-v7/deployments'))?.deployments?.[0]?.versions;
+            if(!Array.isArray(active)||active.length!==1||active[0].version_id!==expectedId||Number(active[0].percentage)!==100)throw new Error('Active version differs');
+            const info=await get(root+'/workers/2bl-v7');
+            if(info.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(info.id)||info.has_assets)throw new Error('Worker mismatch');
+            const v=await get(root+'/workers/'+encodeURIComponent(info.id)+'/versions/'+expectedId+'?include=modules,sourcemaps');
+            if(v.id!==expectedId||!Array.isArray(v.modules)||v.modules.length!==1||v.main_module!=='worker.js'||v.modules[0].name!=='worker.js'||v.modules[0].content_type!=='application/javascript+module')throw new Error('Executable inventory differs');
+            const buf=Buffer.from(v.modules[0].content_base64,'base64');
+            if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
+            const dir=path.join(process.env.RUNNER_TEMP,'vendor-mail-active-private');
+            fs.mkdirSync(dir,{mode:0o700});
+            fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
+            console.log('PASS active version and SHA256 pin; no source or credentials logged.');
+          }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
+          JS
+      - name: Exact live overlay syntax and rollback inverse check only
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/vendor-mail-active-private"
+          env -i PATH="$PATH" node qa/vendor-registration-email/overlay.mjs worker "$dir/base.mjs" "$dir/candidate.mjs" >"$dir/safe.log" 2>"$dir/error.log" || { echo "Active overlay blocked without write"; grep -E "^Error: (ACTIVE_INPUT_PIN|ALREADY_APPLIED|ROUTE_POST_UNIQUE|PAYMENT_ROUTE_UNIQUE|HELPER_UNIQUE_[A-Za-z0-9_]+|VALUE_UNIQUE_[A-Za-z0-9_]+|INVERSE_MISMATCH)$" "$dir/error.log" | head -n1 || true; exit 1; }
+          node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo "Exact candidate syntax failure"; exit 1; }
+          grep '^Vendor candidate [0-9a-f]\{64\}$' "$dir/safe.log"
+      - name: Remove ephemeral inputs
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/vendor-mail-active-private"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
