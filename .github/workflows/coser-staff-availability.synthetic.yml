@@ -1,7 +1,7 @@
 name: Coser dates and assignment browser QA
 on:
   push:
-    branches: [qa/coser-date-availability-staff-20261231]
+    branches: [qa/coser-date-combined-static-20261231]
 permissions:
   contents: read
 jobs:
@@ -14,3 +14,13 @@ jobs:
           node-version: 22
       - run: npm install --no-save --package-lock=false playwright@1.57.0
       - run: node tests/coser-staff-availability.synthetic.mjs
+      - run: node tests/vendor-email-ui.synthetic.mjs
+      - run: node tests/coser-canonical-mail.synthetic.mjs
+      - run: node tests/coser-canonical-finance.synthetic.mjs
+      - run: node tests/coser-canonical-export.synthetic.mjs
+      - run: node tests/coser-protected-export.synthetic.mjs
+      - run: python tests/coser-protected-export.synthetic.py
+      - run: |
+          INDEX=index.html WIDTH=390 COMPETITION=solo node tests/coser-all-role-dates.synthetic.cjs
+          INDEX=index.html WIDTH=1280 COMPETITION=duo node tests/coser-all-role-dates.synthetic.cjs
+          INDEX=index.html WIDTH=390 COMPETITION=solo GUEST=1 node tests/coser-all-role-dates.synthetic.cjs
