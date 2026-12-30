@@ -40,7 +40,7 @@ BEGIN
  (tenant_id,session_id,id)=(p_t,p_s,e.contest_native_reg_id) FOR UPDATE;
  fee:=CASE WHEN p_k IN ('solo','duo') THEN e.contest_fee_twd ELSE 0 END;
  IF NOT FOUND OR reg.id IS DISTINCT FROM 'REG-COSER-'||replace(p_r::text,'-','')||'-'||p_k
-  OR fee IS NULL OR reg.total_amount IS DISTINCT FROM fee OR reg.deposit<>0 OR reg.stall_count<>0 THEN
+  OR reg.coser_native_core_receipt_id IS DISTINCT FROM p_r OR reg.coser_native_core_kind IS DISTINCT FROM p_k OR fee IS NULL OR reg.total_amount IS DISTINCT FROM fee OR reg.deposit<>0 OR reg.stall_count<>0 THEN
    RETURN jsonb_build_object('ok',false,'code','native-core-incomplete'); END IF;
  previous_native:=CASE p_expected WHEN 'pending' THEN '待審核' WHEN 'supplement' THEN '待補件'
   WHEN 'accepted' THEN '已錄取' WHEN 'rejected' THEN '不錄取' ELSE '已取消' END;
