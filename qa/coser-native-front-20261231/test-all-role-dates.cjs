@@ -3,13 +3,13 @@ const html=fs.readFileSync(process.env.INDEX||__dirname+'/index.native-dates-can
 const fixture={id:'SES_46f5567c897d42a181d6',type:'活動報名',name:'合成幻日祭',venue:'合成場地',description:'合成說明',status:'報名中',registrationOpen:true,modules:{coserTeamOnce:true},dates:[{date:'2027-03-13',start:'14:00',end:'20:00',fee:300}],fee:300,deposit:0};
 const competition=process.env.COMPETITION||'solo', kinds=[competition,'talent','debut','photographer'];
 const rid='00000000-0000-4000-8000-000000000001',id=k=>'REG-COSER-'+rid.replaceAll('-','')+'-'+k;
-const cfg={readiness:{enabled:true,teamOnce:true,identity:true,receive:true,photoLinks:true,protectedProofs:true,nativeRegistration:false},competitionPricing:{active:true,revision:'price-test',duo:400,solo:200}};
+const cfg={readiness:{enabled:true,teamOnce:true,identity:true,receive:true,photoLinks:true,protectedProofs:true,nativeRegistration:false,dateAvailability:true},competitionPricing:{active:true,revision:'price-test',duo:400,solo:200}};
 for(const k of ['solo','duo','talent','debut','photographer'])cfg[k]={open:true,rule:'說明 '+k+'\n\n【幻日祭活動規範合約｜261230-2】\n合成共用合約',version:k+'-backend-v2',availableDates:['2027-03-13','2027-03-14']};
 cfg.solo.rule=cfg.solo.rule.replace('說明 solo','說明 solo\n【費用】NT$200／人，錄取後再依報名紀錄繳費。單人組與雙人組擇一報名。');cfg.duo.rule=cfg.duo.rule.replace('說明 duo','說明 duo\n【費用】NT$400／組，錄取後再依同一筆報名紀錄繳費。單人組與雙人組擇一報名。');
 const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000',name:'合成帳戶',brand:'合成品牌'};
 (async()=>{
  const width=Number(process.env.WIDTH||390),browser=await chromium.launch({executablePath:process.env.CHROMIUM_BIN||'/usr/bin/chromium',args:['--no-sandbox'],headless:true}),ctx=await browser.newContext({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390});
- await ctx.addInitScript(()=>{if(location.hostname==='fixture.invalid')localStorage.setItem('2bl_member_token','synthetic-fixture-token')});
+ if(process.env.GUEST!=='1')await ctx.addInitScript(()=>{if(location.hostname==='fixture.invalid')localStorage.setItem('2bl_member_token','synthetic-fixture-token')});
  const page=await ctx.newPage(),requests=[],submissions=[],errors=[];let receipts=[],native=[],malformed=true;
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',async route=>{
@@ -24,7 +24,8 @@ const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000
    submissions.push(data);
    if(malformed){out={ok:true,receipt:rid,registrations:[{kind:'solo',registrationId:id('solo')}]};malformed=false;}
    else {
-    receipts=kinds.map(k=>({receipt:rid,kind:k,status:'pending',summary:'合成 '+k,registrationId:id(k)}));
+    receipts=kinds.map(k=>({receipt:rid,kind:k,status:'pending',summary:'合成 '+k,registrationId:id(k),availability:data.entries[k].availability,assignedDate:k===competition?'2027-03-14':null}));
+    receipts.push({receipt:'00000000-0000-4000-8000-000000000099',kind:'debut',status:'rejected',summary:'舊資料'});
     native=kinds.map(k=>({id:id(k),sessionId:fixture.id,sessionName:'合成活動',status:'待審核',payStatus:k==='solo'||k==='duo'?'未繳費':'免費',total:k==='solo'?200:k==='duo'?400:0,paid:0,activityCreditBalance:0}));
     out={ok:true,receipt:rid,registrations:kinds.map(k=>({kind:k,registrationId:id(k)}))};
    }
@@ -36,7 +37,7 @@ const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000
  await page.getByText('目前尚未開放報名。以下僅供查看。',{exact:true}).waitFor();
  assert.equal(await page.locator('[name="pick_solo"]').count(),0);
  assert.equal(submissions.length,0);
- cfg.readiness.nativeRegistration=true;
+ cfg.readiness.nativeRegistration=true;cfg.readiness.dateAvailability=false;await open();await page.getByText('目前尚未開放報名。以下僅供查看。',{exact:true}).waitFor();assert.equal(submissions.length,0);cfg.readiness.dateAvailability=true;
  await open();
  const form=page.locator('[data-coser-native] form');
  await form.waitFor();
@@ -75,6 +76,16 @@ const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000
  }
  await check(competition+'_date_2027-03-14');
  if(competition==='duo')assert.equal(await form.locator('[name^=team1_date_],[name^=team2_date_]').count(),0);
+ if(process.env.GUEST==='1'){
+  await send.click();await page.locator('#coserGuestLoginGuide').waitFor();assert.equal(submissions.length,0);
+  await page.getByRole('button',{name:'先不登入，返回報名表'}).click();await form.waitFor();
+  assert.equal(await form.locator('[name=contest_choice][value='+competition+']').isChecked(),true);
+  for(const k of [competition,'talent','debut','photographer'])assert.equal(await form.locator('[name="'+k+'_date_2027-03-13"]').isChecked(),true);
+  assert.equal(await form.locator('[name="'+competition+'_date_2027-03-14"]').isChecked(),true);
+  assert.equal(await form.locator('[name=talent_title]').inputValue(),'才藝');assert.equal(submissions.length,0);
+  console.log('PASS guest reads whole form and date options before sign-in, draft preserved returning from member login',width,competition);
+  await browser.close();return;
+ }
  // Config changes between opening and submitting; no new native receipt call, retain other choices/form data.
  cfg[competition].availableDates=['2027-03-14'];
  await send.click();
@@ -98,13 +109,18 @@ const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000
  assert.deepEqual(body.entries[competition].availability,['2027-03-14']);assert.deepEqual(body.entries.talent.availability,['2027-03-13']);assert.deepEqual(body.entries.debut.availability,['2027-03-13']);assert.deepEqual(body.entries.photographer.availability,['2027-03-13','2027-03-14']);assert.match(body.entries.photographer.experience,/有償報價/);assert.equal(body.priceRevision,'price-test');assert.equal(Object.keys(body.agreements).length,4);
  await form.locator('[data-native-mine]').click();
  await page.locator('[data-coser-member-card]').first().waitFor();
- assert.equal(await page.locator('[data-coser-member-card]').count(),4);
+ assert.equal(await page.locator('[data-coser-member-card]').count(),5);
+ const compCard=page.locator('[data-coser-member-card][data-coser-kind="'+competition+'"]');
+ assert.match(await compCard.innerText(),/可參加日期：2027-03-14/);assert.match(await compCard.innerText(),/已安排演出日期：2027-03-14/);
+ const talentCard=page.locator('[data-coser-member-card][data-coser-kind="talent"]');assert.match(await talentCard.innerText(),/演出日期：待主辦安排/);
+ const photoCard=page.locator('[data-coser-member-card][data-coser-kind="photographer"]');assert.match(await photoCard.innerText(),/可出勤日期：2027-03-13、2027-03-14/);assert.doesNotMatch(await photoCard.innerText(),/演出日期/);
+ assert.match(await page.locator('[data-coser-member-card][data-coser-receipt="00000000-0000-4000-8000-000000000099"]').innerText(),/可參加日期：舊報名未記錄/);
  assert.equal(await page.locator('[data-coser-member-card][data-coser-kind="'+competition+'"]').count(),1);
  await open();
  await page.locator('[data-coser-native] form').waitFor();
  assert.equal(await page.locator('[name=contest_choice][value=solo]').isDisabled(),true);
  assert.equal(await page.locator('[name=contest_choice][value=duo]').isDisabled(),true);
- assert.match(await page.locator('[data-coser-native] form').innerText(),/已報名另一競賽組別/);
+ assert.match(await page.locator('[data-coser-native] form').innerText(),/已報名另一競賽組別/);assert.match(await form.locator('[data-item="'+competition+'"]').innerText(),/已安排演出日期：2027-03-14/);
  receipts=receipts.map(r=>({...r,status:'rejected'}));
  await open();await page.locator('[data-coser-native] form').waitFor();
  assert.equal(await page.locator('[name=contest_choice][value=solo]').isDisabled(),false);
