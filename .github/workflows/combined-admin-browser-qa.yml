@@ -16,3 +16,5 @@ jobs:
       - run: node tests/vendor-email-ui.synthetic.mjs
       - run: node tests/coser-mail-ui.synthetic.mjs
       - run: node tests/combined-dynamic.synthetic.mjs
+      - run: node tests/combined-full-export.synthetic.mjs
+      - run: python tests/combined-full-export.synthetic.py
