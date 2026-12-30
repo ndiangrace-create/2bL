@@ -11,7 +11,7 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
  const attest=env=>prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx});
  const drain=async(env,{otp=1,invite=0}={})=>{
   if(!productionAttested(env))return;
-  const provider=makeExistingSigningProvider(env,{vendorEmailSendProvider});if(!provider)return;
+  const provider=makeExistingSigningProvider(env,{vendorEmailSendProvider,authorizeDelivery:async e=>!!await attest(e)});if(!provider)return;
   // Each lease is independently guarded by SQL SKIP LOCKED and provider idempotency. No logging recipient, URL or code.
   await Promise.allSettled([...Array.from({length:otp},()=>deliverNextOtp(env,{dbRpc,provider})),...Array.from({length:invite},()=>deliverNextPartnerInvitation(env,{dbRpc,provider,tenant:T,sessionId:COSER}))]);
  };
