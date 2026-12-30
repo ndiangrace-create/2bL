@@ -77,8 +77,17 @@ END $$;
 CREATE TRIGGER coser_core_registration_guard BEFORE UPDATE OR DELETE ON public.registrations FOR EACH ROW EXECUTE FUNCTION public.coser_core_registration_guard();
 
 CREATE FUNCTION public.coser_core_payment_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE target_reg text; tenant text; session text; mapped boolean; allowed text; operation text;
+DECLARE target_reg text; tenant text; session text; mapped boolean; allowed text; operation text; target_native public.registrations%rowtype;
 BEGIN
+ IF TG_OP<>'DELETE' THEN
+  IF coalesce(NEW.registration_id,'') LIKE 'REG-COSER-%' OR coalesce(NEW.reg_id,'') LIKE 'REG-COSER-%' THEN
+   SELECT * INTO target_native FROM public.registrations r WHERE r.id IN (NEW.registration_id,NEW.reg_id) AND r.coser_native_core_receipt_id IS NOT NULL LIMIT 1;
+   IF FOUND AND (NEW.tenant_id IS DISTINCT FROM target_native.tenant_id OR NEW.session_id IS DISTINCT FROM target_native.session_id OR NEW.registration_id IS DISTINCT FROM target_native.id OR NEW.reg_id IS DISTINCT FROM target_native.id)
+   THEN RAISE EXCEPTION 'canonical payment aliases and scope must match' USING ERRCODE='23514'; END IF;
+  END IF;
+  IF NEW.tenant_id='tuibile' AND NEW.session_id='SES_46f5567c897d42a181d6' AND target_native.id IS NULL AND TG_OP='INSERT'
+  THEN RAISE EXCEPTION 'dedicated Coser session requires mapped native payment' USING ERRCODE='23514'; END IF;
+ END IF;
  IF TG_OP='UPDATE' AND (NEW.tenant_id,NEW.session_id,NEW.registration_id,NEW.reg_id) IS DISTINCT FROM (OLD.tenant_id,OLD.session_id,OLD.registration_id,OLD.reg_id)
  AND NEW.tenant_id='tuibile' AND NEW.session_id='SES_46f5567c897d42a181d6'
  AND (coalesce(NEW.registration_id,'') LIKE 'REG-COSER-%' OR coalesce(NEW.reg_id,'') LIKE 'REG-COSER-%')
@@ -124,7 +133,10 @@ REVOKE ALL ON FUNCTION public.coser_core_receipt_delete_guard() FROM PUBLIC,anon
 CREATE FUNCTION public.coser_core_registration_insert_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE r public.coser_receipt%rowtype;
 BEGIN
- IF NEW.coser_native_core_receipt_id IS NULL THEN RETURN NEW; END IF;
+ IF NEW.coser_native_core_receipt_id IS NULL THEN
+   IF NEW.tenant_id='tuibile' AND NEW.session_id='SES_46f5567c897d42a181d6' THEN RAISE EXCEPTION 'dedicated Coser session requires canonical receipt intake' USING ERRCODE='23514'; END IF;
+   RETURN NEW;
+ END IF;
  SELECT * INTO r FROM public.coser_receipt WHERE (tenant_id,session_id,id)=(NEW.tenant_id,NEW.session_id,NEW.coser_native_core_receipt_id);
  IF NOT FOUND OR current_setting('bl.coser_core_intake',true) IS DISTINCT FROM jsonb_build_array(r.tenant_id,r.session_id,r.member_id,r.request_id,r.hmac)::text
  THEN RAISE EXCEPTION 'canonical native registration requires exact intake transaction' USING ERRCODE='23514'; END IF;
