@@ -2,10 +2,11 @@
 import {nativeSigningStageEnabled,afterNativeHook} from './native-integration.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
 import {agreementRevision} from './service.mjs';
+import {knownMinor,adultEligibleOn} from './signer-age-policy.mjs';
 import {productionAttested,productionAttemptFailed,signingAddressAllowed} from './production-signing-policy.mjs';
 export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSessionToken,hGetSessionAgreement,disclosure}){
- if(input?._tenantId==='tuibile'&&productionAttemptFailed(env))return {enabled:false,error:'signing-preparation-failed'};
- if(!nativeSigningStageEnabled(env)||(productionAttested(env)&&input?._tenantId!=='tuibile'))return {enabled:false};
+ const failed=input?._tenantId==='tuibile'&&productionAttemptFailed(env);
+ if((!nativeSigningStageEnabled(env)&&!failed)||(productionAttested(env)&&input?._tenantId!=='tuibile'))return {enabled:false};
  try {
   const row=prepared?.row;
   if(!row||row.tenant_id!==input._tenantId||row.session_id!==input.sessionId||
@@ -13,6 +14,7 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
   const response=await hGetSessionAgreement(env,{_tenantId:row.tenant_id,id:row.session_id});
   const raw=await response.json();const a=raw?.data??raw;
   if(a?.agreementRequired===false)return {enabled:false};
+  if(failed)return {enabled:false,error:'signing-preparation-failed'};
   if(a?.agreementRequired!==true||!a?.content?.trim())return {enabled:false,error:'signing-agreement-unavailable'};
   if(typeof a.version!=='string'||!a.version.trim()||input.agreementVersion!==a.version)
     return {enabled:false,error:'signing-agreement-changed'};
@@ -22,10 +24,10 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
   const revision=await agreementRevision(agreement);if(!revision)return {enabled:false,error:'signing-canonical-invalid'};
   agreement.revision=revision;
   const signerId=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,row.tenant_id,member.email);
-  const id=crypto.randomUUID();
+  const id=crypto.randomUUID(),birth=member.member.birth??member.member.birth_date,minor=knownMinor(birth);
   return {enabled:true,scopeId:id,signerId,revision,tenant:row.tenant_id,registrationId:row.id,role:'registrant',
    plan:{id,tenant:row.tenant_id,sessionId:row.session_id,registrationId:row.id,signerId,signerLabel:row.name,
-    expectedEmail:member.email,agreement}};
+    expectedEmail:member.email,agreement,paperRequiredReason:minor===true?'guardian':null,adultEligibleOn:minor===true?adultEligibleOn(birth):null}};
  }catch{return {enabled:false,error:'signing-preparation-failed'};}
 }
 /* Preserve the actual original RPC and argument object exactly when disabled. When
