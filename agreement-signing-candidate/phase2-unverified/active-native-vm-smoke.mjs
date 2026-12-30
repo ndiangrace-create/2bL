@@ -9,14 +9,14 @@ const session={id:sid,tenant_id:tenant,status:'報名中',type:'市集場次',na
 const field=(u,k)=>String(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'');
 const clone=x=>JSON.parse(JSON.stringify(x));
 const body=(x,status=200)=>Response.json(x,{status});
-const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,registrationReads:0,foodPathProbe:[]};
+const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,registrationReads:0,foodPathProbe:[],challengeStart:0,challengeVerify:0,signatureProofs:0};
 let stage='source-pin',lastResponse=null;
 async function run(source,options,foodNarrow=false){
  assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);assert.equal(options.beforeSha,KNOWN_ACTIVE_SHA256);assert.equal(options.activeVersion,KNOWN_ACTIVE_VERSION);assert.equal(options.reviewState,'read-only-inspect-only');
  stage=foodNarrow?'food-id-exact-narrow':'exact-compose';let built;
  if(foodNarrow){const fixed=fixFoodRegistrationId(source);const again=fixFoodRegistrationId(source);assert.equal(fixed.candidate,again.candidate);built={candidateSource:fixed.candidate,report:{afterSha:fixed.report.afterSha,replacementCount:1,preserved:[],retained:[],foodNarrow:fixed.report}};}
  else{built=composeFullActiveCandidate(source,options);const replay=composeFullActiveCandidate(source,{...options,afterSha:built.report.afterSha,requireReviewedOutput:true});assert.equal(replay.candidateSource,built.candidateSource);}
- const rows=new Map(),scopes=new Map(),files=new Map();let reject=false;
+ const rows=new Map(),scopes=new Map(),files=new Map(),pendingChallenges=new Map(),verifications=new Map(),proofs=new Map(),deliveredCodes=[];let reject=false;
  const fakeFetch=async(raw,opt={})=>{
   const u=new URL(typeof raw==='string'?raw:raw.url),m=opt.method||'GET';
   if(u.origin!=='https://fixture.invalid'){stats.blockedExternal++;throw Error('fixture network denied');}
@@ -43,7 +43,12 @@ async function run(source,options,foodNarrow=false){
     rows.set(row.id,row);return body({ok:true,replayed:false});
    }
    if(fn==='bl_agreement_candidate_scope'){stats.scopeRead++;const q=scopes.get(p.r);return body(q&&q.tenant===p.t&&q.signerId===p.a&&q.role===p.k?q:null);}
-   if(fn==='bl_agreement_candidate_verification'||fn==='bl_agreement_candidate_find')return body(null);
+   if(fn==='bl_agreement_candidate_verification')return body(verifications.get(p.s)??null);
+   if(fn==='bl_agreement_candidate_find')return body(proofs.get(p.s)??null);
+   if(fn==='bl_agreement_candidate_challenge_start'){stats.challengeStart++;pendingChallenges.set(p.s,clone(p));return body(true);}
+   if(fn==='bl_agreement_candidate_challenge_verify'){stats.challengeVerify++;const old=pendingChallenges.get(p.s);if(!old||['a','r','c','h'].some(k=>old[k]!==p[k]))return body(false);
+    verifications.set(p.s,{id:p.c,purpose:'agreement-signing',scopeId:p.s,actorId:p.a,revision:p.r,verifiedAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+120000).toISOString()});return body(true);}
+   if(fn==='bl_agreement_candidate_commit'){const proof=p.p,check=verifications.get(proof.scopeId);assert.ok(check&&check.id===proof.verificationId);if(proofs.has(proof.scopeId))return body({status:'conflict'});proofs.set(proof.scopeId,clone(proof));stats.signatureProofs++;return body({status:'inserted',proof});}
    stats.unexpected++;throw Error('unknown fixture rpc');
   }
   if(u.pathname.startsWith('/rest/v1/')){
@@ -57,12 +62,12 @@ async function run(source,options,foodNarrow=false){
   }
   stats.unexpected++;throw Error('unknown fixture endpoint');
  };
- const sandbox={__BL_FOOD_PATH_PROBE__:stats.foodPathProbe,URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
+ const sandbox={__BL_FOOD_PATH_PROBE__:stats.foodPathProbe,__BL_FIXTURE_CODES__:deliveredCodes,URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
  for(const k of ['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','performance','queueMicrotask','URLPattern'])if(globalThis[k]!==undefined)sandbox[k]=globalThis[k];
  const context=vm.createContext(sandbox,{codeGeneration:{strings:false,wasm:false}});vm.runInContext('globalThis.self=globalThis',context);
  const modules=new Map();
  // Fingerprint is verified by deterministic exact composition above. Policy is synthetic only.
- const buildSource='export const BL_REVIEWED_BUILD={beforeSha:'+JSON.stringify(KNOWN_ACTIVE_SHA256)+',activeVersion:'+JSON.stringify(KNOWN_ACTIVE_VERSION)+',candidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedCandidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedCoserBridge:true,policy:{allowedOrigin:o=>o==="https://fixture.invalid",assertStagingDatabase:async e=>e.SUPABASE_URL==="https://fixture.invalid",syntheticDelivery:true,deliverCode:async()=>true}};';
+ const buildSource='export const BL_REVIEWED_BUILD={beforeSha:'+JSON.stringify(KNOWN_ACTIVE_SHA256)+',activeVersion:'+JSON.stringify(KNOWN_ACTIVE_VERSION)+',candidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedCandidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedCoserBridge:true,policy:{allowedOrigin:o=>o==="https://fixture.invalid",assertStagingDatabase:async e=>e.SUPABASE_URL==="https://fixture.invalid",syntheticDelivery:true,deliverCode:async(_e,_address,code)=>{globalThis.__BL_FIXTURE_CODES__.push(code);return true;}}};';
  const getModule=(name,content)=>{if(modules.has(name))return modules.get(name);let m=new vm.SourceTextModule(content,{context,identifier:name,importModuleDynamically:()=>{throw Error('fixture imports denied')}});modules.set(name,m);return m;};
  const linker=async(specifier)=>{if(specifier==='./reviewed-build.mjs')return getModule('reviewed-build.mjs',buildSource);
   if(!specifier.startsWith('./')||!moduleFiles.has(specifier.slice(2)))throw Error('fixture module denied');
@@ -89,8 +94,10 @@ async function run(source,options,foodNarrow=false){
  const registrationId=accepted.body.id;assert.ok(rows.has(registrationId));if(foodNarrow){assert.equal(scopes.size,0);assert.ok(stats.foodPathProbe.every(p=>p.idType==='string'&&p.idValid===true));await Promise.allSettled(pending);return {candidateSha:built.report.afterSha,replacementCount:1,foodNarrow:built.report.foodNarrow,stats,passed:true,coverage:'actual-default-native-food-attachment-with-synthetic-rpc-storage-mock'};}assert.ok(scopes.has(registrationId));
  stage='native-actual-signing-read';const read=await call('agreementSigningRead',{tenant,registrationId,role:'registrant',memberToken:token},stageEnv,true);assert.equal(read.body.ok,true);assert.equal(read.body.agreement.content,session.agreement_content);assert.equal(read.body.agreement.version,session.agreement_version);
  stage='native-wrong-actor';const denied=await call('agreementSigningRead',{tenant,registrationId,role:'duo-2',memberToken:token},stageEnv,true);assert.equal(denied.body.ok,false);
+ stage='native-actual-otp';const q={tenant,registrationId,role:'registrant',memberToken:token,revision:read.body.agreement.revision};const start=await call('agreementSigningChallengeStart',q,stageEnv,true);assert.equal(start.body.ok,true);assert.equal(deliveredCodes.length,1);const verify=await call('agreementSigningChallengeVerify',{...q,challengeId:start.body.challengeId,code:deliveredCodes[0]},stageEnv,true);assert.equal(verify.body.ok,true);
+ stage='native-actual-signature';const signing={...q,requestId:webcrypto.randomUUID(),mode:'electronic',consentElectronic:true,signature:{width:600,height:200,strokes:[[[20,90],[40,42],[70,70],[84,33],[101,60]]]}};const signed=await call('agreementSigningSubmit',signing,stageEnv,true);assert.equal(signed.body.state,'signed');assert.equal((await call('agreementSigningSubmit',signing,stageEnv,true)).body.state,'signed');assert.equal(stats.signatureProofs,1);assert.equal((await call('agreementSigningRead',q,stageEnv,true)).body.state,'signed');
  await Promise.allSettled(pending);
- return {candidateSha:built.report.afterSha,replacementCount:built.report.replacementCount,protectedOwners:built.report.preserved.length,retainedAnchors:built.report.retained.length,stats,passed:true,coverage:'actual-default-Worker-native-registration-and-signing-read-with-synthetic-RPC-storage-mock-not-DB-or-provider'};
+ return {candidateSha:built.report.afterSha,replacementCount:built.report.replacementCount,protectedOwners:built.report.preserved.length,retainedAnchors:built.report.retained.length,stats,passed:true,coverage:'actual-default-native-registration-OTP-sign-read-mock'};
 }
 try{
  const source=readFileSync(process.argv[2],'utf8'),options=JSON.parse(readFileSync(process.argv[3],'utf8'));

@@ -1,12 +1,12 @@
 // Isolated one-token food attachment fix, not a signature or Coser cutover patch.
 // Exact active GET-only source only; never logs or writes original bundle.
 import {parse} from 'acorn';import {readFileSync,writeFileSync} from 'node:fs';import {resolve} from 'node:path';
-import {sha256} from './active-bundle-anchor.mjs';import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
+import {sha256} from './active-bundle-anchor.mjs';import {PRE_FOOD_ID_SHA256,PRE_FOOD_ID_VERSION} from './active-provenance.mjs';
 const EXPECTED_CALL='62e8e97c70d48fd563f8c5ea3e4ecafcf3a2990af88a41e96ddb694fadebebb5';
 const opts={ecmaVersion:'latest',sourceType:'module'};
 const fnTypes=new Set(['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression']);
 const id=(n,name)=>n?.type==='Identifier'&&(!name||n.name===name),key=p=>p?.computed?null:p?.key?.name??p?.key?.value;
-export function fixFoodRegistrationId(source,{beforeSha=KNOWN_ACTIVE_SHA256,expectedCallHash=EXPECTED_CALL}={}){
+export function fixFoodRegistrationId(source,{beforeSha=PRE_FOOD_ID_SHA256,expectedCallHash=EXPECTED_CALL}={}){
  if(sha256(source)!==beforeSha)throw Error('FOOD_ID_ACTIVE_PIN');
  const ast=parse(source,opts),owners=ast.body.filter(n=>n.type==='FunctionDeclaration'&&n.id?.name==='prepareRegistration');
  if(owners.length!==1)throw Error('FOOD_ID_PREPARE_OWNER');
@@ -37,6 +37,6 @@ if(process.argv[1]&&new URL('file://'+process.argv[1]).href===import.meta.url){
  try{const [mode,input,output]=process.argv.slice(2);if(!['inspect','candidate'].includes(mode))throw Error('FOOD_ID_MODE');
   const source=readFileSync(input,'utf8'),result=fixFoodRegistrationId(source);
   if(mode==='candidate'){if(!output||resolve(output)===resolve(input))throw Error('FOOD_ID_OUTPUT');writeFileSync(output,result.candidate,{flag:'wx',mode:0o600});}
-  console.log(JSON.stringify({...result.report,activeVersion:KNOWN_ACTIVE_VERSION}));
+  console.log(JSON.stringify({...result.report,activeVersion:PRE_FOOD_ID_VERSION}));
  }catch(e){const safe=/^FOOD_ID_[A-Z_]+$/.test(e?.message??'')?e.message:'FOOD_ID_PARSE_OR_INPUT';console.log(JSON.stringify({ok:false,diagnostic:safe}));process.exitCode=2;}
 }
