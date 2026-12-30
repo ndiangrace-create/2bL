@@ -24,7 +24,10 @@ BEGIN
  OR jsonb_typeof(p_entries) IS DISTINCT FROM 'object' OR p_entries='{}'::jsonb
  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_entries) k WHERE k NOT IN ('solo','duo','talent','debut','photographer'))
  THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
- -- Serialize with the current validated receipt path and with retries.
+ -- Match the installed priced receive lock order: native settings SHARE before event config UPDATE.
+ -- Replays may read a prior committed mapping after intake closes; nested receive alone gates NEW rows.
+ PERFORM 1 FROM public.coser_native_settings WHERE (tenant_id,session_id)=(p_t,p_s) FOR SHARE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','closed'); END IF;
  PERFORM 1 FROM public.coser_event_config WHERE (tenant_id,session_id)=(p_t,p_s) FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','closed'); END IF;
  SELECT * INTO claim FROM public.coser_native_core_receipts
