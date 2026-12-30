@@ -24,6 +24,24 @@ const patchedSuffix=plan(suffixed,reference,candidate);assert.ok(patchedSuffix.r
 const badInit=suffixed.replace('const TENANT2 = (p && p._tenantId);','const TENANT2 = p.tenant;');assert.notEqual(badInit,suffixed);assert.throws(()=>plan(badInit,reference,candidate));
 const shadow=suffixed.replace('const TENANT2 = (p && p._tenantId);','const TENANT2 = (p && p._tenantId); const clash = (TENANT2)=>TENANT2;');assert.notEqual(shadow,suffixed);assert.throws(()=>plan(shadow,reference,candidate));
 console.log('PASS numeric suffix wrong initializer and shadowed parameter rejected');
+// Scoped session suffixes must be proven independently from template-list suffixes.
+const si=flat.indexOf('async function hUpdateSession(env, b) {'),sj=flat.indexOf('// deleteSession',si);assert.ok(si>=0&&sj>si);
+const sessionSource=flat.slice(si,sj);
+const sessionRenamed=sessionSource.replace(/\bTENANT\b/g,'TENANT7').replace(/\bpatch\b/g,'patch8');
+const sessionFixture=flat.slice(0,si)+sessionRenamed+flat.slice(sj);
+const sessionOut=plan(sessionFixture,reference,candidate);
+assert.ok(sessionOut.reversible);
+const sessionWrite=sessionRenamed.split('\n').find(x=>x.includes("await dbUpdate(env,'sessions'"));
+assert.ok(sessionWrite&&sessionOut.out.includes(sessionWrite));
+assert.ok(sessionOut.out.includes("delete patch8[k]"));
+assert.ok(sessionOut.out.includes("tenant_id=eq.${TENANT7}&slot_no=eq."));
+assert.ok(sessionOut.out.includes("patch8.agreement_title=templates[0].title"));
+assert.ok(sessionOut.out.includes("verifyStaff(env,b.email,b.token,TENANT7,'sessions')"));
+assert.throws(()=>plan(sessionFixture.replace("tenant_id=eq.${TENANT7}`, patch8","tenant_id=eq.${b.tenant}`, patch8"),reference,candidate));
+assert.throws(()=>plan(sessionFixture.replace("const TENANT7 = (b && b._tenantId)","const TENANT7 = b.tenant"),reference,candidate));
+assert.throws(()=>plan(sessionFixture.replace("const patch8 = {","const shadow=(patch8)=>patch8; const patch8 = {"),reference,candidate));
+assert.throws(()=>plan(sessionFixture.replace("b.token,TENANT7,'sessions'","b.token,TENANT7,'review'"),reference,candidate));
+console.log('PASS session-local suffixes mapped, exact authorized write retained; wrong query, initializer, shadow, scope rejected');
 assert.throws(()=>plan(flat,reference,candidate,{live:true}));
 assert.throws(()=>plan(flat.replace("'saveAgreementTemplate', 'saveAgreementTemplates'","'saveAgreementTemplates'"),reference,candidate));
 assert.throws(()=>plan(flat.replace(/(async function hGetAgreementTemplate\(env, p\) \{\s*)const TENANT/, '$1let TENANT'),reference,candidate));
