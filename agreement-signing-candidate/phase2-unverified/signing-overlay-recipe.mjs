@@ -2,7 +2,7 @@
 // Active mode requires exact known live byte SHA AND reviewer-supplied cleanup owner/action anchors.
 // It never writes files, reads network, deploys, or silently patches a partial active module.
 import {parse} from 'acorn';
-import {sha256,inspectActiveBundle,patchActiveBundle} from './active-bundle-anchor.mjs';
+import {sha256,inspectActiveBundle,patchActiveBundle,resolveScopedCall} from './active-bundle-anchor.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 const R=(id,owner,anchor,mode,text)=>({id,owner,anchor,edit:{mode,text}});
 const A=(id,owner,anchor)=>({id,owner,anchor,expectedCount:1});
@@ -45,7 +45,7 @@ function defaultBinding(source){
  if(found.length!==1)throw Error('Default active Worker export is absent/ambiguous/non-identifier; reviewed explicit binding required');
  return found[0];
 }
-export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSION,fixturePreview=false,protectedOwners=[],cleanupAnchors=[],additionalRetained=[]}={}){
+export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSION,fixturePreview=false,protectedOwners=[],cleanupAnchors=[],additionalRetained=[],nativeCallAnchors=null}={}){
  if(sha256(source)!==beforeSha)throw Error('Source SHA mismatch');
  if(!fixturePreview&&(beforeSha!==KNOWN_ACTIVE_SHA256||activeVersion!==KNOWN_ACTIVE_VERSION||!protectedOwners.length||!cleanupAnchors.length))
   throw Error('Active source pin and observed cleanup owner/action anchors are required');
@@ -68,7 +68,7 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
  R('private-onsite-pairs','hOnsiteRegs','return jsonOk(onsiteRows.map((r) => formatOnsiteReg(r, dayMap[String(r.id)], activityDate, sessions[0])));','insert-before','if(p[__blRosterSymbol]===true)return {activityDate,rows:onsiteRows.map(row=>({row,dayOp:dayMap[String(row.id)]??null}))};\n '),
  R('wrap-final-worker','<module>',exportText,'replace',exportReplacement)
  ];
- const retainedAnchors=[
+ let retainedAnchors=[
  A('native-food-stall-photo-write','hRegister','saveRegistrationStallPhotos(env,TENANT,[prep])'),
  A('native-rejected-photo-compensation','hRegister','cleanupRejectedRegistrationPhotos(env,TENANT,[prep],result)'),
  A('native-finalize','hRegister','finalizeRegistrationSafely(env, TENANT, b, ses, id, meta, ctx)'),
@@ -77,6 +77,37 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
  A('old-payment-confirm-route','routePost','case "confirmPayment": return hConfirmPayment(env, b);'),
  A('old-payment-reminder-route','routePost','case "sendPaymentReminder": return hSendPaymentReminder(env, b);'),
  ...(fixturePreview?[]:FOOD_RELEASE_RETAINED),...cleanupAnchors,...additionalRetained];
+ // Live compiler-local identifiers are accepted only through review of the exact shape probe
+ // and hash for each unique AST call. Original six arguments are reproduced byte-for-byte.
+ if(nativeCallAnchors){
+  const exact=(id,owner,callee,argumentCount,extra={})=>{
+   const approved=nativeCallAnchors[id];
+   if(!/^[0-9a-f]{64}$/.test(approved??''))throw Error('Reviewed exact call hash required: '+id);
+   const match=resolveScopedCall(source,{beforeSha,owner,callee,argumentCount,...extra});
+   const anchor=source.slice(match.node.start,match.node.end);
+   if(sha256(anchor)!==approved)throw Error('Reviewed call hash mismatch: '+id);
+   return {...match,anchor};
+  };
+  const edit=(id,anchor,mode,text)=>{const i=replacements.findIndex(x=>x.id===id);if(i<0)throw Error('Unknown native edit '+id);replacements[i]={...replacements[i],anchor,edit:{mode,text}};};
+  const keep=(id,owner,callee,count)=>{const i=retainedAnchors.findIndex(x=>x.id===id),match=exact(id,owner,callee,count);if(i<0)throw Error('Unknown native retention '+id);retainedAnchors[i]={...retainedAnchors[i],anchor:match.anchor};};
+  const append=(m,expr)=>{const tail=source.slice(m.node.arguments.at(-1).end,m.node.end-1);if(!/^\s*,?\s*$/.test(tail)||!m.anchor.endsWith(')'))throw Error('Unexpected reviewed call tail');return m.anchor.slice(0,-1)+(tail.includes(',')?'':',')+expr+')';};
+  const single=exact('native-commit-call','hRegister','commitRegistrationAtomic',6),bundle=exact('bundle-commit-call','hRegisterBundle','commitRegistrationAtomic',6);
+  if(!single.variable||!bundle.variable)throw Error('Review exact commit result bindings required');
+  edit('native-commit-call',single.anchor,'replace',append(single,'[__blPending]'));
+  edit('bundle-commit-call',bundle.anchor,'replace',append(bundle,'__blPendings'));
+  const descriptorMap=replacements.find(x=>x.id==='bundle-descriptor-map');descriptorMap.edit={...descriptorMap.edit,text:descriptorMap.edit.text.replace('dbRpc,res)',`dbRpc,${bundle.variable})`)};
+  const response=exact('native-descriptor','hRegister','jsonOk',1,{objectKeys:['success','ok','id','status','total']});
+  const obj=response.node.arguments[0];
+  const last=obj.properties.at(-1),tail=source.slice(last.end,obj.end-1);
+  if(!response.returnStatement||!/^\s*,?\s*$/.test(tail)||source[obj.end-1]!=='}')throw Error('Unexpected reviewed native result object');
+  const expr=`...await (async()=>{const __blD=(await __blDescriptors(env,[__blPending],dbRpc,${single.variable}))[0];return __blD?{...__blD,agreementSigning:__blD}:{};})()`;
+  const prefix=source.slice(response.node.start,obj.end-1),suffix=source.slice(obj.end-1,response.node.end);
+  edit('native-descriptor',response.anchor,'replace',prefix+(tail.includes(',')?'':',')+expr+suffix);
+  keep('native-food-stall-photo-write','hRegister','saveRegistrationStallPhotos',3);
+  keep('native-rejected-photo-compensation','hRegister','cleanupRejectedRegistrationPhotos',4);
+  keep('native-finalize','hRegister','finalizeRegistrationSafely',7);
+  keep('bundle-finalize','hRegisterBundle','finalizeRegistrationSafely',7);
+ }
  const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...(fixturePreview?[]:FOOD_RELEASE_OWNERS),...protectedOwners])];
  return {beforeSha,replacements,retainedAnchors,preserveOwners,ownerWrapperCallees:['__name']};
 }

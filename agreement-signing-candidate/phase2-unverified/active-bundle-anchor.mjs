@@ -280,3 +280,29 @@ export function discoverScopedCallShapes(source,{beforeSha,owners=[],callees=[],
  // Report only the named scopes/calls requested; no source, body, tokens or unapproved values.
  return {beforeSha,calls:result.slice(0,160),truncated:result.length>160};
 }
+
+/* Resolve a private AST call site without exposing source. Used only in hash-pinned composition.
+ * A reviewed selector requires exact owner ancestry, callee, argument count and optional known
+ * literal argument or object key set. Every match must be exactly one. */
+export function resolveScopedCall(source,{beforeSha,owner,ownerParents=[],callee,argumentCount,literalArgument,objectKeys,ownerWrapperCallees=['__name']}){
+ validatePin(source,beforeSha);
+ if(!/^[A-Za-z_$][\w$]{0,159}$/.test(owner??'')||!/^([A-Za-z_$][\w$]*\.)?[A-Za-z_$][\w$]*$/.test(callee??'')||!Number.isInteger(argumentCount)||argumentCount<0||argumentCount>30||!Array.isArray(ownerParents))throw Error('Explicit exact private call selector required');
+ const index=indexSource(source,ownerWrapperCallees),matches=[];
+ function name(n){if(n.type==='Identifier')return n.name;if(n.type==='MemberExpression'&&!n.computed&&n.object.type==='Identifier')return n.object.name+'.'+propertyName(n.property);return null;}
+ function walk(n,parents){if(!n?.type)return;
+  if(n.type==='CallExpression'&&name(n.callee)===callee&&n.arguments.length===argumentCount){
+   const chain=owningChain(index,n.start,n.end).filter(x=>x.names.length);
+   const own=chain[0];
+   if(own?.names.includes(owner)&&ownerParents.every((p,i)=>chain[i+1]?.names.includes(p))&&
+    (!literalArgument||(n.arguments[literalArgument.index]?.type==='Literal'&&n.arguments[literalArgument.index].value===literalArgument.value))&&
+    (!objectKeys||(n.arguments[0]?.type==='ObjectExpression'&&objectKeys.every(k=>n.arguments[0].properties.some(p=>!p.computed&&propertyName(p.key)===k))))){
+    const ancestors=parents.slice().reverse(),decl=ancestors.find(p=>p.type==='VariableDeclarator'),ret=ancestors.find(p=>p.type==='ReturnStatement');
+    matches.push({node:n,variable:decl?.id.type==='Identifier'?decl.id.name:null,returnStatement:ret??null,ownerChain:chain.map(x=>x.names)});
+   }
+  }
+  for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(c=>walk(c,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}
+ }
+ walk(index.ast,[]);
+ if(matches.length!==1)throw Error('Private call selector not unique '+owner+'/'+callee+' ('+matches.length+')');
+ return matches[0];
+}
