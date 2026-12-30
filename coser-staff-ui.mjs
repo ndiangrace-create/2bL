@@ -97,7 +97,7 @@ export async function readCoserOrganizerSettings({endpoint,session}){
  if(!res.ok||g?.ok!==true)throw Error(g?.error||'無法讀取四項設定');
  return g;
 }
-export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved}){
+export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved,onRegistrationMail}){
  const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
  if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
  const css=node('style',`.coser-ops,.coser-ops *{box-sizing:border-box;min-width:0}.coser-ops{max-width:980px;margin:auto;overflow-wrap:anywhere}.coser-ops button,.coser-ops input,.coser-ops select,.coser-ops textarea{max-width:100%;min-height:44px}.coser-ops .co-flow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.55rem 0}.coser-ops article{padding:.8rem;border:1px solid #d7d2de;border-radius:.5rem;margin:.55rem 0;background:#fff;color:#202538}.coser-ops h3,.coser-ops p{margin:.45rem 0}.coser-ops .co-state{font-weight:700}.coser-ops [data-error=true]{color:#a20f25}.coser-ops .co-btn{width:100%}.coser-ops .co-notes{width:100%}`);
@@ -253,6 +253,10 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(!onsite&&Array.isArray(row.availability))card.append(node('p','可出勤：'+row.availability.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、')));
    }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
    const target={receipt:row.receipt,kind:row.kind};
+   if(mode==='admin'&&safe()&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)&&typeof onRegistrationMail==='function'){
+    const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind);});
+    card.append(mail);
+   }
    if(onsite){
     if(row.kind==='duo'){
      card.append(node('p','請兩位選手各自出示本人證件，由工作人員核對，並由兩位本人各自親簽。勿輸入證件號碼、拍照或留存影本。未成年選手依主辦通知處理家長或法定代理人同意。'));
