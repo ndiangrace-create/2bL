@@ -18,7 +18,7 @@ export function makeDatedRosterNameLoader({dbRpc}){
  if(typeof dbRpc!=='function')throw Error('scoped db required');
  return async(env,o)=>{
  if(!nativeSigningStageEnabled(env)||env.AGREEMENT_SIGNING_ROSTER_LABELS_READY!=='true'||env.COSER_NATIVE_ATTENDANCE_READY!=='true'||o.tenant!==T||o.sessionId!==S)return null;
- const snap=await dbRpc(env,'bl_agreement_candidate_coser_roster_name',{t:T,s:S,d:o.activityDate,r:o.registrationId,k:o.role});
+ const snap=await dbRpc(env,'bl_agreement_candidate_coser_roster_name',{p_t:T,p_s:S,p_date:o.activityDate,p_reg:o.registrationId,p_role:o.role});
  return projectDatedRosterName(snap,o,{readKey:async id=>env.COSER_PROFILE_KEY_ID===id&&/^[a-f0-9]{64}$/.test(env.COSER_PROFILE_KEY_HEX??'')?hex(env.COSER_PROFILE_KEY_HEX):null});
  }
 }
