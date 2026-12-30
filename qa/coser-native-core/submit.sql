@@ -20,7 +20,7 @@ DECLARE old public.coser_receipt%rowtype; claim public.coser_native_core_receipt
  mapping jsonb:='[]'::jsonb;
 BEGIN
  IF p_t IS DISTINCT FROM 'tuibile' OR p_s IS DISTINCT FROM 'SES_46f5567c897d42a181d6'
- OR p_m IS NULL OR length(p_m) NOT BETWEEN 1 AND 160 OR p_req IS NULL OR p_h !~ '^[0-9a-f]{64}$'
+ OR p_m IS NULL OR length(p_m) NOT BETWEEN 1 AND 160 OR p_req IS NULL OR p_h IS NULL OR p_h !~ '^[0-9a-f]{64}$'
  OR jsonb_typeof(p_entries) IS DISTINCT FROM 'object' OR p_entries='{}'::jsonb
  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_entries) k WHERE k NOT IN ('solo','duo','talent','debut','photographer'))
  THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
@@ -85,7 +85,7 @@ BEGIN
  AND p_entries?e.kind
  AND n.total_amount=CASE WHEN e.kind IN ('solo','duo') THEN e.contest_fee_twd ELSE 0 END;
  IF jsonb_array_length(mapping)<>(SELECT count(*) FROM jsonb_object_keys(p_entries)) THEN RAISE EXCEPTION 'native mapping incomplete'; END IF;
- RETURN jsonb_build_object('ok',true,'receipt',r,'registrations',mapping,'replayed',claim.receipt_id IS NOT NULL);
+ RETURN jsonb_build_object('ok',true,'receipt',r,'registrations',mapping,'contestTotal',(SELECT coalesce(sum(contest_fee_twd),0) FROM public.coser_entry WHERE (tenant_id,session_id,receipt_id,member_id)=(p_t,p_s,r,p_m) AND kind IN ('solo','duo')),'replayed',claim.receipt_id IS NOT NULL);
 EXCEPTION WHEN no_data_found THEN RETURN jsonb_build_object('ok',false,'code','native-core-incomplete');
 END $$;
 REVOKE ALL ON FUNCTION public.coser_register_native_event(text,text,text,uuid,text,jsonb,uuid) FROM PUBLIC,anon,authenticated;
