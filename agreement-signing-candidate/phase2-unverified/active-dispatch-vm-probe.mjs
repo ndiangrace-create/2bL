@@ -3,6 +3,10 @@
 import {readFileSync} from 'node:fs';import vm from 'node:vm';import {webcrypto} from 'node:crypto';
 import {sha256,instrumentDispatchProbe,instrumentDispatchProbeByCall} from './active-bundle-anchor.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
+const PUBLIC_COSER_SESSION='SES_46f5567c897d42a181d6';
+// Formal endpoint string is supplied only to exercise original configuration branch in memory.
+// It is never a network destination: the VM fetch is an unconditional throw, credentials all synthetic.
+const CONFIGURED_ROUTE_FIXTURE=Object.freeze({SUPABASE_URL:'https://douhmxipedgpfbvfynbq.supabase.co',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:PUBLIC_COSER_SESSION,COSER_PROFILE_KEY_HEX:'a'.repeat(64),COSER_PROFILE_KEY_ID:'fixture-profile-key',COSER_PRIVATE_UNTIL:'2035-01-01T00:00:00Z',COSER_SOLO_READY:'true',COSER_PRICING_READY:'true',COSER_FIXTURE_HMAC_KEY:'b'.repeat(64)});
 const fixtureEnv=Object.freeze({SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-not-secret',SUPABASE_ANON_KEY:'fixture-not-secret',COSER_PRICING_READY:'true',AGREEMENT_SIGNING_MODE:'off'});
 const SAFE_GLOBALS=['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','BroadcastChannel','structuredClone','performance','queueMicrotask','MessageChannel','MessagePort','URLPattern','Buffer','process','require','self','navigator','WebSocket','WebSocketPair','crypto','TextEncoder','TextDecoder','Request','Response','fetch','Headers','Blob','FormData','atob','btoa','setTimeout','clearTimeout'];
 const SAFE_ERRORS=new Set(['SyntaxError','ReferenceError','TypeError','RangeError','Error','EvalError','AggregateError','DOMException','AbortError']);
@@ -35,10 +39,11 @@ async function execute(source,cases){
   // Constructing Request never sends network; the sandbox's only fetch implementation throws.
   // Allow public-site routing shape with its public tenant identifier, but synthetic session and token.
   const host=c.host==='public'?'https://2b-love.com':'https://fixture.invalid',tenant=c.tenant==='tuibile'?'tuibile':'fixture';
-  const u=new URL(host);u.searchParams.set('action',c.action);u.searchParams.set('tenant',tenant);
-  const request=new Request(u,{method:c.method,headers:{origin:c.origin,'content-type':'application/json'},...(c.method==='POST'?{body:JSON.stringify({action:c.action,tenant,sessionId:'SES_SYNTHETIC',memberToken:'fixture-token'})}:{})});
+  const u=new URL(host);u.searchParams.set('action',c.action);if(!c.frontPayload)u.searchParams.set('tenant',tenant);
+  const request=new Request(u,{method:c.method,headers:{origin:c.origin,'content-type':'application/json'},...(c.method==='POST'?{body:JSON.stringify({...(c.frontPayload?{}:{action:c.action}),tenant,sessionId:c.frontPayload?PUBLIC_COSER_SESSION:'SES_SYNTHETIC',memberToken:'fixture-token'})}:{})});
+  const env=c.configuredCoser?Object.freeze({...fixtureEnv,...CONFIGURED_ROUTE_FIXTURE}):fixtureEnv;
   let timer;try{
-   const response=await Promise.race([Promise.resolve(worker.fetch(request,fixtureEnv,{waitUntil(){},passThroughOnException(){}})),new Promise((_,reject)=>timer=setTimeout(()=>reject(diagnostic('request-timeout')),2500))]);
+   const response=await Promise.race([Promise.resolve(worker.fetch(request,env,{waitUntil(){},passThroughOnException(){}})),new Promise((_,reject)=>timer=setTimeout(()=>reject(diagnostic('request-timeout')),2500))]);
    if(!(response instanceof Response))throw diagnostic('not-fetch-response');
    const body=await response.text();result.push({id:c.id,status:response.status,bodySha256:sha256(body),trace:[...trace],blockedFetch:stats.blockedFetch-before});
   }catch(error){const e=error instanceof ProbeFailure?error:diagnostic('request-handler-error',error);result.push({id:c.id,failedClosed:true,diagnostic:e.label,errorType:e.errorType,missingGlobal:e.missingGlobal,trace:[...trace],blockedFetch:stats.blockedFetch-before});}finally{clearTimeout(timer);for(const t of timers)clearTimeout(t);timers.clear();}
@@ -55,7 +60,7 @@ export async function runDispatchProbe(source,{beforeSha,selectors,callSelectors
 async function main(){
  let source;try{source=readFileSync(process.argv[2],'utf8');}catch(error){throw diagnostic('source-unavailable',error);}if(sha256(source)!==KNOWN_ACTIVE_SHA256)throw diagnostic('active-source-pin-mismatch');
  const result=await runDispatchProbe(source,{beforeSha:KNOWN_ACTIVE_SHA256,callSelectors:[{id:'legacy-handle',owner:'handle',parents:['makeCoserAdapter'],callee:'receiveWithDuoProofs'},{id:'outer-handle',owner:'handle',parents:['makeCoserAdapter2'],callee:'receiveTeamOnce',callSha:'38a5f7009646a035e9c24e4d1cb5858c5501c57b58738e3226d77bcc9a02eeba'}],
-  cases:[{id:'submit-public-origin',action:'coserSubmit',method:'POST',origin:'https://2b-love.com'},{id:'submit-fixture-origin',action:'coserSubmit',method:'POST',origin:'https://fixture.invalid'},{id:'mine-public-origin',action:'coserMine',method:'POST',origin:'https://2b-love.com'},{id:'mine-get',action:'coserMine',method:'GET',origin:'https://2b-love.com'},{id:'submit-public-route-shape',action:'coserSubmit',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'},{id:'mine-public-route-shape',action:'coserMine',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'}]});
+  cases:[{id:'submit-public-origin',action:'coserSubmit',method:'POST',origin:'https://2b-love.com'},{id:'submit-fixture-origin',action:'coserSubmit',method:'POST',origin:'https://fixture.invalid'},{id:'mine-public-origin',action:'coserMine',method:'POST',origin:'https://2b-love.com'},{id:'mine-get',action:'coserMine',method:'GET',origin:'https://2b-love.com'},{id:'submit-public-route-shape',action:'coserSubmit',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'},{id:'mine-public-route-shape',action:'coserMine',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'},{id:'submit-configured-route-fixture',action:'coserSubmit',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile',frontPayload:true,configuredCoser:true},{id:'mine-configured-route-fixture',action:'coserMine',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile',frontPayload:true,configuredCoser:true}]});
  process.stdout.write(JSON.stringify({activeVersion:KNOWN_ACTIVE_VERSION,...result},null,2)+'\n');if(result.diagnostic)process.exitCode=2;
 }
 if(process.argv[1]&&new URL('file://'+process.argv[1]).href===import.meta.url)main().catch(error=>{const e=error instanceof ProbeFailure?error:diagnostic('unexpected-probe-failure',error);process.stderr.write(JSON.stringify({diagnostic:e.label,errorType:e.errorType,missingGlobal:e.missingGlobal})+'\n');process.exitCode=1;});
