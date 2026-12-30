@@ -46,7 +46,7 @@ try{
  stage='gate-off';assert.equal((await call('coserNativeDateRoster',owner,base,{...env,COSER_NATIVE_ATTENDANCE_READY:'false'})).status,503);assert.equal(calls,0);
  stage='owner-roster';let r=await call('coserNativeDateRoster',owner,base);assert.equal(r.status,200);assert.equal(r.raw.personCount,2);assert(!JSON.stringify(r.raw).includes('must-not-leak'));
  stage='onsite-roster';assert.equal((await call('coserNativeDateRoster',onsite,base)).status,200);
- stage='role-denials';let old=calls;for(const x of [finance,revoked,outsider]){assert.equal((await call('coserNativeDateRoster',x,base)).status,403);assert.equal((await call('coserNativeMarkArrival',x,mark)).status,403);}
+ stage='role-denials';let old=calls;for(const x of [finance,revoked,outsider,coordinator]){assert.equal((await call('coserNativeDateRoster',x,base)).status,403);assert.equal((await call('coserNativeMarkArrival',x,mark)).status,403);}
  assert.equal((await call('coserNativePhotoWorkdays',onsite,{registrationId:photo,workDates:[D],expectedRevision:null})).status,403);
  assert.equal((await call('coserNativeMarkArrival',owner,{...mark,role:'solo'})).status,400);assert.equal((await call('coserNativeMarkArrival',owner,{...mark,sessionId:'other'})).status,400);
  assert.equal((await call('coserNativeDateRoster',owner,base,env,'https://evil.invalid')).status,403);assert.equal(calls,old);
