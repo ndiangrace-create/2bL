@@ -9,7 +9,7 @@ assert.equal(acorn.version,'8.15.0','parser version');
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const gitBlob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 const parse=s=>acorn.parse(s,{ecmaVersion:'latest',sourceType:'module'});
-let liveStep='INPUT';
+let liveStep='INPUT', safeTenantDiagnostic=null;
 const at=id=>{liveStep=id;};
 const activeHash='5c730128132afd4b5dc49c006f64d985ef29cba68bd3e03370f1517b0392e1f5';
 function walk(n,f,p=[]){if(!n?.type)return;f(n,p);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(x=>walk(x,f,[...p,n]));else if(v&&typeof v==='object')walk(v,f,[...p,n]);}}
@@ -46,7 +46,39 @@ function plan(source,reference,candidate,{live=false}={}){
   assert.equal(all(scope,n=>(n.type==='AssignmentExpression'||n.type==='UpdateExpression'||n.type==='ForInStatement'||n.type==='ForOfStatement')&&all(n.left||n.argument||{},x=>x.type==='Identifier'&&x.name===name).length>0&&!(n.type==='AssignmentExpression'&&n.left.type==='MemberExpression'&&n.left.object?.name===name)).length,0);
   assert.equal(all(scope,n=>['FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'].includes(n.type)&&n.params.some(p=>all(p,x=>x.type==='Identifier'&&x.name===name).length>0)).length,0);
  }
- at('TEMPLATE_TENANT_BINDING');const atenant=declIn(ab,'TENANT'),rtenant=declIn(rb,'TENANT');localKindEquivalent(atenant,rtenant,ab,'TENANT');
+ at('TEMPLATE_TENANT_BINDING');
+ // Diagnostics use only fixed predicates, booleans and small bounded AST enums. Never serialize AST or source.
+ function tenantDiagnostic(active,known){
+  const top=active.body.filter(n=>n.type==='VariableDeclaration');
+  const bindings=top.flatMap(n=>n.declarations.map(d=>({declaration:n,d})));
+  const exact=bindings.filter(x=>x.d.id?.type==='Identifier'&&x.d.id.name==='TENANT');
+  const suffixed=bindings.filter(x=>x.d.id?.type==='Identifier'&&/^TENANT[0-9]+$/.test(x.d.id.name));
+  const expected=known.body.filter(n=>n.type==='VariableDeclaration').flatMap(n=>n.declarations).filter(n=>n.id?.name==='TENANT');
+  const candidate=exact.length===1?exact[0]:exact.length===0&&suffixed.length===1?suffixed[0]:null;
+  const init=candidate?.d.init;
+  const isEnum=(v,opts)=>opts.includes(v)?v:'other';
+  const count=n=>Math.min(n,10);
+  const property=(name)=>all(init||{},n=>n.type==='MemberExpression'&&n.object?.type==='Identifier'&&n.object.name==='p'&&((!n.computed&&n.property?.name===name)||(n.computed&&n.property?.value===name))).length>0;
+  const equal=(x,y)=>!!x&&!!y&&JSON.stringify(normal(x))===JSON.stringify(normal(y));
+  const direct=(name)=>!!init&&init.type==='MemberExpression'&&property(name);
+  return {exactTopLevelCount:count(exact.length),numericSuffixTopLevelCount:count(suffixed.length),expectedTopLevelCount:count(expected.length),
+   exactAnyScopeCount:count(all(active,n=>n.type==='VariableDeclarator'&&n.id?.name==='TENANT').length),
+   numericSuffixAnyScopeCount:count(all(active,n=>n.type==='VariableDeclarator'&&/^TENANT[0-9]+$/.test(n.id?.name||'')).length),
+   referenceInitializerKind:isEnum(expected[0]?.init?.type,['LogicalExpression','MemberExpression','CallExpression','ConditionalExpression','Identifier']),
+   activeInitializerKind:isEnum(init?.type,['LogicalExpression','MemberExpression','CallExpression','ConditionalExpression','Identifier']),
+   activeDeclarationKind:isEnum(candidate?.declaration.kind,['const','let','var']),
+   initializerCanonicalEqual:equal(init,expected[0]?.init),
+   declarationCanonicalEqual:equal(candidate?.d,expected[0]),
+   directTrustedInternalTenant:direct('_tenantId'),containsTrustedInternalTenant:property('_tenantId'),
+   containsTenantId:property('tenantId'),containsTenant:property('tenant'),containsSnakeTenantId:property('tenant_id'),
+   containsGetTenantIdCall:all(init||{},n=>n.type==='CallExpression'&&n.callee?.name==='getTenantId').length>0,
+   containsFallbackLogicalOr:all(init||{},n=>n.type==='LogicalExpression'&&['||','??'].includes(n.operator)).length>0,
+   containsAndGuard:all(init||{},n=>n.type==='LogicalExpression'&&n.operator==='&&').length>0,
+   directDeclarationOneBinding:candidate?.declaration?.declarations?.length===1,
+   hasKnownAuthCall:all(active,n=>n.type==='CallExpression'&&['verifyStaff','authorizeAdminAction','loadFreshAdminAuthorization'].includes(n.callee?.name)).length>0};
+ }
+ if(live)safeTenantDiagnostic=tenantDiagnostic(ab,rb);
+ const atenant=declIn(ab,'TENANT'),rtenant=declIn(rb,'TENANT');localKindEquivalent(atenant,rtenant,ab,'TENANT');
  at('TEMPLATE_ROWS_BINDING');const ar=declIn(ab,'rows'),rr=declIn(rb,'rows'),cr=declIn(cb,'rows');localKindEquivalent(ar,rr,ab,'rows');
  at('TEMPLATE_PREFIX_GUARDS'); const beforeRead=ab.body.slice(0,ab.body.indexOf(ar));
  assert.equal(beforeRead.filter(n=>n===atenant).length,1);
@@ -115,5 +147,5 @@ if(args[0]==='--live'){
  at('SOURCE_READ');const bytes=fs.readFileSync(input);const text=bytes.toString('utf8');assert.ok(Buffer.from(text).equals(bytes));
  const {out,...meta}=plan(text,fs.readFileSync(before,'utf8'),fs.readFileSync(after,'utf8'),{live:true});
  at('OUTPUT_WRITE');fs.writeFileSync(output,out,{flag:'wx'});console.log(JSON.stringify(meta));
- }catch{console.error('ACTIVE_OVERLAY_REJECTED:'+liveStep);process.exitCode=1;}
+ }catch{console.error('ACTIVE_OVERLAY_REJECTED:'+liveStep);if(liveStep==='TEMPLATE_TENANT_BINDING'&&safeTenantDiagnostic)console.error('TEMPLATE_TENANT_DIAGNOSTIC:'+JSON.stringify(safeTenantDiagnostic));process.exitCode=1;}
 }
