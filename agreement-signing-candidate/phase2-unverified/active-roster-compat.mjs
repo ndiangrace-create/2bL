@@ -26,3 +26,27 @@ export function makeActiveDateRoster({readNativeEligibleDay,readCoserEligibleDay
    const rows=pairs.map(x=>projectNativeDay(o,x));return rows.some(x=>!x)?null:rows;
  }});
 }
+
+/* Dedicated new Coser day table; caller authorization is already enforced by signing Worker staff gates.
+ * Optional legacy name resolver must be existing authorized minimal participant reader; never derive from email/summary.
+ */
+export function makeCoserDateEligibleLoader({dbRpc,readApprovedLabels}){
+ if(typeof dbRpc!=='function')throw Error('Scoped RPC required');
+ return async(env,o)=>{
+  const result=await dbRpc(env,'bl_agreement_candidate_coser_day_roster',{t:o.tenant,s:o.sessionId,d:o.activityDate});
+  if(!result?.ok||!Array.isArray(result.records)||result.records.length>5000||
+   !Number.isInteger(result.dateUnconfirmedCount)||result.dateUnconfirmedCount<0)return null;
+  const rows=[];
+  for(const x of result.records){
+   if(!x||x.tenant!==o.tenant||x.sessionId!==o.sessionId||x.activityDate!==o.activityDate||
+    typeof x.registrationId!=='string'||typeof x.signer?.label!=='string')return null;
+   let label=x.signer.label;
+   if(label==='（姓名待核）'&&typeof readApprovedLabels==='function'){
+    const approved=await readApprovedLabels(env,{...o,registrationId:x.registrationId,role:x.role});
+    if(typeof approved==='string'&&approved.trim()&&approved.trim().length<=160)label=approved.trim();
+   }
+   rows.push({...x,signer:{label}});
+  }
+  return {records:rows,dateUnconfirmedCount:result.dateUnconfirmedCount};
+ };
+}

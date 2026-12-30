@@ -12,8 +12,10 @@ async function cursorFor(o,x){
 export function makeDateRoster({readEligibleDay,readState}){
  if(typeof readEligibleDay!=='function'||typeof readState!=='function')throw new TypeError('Scoped existing roster and proof projection required');
  return async function load(env,o){
-  const all=await readEligibleDay(env,o);
-  if(!Array.isArray(all)||!id.test(o.actorId??'')||(o.cursor!=null&&!validCursor(o.cursor)))return null;
+  const source=await readEligibleDay(env,o);
+  const all=Array.isArray(source)?source:source?.records;
+  const pending=Array.isArray(source)?null:source?.dateUnconfirmedCount;
+  if(!Array.isArray(all)||(pending!=null&&(!Number.isInteger(pending)||pending<0))||!id.test(o.actorId??'')||(o.cursor!=null&&!validCursor(o.cursor)))return null;
   const roleSet=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
   if(all.some(x=>!x||x.tenant!==o.tenant||x.sessionId!==o.sessionId||x.activityDate!==o.activityDate||
     !id.test(x.registrationId??'')||!roleSet.has(x.role)||typeof x.signer?.label!=='string'||!x.signer.label.trim()||x.signer.label.length>160||typeof x.checkedIn!=='boolean'||(x.registrationNumber!=null&&(typeof x.registrationNumber!=='string'||!x.registrationNumber.trim()||x.registrationNumber.length>160))))return null;
@@ -49,6 +51,6 @@ export function makeDateRoster({readEligibleDay,readState}){
   return {rows:page.map(x=>({tenant:x.tenant,sessionId:x.sessionId,activityDate:x.activityDate,
     registrationId:x.registrationId,registrationNumber:x.registrationNumber??null,role:x.role,
     signer:{label:x.signer.label},checkedIn:x.checkedIn,agreementState:status.get(key(x))??'unsigned'})),
-    nextCursor:start+page.length<rows.length?await cursorFor(o,page.at(-1)):null};
+    nextCursor:start+page.length<rows.length?await cursorFor(o,page.at(-1)):null,...(pending!=null?{dateUnconfirmedCount:pending,complete:pending===0}:{})};
  }
 }
