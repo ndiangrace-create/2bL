@@ -14,7 +14,8 @@ BEGIN
     JOIN public.coser_native_core_receipts c ON (c.tenant_id,c.session_id,c.receipt_id,c.member_id)=(e.tenant_id,e.session_id,e.receipt_id,e.member_id)
     JOIN public.registrations r ON (r.tenant_id,r.session_id,r.id)=(e.tenant_id,e.session_id,e.contest_native_reg_id)
     WHERE (e.tenant_id,e.session_id,e.receipt_id,e.kind)=(p_t,p_s,(item->>'receipt')::uuid,item->>'kind')
-    AND r.id='REG-COSER-'||replace(e.receipt_id::text,'-','')||'-'||e.kind;
+    AND r.id='REG-COSER-'||replace(e.receipt_id::text,'-','')||'-'||e.kind
+    AND (r.coser_native_core_receipt_id,r.coser_native_core_kind)=(e.receipt_id,e.kind);
    END IF;
    output:=output||jsonb_build_array(CASE WHEN mapped IS NULL THEN item ELSE item||jsonb_build_object('registrationId',mapped) END);
  END LOOP;
@@ -35,7 +36,8 @@ BEGIN
     JOIN public.coser_native_core_receipts c ON (c.tenant_id,c.session_id,c.receipt_id,c.member_id)=(e.tenant_id,e.session_id,e.receipt_id,e.member_id)
     JOIN public.registrations r ON (r.tenant_id,r.session_id,r.id)=(e.tenant_id,e.session_id,e.contest_native_reg_id)
     WHERE (e.tenant_id,e.session_id,e.receipt_id,e.kind,e.member_id)=(p_t,p_s,(item->>'receipt')::uuid,item->>'kind',p_m)
-    AND r.id='REG-COSER-'||replace(e.receipt_id::text,'-','')||'-'||e.kind;
+    AND r.id='REG-COSER-'||replace(e.receipt_id::text,'-','')||'-'||e.kind
+    AND (r.coser_native_core_receipt_id,r.coser_native_core_kind)=(e.receipt_id,e.kind);
    END IF;
    output:=output||jsonb_build_array(CASE WHEN mapped IS NULL THEN item ELSE item||jsonb_build_object('registrationId',mapped) END);
  END LOOP;
