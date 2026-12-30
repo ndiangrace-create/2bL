@@ -37,14 +37,14 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/template-deps"
           npm install --prefix "$RUNNER_TEMP/template-deps" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.6.4 playwright@1.52.0
-          node "$RUNNER_TEMP/template-deps/node_modules/playwright/cli.js" install chromium
+          command -v google-chrome >/dev/null
       - name: Loopback-only admin 390 and 1280 checks
         run: |
           set -euo pipefail
           DEPS="$RUNNER_TEMP/template-deps"
           export PGLITE_PATH="$DEPS/node_modules/@electric-sql/pglite"
           export PLAYWRIGHT_MODULE="$DEPS/node_modules/playwright"
-          export CHROMIUM_BIN=$(node -e 'console.log(require(process.argv[1]).chromium.executablePath())' "$PLAYWRIGHT_MODULE")
+          export CHROMIUM_BIN=$(command -v google-chrome)
           for width in 390 1280; do
             WIDTH=$width node --no-warnings qa/dynamic-agreement-templates/test-http-ui.mjs
           done
