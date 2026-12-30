@@ -18,7 +18,7 @@ const verifyMemberSessionToken=async(_e,t2,token)=>t2===t&&token==='p1'?{email:a
 const calls=[];
 const dbRpc=async(_env,fn,args)=>{calls.push(fn);const keys=Object.keys(args);await db.exec('set role service_role');try{return (await q('select public.'+fn+'('+keys.map((k,i)=>k+' => $'+(i+1)).join(',')+') as result',keys.map(k=>typeof args[k]==='object'&&args[k]!==null?JSON.stringify(args[k]):args[k]))).rows[0].result;}finally{await db.exec('reset role');}};
 await q("update bl_agreement_private.production_readiness set enabled=true where tenant=$1",[t]);
-const env=await prepareProductionSigningEnv(baseEnv,{build:{reviewedProduction:true,productionSchemaRevision:PRODUCTION_SIGNING_REVISION},dbRpc,getTenantCtx:async()=>({emailFrom:from,emailReplyTo:replyTo})});assert(productionAttested(env));
+const env=await prepareProductionSigningEnv(baseEnv,{build:{reviewedProduction:true,retainedCronPatterns:['* * * * *','0 1 * * *','0 2 * * *'],productionSchemaRevision:PRODUCTION_SIGNING_REVISION},dbRpc,getTenantCtx:async()=>({emailFrom:from,emailReplyTo:replyTo})});assert(productionAttested(env));
 for(const sid of ['SES_A','SES_B','SES_C','SES_D','SES_E','SES_F'])await q("insert into sessions(id,tenant_id,status,type,current_count,limit_count,updated_at,agreement_required,agreement_title,agreement_content,agreement_version) values($1,$2,'報名中','市集場次',0,100,now(),true,$3,$4,$5)",[sid,t,'合約 '+sid,sid==='SES_F'?'':'條款 '+sid,'v-'+sid]);
 await q("insert into tenant_agreement_templates(tenant_id,slot_no,title,content,version) values($1,1,'合約 SES_F','條款 SES_F','v-SES_F'),($1,4,'補充錯誤','不可當預設','supplement')",[t]);
 const canonical=id=>({agreementRequired:true,title:'合約 '+id,content:'條款 '+id,version:'v-'+id});
