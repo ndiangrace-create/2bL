@@ -1,0 +1,95 @@
+-- Cutover-only guards. Install after the prospective RPCs, while intake remains closed.
+BEGIN;
+CREATE FUNCTION public.coser_core_intake_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.tenant_id='tuibile' AND NEW.session_id='SES_46f5567c897d42a181d6' AND
+ current_setting('bl.coser_core_intake',true) IS DISTINCT FROM jsonb_build_array(NEW.tenant_id,NEW.session_id,NEW.member_id,NEW.request_id,NEW.hmac)::text THEN
+    RAISE EXCEPTION 'independent Coser intake disabled' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER coser_core_intake_guard BEFORE INSERT ON public.coser_receipt FOR EACH ROW EXECUTE FUNCTION public.coser_core_intake_guard();
+
+CREATE FUNCTION public.coser_core_entry_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE mapped boolean;
+BEGIN
+ SELECT EXISTS(SELECT 1 FROM public.coser_native_core_receipts c
+ WHERE (c.tenant_id,c.session_id,c.receipt_id,c.member_id)=(OLD.tenant_id,OLD.session_id,OLD.receipt_id,OLD.member_id)) INTO mapped;
+ IF NOT mapped THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'canonical Coser history retained' USING ERRCODE='23514'; END IF;
+ IF (NEW.tenant_id,NEW.session_id,NEW.receipt_id,NEW.kind,NEW.member_id,NEW.contest_native_reg_id,NEW.contest_fee_twd,NEW.contest_fee_revision)
+ IS DISTINCT FROM (OLD.tenant_id,OLD.session_id,OLD.receipt_id,OLD.kind,OLD.member_id,OLD.contest_native_reg_id,OLD.contest_fee_twd,OLD.contest_fee_revision)
+ THEN RAISE EXCEPTION 'canonical Coser link and fee immutable' USING ERRCODE='23514'; END IF;
+ IF NEW.status IS DISTINCT FROM OLD.status AND
+ current_setting('bl.coser_core_review',true) IS DISTINCT FROM jsonb_build_array(OLD.tenant_id,OLD.session_id,OLD.receipt_id,OLD.kind,OLD.status,NEW.status)::text
+ THEN RAISE EXCEPTION 'use canonical Coser review' USING ERRCODE='23514'; END IF;
+ IF NEW.contest_transfer_request IS DISTINCT FROM OLD.contest_transfer_request AND
+ current_setting('bl.coser_core_payment',true) IS DISTINCT FROM jsonb_build_array(OLD.tenant_id,OLD.session_id,OLD.contest_native_reg_id,'report')::text
+ THEN RAISE EXCEPTION 'use canonical Coser payment report' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER coser_core_entry_guard BEFORE UPDATE OR DELETE ON public.coser_entry FOR EACH ROW EXECUTE FUNCTION public.coser_core_entry_guard();
+
+CREATE FUNCTION public.coser_core_registration_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE e public.coser_entry%rowtype; mapped boolean; oldstate text; newstate text; review_ok boolean; report_ok boolean; confirm_ok boolean;
+BEGIN
+ SELECT * INTO e FROM public.coser_entry WHERE (tenant_id,session_id,contest_native_reg_id)=(OLD.tenant_id,OLD.session_id,OLD.id);
+ IF NOT FOUND THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
+ SELECT EXISTS(SELECT 1 FROM public.coser_native_core_receipts c
+ WHERE (c.tenant_id,c.session_id,c.receipt_id,c.member_id)=(e.tenant_id,e.session_id,e.receipt_id,e.member_id)) INTO mapped;
+ IF NOT mapped THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'canonical Coser history retained' USING ERRCODE='23514'; END IF;
+ IF (NEW.id,NEW.tenant_id,NEW.session_id,NEW.email,NEW.member_id,NEW.amount,NEW.total_amount,NEW.deposit,NEW.stall_count)
+ IS DISTINCT FROM (OLD.id,OLD.tenant_id,OLD.session_id,OLD.email,OLD.member_id,OLD.amount,OLD.total_amount,OLD.deposit,OLD.stall_count)
+ THEN RAISE EXCEPTION 'canonical Coser identity and fee immutable' USING ERRCODE='23514'; END IF;
+ oldstate:=CASE OLD.review_status WHEN '待審核' THEN 'pending' WHEN '待補件' THEN 'supplement' WHEN '已錄取' THEN 'accepted' WHEN '不錄取' THEN 'rejected' WHEN '已取消' THEN 'cancelled' END;
+ newstate:=CASE NEW.review_status WHEN '待審核' THEN 'pending' WHEN '待補件' THEN 'supplement' WHEN '已錄取' THEN 'accepted' WHEN '不錄取' THEN 'rejected' WHEN '已取消' THEN 'cancelled' END;
+ review_ok:=oldstate IS NOT NULL AND newstate IS NOT NULL AND current_setting('bl.coser_core_review',true)
+ IS NOT DISTINCT FROM jsonb_build_array(OLD.tenant_id,OLD.session_id,e.receipt_id,e.kind,oldstate,newstate)::text;
+ report_ok:=current_setting('bl.coser_core_payment',true) IS NOT DISTINCT FROM jsonb_build_array(OLD.tenant_id,OLD.session_id,OLD.id,'report')::text;
+ confirm_ok:=current_setting('bl.coser_core_payment',true) IS NOT DISTINCT FROM jsonb_build_array(OLD.tenant_id,OLD.session_id,OLD.id,'confirm')::text;
+ IF NEW.review_status IS DISTINCT FROM OLD.review_status AND NOT review_ok THEN
+   RAISE EXCEPTION 'use canonical Coser review' USING ERRCODE='23514'; END IF;
+ IF (NEW.payment_status,NEW.paid_amount,NEW.payment_method,NEW.payment_last5,NEW.payment_profile_id,NEW.payment_profile_snapshot)
+ IS DISTINCT FROM (OLD.payment_status,OLD.paid_amount,OLD.payment_method,OLD.payment_last5,OLD.payment_profile_id,OLD.payment_profile_snapshot)
+ THEN
+   IF review_ok AND NEW.paid_amount=OLD.paid_amount THEN NULL;
+   ELSIF report_ok AND OLD.payment_status='未繳費' AND NEW.payment_status='付款待確認' AND NEW.paid_amount=OLD.paid_amount THEN NULL;
+   ELSIF confirm_ok AND OLD.payment_status='付款待確認' AND NEW.payment_status='已繳費' AND NEW.paid_amount=NEW.total_amount THEN NULL;
+   ELSE RAISE EXCEPTION 'use canonical Coser payment flow' USING ERRCODE='23514'; END IF;
+ END IF;
+ IF (NEW.checkin_status,NEW.checkin_at) IS DISTINCT FROM (OLD.checkin_status,OLD.checkin_at) AND
+ current_setting('bl.coser_core_attendance',true) IS DISTINCT FROM jsonb_build_array(OLD.tenant_id,OLD.session_id,OLD.id,NEW.checkin_at)::text
+ THEN RAISE EXCEPTION 'use protected Coser attendance' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER coser_core_registration_guard BEFORE UPDATE OR DELETE ON public.registrations FOR EACH ROW EXECUTE FUNCTION public.coser_core_registration_guard();
+
+CREATE FUNCTION public.coser_core_payment_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE target_reg text; tenant text; session text; mapped boolean; allowed text; operation text;
+BEGIN
+ IF TG_OP='INSERT' THEN target_reg:=NEW.registration_id;tenant:=NEW.tenant_id;session:=NEW.session_id;
+ ELSE target_reg:=OLD.registration_id;tenant:=OLD.tenant_id;session:=OLD.session_id; END IF;
+ SELECT EXISTS(SELECT 1 FROM public.coser_entry e JOIN public.coser_native_core_receipts c
+ ON (c.tenant_id,c.session_id,c.receipt_id,c.member_id)=(e.tenant_id,e.session_id,e.receipt_id,e.member_id)
+ WHERE (e.tenant_id,e.session_id,e.contest_native_reg_id)=(tenant,session,target_reg)) INTO mapped;
+ IF NOT mapped THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'canonical Coser payment retained' USING ERRCODE='23514'; END IF;
+ IF TG_OP='INSERT' THEN
+  allowed:=jsonb_build_array(tenant,session,target_reg,'report')::text;
+  IF current_setting('bl.coser_core_payment',true) IS DISTINCT FROM allowed THEN RAISE EXCEPTION 'use canonical payment report' USING ERRCODE='23514'; END IF;
+ ELSE
+  IF (NEW.id,NEW.tenant_id,NEW.session_id,NEW.registration_id,NEW.reg_id,NEW.email,NEW.amount,NEW.method,NEW.trade_no,NEW.payment_profile_id,NEW.payment_profile_snapshot)
+  IS DISTINCT FROM (OLD.id,OLD.tenant_id,OLD.session_id,OLD.registration_id,OLD.reg_id,OLD.email,OLD.amount,OLD.method,OLD.trade_no,OLD.payment_profile_id,OLD.payment_profile_snapshot)
+  THEN RAISE EXCEPTION 'canonical payment identity immutable' USING ERRCODE='23514'; END IF;
+  IF (NEW.status,NEW.paid_at) IS DISTINCT FROM (OLD.status,OLD.paid_at) THEN
+    allowed:=jsonb_build_array(tenant,session,target_reg,'confirm')::text;
+    IF current_setting('bl.coser_core_payment',true) IS DISTINCT FROM allowed OR OLD.status<>'待確認' OR NEW.status<>'已確認'
+    THEN RAISE EXCEPTION 'use canonical settlement' USING ERRCODE='23514'; END IF;
+  END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER coser_core_payment_guard BEFORE INSERT OR UPDATE OR DELETE ON public.payments FOR EACH ROW EXECUTE FUNCTION public.coser_core_payment_guard();
+REVOKE ALL ON FUNCTION public.coser_core_intake_guard(),public.coser_core_entry_guard(),public.coser_core_registration_guard(),public.coser_core_payment_guard() FROM PUBLIC,anon,authenticated,service_role;
+COMMIT;
