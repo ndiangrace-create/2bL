@@ -143,10 +143,75 @@ export function coserRecipe({handleOwner='handle',nativeBindingsOwner='nativeTea
   ]
  };
 }
+/* Hash-pinned compiler-compatible Coser splice. No selection of a different receipt RPC:
+ * the current exact team/solo branch and legacy proof branch are retained as-is. */
+function exactCoserRecipe(source,opts){
+ const base=coserRecipe(opts.coserOwners),o=opts.coserOwners,hashes=opts.coserCallAnchors,beforeSha=opts.beforeSha;
+ const exact=(id,owner,parents,callee,memberCallee=false)=>{
+  const approved=hashes[id];if(!/^[a-f0-9]{64}$/.test(approved??''))throw Error('Reviewed Coser call hash required: '+id);
+  const x=resolveScopedCall(source,{beforeSha,owner,ownerParents:parents??[],callee,memberCallee,argumentCount:1});
+  if(sha256(source.slice(x.node.start,x.node.end))!==approved)throw Error('Reviewed Coser call hash mismatch: '+id);return x;
+ };
+ const byId=(a,id)=>{const x=a.find(v=>v.id===id);if(!x)throw Error('Unknown Coser anchor '+id);return x;};
+ const text=n=>source.slice(n.start,n.end);
+ const prop=(n,key)=>n?.type==='ObjectExpression'?n.properties.find(p=>p.type==='Property'&&!p.computed&&(p.key.name??p.key.value)===key):null;
+ const id=(n,name)=>n?.type==='Identifier'&&(!name||n.name===name);
+ const member=(n,obj,key)=>n?.type==='MemberExpression'&&!n.computed&&id(n.object,obj)&&(n.property.name??n.property.value)===key;
+ const team=exact('coser-price-call',o.handleOwner,o.handleOwnerParents,'receiveTeamOnce',true);
+ const old=exact('coser-old-proof-call',o.handleOwner,o.handleOwnerParents,'receiveWithDuoProofs',true);
+ const recv=exact('coser-generic-call',o.handleOwner,o.handleOwnerParents,'receive',true);
+ const native=exact('coser-bind-finance',o.nativeBindingsOwner,o.nativeBindingsOwnerParents,'bindContestFinance');
+ const teamArg=team.node.arguments[0],oldArg=old.node.arguments[0],recvArg=recv.node.arguments[0],teamPrice=prop(teamArg,'priceRevision'),oldRefs=prop(oldArg,'initialRefs');
+ const spread=teamArg?.properties?.find(p=>p.type==='SpreadElement'),oldSpread=oldArg?.properties?.find(p=>p.type==='SpreadElement');
+ const receiver=team.node.callee.object,project=team.returnStatement?.argument?.callee;
+ if(!id(receiver)||!id(project)||!id(recvArg,'binding')||!id(spread?.argument,'binding')||!id(oldSpread?.argument,'binding')||!member(teamPrice?.value,'p','priceRevision')||!id(oldRefs?.value,'duoInitialRefs')||
+   !id(old.node.callee.object,receiver.name)||!id(recv.node.callee.object,receiver.name)||!id(old.returnStatement?.argument?.callee,project.name)||!id(recv.returnStatement?.argument?.callee,project.name))
+  throw Error('Existing Coser receive/project arguments not exact reviewed shape');
+ const test=team.branchStatement?.test,oldTest=old.branchStatement?.test;
+ if(test?.type!=='LogicalExpression'||test.operator!=='||'||!id(test.left,'teamOnce')||test.right?.type!=='CallExpression'||!member(test.right.callee,'keys','includes')||test.right.arguments.length!==1||test.right.arguments[0].value!=='solo'||!member(oldTest,'duoInitialRefs','length')||
+  !team.returnStatement||!old.returnStatement||!recv.returnStatement||team.branchStatement.end>old.branchStatement.start||old.branchStatement.end>recv.returnStatement.start)
+  throw Error('Coser existing branch order/guard not exact reviewed shape');
+ // Verify reviewed/identity declarations are visible in the exact handle lexical block;
+ // no compiler-name guessing, no retrieving alternate identity from request fields.
+ const names=opts.coserLocalBindings??{reviewed:'reviewed',identity:'identity'};
+ function visible(name){
+  if(!/^[A-Za-z_$][\w$]{0,159}$/.test(name??''))return false;
+  for(const n of team.ancestors){
+   if(['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'].includes(n.type)&&n.params.some(p=>id(p,name)))return true;
+   if(n.type==='BlockStatement'&&n.start<team.branchStatement.start&&n.end>team.branchStatement.end){
+    for(const st of n.body){if(st.start>=team.branchStatement.start)break;if(st.type==='VariableDeclaration'&&st.declarations.some(d=>id(d.id,name)&&d.init))return true;}
+   }
+  }
+  return false;
+ }
+ if(!visible(names.reviewed)||!visible(names.identity))throw Error('Existing staged reviewed and identity bindings not visible at actual Coser hook');
+ const originalTeam=text(team.branchStatement);
+ const hook=`if(!duoInitialRefs.length&&typeof ${receiver.name}.blAgreementSigningReceive==='function'){const __blResult=await ${receiver.name}.blAgreementSigningReceive({binding:${text(teamArg)},reviewed:${names.reviewed},memberToken:${names.identity}?.memberToken,selected:(${text(test)})?'team-once':'receive'});if(__blResult!==undefined){const __blProjected=${project.name}(__blResult);if(__blProjected?.body?.ok&&Array.isArray(__blResult.agreementSigning))__blProjected.body.agreementSigning=__blResult.agreementSigning;return __blProjected;}}\n `;
+ const hookEdit=byId(base.replacements,'coser-compiled-after-protected-stage');hookEdit.anchor=originalTeam;hookEdit.edit={mode:'insert-before',text:hook};
+ // The finance binding argument and returned spread are shape-pinned. Existing finance config,
+ // pricing, resolver and object properties are copied byte-for-byte.
+ const config=native.node.arguments[0],ret=native.returnStatement?.argument;
+ const env=prop(config,'env')?.value,db=prop(config,'dbRpc')?.value,spreadNative=ret?.properties?.find(p=>p.type==='SpreadElement'),fin=prop(ret,'contestFinance');
+ if(!id(env,'env')||!id(db,'dbRpc2')||!id(spreadNative?.argument,'solo')||fin?.value!==native.node||!prop(config,'memberBinding')||!prop(config,'readTransferSnapshot')||ret.properties.length!==2)
+  throw Error('Coser native binding config/return not exact reviewed shape');
+ const last=ret.properties.at(-1),tail=source.slice(last.end,ret.end-1);
+ if(!/^\s*,?\s*$/.test(tail)||source[ret.end-1]!=='}')throw Error('Unexpected native Coser returned object tail');
+ const nativeEdit=byId(base.replacements,'coser-verified-native-dependency'),nativeRet=text(native.returnStatement);
+ const relative=ret.end-1-native.returnStatement.start;
+ nativeEdit.anchor=nativeRet;nativeEdit.edit={mode:'replace',text:nativeRet.slice(0,relative)+(tail.includes(',')?'':',')+`blAgreementSigningReceive:__blMakeCoserReceive(${env.name},{dbRpc:${db.name},verifyMemberSessionToken,readPublicSettings:${spreadNative.argument.name}.readPublicSettings.bind(${spreadNative.argument.name}),build:__blBuild})`+nativeRet.slice(relative)};
+ byId(base.retainedAnchors,'coser-original-priced-branch').anchor=originalTeam;
+ byId(base.retainedAnchors,'coser-old-protected-branch').anchor=text(old.returnStatement);
+ byId(base.retainedAnchors,'coser-generic-receive').anchor=text(recv.returnStatement);
+ // Actual compiler aliases the RPC helper. Entire candidateTeamOnceBindings (both), and
+ // withContestPricingBindings must be protected separately; retain exact RPC literal per owner.
+ for(const x of base.retainedAnchors){if(x.id==='coser-paid-price-rpc')x.anchor="'coser_priced_receive'";if(x.id.startsWith('coser-original-wire-rpc')||x.id.startsWith('coser-other-wire-rpc-'))x.anchor="'coser_wire_team_once_submit'";}
+ for(const n of ['candidateTeamOnceBindings','candidateTeamOnceBindings2','withContestPricingBindings'])if(!opts.protectedOwners?.includes(n))throw Error('Full original Coser binding must be byte-protected: '+n);
+ return base;
+}
 export function fullActiveRecipe(source,opts){
  if(opts.fixturePreview!==true&&(!opts.coserOwners||!opts.coserOwners.wireOwnerParents?.length||!opts.coserOwners.retainedOtherWireParents?.length))throw Error('Explicit exact-source Coser owner names and both distinct wire parent chains are required');
  if(opts.fixturePreview!==true){const chains=[opts.coserOwners.wireOwnerParents,...opts.coserOwners.retainedOtherWireParents];if(chains.some(c=>!Array.isArray(c)||!c.length)||new Set(chains.map(c=>JSON.stringify(c))).size!==chains.length)throw Error('Distinct wire parent chain per retained RPC required');}
- const spec=nativeRecipe(source,opts),coser=coserRecipe(opts.coserOwners);
+ const spec=nativeRecipe(source,opts),coser=opts.coserCallAnchors?exactCoserRecipe(source,opts):coserRecipe(opts.coserOwners);
  return {...spec,replacements:[...spec.replacements,...coser.replacements],retainedAnchors:[...spec.retainedAnchors,...coser.retainedAnchors]};
 }
 export function inspectFullActiveRecipe(source,opts){

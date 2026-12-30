@@ -1,0 +1,60 @@
+{
+  "beforeSha": "2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627",
+  "activeVersion": "d8a5458c-9430-49fe-9882-51e57a072f6a",
+  "cleanupAnchors": [
+    {
+      "id": "actual-cleanup-dispatch",
+      "owner": "routePost",
+      "anchor": "\"adminPreviewSafeMemberCleanup\"",
+      "expectedCount": 1
+    }
+  ],
+  "reviewState": "read-only-inspect-only",
+  "protectedOwners": [
+    "hSafeDuplicateMemberCleanup",
+    "nativeTeamOnceBindings",
+    "candidateTeamOnceBindings",
+    "candidateTeamOnceBindings2",
+    "withContestPricingBindings",
+    "makeCoserAdapter"
+  ],
+  "nativeCallAnchors": {
+    "native-commit-call": "a202984adea009e9b6e04e4fa7517bf14bc57e0f7aca5d2ee161f9c452c6effc",
+    "bundle-commit-call": "314484f20833ff671594dbe57449987e23dc54b879224d0b843359fee147c74e",
+    "native-descriptor": "45a4d5a67d39b947718dc114284fbe39f84ce7d79249ed1224580b8ab3435d51",
+    "native-food-stall-photo-write": "4a16d4645b41dfb94eca3a8cb3ccdc76ca0264892069516afc1b05bd7466221a",
+    "native-rejected-photo-compensation": "bb39dcee570c68de34a9bb10d60ab1c2ccbead616d214878e2366e3fe099046a",
+    "native-finalize": "94579595fb4336ae10b70256edfc3d75eae2ad96b3e264cf1264fae210135aa1",
+    "bundle-finalize": "86a8bd5a9e00cb9881bb87ea2e9e5afdee5e5d7b0ea1072677b19fdb26b5518b"
+  },
+  "coserOwners": {
+    "handleOwner": "handle",
+    "nativeBindingsOwner": "nativeTeamOnceBindings2",
+    "pricedOwner": "receiveTeamOnce",
+    "pricedOwnerParents": [
+      "withContestPricingBindings"
+    ],
+    "wireOwner": "recv",
+    "wireOwnerParents": [
+      "candidateTeamOnceBindings2"
+    ],
+    "retainedOtherWireParents": [
+      [
+        "candidateTeamOnceBindings"
+      ]
+    ],
+    "handleOwnerParents": [
+      "makeCoserAdapter2"
+    ]
+  },
+  "coserCallAnchors": {
+    "coser-price-call": "38a5f7009646a035e9c24e4d1cb5858c5501c57b58738e3226d77bcc9a02eeba",
+    "coser-old-proof-call": "fb4c7a0303fbf7436c78589a80640f8b6327842e28b9860fbf8a9bd21203bbf8",
+    "coser-generic-call": "de537dd7e49fde07215ff55d1208beb37de738341e8947f4a4a9af6a7d46bdd7",
+    "coser-bind-finance": "2466e17fbc3baba5e60626ca0af60e033c1760ec7c722a0ea916d371df12bc59"
+  },
+  "coserLocalBindings": {
+    "reviewed": "reviewed",
+    "identity": "identity"
+  }
+}
