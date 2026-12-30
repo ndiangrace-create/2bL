@@ -13,7 +13,7 @@ const work=fs.mkdtempSync(path.join(path.dirname(out),'signature-build-'));try{
  const build={beforeSha,activeVersion,candidateSha:expectedSource,reviewedCandidateSha:expectedSource,reviewedProduction:true,reviewedNativeOnly:true,productionSchemaRevision:'2bl-signing-production-v1-20261231',retainedCronPatterns:retained,policy:{}};
  fs.writeFileSync(path.join(work,'reviewed-build.mjs'),'export const BL_REVIEWED_BUILD=Object.freeze('+JSON.stringify(build)+');\n',{mode:0o600});
  const require=createRequire(import.meta.url),esbuild=require('esbuild');
- const b=await esbuild.build({entryPoints:[path.join(work,'worker.entry.mjs')],bundle:true,format:'esm',platform:'browser',target:['es2022'],minify:false,legalComments:'none',write:false,metafile:true,logLevel:'silent',outfile:'worker.mjs',charset:'utf8'});
+ const b=await esbuild.build({absWorkingDir:work,entryPoints:['worker.entry.mjs'],bundle:true,format:'esm',platform:'browser',target:['es2022'],minify:false,legalComments:'none',write:false,metafile:true,logLevel:'silent',outfile:'worker.mjs',charset:'utf8'});
  const expected=new Set([...names,'worker.entry.mjs','reviewed-build.mjs']),inputs=Object.keys(b.metafile.inputs).map(x=>path.basename(x));
  if(inputs.some(x=>!expected.has(x))||Object.values(b.metafile.outputs).some(x=>x.imports.length!==0)||b.outputFiles.length!==1)throw Error('bundle dependency/format mismatch');
  const code=b.outputFiles[0].contents;fs.writeFileSync(out,code,{mode:0o600,flag:'wx'});console.log(JSON.stringify({prebundleSha:expectedSource,outputSha:sha(code),bytes:code.length,modulePins:pins,retainedCronPatterns:retained,inputs:inputs.sort(),externalImports:0}));
