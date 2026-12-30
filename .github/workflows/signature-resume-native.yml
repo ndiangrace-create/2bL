@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8489f32dbfb3ff3b305a0afe0fb8964a79ef3ac3
+          ref: d5646896a7e6b2d2a65e64ea6d214302989dcd5b
           persist-credentials: false
       - name: Pin exact isolated source modules
         run: |
@@ -25,10 +25,12 @@ jobs:
           base=agreement-signing-candidate/phase2-unverified
           test "$(git hash-object "$base/active-provenance.mjs")" = c12f913794ebf51cf4b6ae1a4b1a71496655eb51
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = f93aad4dbdc06f15cb1f1146dddb7cf6347dacd8
-          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = d62052015dccfd6fcb5ddce01a054506f8840a90
-          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 6d229d87175c75c3cee27e9b3d45d56fbee97fb1
+          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 3e6095f6f867c7d284b44f0b7efae85619a035fd
+          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = afbafb85cf377ac393f2d99088e6c8ba37f05431
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = f949370e8f79f0e9e6d58fc3d52f1f37011cfdf5
+          test "$(git hash-object "$base/service.mjs")" = ae9f88a12437df09d91f78262c21a603bcbf904c
+          test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
