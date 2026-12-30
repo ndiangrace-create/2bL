@@ -5370,12 +5370,12 @@ async function verifiedCoserNativeRows(){
  for(const key of duplicate)result.delete(key);
  return result;
 }
-async function openCanonicalCoserRosterMail(opener,receipt,kind){
+async function openCanonicalCoserRosterMail(opener,receipt,kind,registrationId){
   if(!opener.isConnected||!vendorMailDirectAllowed(coserOpsSid))return;
   opener.disabled=true;
   try{
    const key=canonicalCoserReceiptKey(receipt,kind), ids=await verifiedCoserNativeRows(),id=ids.get(key);
-   if(!id||!opener.isConnected){toast('尚未確認原系統報名編號，無法寄送。');return;}
+   if(!id||id!==registrationId||!opener.isConnected){toast('尚未確認原系統報名編號，無法寄送。');return;}
    opener.dataset.regId=id;opener.dataset.sessionId=coserOpsSid;
    openVendorRegistrationMail(opener);
   }catch(e){toast('無法確認該筆報名，未寄出。');}
@@ -5395,7 +5395,7 @@ function mergeCanonicalCoserTodos(ordinary,detail){
    if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(receipt)||!['solo','duo','talent','debut','photographer'].includes(kind))return row;
    const key='reg-coser-'+receipt.replaceAll('-','').toLowerCase()+'-'+kind;
    const native=nativePending.get(key);
-   if(!native)return row;
+   if(!native||String(row.registrationId||'')!==String(native.id||native.regId||native.registrationId||native.registration_id))return row;
    matched.add(key);
    return {...row,nativeRegistrationId:String(native.id||native.regId||native.registrationId||native.registration_id)};
   });
