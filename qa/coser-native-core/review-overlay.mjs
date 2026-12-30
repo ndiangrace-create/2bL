@@ -78,8 +78,14 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
   if(prop(n,'state')?.value?.value==='reported')reports.push(n);
  });
  const read=unique(reads,'PAYMENT_READ_VIEW'),report=unique(reports,'PAYMENT_REPORT_VIEW');
- add(read.end-1,read.end-1,',...(view.state==="reported"&&typeof ledger?.paymentLineCardText==="string"?{paymentLineCardText:ledger.paymentLineCardText}:{})','payment-card-read');
- add(report.end-1,report.end-1,',...(typeof response?.paymentLineCardText==="string"?{paymentLineCardText:response.paymentLineCardText}:{})','payment-card-report');
+ const ledgerDecl=[];walk(financeView,n=>{if(n.type==='VariableDeclarator'&&n.id?.type==='Identifier'&&n.init&&text(n.init).includes('readExistingBalance'))ledgerDecl.push(n)});
+ const ledgerVar=unique(ledgerDecl,'PAYMENT_LEDGER_VAR').id.name;
+ const reportParents=[];walk(financeView,(n,p)=>{if(n===report)reportParents.push(p)});
+ const resultConditional=unique(unique(reportParents,'PAYMENT_REPORT_PARENT').filter(n=>n.type==='ConditionalExpression'&&n.consequent===report),'PAYMENT_REPORT_CONDITION');
+ const responseNames=[];walk(resultConditional.test,n=>{if(n.type==='MemberExpression'&&!n.computed&&n.property?.name==='status'&&n.object?.type==='Identifier')responseNames.push(n.object.name)});
+ const responseVar=unique([...new Set(responseNames)],'PAYMENT_REPORT_VAR');
+ add(read.end-1,read.end-1,',...(view.state==="reported"&&typeof '+ledgerVar+'?.paymentLineCardText==="string"?{paymentLineCardText:'+ledgerVar+'.paymentLineCardText}:{})','payment-card-read');
+ add(report.end-1,report.end-1,',...(typeof '+responseVar+'?.paymentLineCardText==="string"?{paymentLineCardText:'+responseVar+'.paymentLineCardText}:{})','payment-card-report');
  // A canonical Coser native ID may not be routed into market checkout or combined stall payment.
  for(const name of ['hSubmitPayment','hSubmitPaymentBatch']){
   const f=decl(name),[e,b]=f.params.map(x=>x.name);
