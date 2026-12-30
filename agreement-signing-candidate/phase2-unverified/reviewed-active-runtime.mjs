@@ -4,6 +4,7 @@ import {createStrictActiveCandidate,isolatedActiveEnvironment} from './strict-ac
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 import {makeActiveDateRoster,makeCoserDateEligibleLoader} from './active-roster-compat.mjs';
 import {claimPartnerLink} from './invite.mjs';
+import {makeDatedRosterNameLoader} from './coser-roster-name.mjs';
 import {receiveCoserSigningHook} from './coser-receive-hook.mjs';
 import {signingDisclosure} from './privacy-canonical.mjs';
 export const BL_PRIVATE_ROSTER=Symbol('private signing roster pairs');
@@ -28,7 +29,7 @@ export function makeReviewedActiveRuntime(base,original,build){
     email:o.staffRequest.email,token:o.staffRequest.token,[BL_PRIVATE_ROSTER]:true});
    return x?.activityDate===o.activityDate&&Array.isArray(x.rows)?x.rows:null;
   },
-  readCoserEligibleDay:makeCoserDateEligibleLoader({dbRpc,readApprovedLabels:policy.readApprovedLabels}),
+  readCoserEligibleDay:makeCoserDateEligibleLoader({dbRpc,readApprovedLabels:policy.readApprovedLabels??makeDatedRosterNameLoader({dbRpc})}),
   readState:(env,o)=>dbRpc(env,'bl_agreement_candidate_roster_states',{t:o.tenant,s:o.sessionId,ids:o.ids})
  });
  const deps={dbRpc,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,loadDateRoster,claimPartnerInvite:claimPartnerLink,
