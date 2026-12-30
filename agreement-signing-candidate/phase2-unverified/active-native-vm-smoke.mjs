@@ -1,7 +1,7 @@
 // Private exact-active composition + synthetic native API smoke. No live writes or external network.
 // Runtime mock is intentionally not a PostgreSQL proof; exact SQL has separate PGlite tests.
 import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import {webcrypto} from 'node:crypto';
-import {sha256} from './active-bundle-anchor.mjs';import {parse} from 'acorn';import {composeFullActiveCandidate} from './signing-overlay-recipe.mjs';import {fixFoodRegistrationId} from './food-id-compiled-fix.mjs';import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
+import {sha256,patchActiveBundle} from './active-bundle-anchor.mjs';import {parse} from 'acorn';import {nativeRecipe} from './signing-overlay-recipe.mjs';import {fixFoodRegistrationId} from './food-id-compiled-fix.mjs';import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 const moduleFiles=new Set(['active-native-compat.mjs','native-integration.mjs','native-link.mjs','worker-adapter.mjs','service.mjs','privacy-canonical.mjs','reviewed-active-runtime.mjs','strict-active-overlay.mjs','active-provenance.mjs','active-roster-compat.mjs','invite.mjs','invite-outbox.mjs','coser-receive-hook.mjs','coser-link.mjs','roster.mjs','coser-date-ops.mjs']);
 const stageEnv={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-only',AUTH_SECRET:'fixture-auth-secret-only',JWT_SECRET:'fixture-jwt-secret-only',AGREEMENT_SIGNING_MODE:'isolated-staging',AGREEMENT_SIGNING_TEST_ONLY:true,AGREEMENT_SIGNING_STAGING_DB:'https://fixture.invalid',AGREEMENT_SIGNING_IDENTITY_KEY:'a'.repeat(64),AGREEMENT_SIGNING_OTP_KEY:'b'.repeat(64)};
 const tenant='tuibile',sid='SES_5c1f464a6844423b9bc3',member={id:'fixture-member',member_id:'fixture-member',tenant_id:tenant,email:'signature-vendor@example.invalid',phone:'0900000000',name:'合成測試',brand_name:'合成測試'};
@@ -17,7 +17,7 @@ async function run(source,options,foodNarrow=false){
  assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);assert.equal(options.beforeSha,KNOWN_ACTIVE_SHA256);assert.equal(options.activeVersion,KNOWN_ACTIVE_VERSION);assert.equal(options.reviewState,'read-only-inspect-only');
  stage=foodNarrow?'food-id-exact-narrow':'exact-compose';let built;
  if(foodNarrow){const fixed=fixFoodRegistrationId(source);const again=fixFoodRegistrationId(source);assert.equal(fixed.candidate,again.candidate);built={candidateSource:fixed.candidate,report:{afterSha:fixed.report.afterSha,replacementCount:1,preserved:[],retained:[],foodNarrow:fixed.report}};}
- else{built=composeFullActiveCandidate(source,options);const replay=composeFullActiveCandidate(source,{...options,afterSha:built.report.afterSha,requireReviewedOutput:true});assert.equal(replay.candidateSource,built.candidateSource);}
+ else{const spec=nativeRecipe(source,options);built=patchActiveBundle(source,spec);const replay=patchActiveBundle(source,{...spec,afterSha:built.report.afterSha,requireReviewedOutput:true});assert.equal(replay.candidateSource,built.candidateSource);}
  const rows=new Map(),scopes=new Map(),files=new Map(),pendingChallenges=new Map(),verifications=new Map(),proofs=new Map(),deliveredCodes=[];let reject=false;
  const fakeFetch=async(raw,opt={})=>{
   const u=new URL(typeof raw==='string'?raw:raw.url),m=opt.method||'GET';
@@ -69,7 +69,7 @@ async function run(source,options,foodNarrow=false){
  const context=vm.createContext(sandbox,{codeGeneration:{strings:false,wasm:false}});vm.runInContext('globalThis.self=globalThis',context);
  const modules=new Map();
  // Fingerprint is verified by deterministic exact composition above. Policy is synthetic only.
- const buildSource='export const BL_REVIEWED_BUILD={beforeSha:'+JSON.stringify(KNOWN_ACTIVE_SHA256)+',activeVersion:'+JSON.stringify(KNOWN_ACTIVE_VERSION)+',candidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedCandidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedCoserBridge:true,policy:{allowedOrigin:o=>o==="https://fixture.invalid",assertStagingDatabase:async e=>e.SUPABASE_URL==="https://fixture.invalid",syntheticDelivery:true,deliverCode:async(_e,_address,code)=>{globalThis.__BL_FIXTURE_CODES__.push(code);return true;}}};';
+ const buildSource='export const BL_REVIEWED_BUILD={beforeSha:'+JSON.stringify(KNOWN_ACTIVE_SHA256)+',activeVersion:'+JSON.stringify(KNOWN_ACTIVE_VERSION)+',candidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedCandidateSha:'+JSON.stringify(built.report.afterSha)+',reviewedNativeOnly:true,policy:{allowedOrigin:o=>o==="https://fixture.invalid",assertStagingDatabase:async e=>e.SUPABASE_URL==="https://fixture.invalid",syntheticDelivery:true,deliverCode:async(_e,_address,code)=>{globalThis.__BL_FIXTURE_CODES__.push(code);return true;}}};';
  const getModule=(name,content)=>{if(modules.has(name))return modules.get(name);let m=new vm.SourceTextModule(content,{context,identifier:name,importModuleDynamically:()=>{throw Error('fixture imports denied')}});modules.set(name,m);return m;};
  const linker=async(specifier)=>{if(specifier==='./reviewed-build.mjs')return getModule('reviewed-build.mjs',buildSource);
   if(!specifier.startsWith('./')||!moduleFiles.has(specifier.slice(2)))throw Error('fixture module denied');
