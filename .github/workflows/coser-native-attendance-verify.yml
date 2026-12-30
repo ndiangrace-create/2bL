@@ -1,0 +1,79 @@
+name: Coser exact dated attendance candidate verify
+on:
+  push:
+    branches: [qa/coser-native-attendance-20261231]
+    paths: [.github/workflows/coser-native-attendance-verify.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-native-attendance-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5aa5072f7f6fc0c071abcdfcca74d4e8434d12e8
+          persist-credentials: false
+      - name: Pin synthetic source metadata tools
+        run: |
+          set -euo pipefail
+          base=qa/coser-native-attendance
+          test "$(git hash-object "$base/attendance-overlay.mjs")" = f8c3aeeb102bb208d98b3d33199c1a820d430151
+          test "$(git hash-object "$base/attendance-auth-probe.mjs")" = b3131963438f38e412e2540093a1cea69bf0d641
+          test "$(git hash-object "$base/attendance-smoke.mjs")" = 48ef73f642dc9cf07a144281869b64dff26a63a0
+          mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
+          cp "$base/"*.mjs "$RUNNER_TEMP/signing-tools/recipe/"
+          npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+      - name: Read active version only, verify fingerprint in ephemeral runner
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const expectedId='e2293602-1619-4474-aca5-f400b784f615', expectedSha='792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165';
+          const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
+          const root='/accounts/'+account+'/workers';
+          async function get(route){
+            const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
+            if(!r.ok)throw new Error('Cloudflare GET HTTP '+r.status);
+            const b=await r.json(); if(b.success!==true||b.result==null)throw new Error('GET result rejected'); return b.result;
+          }
+          try{
+            if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw new Error('Reviewed protection or account unavailable');
+            const deployment=(await get(root+'/scripts/2bl-v7/deployments'))?.deployments?.[0];if(deployment?.id!=='8f262608-4cea-400e-8bf5-24fc020112a8')throw Error('Active deployment differs');const active=deployment.versions;
+            if(!Array.isArray(active)||active.length!==1||active[0].version_id!==expectedId||Number(active[0].percentage)!==100)throw new Error('Active version differs');
+            const info=await get(root+'/workers/2bl-v7');
+            if(info.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(info.id)||info.has_assets)throw new Error('Worker mismatch');
+            const v=await get(root+'/workers/'+encodeURIComponent(info.id)+'/versions/'+expectedId+'?include=modules,sourcemaps');
+            if(v.id!==expectedId||!Array.isArray(v.modules)||v.modules.length!==1||v.main_module!=='worker.js'||v.modules[0].name!=='worker.js'||v.modules[0].content_type!=='application/javascript+module')throw new Error('Executable inventory differs');
+            if(!['COSER_NATIVE_REGISTRATION_READY','COSER_FULL_EXPORT_READY','COSER_NATIVE_DATE_READY'].every(n=>v.bindings?.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Readiness differs');const buf=Buffer.from(v.modules[0].content_base64,'base64');
+            if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
+            const dir=path.join(process.env.RUNNER_TEMP,'signing-active-private');
+            fs.mkdirSync(dir,{mode:0o700});
+            fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
+            console.log('PASS active version and SHA256 pin; no source or credentials logged.');
+          }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
+          JS
+      - name: Exact active source inverse and isolated mocked staff routes
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/signing-active-private"
+          base="$RUNNER_TEMP/signing-tools/recipe"
+          env -i PATH="$PATH" node "$base/attendance-auth-probe.mjs" "$dir/base.mjs"
+          env -i PATH="$PATH" node --experimental-vm-modules "$base/attendance-smoke.mjs" "$dir/base.mjs" >"$dir/smoke.log" 2>"$dir/smoke.err" || { grep -E '^(PASS|AUTH_FIXTURE|ATTENDANCE_SMOKE_FAIL) ' "$dir/smoke.log" || true; echo ATTENDANCE_SMOKE_REJECTED; exit 1; }
+          grep -E '^(PASS|AUTH_FIXTURE) ' "$dir/smoke.log"
+      - name: Remove ephemeral inputs
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP/signing-active-private" "$RUNNER_TEMP/signing-tools"; do
+            if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          done
