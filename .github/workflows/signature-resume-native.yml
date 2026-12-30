@@ -80,6 +80,7 @@ jobs:
           console.log('NATIVE_REBASE_INSPECT '+JSON.stringify({status:+i,allAnchorsUnique:a.allAnchorsUnique,anchors:a.anchors?.map(x=>({id:x.id,count:x.count}))}));
           console.log('NATIVE_REBASE_MOCK '+JSON.stringify({status:+m,passed:b.passed,stage:b.stage,candidateSha:b.candidateSha,replacementCount:b.replacementCount,protectedOwners:b.protectedOwners,retainedAnchors:b.retainedAnchors,stats:b.stats,authProbe:b.authProbe,lastResponse:b.lastResponse,errorType:b.errorType}));
           JS
+          if [ "$inspect_status" -ne 0 ]; then grep -E -o "Aborted: (Protected owner missing/ambiguous: [A-Za-z0-9_]+|[A-Za-z0-9_ -]{1,100}source[A-Za-z0-9_ -]{1,100}|[A-Za-z0-9_ -]{1,100}anchor[A-Za-z0-9_: -]{1,100}|[A-Za-z0-9_ -]{1,100}owner[A-Za-z0-9_: -]{1,100})" "$dir/native-inspect.err" | head -n2 || true; fi
           if [ "$inspect_status" -ne 0 ] || [ "$mock_status" -ne 0 ]; then echo NATIVE_REBASE_BLOCKED; exit 1; fi
       - name: Remove ephemeral inputs
         if: always()
