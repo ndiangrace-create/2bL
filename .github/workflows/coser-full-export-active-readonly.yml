@@ -1,0 +1,89 @@
+name: Coser full export exact active read-only audit
+on:
+  push:
+    branches: [qa/coser-full-export-readonly-20261231]
+    paths: [.github/workflows/coser-full-export-active-readonly.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-full-export-readonly-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3c7e202698b3aa75877671b4aaa97f957a6e3f09
+          persist-credentials: false
+      - name: Verify synthetic SQL and reviewed source blobs
+        run: |
+          set -euo pipefail
+          d=qa/coser-full-export-20261230/coser_full_export_secure_candidate
+          test "$(git hash-object "$d/full-export.mjs")" = cbbc9a720b5b5caef2028ac5163f551654f01a31
+          test "$(git hash-object "$d/native-binding.mjs")" = 12c828f2da5e69c7efb563f29efec8b55f033b8b
+          test "$(git hash-object "$d/full-export.sql")" = e0f8a709d72cdd88c130b816bdef0cd251a7bb23
+          test "$(git hash-object "$d/active-export-overlay.mjs")" = 22684123440145f0f101ff2c852db484b79a0522
+          test "$(git hash-object "$d/active-export-smoke.mjs")" = c68c865374bfd850dd4d315b8385856461bbf4ec
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 @electric-sql/pglite@0.6.4
+          node "$d/sql-test.mjs"
+      - name: Read active version only, verify fingerprint in ephemeral runner
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const expectedId='c11daa62-773f-4667-8745-d2a81ce744fd', expectedSha='13677d487a91abad168d4e181a621c8acb4e85607420d6c5aadeb788c06b962b';
+          const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
+          const root='/accounts/'+account+'/workers';
+          async function get(route){
+            const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
+            if(!r.ok)throw new Error('Cloudflare GET HTTP '+r.status);
+            const b=await r.json(); if(b.success!==true||b.result==null)throw new Error('GET result rejected'); return b.result;
+          }
+          try{
+            if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw new Error('Reviewed protection or account unavailable');
+            const active=(await get(root+'/scripts/2bl-v7/deployments'))?.deployments?.[0]?.versions;
+            if(!Array.isArray(active)||active.length!==1||active[0].version_id!==expectedId||Number(active[0].percentage)!==100)throw new Error('Active version differs');
+            const info=await get(root+'/workers/2bl-v7');
+            if(info.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(info.id)||info.has_assets)throw new Error('Worker mismatch');
+            const v=await get(root+'/workers/'+encodeURIComponent(info.id)+'/versions/'+expectedId+'?include=modules,sourcemaps');
+            if(v.id!==expectedId||!Array.isArray(v.modules)||v.modules.length!==1||v.main_module!=='worker.js'||v.modules[0].name!=='worker.js'||v.modules[0].content_type!=='application/javascript+module')throw new Error('Executable inventory differs');
+            const buf=Buffer.from(v.modules[0].content_base64,'base64');
+            if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
+            const dir=path.join(process.env.RUNNER_TEMP,'coser-full-export-active-private');
+            fs.mkdirSync(dir,{mode:0o700});
+            fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
+            console.log('PASS active version and SHA256 pin; no source or credentials logged.');
+            const names=new Set((Array.isArray(v.bindings)?v.bindings:[]).map(x=>x.name));
+            console.log(JSON.stringify({bindingInventory:Array.isArray(v.bindings),profileKeyId:names.has('COSER_PROFILE_KEY_ID'),profileKeyHex:names.has('COSER_PROFILE_KEY_HEX'),nativeMode:names.has('COSER_NATIVE_MODE'),approvedSession:names.has('COSER_APPROVED_SESSION'),fullExportReady:names.has('COSER_FULL_EXPORT_READY')}));
+          }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
+          JS
+      - name: Exact read-only export overlay and inverse
+        run: |
+          set -euo pipefail
+          d=qa/coser-full-export-20261230/coser_full_export_secure_candidate
+          dir="$RUNNER_TEMP/coser-full-export-active-private"
+          env -i PATH="$PATH" node "$d/active-export-overlay.mjs" "$dir/base.mjs" "$d/full-export.mjs" "$d/native-binding.mjs" "$dir/candidate.mjs" >"$dir/safe.json" 2>"$dir/error.log" || { echo "EXACT_EXPORT_OVERLAY_BLOCKED"; grep -E '^FULL_EXPORT_OVERLAY_REJECTED:[A-Z0-9_]+$' "$dir/error.log" | head -n1 || true; exit 1; }
+          node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo "Exact candidate syntax failure"; exit 1; }
+          cat "$dir/safe.json"
+      - name: Actual bundled Worker mock-only full export route
+        run: |
+          set -euo pipefail
+          d=qa/coser-full-export-20261230/coser_full_export_secure_candidate
+          dir="$RUNNER_TEMP/coser-full-export-active-private"
+          fingerprint=$(node -e 'const r=require(process.argv[1]);if(r.exactInverse!==true||r.edits!==2||!/^[a-f0-9]{64}$/.test(r.outputHash))process.exit(1);console.log(r.outputHash)' "$dir/safe.json")
+          env -i PATH="$PATH" node --experimental-vm-modules "$d/active-export-smoke.mjs" "$dir/candidate.mjs" "$fingerprint" >"$dir/smoke.log" 2>"$dir/smoke.err" || { echo "EXACT_EXPORT_SMOKE_BLOCKED"; grep -E '^PASS ' "$dir/smoke.log" || true; grep -E '^FULL_EXPORT_SMOKE_REJECTED:[A-Z0-9_]+$' "$dir/smoke.err" || true; exit 1; }
+          grep -E '^PASS ' "$dir/smoke.log"
+      - name: Remove ephemeral inputs
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/coser-full-export-active-private"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
