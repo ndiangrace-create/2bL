@@ -16,7 +16,7 @@ const store={
    rows.set(record.scopeId,record);
    return {status:'inserted',proof:record};
  },
- async pageRoster(opts){return {rows:[...scopes,{...scopes[0],id:uuid(19),registrationId:'REG_legacy'}].map(s=>({tenant:s.tenant,sessionId:s.sessionId,registrationId:s.registrationId,role:s.role,signer:{label:s.signerLabel},checkedIn:false,agreementState:rows.get(s.id)?.mode==='electronic'?'signed':rows.get(s.id)?.mode==='paper'?'paper':'unsigned',signature:sign})),nextCursor:null}},
+ async pageRoster(opts){return {rows:[...scopes,{...scopes[0],id:uuid(19),registrationId:'REG_legacy'}].map(s=>({tenant:s.tenant,sessionId:s.sessionId,registrationId:s.registrationId,activityDate:opts.activityDate,registrationNumber:'R-TEST',role:s.role,signer:{label:s.signerLabel},checkedIn:false,agreementState:rows.get(s.id)?.mode==='electronic'?'signed':rows.get(s.id)?.mode==='paper'?'paper':'unsigned',signature:sign})),nextCursor:null}},
  async pageExport(opts){exportCalls.push(opts);return {rows:[...rows.values()].filter(r=>r.tenant===opts.tenant&&r.sessionId===opts.sessionId&&r.mode===opts.mode&&(!opts.proofIds||opts.proofIds.includes(r.id))).slice(0,opts.limit),nextCursor:null}}
 };
 let step=true, sk=20;
@@ -27,7 +27,7 @@ const service=createAgreementSigningService({store,now:()=>time,genId:()=>uuid(s
    const verification=step&&scope?{id:uuid(Number(scope.id.slice(-3))+40),scopeId:scope.id,actorId:actor.id,revision:scope.agreement.revision,purpose:'agreement-signing',verifiedAt:'2026-12-31T23:59:00.000Z',expiresAt:'2027-01-01T00:05:00.000Z'}:null;
    return {scope,actor,verification};
  },
- resolveRosterScope:async p=>p.testOnsite?{tenant:'tuibile',sessionId:'SES_test',actorId:uuid(98),canPrintOnsiteRoster:true}:null,
+ resolveRosterScope:async p=>p.testOnsite?{tenant:'tuibile',sessionId:'SES_test',actorId:uuid(98),activityDate:p.activityDate,canPrintOnsiteRoster:true}:null,
  resolveAdminScope:async p=>p.testAdmin?{tenant:'tuibile',sessionId:'SES_test',actorId:uuid(99),canExportSignedAgreements:true}:null
 });
 const sign={width:600,height:200,strokes:[[[20,90],[40,42],[70,70],[84,33],[101,60]]]};
@@ -53,8 +53,8 @@ assert.equal((await service.submit({...solo,registrationId:'REG_paper',requestId
 const admin={tenant:'tuibile',sessionId:'SES_test'};
 assert.equal((await service.adminExport(admin)).code,'unavailable');assert.equal(exportCalls.length,0);
 assert.equal((await service.adminExport({...admin,testAdmin:true,sessionId:'OTHER'})).code,'unavailable');
-const roster=await service.onsiteRoster({...admin,testOnsite:true});
-assert.equal((await service.onsiteRoster({...admin,testAdmin:true})).code,'unavailable');
+const roster=await service.onsiteRoster({...admin,activityDate:'2027-01-16',testOnsite:true});
+assert.equal((await service.onsiteRoster({...admin,activityDate:'2027-01-16',testAdmin:true})).code,'unavailable');
 assert.equal(roster.records.length,5);
 assert.deepEqual(roster.records.map(x=>x.agreementState),['signed','signed','signed','paper','unsigned']);
 assert.ok(roster.records.every(x=>!('signature'in x)&&!('agreement'in x)&&!('proof'in x)));
