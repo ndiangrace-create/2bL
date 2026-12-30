@@ -1,0 +1,80 @@
+name: Combined native attendance and dynamic agreement admin isolated QA
+on:
+  push:
+    branches: [qa/attendance-dynamic-admin-combined-20261231]
+    paths: [.github/workflows/attendance-dynamic-admin-combined.yml]
+permissions:
+  contents: read
+jobs:
+  combined:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/attendance-dynamic-admin-combined-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 482f1c17144941c6677c7534d83e337f0edb9b89
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 90543aa470d4b5dc70b223f8e39ae5bca8a8e81a
+          path: exact-base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eaa35f5087c6659deb967d299a6523cf50b053f6
+          path: exact-attendance
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 231975bee154f02590eae1e683d38f5b09beb34d
+          path: exact-dynamic
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Three-way merge from exact independent reviewed sources
+        run: |
+          set -euo pipefail
+          D=exact-dynamic/qa/dynamic-agreement-templates
+          test "$(git hash-object exact-base/admin.html)" = 13a9607e78f5d379c2e450757876d7503b09cacb
+          test "$(git hash-object exact-attendance/admin.html)" = b759f2581be214e56c1a1b8ed7c13caed1d5b9c8
+          test "$(git hash-object "$D/build-candidate.mjs")" = a0beeafa8ec4e62449675b0084a44fbb687d0bc2
+          test "$(git hash-object "$D/selector.js")" = db98cb4f83a1e3e848cf0f09a54c0f545a38a26d
+          test "$(git hash-object "$D/admin-ui.js")" = b1916d4333a7f2d5c9ed177262a808018a970d00
+          node "$D/build-candidate.mjs" admin exact-base/admin.html "$RUNNER_TEMP/dynamic-admin.html"
+          test "$(git hash-object "$RUNNER_TEMP/dynamic-admin.html")" = fc4684ae2d44e50d53ed46afce001d1d638139fe
+          git merge-file -p exact-attendance/admin.html exact-base/admin.html "$RUNNER_TEMP/dynamic-admin.html" >"$RUNNER_TEMP/three-way.html"
+          cmp "$RUNNER_TEMP/three-way.html" admin.html
+          test "$(git hash-object admin.html)" = 283a357790d5125dfcdbe76421746b331bb45d6d
+          for f in attendance-roster.mjs coser-staff-ui.mjs onsite.html coser-export.mjs index.html; do cmp "$f" "exact-attendance/$f"; done
+          echo "PASS immutable exact three-way merge; non-admin attendance and Coser assets unchanged"
+      - name: Attendance and ordinary admin regression
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false playwright@1.57.0
+          node tests/unified-attendance-print.synthetic.mjs
+          node tests/coser-dated-arrival.synthetic.mjs
+          node tests/coser-staff-availability.synthetic.mjs
+          node tests/vendor-email-ui.synthetic.mjs
+          node tests/coser-canonical-mail.synthetic.mjs
+          node tests/coser-canonical-finance.synthetic.mjs
+          node tests/coser-canonical-export.synthetic.mjs
+          node tests/coser-protected-export.synthetic.mjs
+          python tests/coser-protected-export.synthetic.py
+      - name: Dynamic template owner actual HTTP/PGlite mobile and desktop regression
+        run: |
+          set -euo pipefail
+          D=exact-dynamic/qa/dynamic-agreement-templates
+          test "$(git hash-object exact-base/worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
+          test "$(git hash-object "$D/admin-authorization.template-candidate.js")" = 38c7a5ae6c3da66980abd203203d7b20e72558b7
+          test "$(git hash-object "$D/create-template-v2.sql")" = 920bb99e0eb03f7f83735597a008566b85311d5c
+          test "$(git hash-object "$D/test-http-ui.mjs")" = 3939d230953e2e5761ca487b720f3c6de1b417a3
+          node "$D/build-candidate.mjs" worker exact-base/worker.js "$D/worker.template-candidate.mjs"
+          deps="$RUNNER_TEMP/template-deps"
+          mkdir -p "$deps"
+          npm install --prefix "$deps" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.6.4 playwright@1.52.0
+          export PGLITE_PATH="$deps/node_modules/@electric-sql/pglite" PLAYWRIGHT_MODULE="$deps/node_modules/playwright"
+          export CHROMIUM_BIN=$(command -v google-chrome)
+          export ADMIN_CANDIDATE="$GITHUB_WORKSPACE/admin.html"
+          for width in 390 1280; do WIDTH=$width node --no-warnings "$D/test-http-ui.mjs"; done
