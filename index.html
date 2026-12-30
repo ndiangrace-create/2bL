@@ -9179,8 +9179,6 @@ async function mountPublic(root,api){
  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
  <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'沒有報名雙人賽時，聯絡方式會沿用目前會員資料。':'填好再按送出，屆時才需要登入。登入後會回到本表確認，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
  </form>`;
- const commonRules=root.querySelector('[data-agreements]');
- if(commonRules&&TENANT_ID==='tuibile'){const notice=document.createElement('div');notice.setAttribute('data-coser-privacy-notice','');rbCloneNotice(notice);commonRules.insertBefore(notice,commonRules.querySelector('[data-agree]'));}
  const headings=root.querySelector('form > section');
  const out=root.querySelector('form');
  if(headings&&out){
@@ -9199,6 +9197,9 @@ async function mountPublic(root,api){
   const div=out.querySelector('[data-agreements]');if(div&&!div.querySelector('input'))div.remove();
  }
  const form=root.querySelector('form'), submit=form.querySelector('[type=submit]'), status=form.querySelector('.submit-row [role=status]');
+ const sharedPrivacy=document.createElement('div');
+ if(TENANT_ID==='tuibile'){sharedPrivacy.setAttribute('data-coser-privacy-notice','');rbCloneNotice(sharedPrivacy);}
+
  if(authenticated&&pricing)void appendContestPayments(root,api,existing);
  const el=n=>form.elements.namedItem(n), val=n=>el(n)?.value??'', marked=n=>!!el(n)?.checked;
  if(draft){
@@ -9227,6 +9228,12 @@ async function mountPublic(root,api){
  let busy=false, requestId=crypto.randomUUID(), sent=false, prior='';
  function refresh(){
   const picked=selected(), has=k=>picked.includes(k);
+  if(TENANT_ID==='tuibile'){
+   const firstAgreement=picked.length?form.querySelector('[data-agree="'+picked[0]+'"]'):null;
+   if(firstAgreement&&sharedPrivacy.parentElement!==firstAgreement)firstAgreement.prepend(sharedPrivacy);
+   else if(!firstAgreement)sharedPrivacy.remove();
+  }
+
   set(form.querySelector('[data-agreements]'),picked.length>0);
   for(const k of keys){
    set(form.querySelector('[data-entry='+k+']'),has(k));set(form.querySelector('[data-agree='+k+']'),has(k));
