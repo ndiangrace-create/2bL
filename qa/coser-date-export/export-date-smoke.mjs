@@ -24,7 +24,7 @@ const photographer={...row('photographer',5),payload:{availability:[D1,D2],exper
 const legacy={...row('duo',6),payloadAvailable:false,payload:null,memberContact:null,availability:null,assignedDate:null,agreementVersion:null};
 const rows=[duo,solo,talent,debut,photographer,legacy];
 const owner={id:'QA_OWNER',tenant_id:T,email:'owner@example.invalid',role:'organizer_owner',scope_type:'all',is_active:true};
-let role='organizer_owner',active=true,readCount=0,unexpected=0,revokeAfterRead=false,badDate=false,oldSql=false;
+let role='organizer_owner',active=true,readCount=0,unexpected=0,revokeAfterRead=false,badDate=false,badPhoto=false,oldSql=false;
 const env={COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_FULL_EXPORT_READY:'true',COSER_PROFILE_KEY_ID:keyId,COSER_PROFILE_KEY_HEX:Buffer.from(kb).toString('hex'),SUPABASE_URL:origin,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',SUPABASE_KEY:'fixture-only',JWT_SECRET:'fixture-only',AUTH_SECRET:'fixture-only'};
 async function fetch(raw,opts={}){
  const u=new URL(typeof raw==='string'?raw:raw.url),method=opts.method||'GET';
@@ -34,7 +34,7 @@ async function fetch(raw,opts={}){
  if(t==='staff_session_permissions'&&method==='GET')return Response.json([]);
  if(t==='coser_full_export_snapshot'&&method==='POST'){
   assert.deepEqual(JSON.parse(opts.body),{p_t:T,p_s:S,p_kind:'all',p_actor:owner.id});readCount++;if(revokeAfterRead)active=false;
-  const list=structuredClone(rows);if(badDate)list[0].assignedDate='2027-03-15';if(oldSql)delete list[0].availability;
+  const list=structuredClone(rows);if(badDate)list[0].assignedDate='2027-03-15';if(badPhoto)list[4].assignedDate=D1;if(oldSql)delete list[0].availability;
   return Response.json({tenant:T,sessionId:S,complete:true,total:list.length,rows:list});
  }
  unexpected++;throw Error('fixture request blocked');
@@ -59,7 +59,7 @@ try{
  assert.ok(!JSON.stringify(b).includes('NO_PRIVATE_FIELD'));
  step='SEVEN_SHEETS';const z=unzip(buildCoserFullWorkbook(b));assert.equal(Object.keys(z).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n)).length,7);
  for(let i=2;i<=7;i++){const sheet=z['xl/worksheets/sheet'+i+'.xml'];assert.equal(sheet.split('可配合日期（報名意願）').length,2);assert.equal(sheet.split('主辦安排日期').length,2);}
- const dual=z['xl/worksheets/sheet4.xml'];assert.ok(dual.includes('選手1姓名')&&dual.includes('選手2姓名'));assert.ok(dual.includes('QA-Person-1')&&dual.includes('QA-Person-2'));assert.ok(dual.includes(D1+'、'+D2));assert.ok(dual.includes('<v>400</v>'));
- step='MISMATCH_AND_REVOCATION';badDate=true;assert.equal((await call()).status,503);badDate=false;oldSql=true;assert.equal((await call()).status,503);oldSql=false;revokeAfterRead=true;assert.equal((await call()).status,403);assert.equal(unexpected,0);
+ const dual=z['xl/worksheets/sheet4.xml'];assert.ok(dual.includes('選手1姓名')&&dual.includes('選手2姓名'));assert.ok(dual.includes('QA-Person-1')&&dual.includes('QA-Person-2'));assert.ok(dual.includes(D1+'、'+D2));assert.ok(dual.includes('<v>400</v>'));assert.ok(z['xl/worksheets/sheet7.xml'].includes('不適用（攝影師）'));
+ step='MISMATCH_AND_REVOCATION';badDate=true;assert.equal((await call()).status,503);badDate=false;badPhoto=true;assert.equal((await call()).status,503);badPhoto=false;oldSql=true;assert.equal((await call()).status,503);oldSql=false;revokeAfterRead=true;assert.equal((await call()).status,403);assert.equal(unexpected,0);
  console.log('PASS exact full export: all five date preferences and explicit assignment, shared duo same row, legacy date blank/partial, seven worksheets, frozen 200/400, wrong role and revoked denied, stale SQL or inconsistent assignment fail closed');
 }catch{console.error('EXPORT_DATE_SMOKE_REJECTED:'+step);process.exitCode=1;}
