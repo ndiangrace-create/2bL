@@ -138,7 +138,7 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
  const equip=decl('_equipmentMapFromRegs'),er=equip.params[0]?.name;
  if(!er)throw Error('COSER_NATIVE_EQUIPMENT_PARAM');
  add(equip.body.start+1,equip.body.start+1,'\n '+er+'=('+er+'||[]).filter(r=>!nativeCoserCanonicalReg(r));\n','native-no-market-equipment');
- for(const name of ['_buildAdminSessionRow','hGetSessionEquipmentDetails']){
+ for(const name of ['_buildAdminSessionRow','hGetSessionEquipmentDetails','hDownloadSession']){
   const owner=decl(name),a=[];walk(owner,n=>{
    if(n.type==='LogicalExpression'&&n.operator==='||'&&n.right?.value===1&&n.left?.type==='CallExpression'&&n.left.callee?.name==='safeNum'
    &&n.left.arguments?.[0]?.type==='MemberExpression'&&n.left.arguments[0].property?.name==='stall_count'&&n.left.arguments[0].object?.type==='Identifier')a.push(n);
@@ -146,6 +146,28 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
   if(!a.length)throw Error('COSER_NATIVE_STALL_COUNT_'+name);
   for(const n of a){const r=n.left.arguments[0].object.name;add(n.start,n.end,'(nativeCoserCanonicalReg('+r+')?0:('+text(n)+'))','native-zero-stall-'+name);}
  }
+
+ const oneEquip=decl('_effectiveEquipmentMapForReg'),oe=oneEquip.params[0]?.name;
+ add(oneEquip.body.start+1,oneEquip.body.start+1,'\n if(nativeCoserCanonicalReg('+oe+'))return {};\n','native-download-no-equipment');
+ // The original onsite roster retains exact session/date validation for markets, but canonical unscheduled Coser rows
+ // are listed at event level and report global protected check-in, not a fabricated day assignment.
+ const onsite=decl('hOnsiteRegs'),filters=[];
+ walk(onsite,n=>{if(n.type==='CallExpression'&&n.callee?.type==='MemberExpression'&&n.callee.property?.name==='includes'&&
+ n.callee.object?.type==='CallExpression'&&n.callee.object.callee?.name==='_registrationDates')filters.push(n)});
+ const dateFilter=unique(filters,'ONSITE_NATIVE_DATE_FILTER'),row=text(dateFilter.callee.object.arguments[0]);
+ add(dateFilter.start,dateFilter.end,'(nativeCoserCanonicalReg('+row+')||'+text(dateFilter)+')','native-event-level-onsite-roster');
+ const onsiteFormat=decl('formatOnsiteReg'),orow=onsiteFormat.params[0]?.name;
+ const projections=[];walk(onsiteFormat,n=>{if(n.type==='ObjectExpression'&&prop(n,'stallCount')&&prop(n,'checkin')&&prop(n,'activityDate'))projections.push(n)});
+ const obj=unique(projections,'ONSITE_NATIVE_PROJECTION');
+ for(const k of ['stallCount','deposit','depositEligible']){
+   const v=prop(obj,k)?.value;if(!v)throw Error('COSER_ONSITE_FIELD_'+k);
+   add(v.start,v.end,'(nativeCoserCanonicalReg('+orow+')?'+(k==='depositEligible'?'false':'0')+':('+text(v)+'))','native-onsite-'+k);
+ }
+ for(const [k,expr] of [['checkin',orow+'.checkin_status||"未報到"'],['checkinAt',orow+'.checkin_at||""'],['activityDate','""'],['equipmentText','""'],['depositHint','""']]){
+   const v=prop(obj,k)?.value;if(!v)throw Error('COSER_ONSITE_FIELD_'+k);
+   add(v.start,v.end,'(nativeCoserCanonicalReg('+orow+')?('+expr+'):('+text(v)+'))','native-onsite-'+k);
+ }
+ add(obj.end-1,obj.end-1,',coserNativeCore:nativeCoserCanonicalReg('+orow+'),...(nativeCoserCanonicalReg('+orow+')?{coserNativeKind:'+orow+'.coser_native_core_kind}:{})','native-onsite-marker');
  // Shared helpers exist in this exact active baseline; never stub authorization or payment snapshot.
  for(const n of ['loadFreshAdminAuthorization','_authAllowsSession','dbGet','dbUpdateReturning','dbRpc','coserOriginalTransferProfile','vendorEmailSendProvider','vendorEmailRecipient','vendorEmailEscape','getTenantCtx','emailWrap'])decl(n);
  const route=decl('routePost');
