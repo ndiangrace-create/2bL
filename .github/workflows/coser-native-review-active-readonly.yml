@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 91b3dff504a5630e062c7b00b043b552093af6c2
+          ref: 0fd01dfa60dc0f556cff424804cd879d790170cc
           persist-credentials: false
       - name: Prepare local AST parser before reading protected source
         run: npm install --prefix qa/coser-native-core --no-save --ignore-scripts acorn@8.15.0
