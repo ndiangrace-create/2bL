@@ -55,7 +55,7 @@ const post=(act,b)=>routePost(env,act,{...b},{waitUntil(){}},new Request('https:
 const preview=async(a)=>post('previewCoserRegistrationEmail',{...a,subject:'補件',body:'<script>\n內容',to:'bad@example.test'});
 const send=(a,key)=>post('sendCoserRegistrationEmail',{...a,previewKey:key,subject:'arbitrary',body:'changed',to:'bad@example.test'});
 for(role of ['organizer_owner','organizer_admin','session_admin']){
- const a=await args();assert.equal(await verifyStaff(env,a.email,a.token,'tuibile','review','s1'),true);
+ const a=await args();assert.equal(await verifyStaff(env,a.email,a.token,'tuibile','review',S),true);
  assert.equal((await preview(a)).status,200);
  if(role!=='organizer_owner')assert.equal((await preview(await args('s2'))).status,403);
 }
