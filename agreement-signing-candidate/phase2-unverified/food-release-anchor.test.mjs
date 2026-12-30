@@ -25,7 +25,7 @@ for(const a of FOOD_RELEASE_RETAINED){
 for(const [owner,anchor,text] of [['collectFoodSafetyProof','return {ok:true};','return null;'],['collectStallCategoryDetails',"return 'retained';",'return null;'],['littleBossFoodCategoryError',"return 'guard';","return '';"],['saveRegistrationStallPhotos',"return 'retained';",'return null;'],['routePost',"return hSafeDuplicateMemberCleanup();",'return null;']]){
  assert.throws(()=>patchActiveBundle(source,{...spec,replacements:[{id:'forbidden',owner,anchor,edit:{mode:'replace',text}}]}),/Protected owner content changed|Retained exact behavior anchor changed/);
 }
-assert.equal(KNOWN_ACTIVE_SHA256,'2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627');
-assert.equal(KNOWN_ACTIVE_VERSION,'d8a5458c-9430-49fe-9882-51e57a072f6a');
+assert.equal(KNOWN_ACTIVE_SHA256,'0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e');
+assert.equal(KNOWN_ACTIVE_VERSION,'003125cf-3dc9-418e-86c0-b61ba361652d');
 assert.throws(()=>nativeRecipe(source,{beforeSha:'5c730128132afd4b5dc49c006f64d985ef29cba68bd3e03370f1517b0392e1f5'}),/Source SHA mismatch/);
 console.log('PASS new active pin, mandatory food/truck/category/gated routes+cleanup owner retention, protected owner removal and modification rejected');

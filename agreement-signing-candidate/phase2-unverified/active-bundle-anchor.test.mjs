@@ -66,7 +66,7 @@ assert.throws(()=>patchActiveBundle(src,{beforeSha:sha256(src),replacements:[reg
 // Operators with same Acorn label must remain semantically distinct.
 const op="function h(x){return x-1===3}";
 assert.equal(inspectActiveBundle(op,{beforeSha:sha256(op),anchors:[{id:'plus',anchor:'x+1===3',owner:'h'},{id:'eq',anchor:'x-1!==3',owner:'h'}]}).anchors.every(x=>x.count===0),true);
-assert.equal(KNOWN_ACTIVE_SHA256.length,64);assert.match(KNOWN_ACTIVE_VERSION,/^d8a5458c/);
+assert.equal(KNOWN_ACTIVE_SHA256.length,64);assert.match(KNOWN_ACTIVE_VERSION,/^003125cf/);
 // Real esbuild whitespace/compiler transform on synthetic source (no active bundle).
 const compiler=process.env.ESBUILD_BIN||'./esbuild-bin/bin/esbuild';
 const compilerInput=common+"\nexport {oldRoute,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession};\nexport async function hRegister(env,p){return dbRpc(env,'commit_market_registration',p)}";

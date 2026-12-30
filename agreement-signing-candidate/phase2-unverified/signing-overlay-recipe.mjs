@@ -26,6 +26,22 @@ export const FOOD_RELEASE_RETAINED=Object.freeze([
  A('cleanup-preview-route','routePost','"adminPreviewSafeMemberCleanup"'),
  A('cleanup-confirmed-route','routePost','"adminRemoveSafeDuplicateMember"'),
 ]);
+
+export const VENDOR_EMAIL_RELEASE_OWNERS=Object.freeze([
+ 'vendorEmailNoStore','vendorEmailError','vendorEmailId','vendorEmailRecipient','vendorEmailDraft',
+ 'vendorEmailEscape','vendorEmailB64','vendorEmailUnB64','vendorEmailMacKey','vendorEmailIssue',
+ 'vendorEmailRead','vendorEmailContext','hPreviewVendorRegistrationEmail','vendorEmailAttemptWhere',
+ 'vendorEmailAttemptResponse','vendorEmailSendProvider','hSendVendorRegistrationEmail',
+ 'dbGet','dbInsert','dbUpdateReturning','getTenantCtx','emailWrap','corsHeaders'
+]);
+export const VENDOR_EMAIL_RELEASE_RETAINED=Object.freeze([
+ A('vendor-email-preview-route','routePost','case "previewVendorRegistrationEmail": return hPreviewVendorRegistrationEmail(env,b);'),
+ A('vendor-email-send-route','routePost','case "sendVendorRegistrationEmail": return hSendVendorRegistrationEmail(env,b);'),
+ A('vendor-email-scoped-review','vendorEmailContext',"verifyStaff(env,actor,b.token,tenant,'review',session)"),
+ A('vendor-email-ledger-binding','<module>',"const VENDOR_EMAIL_LEDGER = 'vendor_registration_email_attempts';"),
+ A('vendor-email-ttl-binding','<module>','const VENDOR_EMAIL_PREVIEW_TTL_MS = 10 * 60 * 1000;'),
+ A('vendor-email-utf8-binding','<module>','const VENDOR_EMAIL_UTF8 = new TextEncoder();')
+]);
 const candidateImports=`
 import {planAtomicNativeSigning as __blPlan,commitAtomicNativeSigning as __blCommit,atomicSigningDescriptors as __blDescriptors} from './active-native-compat.mjs';
 import {nativeMineHook as __blMine} from './native-integration.mjs';
@@ -76,7 +92,7 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
  A('native-eligible-filter','hOnsiteRegs','rows.filter((r) => !checkinGuard(r, false) && _registrationDates(r).includes(activityDate))'),
  A('old-payment-confirm-route','routePost','case "confirmPayment": return hConfirmPayment(env, b);'),
  A('old-payment-reminder-route','routePost','case "sendPaymentReminder": return hSendPaymentReminder(env, b);'),
- ...(fixturePreview?[]:FOOD_RELEASE_RETAINED),...cleanupAnchors,...additionalRetained];
+ ...(fixturePreview?[]:[...FOOD_RELEASE_RETAINED,...VENDOR_EMAIL_RELEASE_RETAINED]),...cleanupAnchors,...additionalRetained];
  // Live compiler-local identifiers are accepted only through review of the exact shape probe
  // and hash for each unique AST call. Original six arguments are reproduced byte-for-byte.
  if(nativeCallAnchors){
@@ -108,7 +124,7 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
   keep('native-finalize','hRegister','finalizeRegistrationSafely',7);
   keep('bundle-finalize','hRegisterBundle','finalizeRegistrationSafely',7);
  }
- const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...(fixturePreview?[]:FOOD_RELEASE_OWNERS),...protectedOwners])];
+ const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...(fixturePreview?[]:[...FOOD_RELEASE_OWNERS,...VENDOR_EMAIL_RELEASE_OWNERS]),...protectedOwners])];
  return {beforeSha,replacements,retainedAnchors,preserveOwners,ownerWrapperCallees:['__name']};
 }
 /* Inspect only: returns manifest match counts, never emits active source. If any missing/ambiguous,
