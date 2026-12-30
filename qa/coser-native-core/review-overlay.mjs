@@ -55,6 +55,37 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
   const f=decl(name),[e,b]=f.params.map(x=>x.name);
   add(f.body.start+1,f.body.start+1,'\n if ('+e+'.COSER_NATIVE_REGISTRATION_READY==="true" && nativeCoserRegParts('+b+'?.regId||'+b+'?.id)) return hNativeCoserOnsite('+e+','+b+',"'+mode+'");\n','generic-'+name);
  }
+
+ // Current native finance adapter is retained; only prospective marked records get the card wrapper.
+ const finance=decl('bindContestFinance');
+ for(const [oldName,newName,mode] of [['coser_read_native_charge','coser_native_read_charge','read'],['coser_report_native_transfer','coser_native_report_transfer','report']]){
+  const a=[];walk(finance,(n,p)=>{if(n.type==='CallExpression'&&lit(n.arguments?.[1],oldName))a.push({n,p})});
+  const match=unique(a,'FINANCE_'+mode),arrow=unique(match.p.filter(n=>n.type==='ArrowFunctionExpression'&&n.body===match.n),'FINANCE_ARROW_'+mode);
+  const e=text(match.n.arguments[0]),x=arrow.params[0]?.name;
+  if(!x||!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(e))throw Error('COSER_FINANCE_PARAMS_'+mode);
+  const original=text(match.n),newCall=original.replace(new RegExp('(["\\x27])'+oldName+'\\1'),'$1'+newName+'$1');
+  if(newCall===original)throw Error('COSER_FINANCE_RPC_'+mode);
+  const newBody=mode==='read'?'('+e+'.COSER_NATIVE_REGISTRATION_READY==="true" && await coserNativeProspective('+e+','+x+'))?'+newCall+':'+original:
+   e+'.COSER_NATIVE_REGISTRATION_READY==="true"?(await coserNativeProspective('+e+','+x+')?'+newCall+':{ok:false,code:"legacy_receipt"}):'+original;
+  if(!arrow.async)add(arrow.start,arrow.start,'async ','finance-async-'+mode);
+  add(match.n.start,match.n.end,'('+newBody+')','finance-wrapper-'+mode);
+ }
+ const financeView=decl('nativeContestFinance');
+ const reads=[],reports=[];
+ walk(financeView,n=>{
+  if(n.type!=='ObjectExpression'||prop(n,'ok')?.value?.value!==true)return;
+  if(n.properties.some(x=>x.type==='SpreadElement'&&x.argument?.name==='view'))reads.push(n);
+  if(prop(n,'state')?.value?.value==='reported')reports.push(n);
+ });
+ const read=unique(reads,'PAYMENT_READ_VIEW'),report=unique(reports,'PAYMENT_REPORT_VIEW');
+ add(read.end-1,read.end-1,',...(view.state==="reported"&&typeof ledger?.paymentLineCardText==="string"?{paymentLineCardText:ledger.paymentLineCardText}:{})','payment-card-read');
+ add(report.end-1,report.end-1,',...(typeof response?.paymentLineCardText==="string"?{paymentLineCardText:response.paymentLineCardText}:{})','payment-card-report');
+ // A canonical Coser native ID may not be routed into market checkout or combined stall payment.
+ for(const name of ['hSubmitPayment','hSubmitPaymentBatch']){
+  const f=decl(name),[e,b]=f.params.map(x=>x.name);
+  const test=name==='hSubmitPaymentBatch'?'Array.isArray('+b+'?.regIds)&&'+b+'.regIds.some(nativeCoserRegParts)':'nativeCoserRegParts('+b+'?.regId||'+b+'?.id)';
+  add(f.body.start+1,f.body.start+1,'\n if ('+e+'.COSER_NATIVE_REGISTRATION_READY==="true" && ('+test+')) return jsonErr("幻日祭請使用報名紀錄內的付款回報，以免重複繳費");\n','generic-'+name+'-guard');
+ }
  // Shared helpers exist in this exact active baseline; never stub authorization or payment snapshot.
  for(const n of ['loadFreshAdminAuthorization','_authAllowsSession','dbGet','dbUpdateReturning','dbRpc','coserOriginalTransferProfile','vendorEmailSendProvider','vendorEmailRecipient','vendorEmailEscape','getTenantCtx','emailWrap'])decl(n);
  const route=decl('routePost');
