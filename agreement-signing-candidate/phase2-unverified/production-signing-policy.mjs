@@ -15,7 +15,7 @@ export function validProductionConfig(env){
  return true;
 }
 export function productionAttested(env){const token=env?.[ATTEST];return !!token&&typeof token==='object'&&(attested.get(token)??0)>Date.now()&&validProductionConfig(env);}
-export function failedProductionRequestEnv(env){const copy={...env},token={};failed.add(token);Object.defineProperty(copy,FAIL,{value:token,enumerable:true});return copy;}
+export function failedProductionRequestEnv(env){const copy={...env},token={};delete copy[ATTEST];failed.add(token);Object.defineProperty(copy,FAIL,{value:token,enumerable:true});return copy;}
 export const productionAttemptFailed=env=>!!env?.[FAIL]&&failed.has(env[FAIL]);
 export const signingRuntimeEnabled=env=>isSigningFixture(env)||productionAttested(env);
 export const signingAddressAllowed=(env,address)=>productionAttested(env)?validMail(address):isSigningFixture(env)&&fixtureAddress(address);
@@ -29,7 +29,7 @@ export async function prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx}
   if(check?.ready!==true||check.tenant!==TENANT||check.revision!==REVISION)return null;
   const tc=await getTenantCtx(env,TENANT);
   if(!tc||env.AGREEMENT_SIGNING_MAIL_FROM!==(tc.emailFrom||env.MAIL_FROM)||env.AGREEMENT_SIGNING_MAIL_REPLY_TO!==(tc.emailReplyTo||env.MAIL_REPLY_TO))return null;
-  const scoped={...env},token={};attested.set(token,Date.now()+120000);Object.defineProperty(scoped,ATTEST,{value:token,enumerable:true,configurable:true});return scoped;
+  const scoped={...env},token={};delete scoped[FAIL];attested.set(token,Date.now()+120000);Object.defineProperty(scoped,ATTEST,{value:token,enumerable:true,configurable:true});return scoped;
  }catch{return null}
 }
 export const PRODUCTION_SIGNING_TENANT=TENANT, PRODUCTION_SIGNING_REVISION=REVISION;
