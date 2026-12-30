@@ -1,5 +1,6 @@
 async function hGetAgreementTemplate(env,p){
  const TENANT=p&&p._tenantId;
+ if(!await verifyStaff(env,p.email,p.token,TENANT,'sessions'))return jsonErr('無權限',403);
  const rows=await dbGet(env,'tenant_agreement_templates',`tenant_id=eq.${TENANT}&select=*&order=created_at.asc`);
  const map=new Map(),legacy=[];
  for(const r of rows){const slot=Number(r.slot_no);if(Number.isSafeInteger(slot)&&slot>0&&!map.has(slot))map.set(slot,{...r,persisted:true});else legacy.push(r);}
