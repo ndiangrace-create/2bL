@@ -1,0 +1,137 @@
+name: Isolated production-capable signing exact active provider mock
+on:
+  push:
+    branches: [qa/signature-production-capable-20261231]
+    paths: [.github/workflows/signature-production-capable.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signature-production-capable-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d5830b011814690809d75f4417f32b2ef3a3900e
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b0cb7b171e78f238b79b6dbe603bec169531bdc7
+          path: attendance-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 231975bee154f02590eae1e683d38f5b09beb34d
+          path: template-reference
+          persist-credentials: false
+      - name: Pin exact isolated source modules
+        run: |
+          set -euo pipefail
+          base=agreement-signing-candidate/phase2-unverified
+          test "$(git hash-object "$base/active-provenance.mjs")" = c12f913794ebf51cf4b6ae1a4b1a71496655eb51
+          test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = f93aad4dbdc06f15cb1f1146dddb7cf6347dacd8
+          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = a90e64ab035f79a8003e4c10435e915049f785ad
+          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = afbafb85cf377ac393f2d99088e6c8ba37f05431
+          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
+          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = b46d68fc1e5ab4a0195e5ea16d7b12cdba037bf9
+          test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = 54d7dc27f000ed8eed619aaea164d23d76ab011f
+          test "$(git hash-object "$base/signature-resume-composer.mjs")" = 4bb1b72886be1cc66f5b24f29b102ab6a438bb00
+          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 26104ed73b1245433e985b2c496f0b278484421a
+          test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
+          test "$(git hash-object "$base/service.mjs")" = ae9f88a12437df09d91f78262c21a603bcbf904c
+          test "$(git hash-object "$base/production-active-provider-vm-smoke.mjs")" = b71d784ea10e7189df14a4f90dc00a9752c7daea
+          test "$(git hash-object "$base/production-signing-policy.mjs")" = 2b26f8ca6b65f1af7a0eb76d17fd2376d737e212
+          test "$(git hash-object "$base/production-signing-mail.mjs")" = 2e089ab04190c1a65a9c280efa3bd2ea6bbb9307
+          test "$(git hash-object "$base/production-signing-runtime.mjs")" = 36d6ed19fa4a77f46ad8e39a5a8d5f7ab2bd2611
+          test "$(git hash-object "$base/worker-adapter.mjs")" = 1951a22cfe1cfb58f1f49b26abbe4a87d9010ea7
+          test "$(git hash-object "$base/invite-outbox.mjs")" = 1bf8ee3a42f382b9416002f2f552b71667c41c8f
+          test "$(git hash-object "$base/native-integration.mjs")" = 3dd8156df05cb126c0befa6377ed2aa7cdd4bd26
+          test "$(git hash-object "$base/active-native-compat.mjs")" = 744eefb4e102e40788b8f95928f7b05419bbf216
+          test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 128e57def6692fdde730d7a85227c42166731051
+          a=attendance-reference/qa/coser-native-attendance
+          d=template-reference/qa/dynamic-agreement-templates
+          test "$(git hash-object "$a/attendance-overlay.mjs")" = 4e57a07545f8ddf6535b1bf957347f547e916b3f
+          test "$(git hash-object "$d/overlay-active-agreement.mjs")" = 1037b65526fe972c283eca0c36c3af6ba563bc23
+          test "$(git hash-object "$d/build-candidate.mjs")" = a0beeafa8ec4e62449675b0084a44fbb687d0bc2
+          test "$(git hash-object "$d/handlers.js")" = 35a5c4d03a5c3d7ae0978bda7a3ab7f579d38aef
+          test "$(git hash-object template-reference/worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
+          mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
+          cp "$a/attendance-overlay.mjs" "$RUNNER_TEMP/signing-tools/recipe/"
+          cp "$d/overlay-active-agreement.mjs" "$RUNNER_TEMP/signing-tools/recipe/"
+          cp template-reference/worker.js "$RUNNER_TEMP/signing-tools/reference.mjs"
+          node "$d/build-candidate.mjs" worker template-reference/worker.js "$RUNNER_TEMP/signing-tools/template-candidate.mjs"
+          cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
+          npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+      - name: Read active version only, verify fingerprint in ephemeral runner
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const expectedId='e2293602-1619-4474-aca5-f400b784f615', expectedSha='792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165';
+          const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
+          const root='/accounts/'+account+'/workers';
+          async function get(route){
+            const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
+            if(!r.ok)throw new Error('Cloudflare GET HTTP '+r.status);
+            const b=await r.json(); if(b.success!==true||b.result==null)throw new Error('GET result rejected'); return b.result;
+          }
+          try{
+            if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw new Error('Reviewed protection or account unavailable');
+            const deployment=(await get(root+'/scripts/2bl-v7/deployments'))?.deployments?.[0];if(deployment?.id!=='8f262608-4cea-400e-8bf5-24fc020112a8')throw Error('Active deployment differs');const active=deployment.versions;
+            if(!Array.isArray(active)||active.length!==1||active[0].version_id!==expectedId||Number(active[0].percentage)!==100)throw new Error('Active version differs');
+            const info=await get(root+'/workers/2bl-v7');
+            if(info.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(info.id)||info.has_assets)throw new Error('Worker mismatch');
+            const v=await get(root+'/workers/'+encodeURIComponent(info.id)+'/versions/'+expectedId+'?include=modules,sourcemaps');
+            if(v.id!==expectedId||!Array.isArray(v.modules)||v.modules.length!==1||v.main_module!=='worker.js'||v.modules[0].name!=='worker.js'||v.modules[0].content_type!=='application/javascript+module')throw new Error('Executable inventory differs');
+            if(!['COSER_NATIVE_REGISTRATION_READY','COSER_FULL_EXPORT_READY','COSER_NATIVE_DATE_READY'].every(n=>v.bindings?.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Readiness differs');const buf=Buffer.from(v.modules[0].content_base64,'base64');
+            if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
+            const dir=path.join(process.env.RUNNER_TEMP,'signing-active-private');
+            fs.mkdirSync(dir,{mode:0o700});
+            fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
+            console.log('PASS active version and SHA256 pin; no source or credentials logged.');
+          }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
+          JS
+      - name: Inspect exact Coser and composed signature source only
+        run: |
+          dir="$RUNNER_TEMP/signing-active-private"
+          tools="$RUNNER_TEMP/signing-tools/recipe"
+          env -i PATH="$PATH" node --input-type=module - "$dir" "$tools" <<'JS'
+          import fs from 'node:fs';import path from 'node:path';import {pathToFileURL} from 'node:url';
+          const [d,t]=process.argv.slice(2),source=fs.readFileSync(d+'/base.mjs','utf8');
+          const c=await import(pathToFileURL(t+'/coser-date-signing-overlay.mjs')),n=await import(pathToFileURL(t+'/signature-resume-composer.mjs')),at=await import(pathToFileURL(t+'/attendance-overlay.mjs')),dy=await import(pathToFileURL(t+'/overlay-active-agreement.mjs'));const opts=JSON.parse(fs.readFileSync(t+'/inspect-options-native.unreviewed.json','utf8'));
+          let failed=false;function report(label,e){const msg=String(e?.message??'');console.log(label+' BLOCKED '+(/^SIG_COSER_[A-Z_a-z0-9]+$|^SIGNING_[A-Z_a-z0-9]+$|^Retained anchor missing\/ambiguous: [A-Za-z0-9_-]+$|^Anchor not unique in required owner: [A-Za-z0-9_() -]+$/.test(msg)?msg:'bounded-unclassified'));failed=true}
+          try {const a=c.canonicalCoserDateSigningEdits(source);console.log('COSER_SIGNATURE_INSPECT '+JSON.stringify(a.report))}catch(e){report('COSER_SIGNATURE_INSPECT',e)}
+          try {const a=n.composeSigningResume(source,opts,{attendanceOverlay:at.coserAttendanceEdits,dynamicOverlay:(s,{onEdits})=>dy.plan(s,fs.readFileSync(t+'/../reference.mjs','utf8'),fs.readFileSync(t+'/../template-candidate.mjs','utf8'),{live:true,onEdits:es=>onEdits(es.map(e=>({start:e.start,end:e.end,original:e.old,replacement:e.text,label:e.name})))})});if(a.report.attendanceSha!=='f6939d5cac155f497de31724d7b12f3d14db382d946c966cf304c478df4b1a8f'||a.report.dynamicSha!=='ba0fbf09e67a1af40e224edf09e81b2ec2a918067c373208d67ec7ed03d55672')throw Error('SIGNING_STANDALONE_PIN');fs.writeFileSync(d+'/candidate.mjs',a.candidate,{mode:0o600});console.log('SIGNING_RESUME_UNION '+JSON.stringify(a.report))}catch(e){report('SIGNING_RESUME_UNION',e)}
+          if(failed)process.exit(2)
+          JS
+      - name: Actual canonical synthetic registration runtime
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/signing-active-private"
+          tools="$RUNNER_TEMP/signing-tools/recipe"
+          sha="$(sha256sum "$dir/candidate.mjs"|cut -d' ' -f1)"
+          set +e
+          env -i PATH="$PATH" node --experimental-vm-modules "$tools/production-active-provider-vm-smoke.mjs" "$dir/candidate.mjs" "$sha" date >"$dir/mock.json" 2>"$dir/mock.err"
+          rc=$?
+          set -e
+          node --input-type=module - "$dir" "$rc" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/mock.json','utf8'))}catch{}
+          console.log('PRODUCTION_PROVIDER_VM '+JSON.stringify({status:+process.argv[3],passed:x.passed,stage:x.stage,stats:x.stats,authProbe:x.authProbe,last:x.last,receipts:x.receipts,errorType:x.errorType}));
+          JS
+          test "$rc" -eq 0
+      - name: Remove ephemeral inputs
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP/signing-active-private" "$RUNNER_TEMP/signing-tools"; do
+            if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          done
