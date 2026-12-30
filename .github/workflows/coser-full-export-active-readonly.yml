@@ -17,19 +17,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: eaa9db46e8411fb59fd01c273696cf8a1ce92222
+          ref: 1c01e64d8fc37c6cfcb6f7d7ff34c3a175cfe08b
           persist-credentials: false
-      - name: Verify synthetic SQL and reviewed source blobs
+      - name: Verify date projection SQL and pinned workbook
         run: |
           set -euo pipefail
-          d=qa/coser-full-export-20261230/coser_full_export_secure_candidate
-          test "$(git hash-object "$d/full-export.mjs")" = cbbc9a720b5b5caef2028ac5163f551654f01a31
-          test "$(git hash-object "$d/native-binding.mjs")" = 12c828f2da5e69c7efb563f29efec8b55f033b8b
-          test "$(git hash-object "$d/full-export.sql")" = e0f8a709d72cdd88c130b816bdef0cd251a7bb23
-          test "$(git hash-object "$d/active-export-overlay.mjs")" = 22684123440145f0f101ff2c852db484b79a0522
-          test "$(git hash-object "$d/active-export-smoke.mjs")" = c68c865374bfd850dd4d315b8385856461bbf4ec
+          d=qa/coser-date-export
+          test "$(git hash-object coser-export.mjs)" = 56ca6432f256d920be092d54b757570a343c8230
+          test "$(git hash-object "$d/full-export-dates.sql")" = c8a69d6409870d328d910b1a79a758a10dc19680
+          test "$(git hash-object "$d/export-date-overlay.mjs")" = 7b7f2f33536456a209e3741b3c8729ba361fab34
+          test "$(git hash-object "$d/export-date-smoke.mjs")" = f8619e0ba621cb698d3dc8ba1746e03323eb1834
+          test "$(git hash-object "$d/export-date-sql-test.mjs")" = 6eef34df2ca7d376d072532b9a44ec805b859feb
           npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 @electric-sql/pglite@0.6.4
-          node "$d/sql-test.mjs"
+          node "$d/export-date-sql-test.mjs"
       - name: Read active version only, verify fingerprint in ephemeral runner
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -40,7 +40,7 @@ jobs:
           import crypto from 'node:crypto';
           import path from 'node:path';
           const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
-          const expectedId='c11daa62-773f-4667-8745-d2a81ce744fd', expectedSha='13677d487a91abad168d4e181a621c8acb4e85607420d6c5aadeb788c06b962b';
+          const expectedId='64729421-3f4c-4458-ac8a-930a9dd34ed0', expectedSha='2ee898e6bce6a5adc07b757c3b6c019e95eb0f0ede92eebe1d6305d5271499b0';
           const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
           const root='/accounts/'+account+'/workers';
           async function get(route){
@@ -58,7 +58,7 @@ jobs:
             if(v.id!==expectedId||!Array.isArray(v.modules)||v.modules.length!==1||v.main_module!=='worker.js'||v.modules[0].name!=='worker.js'||v.modules[0].content_type!=='application/javascript+module')throw new Error('Executable inventory differs');
             const buf=Buffer.from(v.modules[0].content_base64,'base64');
             if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
-            const dir=path.join(process.env.RUNNER_TEMP,'coser-full-export-active-private');
+            const dir=path.join(process.env.RUNNER_TEMP,'coser-date-export-active-private');
             fs.mkdirSync(dir,{mode:0o700});
             fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
@@ -66,24 +66,24 @@ jobs:
             console.log(JSON.stringify({bindingInventory:Array.isArray(v.bindings),profileKeyId:names.has('COSER_PROFILE_KEY_ID'),profileKeyHex:names.has('COSER_PROFILE_KEY_HEX'),nativeMode:names.has('COSER_NATIVE_MODE'),approvedSession:names.has('COSER_APPROVED_SESSION'),fullExportReady:names.has('COSER_FULL_EXPORT_READY')}));
           }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
           JS
-      - name: Exact read-only export overlay and inverse
+      - name: Exact read-only export date projection and inverse
         run: |
           set -euo pipefail
-          d=qa/coser-full-export-20261230/coser_full_export_secure_candidate
-          dir="$RUNNER_TEMP/coser-full-export-active-private"
-          env -i PATH="$PATH" node "$d/active-export-overlay.mjs" "$dir/base.mjs" "$d/full-export.mjs" "$d/native-binding.mjs" "$dir/candidate.mjs" >"$dir/safe.json" 2>"$dir/error.log" || { echo "EXACT_EXPORT_OVERLAY_BLOCKED"; grep -E '^FULL_EXPORT_OVERLAY_REJECTED:[A-Z0-9_]+$' "$dir/error.log" | head -n1 || true; exit 1; }
+          d=qa/coser-date-export
+          dir="$RUNNER_TEMP/coser-date-export-active-private"
+          env -i PATH="$PATH" node "$d/export-date-overlay.mjs" "$dir/base.mjs" "$dir/candidate.mjs" >"$dir/safe.json" 2>"$dir/error.log" || { echo "EXACT_EXPORT_DATE_OVERLAY_BLOCKED"; grep -E '^EXPORT_DATE_PATCH_REJECTED:[A-Z0-9_]+$' "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo "Exact candidate syntax failure"; exit 1; }
           cat "$dir/safe.json"
-      - name: Actual bundled Worker mock-only full export route
+      - name: Actual bundled Worker mock-only date export and seven sheets
         run: |
           set -euo pipefail
-          d=qa/coser-full-export-20261230/coser_full_export_secure_candidate
-          dir="$RUNNER_TEMP/coser-full-export-active-private"
+          d=qa/coser-date-export
+          dir="$RUNNER_TEMP/coser-date-export-active-private"
           fingerprint=$(node -e 'const r=require(process.argv[1]);if(r.exactInverse!==true||r.edits!==2||!/^[a-f0-9]{64}$/.test(r.outputHash))process.exit(1);console.log(r.outputHash)' "$dir/safe.json")
-          env -i PATH="$PATH" node --experimental-vm-modules "$d/active-export-smoke.mjs" "$dir/candidate.mjs" "$fingerprint" >"$dir/smoke.log" 2>"$dir/smoke.err" || { echo "EXACT_EXPORT_SMOKE_BLOCKED"; grep -E '^PASS ' "$dir/smoke.log" || true; grep -E '^FULL_EXPORT_SMOKE_REJECTED:[A-Z0-9_]+$' "$dir/smoke.err" || true; exit 1; }
+          env -i PATH="$PATH" node --experimental-vm-modules "$d/export-date-smoke.mjs" "$dir/candidate.mjs" "$fingerprint" >"$dir/smoke.log" 2>"$dir/smoke.err" || { echo "EXACT_EXPORT_DATE_SMOKE_BLOCKED"; grep -E '^EXPORT_DATE_SMOKE_REJECTED:[A-Z0-9_]+$' "$dir/smoke.err" || true; exit 1; }
           grep -E '^PASS ' "$dir/smoke.log"
       - name: Remove ephemeral inputs
         if: always()
         run: |
-          dir="$RUNNER_TEMP/coser-full-export-active-private"
+          dir="$RUNNER_TEMP/coser-date-export-active-private"
           if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
