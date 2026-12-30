@@ -95,6 +95,26 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
  const regObj=prop(conf.n.arguments?.[2],'p_reg')?.value?.object;
  if(!regObj||branch.consequent.type!=='BlockStatement')throw Error('COSER_CONFIRM_SHAPE');
  add(branch.consequent.start+1,branch.consequent.start+1,'\n if ('+ce+'.COSER_NATIVE_REGISTRATION_READY==="true") return hNativeCoserConfirmPayment('+ce+','+cb+','+text(regObj)+');\n','native-paid-notice');
+
+ // Read-only prospective registration mapping for original Coser details/queue and owner records.
+ const mineBinding=decl('candidateRpcBindings2');
+ for(const [owner,oldName,newName,label] of [[staff,'coser_wire_staff_roster','coser_native_staff_roster','staff'],[mineBinding,'coser_wire_read_mine','coser_native_read_mine','mine']]){
+  const calls=[];walk(owner,n=>{if(n.type==='CallExpression'&&lit(n.arguments?.[1],oldName))calls.push(n)});
+  const n=unique(calls,'ROSTER_RPC_'+label),e=text(n.arguments[0]);
+  add(n.arguments[1].start,n.arguments[1].end,'('+e+'.COSER_NATIVE_REGISTRATION_READY==="true"?"'+newName+'":"'+oldName+'")','native-roster-rpc-'+label);
+ }
+ function projectionOwner(name){
+  const a=[];walk(ast,n=>{if(n.type==='FunctionDeclaration'&&n.id?.name===name)a.push(n);
+   else if(n.type==='VariableDeclarator'&&n.id?.name===name&&fn(n.init))a.push(n.init)});
+  return unique(a,name);
+ }
+ for(const name of ['safeRows2','ownMine2']){
+  const owner=projectionOwner(name),a=[];walk(owner,n=>{
+   if(n.type==='ObjectExpression'&&prop(n,'receipt')&&prop(n,'kind')&&prop(n,'status'))a.push(n)});
+  const o=unique(a,'ROSTER_OUTPUT_'+name),v=text(prop(o,'receipt').value),entry=v.match(/([A-Za-z_$][A-Za-z0-9_$]*)\.receipt\b/)?.[1];
+  if(!entry)throw Error('COSER_ROSTER_ENTRY_'+name);
+  add(o.end-1,o.end-1,',...nativeCoserMapping('+entry+')','native-roster-projection-'+name);
+ }
  // Shared helpers exist in this exact active baseline; never stub authorization or payment snapshot.
  for(const n of ['loadFreshAdminAuthorization','_authAllowsSession','dbGet','dbUpdateReturning','dbRpc','coserOriginalTransferProfile','vendorEmailSendProvider','vendorEmailRecipient','vendorEmailEscape','getTenantCtx','emailWrap'])decl(n);
  const route=decl('routePost');
