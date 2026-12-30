@@ -29,7 +29,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
           node "$qa/build-candidate.mjs" worker worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs"
-          ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" ESBUILD_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/esbuild" TEST_ESBUILD=1 node "$qa/test-active-overlay.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" lib/admin-authorization.js >"$RUNNER_TEMP/agreement-fixture/fixture.log" 2>&1 || { grep '^PASS' "$RUNNER_TEMP/agreement-fixture/fixture.log" || true; echo "Synthetic compiled regression blocked; no production action."; exit 1; }
+          ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" ESBUILD_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/esbuild" TEST_ESBUILD=1 node "$qa/test-active-overlay.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" lib/admin-authorization.js >"$RUNNER_TEMP/agreement-fixture/fixture.log" 2>&1 || { grep -E "^(PASS|AssertionError|Error:|TypeError:|ReferenceError:)" "$RUNNER_TEMP/agreement-fixture/fixture.log" | head -n20 || true; echo "Synthetic compiled regression blocked; no production action."; exit 1; }
           grep '^PASS' "$RUNNER_TEMP/agreement-fixture/fixture.log"
       - name: Read active version only, verify fingerprint in ephemeral runner
         env:
