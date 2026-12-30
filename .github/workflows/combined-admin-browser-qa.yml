@@ -18,3 +18,23 @@ jobs:
       - run: node tests/combined-dynamic.synthetic.mjs
       - run: node tests/combined-full-export.synthetic.mjs
       - run: python tests/combined-full-export.synthetic.py
+  signature-date:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 1c53d3bb37dc134c7fc49f4364117ca9c35dfdad
+          path: source-fixtures
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: npm install --prefix source-fixtures/agreement-signing-candidate/phase2-unverified --no-save --package-lock=false @electric-sql/pglite@0.3.14
+      - run: printf "module.exports={args:[],executablePath:async()=>'/usr/bin/google-chrome'};\n" >/tmp/combined-chromium.cjs
+      - run: |
+          export BACKEND_DIR="$PWD/source-fixtures/agreement-signing-candidate/phase2-unverified"
+          export ADMIN_INDEX="$PWD/admin.html"
+          export CHROMIUM_MODULE="/tmp/combined-chromium.cjs"
+          WIDTH=390 node tests/combined-signature-date-browser.test.mjs
+          WIDTH=1280 node tests/combined-signature-date-browser.test.mjs
