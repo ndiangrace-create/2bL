@@ -1,0 +1,69 @@
+name: Coser native review exact active read-only audit
+on:
+  push:
+    branches: [qa/coser-native-review-active-readonly-20261231]
+    paths: [.github/workflows/coser-native-review-active-readonly.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-native-review-active-readonly-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6fb1c47ea5156fe16e5cd7b73f6ad729e9822062
+          persist-credentials: false
+      - name: Prepare local AST parser before reading protected source
+        run: npm install --prefix qa/coser-native-core --no-save --ignore-scripts acorn@8.15.0
+      - name: Read active version only, verify fingerprint in ephemeral runner
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const expectedId='c11daa62-773f-4667-8745-d2a81ce744fd', expectedSha='13677d487a91abad168d4e181a621c8acb4e85607420d6c5aadeb788c06b962b';
+          const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
+          const root='/accounts/'+account+'/workers';
+          async function get(route){
+            const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
+            if(!r.ok)throw new Error('Cloudflare GET HTTP '+r.status);
+            const b=await r.json(); if(b.success!==true||b.result==null)throw new Error('GET result rejected'); return b.result;
+          }
+          try{
+            if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw new Error('Reviewed protection or account unavailable');
+            const active=(await get(root+'/scripts/2bl-v7/deployments'))?.deployments?.[0]?.versions;
+            if(!Array.isArray(active)||active.length!==1||active[0].version_id!==expectedId||Number(active[0].percentage)!==100)throw new Error('Active version differs');
+            const info=await get(root+'/workers/2bl-v7');
+            if(info.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(info.id)||info.has_assets)throw new Error('Worker mismatch');
+            const v=await get(root+'/workers/'+encodeURIComponent(info.id)+'/versions/'+expectedId+'?include=modules,sourcemaps');
+            if(v.id!==expectedId||!Array.isArray(v.modules)||v.modules.length!==1||v.main_module!=='worker.js'||v.modules[0].name!=='worker.js'||v.modules[0].content_type!=='application/javascript+module')throw new Error('Executable inventory differs');
+            const buf=Buffer.from(v.modules[0].content_base64,'base64');
+            if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
+            const dir=path.join(process.env.RUNNER_TEMP,'coser-native-review-active-private');
+            fs.mkdirSync(dir,{mode:0o700});
+            fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
+            console.log('PASS active version and SHA256 pin; no source or credentials logged.');
+          }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
+          JS
+      - name: Exact review and finance patch, source inverse only
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/coser-native-review-active-private"
+          env -i PATH="$PATH" node qa/coser-native-core/review-overlay.mjs worker "$dir/base.mjs" "$dir/candidate.mjs" >"$dir/safe.log" 2>"$dir/error.log" || { echo "EXACT_REVIEW_OVERLAY_BLOCKED"; grep -E "^Error: COSER_[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; exit 1; }
+          node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo "Exact candidate syntax failure"; exit 1; }
+          grep '^PASS canonical review candidate [0-9a-f]\{64\} edits=[0-9]*$' "$dir/safe.log"
+      - name: Remove ephemeral inputs
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/coser-native-review-active-private"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
