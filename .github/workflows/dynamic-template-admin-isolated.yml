@@ -13,11 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 370d090dc717b82e11f721d9a28661a0788c5b4a
+          ref: d24dfb38d767cab2d64c5d12624c25e4c22d0629
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: dd2b0f0dd189a23054e846b6d0a11e43da45d62c
+          ref: 7a42c479767bfd244a76e1bbcd67edea8c8fce52
           path: current-main
           persist-credentials: false
       - name: Build isolated candidates from reviewed exact files
@@ -25,10 +25,11 @@ jobs:
           set -euo pipefail
           D=qa/dynamic-agreement-templates
           test "$(git hash-object current-main/worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
-          test "$(git hash-object current-main/admin.html)" = f717737cc9614ca237a6464a76face419897260a
+          test "$(git hash-object current-main/admin.html)" = 15d665198b91b285efcd578c6f668cf1936f0a83
           test "$(git hash-object "$D/admin-authorization.template-candidate.js")" = 38c7a5ae6c3da66980abd203203d7b20e72558b7
           test "$(git hash-object "$D/create-template-v2.sql")" = 920bb99e0eb03f7f83735597a008566b85311d5c
           test "$(git hash-object "$D/test-http-ui.mjs")" = 3939d230953e2e5761ca487b720f3c6de1b417a3
+          test "$(git hash-object "$D/build-candidate.mjs")" = f381d5dec0db4708bb927fff9522b367ba56e9f2
           node "$D/build-candidate.mjs" worker current-main/worker.js "$D/worker.template-candidate.mjs"
           node "$D/build-candidate.mjs" admin current-main/admin.html "$D/admin.template-candidate.html"
           echo "Admin candidate blob $(git hash-object "$D/admin.template-candidate.html")"
