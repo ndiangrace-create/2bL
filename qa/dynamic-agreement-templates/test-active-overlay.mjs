@@ -32,7 +32,7 @@ const sessionFixture=flat.slice(0,si)+sessionRenamed+flat.slice(sj);
 const sessionOut=plan(sessionFixture,reference,candidate);
 assert.ok(sessionOut.reversible);
 const sessionWrite=sessionRenamed.split('\n').find(x=>x.includes("await dbUpdate(env,'sessions'"));
-assert.ok(sessionWrite&&sessionOut.out.includes(sessionWrite));
+assert.ok(sessionWrite&&sessionOut.out.includes(sessionWrite.trim()));
 assert.ok(sessionOut.out.includes("delete patch8[k]"));
 assert.ok(sessionOut.out.includes("tenant_id=eq.${TENANT7}&slot_no=eq."));
 assert.ok(sessionOut.out.includes("patch8.agreement_title=templates[0].title"));
