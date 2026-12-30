@@ -14,16 +14,16 @@
   },
   "executable": {
     "prebundleSha": "2a964798830a5e2cff7fda2d4f6268f1dbeba3e9fb9fbcf30d60550918ebb1ab",
-    "outputSha": "de51d09664ebd2a2c100de210d1321f93e18bca0b4ec1367e41453c20ef2e3fc",
-    "bytes": 1484075,
+    "outputSha": "ecfc86f94f472b6ab349c09d6a69e0b424355074a16e715f2ce6b25e6f350ced",
+    "bytes": 1487346,
     "modulePins": {
       "signer-age-policy.mjs": "7e40af2395b32a8c5bd8fc52962dbe152c9c5266",
       "coser-native-dates-signing.mjs": "525d466935d9c8ce71c1f411408a359f05aee045",
       "active-native-compat.mjs": "8e655bd62ec1b05fd0185895366b39dc04fcd69c",
       "native-integration.mjs": "3dd8156df05cb126c0befa6377ed2aa7cdd4bd26",
       "native-link.mjs": "4674184102481547150b4bc61dc308e5e7904d56",
-      "worker-adapter.mjs": "22f2e7117e037c1f5d987b619ac9b000fac0c792",
-      "service.mjs": "a3b4e220e17c0f19b36d7e81be670d7f61e54a14",
+      "worker-adapter.mjs": "1cf08f9ce4745f0205bc391fb8644df5af0ce515",
+      "service.mjs": "784191f269c7a3ef79f1154a82693d6f878d3379",
       "privacy-canonical.mjs": "ef16df442da8e42022a594b0e4cb15459e9db04b",
       "reviewed-active-runtime.mjs": "38978bc0a6037ee3a8e0e4695e3edd1a6c6a11c0",
       "strict-active-overlay.mjs": "07a1ddc482a8c3a10ff017af3240df51dd8a245d",
@@ -66,8 +66,6 @@
       "worker.entry.mjs"
     ],
     "externalImports": 0,
-    "runId": 52823132497,
-    "jobId": 163513670866,
     "deterministicRepeat": true,
     "ordinaryProviderPass": true,
     "coserProviderPass": true,
@@ -76,7 +74,10 @@
     "actualExternalNetworkCalls": 0,
     "unknownFixtureEndpoint": 0,
     "builderBlob": "43673ababa12480dcb6b6ea9bca9ba16658ffd19",
-    "composeBlob": "4bb1b72886be1cc66f5b24f29b102ab6a438bb00"
+    "composeBlob": "4bb1b72886be1cc66f5b24f29b102ab6a438bb00",
+    "runId": 52824155791,
+    "jobId": 163517143035,
+    "exactIndividualExportPass": true
   },
   "sqlOrder": [
     "private-proof.sql",
@@ -92,6 +93,7 @@
     "production-otp-outbox.sql",
     "production-invite-gate.sql",
     "production-native-agreement-gate.sql",
+    "production-individual-export.sql",
     "production-final-gate.sql"
   ],
   "sqlPins": {
@@ -108,7 +110,8 @@
     "production-otp-outbox.sql": "ce6b58271c5407b9653f50f159fe961100bdf28b",
     "production-invite-gate.sql": "e16ddce3d4433aecdccd7800e40c7db137ebb413",
     "production-native-agreement-gate.sql": "811527170c89eea457fd78b771a8142e16770083",
-    "production-final-gate.sql": "6aa8f0f27102ae30e11e704c05b8b4329ce227ce"
+    "production-final-gate.sql": "6aa8f0f27102ae30e11e704c05b8b4329ce227ce",
+    "production-individual-export.sql": "6fe74a31912b0d23ae20cc6765cb3427e37698b2"
   },
   "dependencies": {
     "attendance": {
@@ -136,7 +139,7 @@
     ],
     "newCronRequired": false
   },
-  "uiGate": "Capacity disclosure panel and authorized export rebase/tests required; CSS hotfix independent",
+  "uiGate": "Capacity index 1a212d31b48e0fbb0c23c637812cb377fc9ac74b candidate; actual production browser retest pending. CSS PR158 and admin rebase remain independent.",
   "policy": {
     "declarationVersion": "capacity-v1-20261231",
     "privacyVersion": "2026-12-31-signing-v2",
@@ -144,6 +147,7 @@
     "ageBasis": "self declaration and mailbox OTP, not government age verification",
     "knownMinor": "guardian/paper; effective age recheck only independently mapped derived date",
     "uncertainCoser": "paper",
-    "historical": "no retroactive scope/proof/name/date fabrication"
+    "historical": "no retroactive scope/proof/name/date fabrication",
+    "individualExport": "Owner/superadmin registration-management session scoped fresh auth before and after single electronic record read, exact registration and role; no paper, onsite, broad export."
   }
 }
