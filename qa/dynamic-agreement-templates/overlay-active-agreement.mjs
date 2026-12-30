@@ -11,7 +11,7 @@ const gitBlob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').up
 const parse=s=>acorn.parse(s,{ecmaVersion:'latest',sourceType:'module'});
 let liveStep='INPUT', safeTenantDiagnostic=null,safeSessionDiagnostic=null;
 const at=id=>{liveStep=id;};
-const activeHash='2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627';
+const activeHash='0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e';
 function walk(n,f,p=[]){if(!n?.type)return;f(n,p);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(x=>walk(x,f,[...p,n]));else if(v&&typeof v==='object')walk(v,f,[...p,n]);}}
 const all=(t,p)=>{const a=[];walk(t,(n,ps)=>{if(p(n,ps))a.push({n,ps});});return a;};
 function one(t,p,name){const a=all(t,p);assert.equal(a.length,1,name+': '+a.length);return a[0];}
@@ -39,8 +39,13 @@ function verifyRetained(a,edits){
  at('PAYMENT_PRESERVATION');
  const actions={'submitPayment':'hSubmitPayment','submitPaymentBatch':'hSubmitPaymentBatch','confirmPayment':'hConfirmPayment','sendPaymentReminder':'hSendPaymentReminder','undoPaymentReport':'hUndoPaymentReport','createLinePayOrder':'hCreateLinePayOrder','createEcpayOrder':'hCreateEcpayOrder'};
  for(const [name,handler] of Object.entries(actions)){add(functionRef(a,handler).n,handler);add(one(a,n=>n.type==='SwitchCase'&&lit(n.test,name),name+' route').n,name);}
+ at('GENERIC_MAIL_PRESERVATION');
+ const mailFunctions=["vendorEmailNoStore","vendorEmailError","vendorEmailId","vendorEmailRecipient","vendorEmailDraft","vendorEmailEscape","vendorEmailB64","vendorEmailUnB64","vendorEmailMacKey","vendorEmailIssue","vendorEmailRead","vendorEmailContext","hPreviewVendorRegistrationEmail","vendorEmailAttemptWhere","vendorEmailAttemptResponse","vendorEmailSendProvider","hSendVendorRegistrationEmail"];
+ for(const name of mailFunctions)add(functionRef(a,name).n,name);
+ for(const name of ['VENDOR_EMAIL_LEDGER','VENDOR_EMAIL_PREVIEW_TTL_MS','VENDOR_EMAIL_UTF8'])add(one(a,n=>n.type==='VariableDeclarator'&&n.id?.name===name,name).n,name);
+ for(const name of ['previewVendorRegistrationEmail','sendVendorRegistrationEmail'])add(one(a,n=>n.type==='SwitchCase'&&lit(n.test,name),name+' route').n,name);
  at('RETAINED_RANGE_OVERLAP');
- assert.ok(protectedRanges.length>=35);
+ assert.ok(protectedRanges.length>=55);
  for(const {n,label} of protectedRanges)assert.ok(edits.every(e=>e.end<=n.start||e.start>=n.end),'protected overlap '+label);
  return protectedRanges.length;
 }
