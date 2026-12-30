@@ -3,7 +3,7 @@ begin;
 create function public.bl_agreement_candidate_mine(t text,s text,a uuid)
 returns jsonb language sql security definer set search_path='' as $f$
  with own as (
-  select q.registration_id,q.role,q.source_registration_created_at,q.paper_required_reason,
+  select q.registration_id,q.role,q.source_registration_created_at,bl_agreement_private.effective_paper_reason(q) as paper_required_reason,
     case when p.mode='electronic' then 'signed' when p.mode='paper' then 'paper' else 'unsigned' end as state
   from bl_agreement_private.signing_scopes q
   left join bl_agreement_private.signed_proofs p on p.scope_id=q.id
