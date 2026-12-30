@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 00ce7181a39cf161f2a0fd97cdde01a34c165099
+          ref: 1db91423a1820250fd8b9d828f606c9ca218bef6
           persist-credentials: false
       - name: Read active version only, verify fingerprint in ephemeral runner
         env:
@@ -48,6 +48,10 @@ jobs:
             const binding=([v.bindings,v.resources?.bindings,v.metadata?.bindings].find(Array.isArray)||[]).find(b=>b.name==='COSER_CONTEST_RELEASE_READY');
             const mode=([v.bindings,v.resources?.bindings,v.metadata?.bindings].find(Array.isArray)||[]).find(b=>b.name==='COSER_NATIVE_MODE');
             console.log('AUDIT RELEASE_READY_PRESENT='+Boolean(binding)+' VALUE_TRUE='+Boolean(binding&&(binding.text==='true'||binding.value==='true'))+' MODE_CONFIGURED='+Boolean(mode&&(mode.text==='configured'||mode.value==='configured')));
+            for(const name of ['COSER_CONTEST_PAYMENT_READY','COSER_SOLO_READY']){
+              const flag=([v.bindings,v.resources?.bindings,v.metadata?.bindings].find(Array.isArray)||[]).find(b=>b.name===name);
+              console.log('AUDIT FLAG '+name+' PRESENT='+Boolean(flag)+' TRUE='+Boolean(flag&&(flag.text==='true'||flag.value==='true')));
+            }
             const buf=Buffer.from(v.modules[0].content_base64,'base64');
             if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
             const dir=path.join(process.env.RUNNER_TEMP,'coser-integration-active-private');
