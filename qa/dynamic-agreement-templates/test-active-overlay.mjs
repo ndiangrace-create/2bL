@@ -77,10 +77,13 @@ if(process.env.TEST_ESBUILD==='1'){
 
 // These are synthetic data-free declarations; exact release source remains protected, not copied into this fixture.
 const retainedFunctionNames=['collectFoodSafetyProof','collectStallCategoryDetails','collectStallDisplayPhoto','foodSafetyType','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','hGetFoodSafetyProof','hGetStallDisplayPhoto','littleBossFoodCategoryError','fengleTruckScoped','truckCm','foodSafetyScoped','saveStallDisplayPhoto','cleanupUnlinkedStallPhoto','hSafeDuplicateMemberCleanup','hSubmitPayment','hSubmitPaymentBatch','hConfirmPayment','hSendPaymentReminder','hUndoPaymentReport','hCreateLinePayOrder','hCreateEcpayOrder'];
-const retainedRoutes=['getFoodSafetyProof','getStallDisplayPhoto','adminPreviewSafeMemberCleanup','adminRemoveSafeDuplicateMember','submitPayment','submitPaymentBatch','confirmPayment','sendPaymentReminder','undoPaymentReport','createLinePayOrder','createEcpayOrder'];
-const retainedFixture=retainedFunctionNames.map(n=>'function '+n+'(){ return true; }').join('\n')+'\nfunction isolatedRetainedRoute(a,c){if(c.foodSafetyProof===true){collectFoodSafetyProof();collectStallCategoryDetails();}switch(a){'+retainedRoutes.map(n=>'case "'+n+'": return true;').join('')+'}}';
-const retainedTree=tree(retainedFixture);assert.ok(verifyRetained(retainedTree,[])>=35);
+retainedFunctionNames.push(...["vendorEmailNoStore","vendorEmailError","vendorEmailId","vendorEmailRecipient","vendorEmailDraft","vendorEmailEscape","vendorEmailB64","vendorEmailUnB64","vendorEmailMacKey","vendorEmailIssue","vendorEmailRead","vendorEmailContext","hPreviewVendorRegistrationEmail","vendorEmailAttemptWhere","vendorEmailAttemptResponse","vendorEmailSendProvider","hSendVendorRegistrationEmail"]);
+const retainedRoutes=['previewVendorRegistrationEmail','sendVendorRegistrationEmail','getFoodSafetyProof','getStallDisplayPhoto','adminPreviewSafeMemberCleanup','adminRemoveSafeDuplicateMember','submitPayment','submitPaymentBatch','confirmPayment','sendPaymentReminder','undoPaymentReport','createLinePayOrder','createEcpayOrder'];
+const retainedFixture='const VENDOR_EMAIL_LEDGER=1;const VENDOR_EMAIL_PREVIEW_TTL_MS=1;const VENDOR_EMAIL_UTF8=1;\n'+retainedFunctionNames.map(n=>'function '+n+'(){ return true; }').join('\n')+'\nfunction isolatedRetainedRoute(a,c){if(c.foodSafetyProof===true){collectFoodSafetyProof();collectStallCategoryDetails();}switch(a){'+retainedRoutes.map(n=>'case "'+n+'": return true;').join('')+'}}';
+const retainedTree=tree(retainedFixture);assert.ok(verifyRetained(retainedTree,[])>=55);
 assert.throws(()=>verifyRetained(retainedTree,[{start:1,end:3}]));
 assert.throws(()=>verifyRetained(tree(retainedFixture.replace('case "adminRemoveSafeDuplicateMember": return true;','')),[]));
 assert.throws(()=>verifyRetained(tree(retainedFixture.replace('c.foodSafetyProof','c.otherFlag')),[]));
-console.log('PASS release-preservation synthetic: all named functions/routes/gate, rejects overlap or absent cleanup/food gate');
+assert.throws(()=>verifyRetained(tree(retainedFixture.replace('case "sendVendorRegistrationEmail": return true;','')),[]));
+assert.throws(()=>verifyRetained(tree(retainedFixture.replace('VENDOR_EMAIL_LEDGER','VENDOR_EMAIL_UNKNOWN')),[]));
+console.log('PASS release-preservation synthetic: all named functions/routes/gate, rejects overlap or absent cleanup/food/mail gate');
