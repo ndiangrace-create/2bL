@@ -5,12 +5,12 @@ import {nativeSigningStageEnabled} from './native-integration.mjs';
 import {productionAttemptFailed,signingAddressAllowed,signingMailMode} from './production-signing-policy.mjs';
 import {prepareDurablePartnerInvitation} from './invite-outbox.mjs';
 import {signingDisclosure} from './privacy-canonical.mjs';
+import {coserAgePolicy} from './signer-age-policy.mjs';
 const kinds=['solo','duo','talent','debut','photographer'];
 const email=x=>typeof x==='string'?x.trim().normalize('NFKC').toLowerCase():'';
 const valid=e=>typeof e==='string'&&e.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const realLabel=x=>typeof x==='string'&&x.trim()&&x.trim().length<=160?x.trim():null;
-const dateOfBirth=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x&&x>='1900-01-01'&&x<='2027-03-13'?x:null;
-const eventAgeReason=x=>{const b=dateOfBirth(x);return b===null?'identity-unverified':b>'2009-03-13'?'guardian':null;};
+
 // Mirror currently deployed frontend formal-contract parser, excluding all activity descriptions.
 export function canonicalCoserFormalAgreement(cfg){
  const marker=/(?:^|\n\n)【幻日祭活動規範合約｜([A-Za-z0-9][A-Za-z0-9._-]{0,31})】\n/g;
@@ -62,7 +62,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
     if(kind==='duo'&&!emails.includes(who))return invalid('signing-identity-mismatch');
     for(let i=0;i<people.length;i++){
      const person=people[i],address=emails[i],role=roles[i];
-     let reason=eventAgeReason(person.birth);
+     let reason=coserAgePolicy(person.birth);
      if(shared)reason=reason==='guardian'?'guardian':'shared-contact';else if(!valid(address)||(kind==='duo'&&!independent))reason=reason??'identity-unverified';
      const canMapActor=valid(address)&&!shared,signerId=canMapActor?await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,address):crypto.randomUUID();
      const isRepresentative=canMapActor&&address===who,scopeId=crypto.randomUUID(),plan={kind,role,scopeId,signerId,signerLabel:realLabel(person.name),agreement,sourceRuleVersion:entry.rule_version,paperRequiredReason:reason,isRepresentative};
