@@ -15,6 +15,7 @@ async function sendCoserNativeReviewNotice(env,input){
   const out=coserNativeOne(await dbGet(env,'coser_native_review_outbox',where+'&select=id,tenant_id,session_id,receipt_id,kind,registration_id,actor_id,decision,state,provider_id&limit=2'));
   if(!out||out.id!==id||out.tenant_id!==tenant||out.session_id!==session||out.kind!==kind||out.registration_id!==regId||out.actor_id!==actorId||out.receipt_id!==receipt||!COSER_NATIVE_DECISIONS.has(out.decision))return {status:'unknown'};
   if(out.state==='accepted'||out.state==='rejected'||out.state==='unknown')return {status:out.state};
+  if(out.state==='superseded')return {status:'not-applicable'};
   if(out.state!=='pending')return {status:'unknown'}; // never resend ambiguous/claimed work
   const reg=coserNativeOne(await dbGet(env,'registrations','tenant_id=eq.'+tenant+'&session_id=eq.'+session+'&id=eq.'+regId+'&select=id,tenant_id,session_id,email,total_amount,review_status,payment_status,paid_amount&limit=2'));
   const entry=coserNativeOne(await dbGet(env,'coser_entry','tenant_id=eq.'+tenant+'&session_id=eq.'+session+'&receipt_id=eq.'+receipt+'&kind=eq.'+kind+'&select=tenant_id,session_id,receipt_id,kind,member_id&limit=2'));
@@ -40,8 +41,8 @@ async function sendCoserNativeReviewNotice(env,input){
   else{message+='本次報名未錄取，謝謝您的參與，期待未來有機會再見。';}
   const body=emailWrap(message+'<br><a href="https://2b-love.com/">兔彼樂報名系統</a>',tc);
   const from=(tc&&tc.emailFrom)||env.MAIL_FROM||FALLBACK_EMAIL_FROM, replyTo=(tc&&tc.emailReplyTo)||env.MAIL_REPLY_TO||FALLBACK_EMAIL_REPLY;
-  const claim=await dbUpdateReturning(env,'coser_native_review_outbox',where+'&state=eq.pending',{state:'claimed'});
-  if(claim.length!==1)return {status:'unknown'};
+  const claim=await dbRpc(env,'coser_native_claim_notice',{p_t:tenant,p_s:session,p_n:id,p_reg:regId,p_actor:actorId});
+  if(claim?.ok!==true)return {status:claim?.code==='superseded'?'not-applicable':'unknown'};
   claimed=true;
   const attempt=await vendorEmailSendProvider(env,{nonce:id,to,subject},body,from,replyTo);
   const finish=await dbUpdateReturning(env,'coser_native_review_outbox',where+'&state=eq.claimed',{state:attempt.status,provider_id:attempt.provider_id,finished_at:new Date().toISOString()}).catch(()=>[]);
