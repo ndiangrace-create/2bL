@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5bd3cba5d11ee5ca6e2dff8a26e8e64b51ad1534
+          ref: 6a70fa7d42a3acc8c7ae5337a468f3b85d78142e
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -44,6 +44,9 @@ jobs:
           test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 26104ed73b1245433e985b2c496f0b278484421a
           test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
           test "$(git hash-object "$base/service.mjs")" = ae9f88a12437df09d91f78262c21a603bcbf904c
+          test "$(git hash-object "$base/current-dynamic-union-vm-smoke.mjs")" = db6448762e66cea018f1ced2e2da10da4c679a47
+          test "$(git hash-object "$base/current-attendance-union-vm-smoke.mjs")" = 7800e15379e0bf7fa61eadcaef5b91aff6c1818d
+          test "$(git hash-object "$base/current-native-union-vm-smoke.mjs")" = 368dde46ac604a0ad978a1ac3b5241884cebb59b
           a=attendance-reference/qa/coser-native-attendance
           d=template-reference/qa/dynamic-agreement-templates
           test "$(git hash-object "$a/attendance-overlay.mjs")" = 4e57a07545f8ddf6535b1bf957347f547e916b3f
@@ -120,6 +123,29 @@ jobs:
           console.log('COSER_SIGNATURE_VM '+JSON.stringify({status:+process.argv[3],passed:x.passed,stage:x.stage,stats:x.stats,authProbe:x.authProbe,last:x.last,receipts:x.receipts,errorType:x.errorType}));
           JS
           test "$rc" -eq 0
+      - name: Exact full union attendance dynamic and ordinary registration regressions
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/signing-active-private"
+          tools="$RUNNER_TEMP/signing-tools/recipe"
+          sha="$(sha256sum "$dir/candidate.mjs"|cut -d' ' -f1)"
+          test "$sha" = 66d1a405ad169dfc67ad119b52be519a1015ff80f243485552c44d01aed6b04f
+          set +e
+          env -i PATH="$PATH" node --experimental-vm-modules "$tools/current-attendance-union-vm-smoke.mjs" "$dir/candidate.mjs" "$sha" >"$dir/att.log" 2>"$dir/att.err"
+          a=$?
+          env -i PATH="$PATH" node --experimental-vm-modules "$tools/current-dynamic-union-vm-smoke.mjs" "$dir/base.mjs" "$dir/candidate.mjs" "$sha" >"$dir/dyn.log" 2>"$dir/dyn.err"
+          d=$?
+          env -i PATH="$PATH" node --experimental-vm-modules "$tools/current-native-union-vm-smoke.mjs" "$dir/base.mjs" "$tools/inspect-options-native.unreviewed.json" full-union "$dir/candidate.mjs" "$sha" >"$dir/native.log" 2>"$dir/native.err"
+          n=$?
+          set -e
+          grep -E '^(PASS|ATTENDANCE_SMOKE_FAIL) ' "$dir/att.log" || true
+          grep -E '^PASS [A-Z0-9_]+$' "$dir/dyn.log" || true
+          grep -E '^EXACT_SMOKE_REJECTED:[A-Z0-9_]+$' "$dir/dyn.err" || true
+          node --input-type=module - "$dir" "$a" "$d" "$n" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/native.log','utf8'))}catch{}
+          console.log('SIGNATURE_UNION_REGRESSIONS '+JSON.stringify({attendance:+process.argv[3],dynamic:+process.argv[4],native:+process.argv[5],nativePassed:x.passed,nativeStage:x.stage,nativeStats:x.stats,nativeAuth:x.authProbe,nativeLast:x.lastResponse,nativeError:x.errorType}));
+          JS
+          test "$a" -eq 0 && test "$d" -eq 0 && test "$n" -eq 0
       - name: Remove ephemeral inputs
         if: always()
         run: |
