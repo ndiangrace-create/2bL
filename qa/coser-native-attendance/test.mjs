@@ -1,9 +1,9 @@
-// The isolated fixture loader must contain only synthetic rows and separately authorized actual DDL.
+// Fixture loader must use only synthetic rows and separately authorized actual DDL.
 const {createNativeCoreDbFixture}=await import(process.env.COSER_NATIVE_FIXTURE_MODULE);
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-const {db,S,V,H,stage,memberOne,memberTwo,bankSnapshot}=await createNativeCoreDbFixture();
+const {db,S,V,H,stage,memberOne,memberTwo,bankSnapshot,legacy}=await createNativeCoreDbFixture();
 const q=async(sql,args=[]) => (await db.query(sql,args)).rows;
 const rpc=async(name,args)=> (await q('SELECT public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') result',args))[0].result;
 const d1='2027-03-13',d2='2027-03-14',T='tuibile',A='fixture-actor';
@@ -75,6 +75,15 @@ try{
  await assert.rejects(q('UPDATE public.coser_native_attendance_readiness SET enabled=false WHERE session_id=$1',[S]),/attendance evidence exists/);
  const native=await q("SELECT sum(total_amount) amount,sum(deposit) deposit,sum(stall_count) stalls FROM public.registrations");
  assert.equal(Number(native[0].amount),600);assert.equal(Number(native[0].deposit),0);assert.equal(Number(native[0].stalls),0);
+ // Historical accepted overall check-in is not evidence of date/person; expose unassigned count only.
+ const legacyReceipt=(await q("SELECT id FROM public.coser_receipt WHERE request_id=$1",[legacy]))[0].id;
+ await q("INSERT INTO public.coser_entry(tenant_id,session_id,receipt_id,kind,member_id,status,rule_version,safe_summary,performer_member_id,checked_in_at,protected_ref) VALUES($1,$2,$3,'talent',$4,'accepted','rule-v1','Historical synthetic','legacy-performer',clock_timestamp(),$5)",[T,S,legacyReceipt,memberOne,randomUUID()]);
+ const oldRoster=await roster(d1);assert.equal(oldRoster.unassignedRegistrationCount,1);assert.equal(oldRoster.unassignedPersonCount,1);assert(!oldRoster.rows.some(x=>x.receipt===legacyReceipt));
+ // Ordinary market rows continue to use the original native registration path.
+ await q("INSERT INTO public.registrations(id,tenant_id,session_id,email,total_amount,deposit,stall_count,payment_status,review_status) VALUES('MARKET-FIXTURE','tuibile','MARKET-SESSION','market@fixture.invalid',1500,500,2,'未繳費','待審核')");
+ await q("UPDATE public.registrations SET checkin_status='已報到' WHERE id='MARKET-FIXTURE'");
+ const market=(await q("SELECT total_amount,deposit,stall_count,checkin_status FROM public.registrations WHERE id='MARKET-FIXTURE'"))[0];
+ assert.equal(Number(market.total_amount),1500);assert.equal(Number(market.deposit),500);assert.equal(Number(market.stall_count),2);assert.equal(market.checkin_status,'已報到');
  console.log('PASS exact protected live SQL: assigned-only roster, independent duo arrival and reverse, photo two-day rollup and reverse, unpaid/door/stale/old bypass, zero finance mutation');
 }finally{await db.close();}
 
