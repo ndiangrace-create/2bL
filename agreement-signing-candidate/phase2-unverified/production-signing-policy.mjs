@@ -22,8 +22,10 @@ export const signingAddressAllowed=(env,address)=>productionAttested(env)?validM
 export const signingMailMode=env=>productionAttested(env)?'provider-idempotent':isSigningFixture(env)?'synthetic-idempotent':null;
 export const productionOrigin=x=>x==='https://2b-love.com';
 // A fresh, per-request cloned env is required. No public payload can mark a production env.
+export const RETAINED_CRON_PATTERNS=Object.freeze(['* * * * *','0 1 * * *','0 2 * * *']);
+export function exactCronReview(build){return Array.isArray(build?.retainedCronPatterns)&&JSON.stringify([...build.retainedCronPatterns].sort())===JSON.stringify(RETAINED_CRON_PATTERNS);}
 export async function prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx}){
- if(!validProductionConfig(env)||build?.reviewedProduction!==true||build?.productionSchemaRevision!==REVISION||typeof dbRpc!=='function'||typeof getTenantCtx!=='function')return null;
+ if(!validProductionConfig(env)||!exactCronReview(build)||build?.reviewedProduction!==true||build?.productionSchemaRevision!==REVISION||typeof dbRpc!=='function'||typeof getTenantCtx!=='function')return null;
  try{
   const check=await dbRpc(env,'bl_agreement_candidate_production_readiness',{p_tenant:TENANT,p_revision:REVISION});
   if(check?.ready!==true||check.tenant!==TENANT||check.revision!==REVISION)return null;
