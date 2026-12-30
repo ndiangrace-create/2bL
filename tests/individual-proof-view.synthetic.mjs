@@ -6,7 +6,6 @@ const fixture=(role)=>({tenant:'tuibile',id:'proof-fixture',registrationId:regId
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{for(const width of [390,1280]){
  const page=await browser.newPage({viewport:{width,height:850},acceptDownloads:true}),calls=[];let returned='valid';
- await page.addInitScript(()=>{window.open=()=>{const f=document.createElement('iframe');f.id='proof-frame';document.getElementById(f.id)?.remove();document.body.append(f);const w=f.contentWindow;w.print=()=>{window.__printCount=(window.__printCount||0)+1};w.focus=()=>{};w.close=()=>f.remove();return w;}});
  await page.route('**/*',async r=>{
  const u=new URL(r.request().url());if(u.pathname==='/admin.html')return r.fulfill({contentType:'text/html',body:html});
  if(u.pathname==='/agreement-proof-view.mjs')return r.fulfill({contentType:'text/javascript',body:mod});
@@ -26,14 +25,15 @@ try{for(const width of [390,1280]){
  await detail('organizer_owner');
  const b1=page.getByRole('button',{name:'查看已簽合約／下載（選手 1）'}),b2=page.getByRole('button',{name:'查看已簽合約／下載（選手 2）'});
  assert.equal(await b1.count(),1);assert.equal(await b2.count(),1);
- await b1.click();const f=page.frameLocator('#proof-frame');
+ const newProof=async b=>{const created=page.context().waitForEvent('page');await b.click();return created;};
+ let f=await newProof(b1);
  await f.getByRole('heading',{name:'合成原版合約'}).waitFor();await f.getByText(declaration.text,{exact:true}).waitFor();await f.getByText(/capacity-v1-20261231/).waitFor();await f.getByText(/2026-12-31T01:02:03.000Z/).first().waitFor();await f.getByText(/非主辦獨立驗證年齡/).waitFor();
- assert.equal(await f.getByText(/合成選手二/).count(),0);assert.equal(await f.locator('svg').count(),1);assert.equal(await page.evaluate(()=>window.__printCount||0),0);
+ assert.equal(await f.getByText(/合成選手二/).count(),0);assert.equal(await f.locator('svg').count(),1);assert.equal(await f.evaluate(()=>window.__printCount||0),0);
  const req=calls.filter(c=>c.action==='agreementSigningAdminIndividualExport');assert.equal(req.length,1);assert.deepEqual(req[0].x,{tenant:'tuibile',sessionId:sid,email:'fixture@example.invalid',token:'fake.fake.fake',registrationId:regId,role:'duo-1'});assert.ok(!req[0].query.includes('email=')&&!req[0].query.includes('token='));
- const dl=page.waitForEvent('download');await f.getByRole('button',{name:'下載電子合約 HTML'}).click();const d=await dl;const content=await fs.readFile(await d.path(),'utf8');assert.match(content,/capacity-v1-20261231/);assert.ok(!content.includes('class="proof-tools"'));assert.ok(!content.includes('合成選手二'));
- await f.getByRole('button',{name:'列印／另存 PDF'}).click();assert.equal(await page.evaluate(()=>window.__printCount),1);
- returned='legacy';await b2.click();await f.getByText(/舊版紀錄未記錄/).waitFor();assert.equal(await f.getByText(declaration.text,{exact:true}).count(),0);
- returned='wrong';await b2.click();await page.getByText(/與指定報名／簽署人不符/).waitFor();assert.equal(await page.locator('#proof-frame').count(),0);
- returned='absent';await b1.click();await page.getByText(/尚未完成電子簽署/).waitFor();assert.equal(await page.locator('#proof-frame').count(),0);
+ const dl=f.waitForEvent('download');await f.getByRole('button',{name:'下載電子合約 HTML'}).click();const d=await dl;const content=await fs.readFile(await d.path(),'utf8');assert.match(content,/capacity-v1-20261231/);assert.ok(!content.includes('class="proof-tools"'));assert.ok(!content.includes('合成選手二'));
+ await f.evaluate(()=>{window.print=()=>{window.__printCount=(window.__printCount||0)+1;};});await f.getByRole('button',{name:'列印／另存 PDF'}).click();assert.equal(await f.evaluate(()=>window.__printCount),1);await f.close();
+ returned='legacy';f=await newProof(b2);await f.getByText(/舊版紀錄未記錄/).waitFor();assert.equal(await f.getByText(declaration.text,{exact:true}).count(),0);await f.close();
+ returned='wrong';await b2.click();await page.getByText(/與指定報名／簽署人不符/).waitFor();assert.equal(page.context().pages().length,1);
+ returned='absent';await b1.click();await page.getByText(/尚未完成電子簽署/).waitFor();assert.equal(page.context().pages().length,1);
  assert.equal(calls.filter(c=>c.action==='agreementSigningAdminExport').length,0);await page.close();console.log(width+'px exact individual proof owner/scoped roles, capacity/legacy, optional download and mismatch fail closed PASS');
 }}finally{await browser.close();}
