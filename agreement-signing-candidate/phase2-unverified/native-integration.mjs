@@ -1,11 +1,12 @@
 // Staging native integration helpers: no production origin or DB accepted.
 import {stageNativeSigningScope,signingDescriptorAfterCommit} from './native-link.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
+import {productionAttested,signingRuntimeEnabled} from './production-signing-policy.mjs';
 const isStage=env=>env.AGREEMENT_SIGNING_MODE==='isolated-staging' &&
  typeof env.SUPABASE_URL==='string' && typeof env.AGREEMENT_SIGNING_STAGING_DB==='string' &&
  env.SUPABASE_URL===env.AGREEMENT_SIGNING_STAGING_DB && env.AGREEMENT_SIGNING_TEST_ONLY===true &&
  /^(https:\/\/[a-z0-9.-]+\.invalid|http:\/\/127\.0\.0\.1:\d+)$/i.test(env.SUPABASE_URL);
-export const nativeSigningStageEnabled=env=>isStage(env); // deployment must independently attest this is a test database
+export const nativeSigningStageEnabled=env=>signingRuntimeEnabled(env); // deployment must independently attest this is a test database
 export async function stageNativeHook(env,input,prepared,{dbRpc,verifyMemberSessionToken,hGetSessionAgreement,disclosure}){
  if(!isStage(env))return {enabled:false};
  // A new electronic scope is unsigned; do not attest that the prior checkbox
@@ -27,7 +28,7 @@ export async function afterNativeHook(env,pending,dbRpc){
  }catch{return {agreementSigningState:'pending-verification'};}
 }
 export async function nativeMineHook(env,tenant,member,row,dbRpc){
- if(!isStage(env)||!member?.email||row.tenant_id!==tenant||String(row.email).toLowerCase()!==member.email.toLowerCase())return {};
+ if(!signingRuntimeEnabled(env)||(productionAttested(env)&&tenant!=='tuibile')||!member?.email||row.tenant_id!==tenant||String(row.email).toLowerCase()!==member.email.toLowerCase())return {};
  try{const actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,tenant,member.email);
  const scope=await dbRpc(env,'bl_agreement_candidate_scope',{t:tenant,r:row.id,k:'registrant',a:actor});
  if(!scope?.enabled||scope.sessionId!==row.session_id)return {};
