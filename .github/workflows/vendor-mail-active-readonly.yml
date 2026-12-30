@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0259c36ceef21c2623194c4911e3e6ec32f06415
+          ref: 50083c3f5450a29ace40a5942c245b6c22ee1524
           persist-credentials: false
       - name: Check review-pinned code and run synthetic provider tests
         run: |
@@ -67,6 +67,13 @@ jobs:
           env -i PATH="$PATH" node qa/vendor-registration-email/overlay.mjs worker "$dir/base.mjs" "$dir/candidate.mjs" >"$dir/safe.log" 2>"$dir/error.log" || { echo "Active overlay blocked without write"; grep -E "^Error: (ACTIVE_INPUT_PIN|ALREADY_APPLIED|ROUTE_POST_UNIQUE|PAYMENT_ROUTE_UNIQUE|HELPER_UNIQUE_[A-Za-z0-9_]+|VALUE_UNIQUE_[A-Za-z0-9_]+|INVERSE_MISMATCH)$" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo "Exact candidate syntax failure"; exit 1; }
           grep '^Vendor candidate [0-9a-f]\{64\}$' "$dir/safe.log"
+      - name: Exact-active Worker route/auth and synthetic provider execution
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/vendor-mail-active-private"
+          test "$(git hash-object qa/vendor-registration-email/exact-active-smoke.mjs)" = 30cf5a425fafa651b2715413cb6d3d5ff846769f
+          env -i PATH="$PATH" node --experimental-vm-modules qa/vendor-registration-email/exact-active-smoke.mjs "$dir/base.mjs" >"$dir/smoke.log" 2>"$dir/smoke.err" || { echo "EXACT_VENDOR_SMOKE_BLOCKED"; grep '^PASS ' "$dir/smoke.log" || true; exit 1; }
+          grep '^PASS ' "$dir/smoke.log"
       - name: Remove ephemeral inputs
         if: always()
         run: |
