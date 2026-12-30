@@ -3263,7 +3263,8 @@ async function runRegAction(regId,regAction,btn,sidOverride=''){
   if(regAction==='partialDayRefund') { await openPartialDayRefundPanel(regId,sid); return; }
   if(regAction==='note') { const note=(prompt('輸入備註內容（會存到這筆報名）：')||'').trim(); if(!note){ return; } try{ await apiPost({action:'saveRegNote',regId,sessionId:sid,note}); toast('備註已儲存'); await refreshCurrentPage(); }catch(e){ toast('備註儲存失敗：'+(e.message||e),5000); } return; }
   if(regAction==='remindPayment') { await sendPaymentReminder(regId,btn,sid); return; }
-  const question={reject:'確定標記為不錄取？\n（若原本已錄取，改判後名額會自動釋出，系統會寄出通知信）',waitlist:'確定標記為備取？\n（若原本已錄取，改判後名額會自動釋出）',confirmPayment:'確定確認此筆已繳費？\n系統會記為應收全額、付款方式標「手動確認」，並寄出繳費確認信。',cancelUnpaid:'確定取消未繳費報名？'}[regAction];
+  const canonicalPayment=regAction==='confirmPayment'&&!!canonicalCoserTodoId({id:regId,sessionId:sid});
+  const question=canonicalPayment?'確認已收到此筆全國大賽匯款？確認後將更新原系統實收及付款狀態。':{reject:'確定標記為不錄取？\n（若原本已錄取，改判後名額會自動釋出，系統會寄出通知信）',waitlist:'確定標記為備取？\n（若原本已錄取，改判後名額會自動釋出）',confirmPayment:'確定確認此筆已繳費？\n系統會記為應收全額、付款方式標「手動確認」，並寄出繳費確認信。',cancelUnpaid:'確定取消未繳費報名？'}[regAction];
   if(question && !await uiConfirm(question)) return;
   const old=btn.textContent; btn.disabled=true; btn.textContent='處理中…';
   try{
@@ -3271,7 +3272,16 @@ async function runRegAction(regId,regAction,btn,sidOverride=''){
     else if(regAction==='reject') await apiPost({action:'approveReg',regId,approved:false,sessionId:sid});
     else if(regAction==='waitlist') await apiPost({action:'approveReg',regId,status:'備取',sessionId:sid});
     else if(regAction==='markPaymentReported') await apiPost({action:'markPaymentScreenshot',regId,sessionId:sid});
-    else if(regAction==='confirmPayment') await apiPost({action:'confirmPayment',regId,sessionId:sid});
+    else if(regAction==='confirmPayment') {
+      const result=await apiPost({action:'confirmPayment',regId,sessionId:sid});
+      if(canonicalPayment){
+        if(result?.success!==true&&result?.ok!==true)throw new Error(result?.error||'尚未確認對帳結果，請重新查詢');
+        const n=result.notification?.status;
+        toast(n==='accepted'?'已確認付款，通知已交寄':n==='pending'?'已確認付款，通知待寄送':n==='unknown'||n==='rejected'?'已確認付款，通知尚未確認':result.replayed?'已確認付款（既有紀錄）':'已確認付款');
+        if(AdminState.currentPage==='todos'&&AdminState.currentLayer==='todos')await loadTodos();else await refreshCurrentSessionOnly();
+        return;
+      }
+    }
     else if(regAction==='checkin') await apiPost({action:'checkin',regId,sessionId:sid});
     else if(regAction==='undoCheckin') await apiPost({action:'checkin',regId,undo:true,sessionId:sid});
     else if(regAction==='cancelUnpaid') await apiPost({action:'adminCancelReg',regId,sessionId:sid});
@@ -5537,7 +5547,7 @@ function todoKindFromRow(r){
   const check=String(r.checkinStatus||r.checkin||r.checkin_status||'');
   const eq=regEquipText(r);
   const dates=regDateText(r);
-  const hasDataIssue = (dates.includes('未設定') || !r.email || !r.phone || !(r.brandName||r.brand||r.brand_name||r.name) || String(r.dataQualityIssues||'').length>0);
+  const hasDataIssue = ((!canonicalCoserTodoId(r)&&dates.includes('未設定')) || !r.email || !r.phone || !(r.brandName||r.brand||r.brand_name||r.name) || String(r.dataQualityIssues||'').length>0);
   if(isRefundCompletedRow(r)) return 'done';
   // 已結案的一律不進待辦：不錄取、已取消、已退費（含連動場次的其中一場）
   if(review.includes('不錄取')||review.includes('未錄取')||review.includes('婉拒')) return 'done';
