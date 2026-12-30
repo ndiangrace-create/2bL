@@ -20,6 +20,7 @@ begin
   expected_kind:=case when role in ('duo-1','duo-2') then 'duo' else role end;
   if k is null or k is distinct from expected_kind or k not in ('solo','duo','talent','debut','photographer') or not entries?k
     or item->'agreement'->>'version' is distinct from entries->k->>'rule_version'
+    or not exists(select 1 from public.coser_event_option o where (o.tenant_id,o.session_id,o.kind,o.rule_version,o.rule_text)=(t,s,k,item->'agreement'->>'version',item->'agreement'->>'content') for share)
     or not exists(select 1 from public.coser_entry e where (e.tenant_id,e.session_id,e.receipt_id,e.member_id,e.kind,e.rule_version)=(t,s,rid,m,k,item->'agreement'->>'version'))
   then raise exception 'Signing scope does not match committed receipt' using errcode='23514';end if;
   insert into bl_agreement_private.signing_scopes(id,tenant,session_id,registration_id,role,signer_id,signer_label,document,enabled,source_registration_created_at)
