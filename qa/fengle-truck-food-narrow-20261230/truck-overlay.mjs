@@ -90,7 +90,7 @@ function workerAnchorPattern(anchor){
    const arrow=anchor.slice(i).match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*=>/);
    if(arrow){parts.push('(?:'+quote(arrow[1])+'|'+quote('(')+'\\s*'+quote(arrow[1])+'\\s*'+quote(')')+')\\s*=>');i+=arrow[0].length;continue;}
    const word=anchor.slice(i).match(/^[A-Za-z_$][A-Za-z0-9_$]*|^\d+/);
-   if(word){parts.push(quote(word[0]));i+=word[0].length;}
+   if(word){parts.push(['const','let','var'].includes(word[0])?'(?:const|let|var)':quote(word[0]));i+=word[0].length;}
    else{parts.push(quote(c));i++;}
  }
  return new RegExp(parts.join('\\s*'),'g');
@@ -99,7 +99,7 @@ function onceWorker(s,a,b){
  if(s.split(a).length===2)return s.replace(a,()=>b);
  const re=workerAnchorPattern(a);
  if([...s.matchAll(re)].length!==1)throw Error('Missing/repeated semantic worker anchor: '+a.slice(0,150));
- return s.replace(re,()=>b);
+ return s.replace(re,matched=>{const expect=a.match(/^\s*(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/);const actual=matched.match(/^\s*(const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/);return expect&&actual&&expect[2]===actual[2]?b.replace(new RegExp('^\\s*'+expect[1]+'\\s+'+expect[2]+'\\b'),m=>m.replace(expect[1],actual[1])):b;});
 }
 export function worker(s){
  s=onceWorker(s,'function collectStallCategoryDetails(session,b,rule) {',`const FENGLE_TRUCK_SCOPE=new Set(${scope});
@@ -122,7 +122,15 @@ function collectStallCategoryDetails(session,b,rule) {`);
  s=onceWorker(s,"const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY):[];\n  const mode=stallDisplayPhotoPolicy(session);","const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY&&(!(tenant==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(session?.id)))||(!FENGLE_TRUCK_DETAIL_KEYS.has(x?.key)&&x?.kind!=='fengle_truck_dimensions_v1'))):[];\n  const truck=fengleTruckScoped(session,b,tenant);\n  const mode=truck?'truck':stallDisplayPhotoPolicy(session);");
  s=onceWorker(s,"  const input=b.stallDisplayPhoto||{};","  const input=b.stallDisplayPhoto||{};\n  if(truck&&!input.image)return {error:'請上傳餐車實際完整照片（不可只貼網址）'};");
  s=onceWorker(s,"  const link=stallDisplayPhotoLink(input.link);\n  if(input.link&&!link)","  const link=truck?'':stallDisplayPhotoLink(input.link);\n  if(!truck&&input.link&&!link)");
- s=onceWorker(s,"const required=mode==='required'||mode==='category_rules'||","const required=truck||mode==='required'||mode==='category_rules'||");
+ const requiredAnchor="const required=mode==='required'||mode==='category_rules'||";
+ const requiredNext="const required=truck||mode==='required'||mode==='category_rules'||";
+ try{s=onceWorker(s,requiredAnchor,requiredNext);}catch(err){
+   // Bundled local variables may gain a numeric suffix to avoid a shadowed name.
+   const candidates=[...new Set(Array.from(s.matchAll(/\b(?:const|let|var)\s+(required\d+)\s*=/g),m=>m[1]))];
+   const matches=candidates.filter(name=>[...s.matchAll(workerAnchorPattern(requiredAnchor.replace('const required=','const '+name+'=')))].length===1);
+   if(matches.length!==1)throw err;
+   s=onceWorker(s,requiredAnchor.replace('const required=','const '+matches[0]+'='),requiredNext.replace('const required=','const '+matches[0]+'='));
+ }
  s=onceWorker(s,"label:mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'","label:truck?'餐車實際照片':mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'");
  s=onceWorker(s,"return {answers,bytes,path};","return {answers,bytes,path,truckProof:truck};");
  s=onceWorker(s,"const must=/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(category)","const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)");
