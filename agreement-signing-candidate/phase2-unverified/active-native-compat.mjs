@@ -2,8 +2,10 @@
 import {nativeSigningStageEnabled,afterNativeHook} from './native-integration.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
 import {agreementRevision} from './service.mjs';
+import {productionAttested,productionAttemptFailed,signingAddressAllowed} from './production-signing-policy.mjs';
 export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSessionToken,hGetSessionAgreement,disclosure}){
- if(!nativeSigningStageEnabled(env))return {enabled:false};
+ if(input?._tenantId==='tuibile'&&productionAttemptFailed(env))return {enabled:false,error:'signing-preparation-failed'};
+ if(!nativeSigningStageEnabled(env)||(productionAttested(env)&&input?._tenantId!=='tuibile'))return {enabled:false};
  try {
   const row=prepared?.row;
   if(!row||row.tenant_id!==input._tenantId||row.session_id!==input.sessionId||
@@ -15,7 +17,7 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
   if(typeof a.version!=='string'||!a.version.trim()||input.agreementVersion!==a.version)
     return {enabled:false,error:'signing-agreement-changed'};
   const member=await verifyMemberSessionToken(env,row.tenant_id,input.memberToken);
-  if(!member?.member||member.email?.trim().toLowerCase()!==row.email.trim().toLowerCase())return {enabled:false,error:'signing-identity-mismatch'};
+  if(!member?.member||!signingAddressAllowed(env,member.email)||member.email?.trim().toLowerCase()!==row.email.trim().toLowerCase())return {enabled:false,error:'signing-identity-mismatch'};
   const agreement={title:a.title,content:a.content,version:a.version,privacyDisclosure:disclosure};
   const revision=await agreementRevision(agreement);if(!revision)return {enabled:false,error:'signing-canonical-invalid'};
   agreement.revision=revision;
