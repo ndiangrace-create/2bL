@@ -14,7 +14,7 @@ create function public.bl_agreement_candidate_scope(t text,r text,k text,a uuid)
 returns jsonb language sql security definer set search_path='' as $f$
   select jsonb_build_object('id',s.id,'tenant',s.tenant,'sessionId',s.session_id,'registrationId',s.registration_id,
     'role',s.role,'signerId',s.signer_id,'signerLabel',s.signer_label,'enabled',s.enabled,
-    'isEligibleNewRegistration',s.enabled,'agreement',s.document,'electronicAllowed',s.paper_required_reason is null,'requiresGuardian',coalesce(s.paper_required_reason='guardian',false),'paperRequiredReason',s.paper_required_reason)
+    'isEligibleNewRegistration',s.enabled,'agreement',s.document,'electronicAllowed',bl_agreement_private.effective_paper_reason(s) is null,'requiresGuardian',coalesce(bl_agreement_private.effective_paper_reason(s)='guardian',false),'paperRequiredReason',bl_agreement_private.effective_paper_reason(s))
   from bl_agreement_private.signing_scopes s where s.tenant=t and s.registration_id=r and s.role=k and s.signer_id=a and s.enabled
   limit 1
 $f$;
@@ -34,7 +34,7 @@ create function public.bl_agreement_candidate_challenge_start(s uuid,a uuid,r te
 returns boolean language plpgsql security definer set search_path='' as $f$
 declare at_time timestamptz:=clock_timestamp(); n integer;
 begin
- perform 1 from bl_agreement_private.signing_scopes x where x.id=s and x.signer_id=a and x.enabled and x.paper_required_reason is null and x.document->>'revision'=r for update;
+ perform 1 from bl_agreement_private.signing_scopes x where x.id=s and x.signer_id=a and x.enabled and bl_agreement_private.effective_paper_reason(x) is null and x.document->>'revision'=r for update;
  if not found or h !~ '^[a-f0-9]{64}$' then return false; end if;
  perform 1 from bl_agreement_private.signed_proofs q where q.scope_id=s;
  if found then return false; end if;
@@ -51,7 +51,7 @@ create function public.bl_agreement_candidate_challenge_verify(s uuid,a uuid,r t
 returns boolean language plpgsql security definer set search_path='' as $f$
 declare at_time timestamptz:=clock_timestamp(); p bl_agreement_private.pending_challenges%rowtype;
 begin
- perform 1 from bl_agreement_private.signing_scopes x where x.id=s and x.signer_id=a and x.enabled and x.paper_required_reason is null and x.document->>'revision'=r for update;
+ perform 1 from bl_agreement_private.signing_scopes x where x.id=s and x.signer_id=a and x.enabled and bl_agreement_private.effective_paper_reason(x) is null and x.document->>'revision'=r for update;
  if not found then return false; end if;
  select * into p from bl_agreement_private.pending_challenges x where x.id=c and x.scope_id=s and x.actor_id=a and x.revision=r for update;
  if not found or p.verified_at is not null or p.attempts>=5 or p.expires_at<=at_time then return false; end if;
