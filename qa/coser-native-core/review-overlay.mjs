@@ -86,6 +86,15 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
   const test=name==='hSubmitPaymentBatch'?'Array.isArray('+b+'?.regIds)&&'+b+'.regIds.some(nativeCoserRegParts)':'nativeCoserRegParts('+b+'?.regId||'+b+'?.id)';
   add(f.body.start+1,f.body.start+1,'\n if ('+e+'.COSER_NATIVE_REGISTRATION_READY==="true" && ('+test+')) return jsonErr("幻日祭請使用報名紀錄內的付款回報，以免重複繳費");\n','generic-'+name+'-guard');
  }
+
+ // Keep the original finance branch and add a gate-on first-settlement outbox wrapper.
+ const confirm=decl('hConfirmPayment'),[ce,cb]=confirm.params.map(x=>x.name);
+ const confCalls=[];walk(confirm,(n,p)=>{if(n.type==='CallExpression'&&lit(n.arguments?.[1],'coser_confirm_native_transfer'))confCalls.push({n,p})});
+ const conf=unique(confCalls,'CONFIRM_RPC');
+ const branch=unique(conf.p.filter(n=>n.type==='IfStatement'&&n.consequent.start<=conf.n.start&&n.consequent.end>=conf.n.end&&text(n.test).includes('isHuanriContestCharge')),'CONFIRM_BRANCH');
+ const regObj=prop(conf.n.arguments?.[2],'p_reg')?.value?.object;
+ if(!regObj||branch.consequent.type!=='BlockStatement')throw Error('COSER_CONFIRM_SHAPE');
+ add(branch.consequent.start+1,branch.consequent.start+1,'\n if ('+ce+'.COSER_NATIVE_REGISTRATION_READY==="true") return hNativeCoserConfirmPayment('+ce+','+cb+','+text(regObj)+');\n','native-paid-notice');
  // Shared helpers exist in this exact active baseline; never stub authorization or payment snapshot.
  for(const n of ['loadFreshAdminAuthorization','_authAllowsSession','dbGet','dbUpdateReturning','dbRpc','coserOriginalTransferProfile','vendorEmailSendProvider','vendorEmailRecipient','vendorEmailEscape','getTenantCtx','emailWrap'])decl(n);
  const route=decl('routePost');
