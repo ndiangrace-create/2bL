@@ -1,6 +1,14 @@
 -- Prospective date/person attendance detail for the existing canonical Coser registration.
 -- No historical arrival inference or new signature proof. Existing core overall status is rollup target.
 BEGIN;
+CREATE TABLE public.coser_native_attendance_readiness(
+ tenant_id text NOT NULL CHECK(tenant_id='tuibile'),session_id text NOT NULL CHECK(session_id='SES_46f5567c897d42a181d6'),
+ enabled boolean NOT NULL DEFAULT false,updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(tenant_id,session_id)
+);
+INSERT INTO public.coser_native_attendance_readiness(tenant_id,session_id) VALUES('tuibile','SES_46f5567c897d42a181d6');
+ALTER TABLE public.coser_native_attendance_readiness ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.coser_native_attendance_readiness FROM PUBLIC,anon,authenticated,service_role;
 CREATE TABLE public.coser_native_photo_workdays(
  tenant_id text NOT NULL CHECK(tenant_id='tuibile'),session_id text NOT NULL CHECK(session_id='SES_46f5567c897d42a181d6'),
  registration_id text PRIMARY KEY REFERENCES public.coser_native_availability(registration_id)
@@ -27,6 +35,27 @@ ALTER TABLE public.coser_native_photo_workdays ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.coser_native_dated_arrivals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.coser_native_attendance_audit ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.coser_native_photo_workdays,public.coser_native_dated_arrivals,public.coser_native_attendance_audit FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.coser_native_attendance_enabled(p_t text,p_s text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $f$
+ SELECT coalesce((SELECT enabled FROM public.coser_native_attendance_readiness WHERE (tenant_id,session_id)=(p_t,p_s)),false)
+$f$;
+REVOKE ALL ON FUNCTION public.coser_native_attendance_enabled(text,text) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.coser_native_attendance_readiness_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'attendance readiness retained'; END IF;
+ IF (NEW.tenant_id,NEW.session_id) IS DISTINCT FROM (OLD.tenant_id,OLD.session_id) THEN RAISE EXCEPTION 'attendance scope immutable'; END IF;
+ IF OLD.enabled AND NOT NEW.enabled AND (EXISTS(SELECT 1 FROM public.coser_native_dated_arrivals) OR EXISTS(SELECT 1 FROM public.coser_native_photo_workdays))
+ THEN RAISE EXCEPTION 'attendance evidence exists; rollback must retain protected route'; END IF;
+ IF NOT OLD.enabled AND NEW.enabled AND EXISTS(SELECT 1 FROM public.coser_entry e
+ JOIN public.coser_native_availability a ON (a.tenant_id,a.session_id,a.registration_id)=(e.tenant_id,e.session_id,e.contest_native_reg_id)
+ WHERE (e.tenant_id,e.session_id)=(NEW.tenant_id,NEW.session_id)
+ AND (e.checked_in_at IS NOT NULL OR e.solo_door_verified IS TRUE OR e.door_a_verified IS TRUE OR e.door_b_verified IS TRUE))
+ THEN RAISE EXCEPTION 'existing overall attendance or door verification needs reconciliation'; END IF;
+ NEW.updated_at:=clock_timestamp();RETURN NEW;
+END $f$;
+CREATE TRIGGER coser_native_attendance_readiness_guard BEFORE UPDATE OR DELETE ON public.coser_native_attendance_readiness
+ FOR EACH ROW EXECUTE FUNCTION public.coser_native_attendance_readiness_guard();
+REVOKE ALL ON FUNCTION public.coser_native_attendance_readiness_guard() FROM PUBLIC,anon,authenticated,service_role;
 -- Internal helpers are not callable from a browser or by the service role directly.
 CREATE FUNCTION public.coser_native_attendance_fee_ready(r public.registrations) RETURNS boolean
 LANGUAGE sql STABLE SET search_path='' AS $f$
@@ -48,6 +77,8 @@ BEGIN
  THEN RETURN jsonb_build_object('ok',false,'code','invalid-date'); END IF;
  SELECT coalesce(array_agg(DISTINCT x ORDER BY x),'{}'::text[]) INTO wanted FROM jsonb_array_elements_text(p_dates) x;
  IF cardinality(wanted)<>jsonb_array_length(p_dates) THEN RETURN jsonb_build_object('ok',false,'code','duplicate-date'); END IF;
+ PERFORM 1 FROM public.coser_native_attendance_readiness WHERE (tenant_id,session_id)=(p_t,p_s) AND enabled FOR SHARE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','attendance-not-ready'); END IF;
  PERFORM 1 FROM public.coser_native_settings WHERE (tenant_id,session_id)=(p_t,p_s) FOR SHARE;
  PERFORM 1 FROM public.coser_event_config WHERE (tenant_id,session_id)=(p_t,p_s) FOR UPDATE;
  PERFORM 1 FROM public.sessions WHERE (tenant_id,id)=(p_t,p_s) FOR SHARE;
@@ -107,7 +138,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $f$
    SELECT count(*) registration_count,coalesce(sum(CASE WHEN n.kind='duo' THEN 2 ELSE 1 END),0) person_count FROM native n
    WHERE (n.kind='photographer' AND cardinality(n.work_dates)=0) OR (n.kind<>'photographer' AND n.assigned_date IS NULL)
  )
- SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM allowed) THEN jsonb_build_object('ok',false,'code','invalid-date')
+ SELECT CASE WHEN NOT public.coser_native_attendance_enabled(p_t,p_s) THEN jsonb_build_object('ok',false,'code','attendance-not-ready')
+ WHEN NOT EXISTS(SELECT 1 FROM allowed) THEN jsonb_build_object('ok',false,'code','invalid-date')
  ELSE jsonb_build_object('ok',true,
    'rows',coalesce((SELECT jsonb_agg(jsonb_build_object('registrationId',registration_id,'receipt',receipt_id,'kind',kind,'role',role,
    'activityDate',p_date,'checkedIn',checked_in_at IS NOT NULL,'attendanceRevision',revision,'identityVerified',coalesce(identity_verified,false),
@@ -133,10 +165,19 @@ CREATE TRIGGER coser_native_attendance_schedule_guard BEFORE UPDATE OF assigned_
  FOR EACH ROW EXECUTE FUNCTION public.coser_native_attendance_schedule_guard();
 REVOKE ALL ON FUNCTION public.coser_native_attendance_schedule_guard() FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION public.coser_native_attendance_rollup_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
-DECLARE mapped boolean;
+DECLARE mapped boolean; ready boolean;
 BEGIN
  SELECT EXISTS(SELECT 1 FROM public.coser_native_availability a WHERE (a.tenant_id,a.session_id,a.registration_id)=(OLD.tenant_id,OLD.session_id,OLD.contest_native_reg_id)) INTO mapped;
  IF NOT mapped THEN RETURN NEW; END IF;
+ -- During disabled staging the original protected check-in routes remain unchanged.
+ -- Lock readiness only for check-in/door changes, or when an accepted entry is withdrawn.
+ IF (NEW.checked_in_at,NEW.solo_door_verified,NEW.door_a_verified,NEW.door_b_verified,NEW.status)
+ IS NOT DISTINCT FROM (OLD.checked_in_at,OLD.solo_door_verified,OLD.door_a_verified,OLD.door_b_verified,OLD.status)
+ THEN RETURN NEW; END IF;
+ -- Read and lock the exact row in one statement; a concurrent activation cannot leave a stale boolean.
+ SELECT enabled INTO ready FROM public.coser_native_attendance_readiness
+ WHERE (tenant_id,session_id)=(OLD.tenant_id,OLD.session_id) FOR SHARE;
+ IF NOT coalesce(ready,false) THEN RETURN NEW; END IF;
  -- Canonical review can clear old door flags when no actual attendance exists; it may not invalidate recorded arrivals.
  IF OLD.status='accepted' AND NEW.status<>'accepted' AND EXISTS(SELECT 1 FROM public.coser_native_dated_arrivals d
  WHERE (d.tenant_id,d.session_id,d.registration_id)=(OLD.tenant_id,OLD.session_id,OLD.contest_native_reg_id) AND d.checked_in_at IS NOT NULL)
@@ -164,6 +205,8 @@ BEGIN
  OR p_date !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR p_role NOT IN ('solo','duo-1','duo-2','talent','debut','photographer')
  OR p_checked IS NULL OR p_identity IS NULL OR p_onsite_signature IS NULL OR nullif(trim(p_actor),'') IS NULL OR length(p_actor)>200
  THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
+ PERFORM 1 FROM public.coser_native_attendance_readiness WHERE (tenant_id,session_id)=(p_t,p_s) AND enabled FOR SHARE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','attendance-not-ready'); END IF;
  PERFORM 1 FROM public.coser_native_settings WHERE (tenant_id,session_id)=(p_t,p_s) FOR SHARE;
  PERFORM 1 FROM public.coser_event_config WHERE (tenant_id,session_id)=(p_t,p_s) FOR UPDATE;
  PERFORM 1 FROM public.sessions WHERE (tenant_id,id)=(p_t,p_s) FOR SHARE;
@@ -255,7 +298,7 @@ BEGIN
       item:=item||jsonb_build_object('registrationId',mapped);
       IF FOUND THEN
         item:=item||jsonb_build_object('availability',dates,'assignedDate',assigned);
-        IF item->>'kind'='photographer' THEN
+        IF item->>'kind'='photographer' AND public.coser_native_attendance_enabled(p_t,p_s) THEN
           SELECT w.work_dates,w.revision INTO workdays,workrev FROM public.coser_native_photo_workdays w
           WHERE (w.tenant_id,w.session_id,w.registration_id)=(p_t,p_s,mapped);
           item:=item||jsonb_build_object('workDates',coalesce(workdays,'{}'::text[]),'workRevision',workrev);
@@ -290,7 +333,7 @@ BEGIN
       item:=item||jsonb_build_object('registrationId',mapped);
       IF FOUND THEN
         item:=item||jsonb_build_object('availability',dates,'assignedDate',assigned);
-        IF item->>'kind'='photographer' THEN
+        IF item->>'kind'='photographer' AND public.coser_native_attendance_enabled(p_t,p_s) THEN
           SELECT w.work_dates,w.revision INTO workdays,workrev FROM public.coser_native_photo_workdays w
           WHERE (w.tenant_id,w.session_id,w.registration_id)=(p_t,p_s,mapped);
           item:=item||jsonb_build_object('workDates',coalesce(workdays,'{}'::text[]),'workRevision',workrev);
