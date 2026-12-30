@@ -2,7 +2,9 @@
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const HEX=/^[a-f0-9]{64}$/;
-const DIGEST_VERSION='2bl-agreement-proof/v1';
+const DIGEST_VERSION='2bl-agreement-proof/v1',CAPACITY_DIGEST_VERSION='2bl-agreement-proof/v2';
+export const CAPACITY_DECLARATION=Object.freeze({version:'capacity-v1-20261231',text:'本人已滿18歲，或具有合法代表／簽署權限，並由本人完成本次簽署。'});
+export const capacityConfirmed=p=>p?.capacityDeclaration===true&&p.capacityDeclarationVersion===CAPACITY_DECLARATION.version;
 const PURPOSE='agreement-signing';
 const ROLES=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
 export const CONSENT_TEXT='我已閱讀本版本合約並同意以電子方式簽署。我的手寫簽名將與本次合約版本、簽署時間及身分核對紀錄一併保存。';
@@ -23,10 +25,10 @@ export async function agreementRevision({title,content,version,privacyDisclosure
 const publicAgreement=({title,content,version,revision,privacyDisclosure})=>({title,content,version,revision,
   privacyDisclosure:{title:privacyDisclosure.title,content:privacyDisclosure.content,version:privacyDisclosure.version}});
 async function evidenceDigest(proof) {
-  return digest([DIGEST_VERSION,proof.id,proof.scopeId,proof.tenant,proof.sessionId,proof.registrationId,
+  return digest([Object.hasOwn(proof,'capacityDeclaration')?CAPACITY_DIGEST_VERSION:DIGEST_VERSION,proof.id,proof.scopeId,proof.tenant,proof.sessionId,proof.registrationId,
     proof.role,proof.signerId,proof.signer.label,proof.agreement.title,proof.agreement.content,proof.agreement.version,
     proof.agreement.revision,proof.agreement.privacyDisclosure.title,proof.agreement.privacyDisclosure.content,
-    proof.agreement.privacyDisclosure.version,proof.createdAt,proof.mode,proof.consentElectronic,proof.consentText,proof.signature,proof.verificationId]);
+    proof.agreement.privacyDisclosure.version,proof.createdAt,proof.mode,proof.consentElectronic,proof.consentText,proof.signature,proof.verificationId,...(Object.hasOwn(proof,'capacityDeclaration')?[proof.capacityDeclaration]:[])]);
 }
 export function validateSignature(signature) {
   if(!signature || signature.width!==600 || signature.height!==200 ||
@@ -56,7 +58,7 @@ function matches(s,p,actor) {
     s.enabled===true && s.isEligibleNewRegistration===true && text(s.signerLabel,160);
 }
 const publicScope=s=>({registrationId:s.registrationId,sessionId:s.sessionId,role:s.role});
-const publicProof=p=>({id:p.id,revision:p.agreement.revision,createdAt:p.createdAt,mode:p.mode});
+const publicProof=p=>({id:p.id,revision:p.agreement.revision,createdAt:p.createdAt,mode:p.mode,...(p.capacityDeclaration?{capacityDeclaration:p.capacityDeclaration}:{})});
 const publicState=p=>p?.mode==='electronic'?'signed':p?.mode==='paper'?'paper':'unsigned';
 const paperReason=s=>['guardian','identity-unverified','shared-contact'].includes(s?.paperRequiredReason)?s.paperRequiredReason:null;
 const policy=s=>({electronicAllowed:!paperReason(s),requiresGuardian:paperReason(s)==='guardian',paperRequiredReason:paperReason(s)});
@@ -95,7 +97,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     const {scope:s,actor,verification}=auth;
     const proof=await store.find(s.id);
     return {ok:true,scope:publicScope(s),signer:{label:s.signerLabel},agreement:publicAgreement(s.agreement),consentText:CONSENT_TEXT,
-      state:publicState(proof),...policy(s),verificationRequired:!paperReason(s)&&!verified(verification,s,actor,now()),
+      state:publicState(proof),...policy(s),capacityDeclarationRequired:!paperReason(s),capacityDeclaration:CAPACITY_DECLARATION,verificationRequired:!paperReason(s)&&!verified(verification,s,actor,now()),
       ...(proof?{proof:publicProof(proof)}:{})};
   }
   async function submit(p) {
@@ -106,9 +108,10 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     let signature=null;
     if(p.mode==='electronic') {
       if(paperReason(s))return err('paper-required');
+      if(!capacityConfirmed(p))return err('capacity-declaration-required');
       if(p.consentElectronic!==true||(signature=validateSignature(p.signature))===null)return err('signature-required');
     } else if(p.consentElectronic!==false||p.signature!=null) return err('paper-cannot-include-electronic-signature');
-    const fingerprint=await digest([DIGEST_VERSION,s.id,p.requestId,p.revision,p.mode,p.consentElectronic,signature]);
+    const fingerprint=await digest([CAPACITY_DIGEST_VERSION,s.id,p.requestId,p.revision,p.mode,p.consentElectronic,signature,p.mode==='electronic'?CAPACITY_DECLARATION.version:null]);
     const maybe=await store.find(s.id);
     if(maybe) {
       if(maybe.requestId===p.requestId&&maybe.fingerprint===fingerprint)return {ok:true,state:publicState(maybe),proof:publicProof(maybe)};
@@ -120,7 +123,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     const proof={id,scopeId:s.id,tenant:s.tenant,registrationId:s.registrationId,sessionId:s.sessionId,
       role:s.role,signerId:actor.id,signer:{label:s.signerLabel},agreement:publicAgreement(s.agreement),createdAt,mode:p.mode,
       consentElectronic:p.consentElectronic,consentText:p.mode==='electronic'?CONSENT_TEXT:'',signature,requestId:p.requestId,fingerprint,
-      verificationId:p.mode==='electronic'?verification.id:null};
+      verificationId:p.mode==='electronic'?verification.id:null,capacityDeclaration:p.mode==='electronic'?{...CAPACITY_DECLARATION,declaredAt:createdAt,basis:'self-declaration'}:null};
     proof.proofDigest=await evidenceDigest(proof);
     const stored=await store.commit(proof);
     if(stored?.status==='stale')return err('agreement-changed');
@@ -156,7 +159,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
         return err('temporarily-unavailable');
       records.push({id:row.id,registrationId:row.registrationId,sessionId:row.sessionId,role:row.role,
         signer:{label:row.signer.label},agreement:publicAgreement(agreement),
-        createdAt:row.createdAt,mode:row.mode,consentElectronic:true,consentText:row.consentText,signature:row.signature,proofDigest:row.proofDigest});
+        createdAt:row.createdAt,mode:row.mode,consentElectronic:true,consentText:row.consentText,signature:row.signature,proofDigest:row.proofDigest,...(row.capacityDeclaration?{capacityDeclaration:row.capacityDeclaration}:{})});
     }
     return {ok:true,records,nextCursor:page.nextCursor??null};
   }
