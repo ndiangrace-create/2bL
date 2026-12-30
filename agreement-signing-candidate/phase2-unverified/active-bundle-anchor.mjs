@@ -1,0 +1,171 @@
+// Active Worker read-only overlay auditor/patch primitive.
+// Candidate only: no current live bytes, no network, no deploy, no customer data.
+// Acorn tokenizer/AST allows compiler whitespace/comment/quote and owner declaration shape variations.
+import {createHash} from 'node:crypto';
+import {parse,tokenizer} from 'acorn';
+const opts={ecmaVersion:'latest',sourceType:'module',allowHashBang:true};
+export const sha256=s=>createHash('sha256').update(s).digest('hex');
+export {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
+const HEX=/^[a-f0-9]{64}$/;
+const DECL=new Set(['const','let','var']);
+const FUN=new Set(['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression']);
+function validatePin(source,beforeSha){
+ if(typeof source!=='string'||!HEX.test(beforeSha??'')||sha256(source)!==beforeSha)throw Error('Active source hash mismatch; no source processed');
+}
+function tokenKey(token,decl=false){
+ const label=token.type.label,v=token.value;
+ if(decl&&(DECL.has(label)||(label==='name'&&v==='let')))return 'declaration';
+ if(label==='string'||label==='name'||label==='privateId')return label+':'+JSON.stringify(v);
+ if(label==='num'||label==='bigint')return label+':'+String(v);
+ if(label==='regexp')return label+':'+String(v?.pattern??'')+'/'+String(v?.flags??'');
+ if(label==='template'||label==='invalidTemplate')return label+':'+JSON.stringify(v);
+ return v===undefined?label:label+':'+JSON.stringify(v);
+}
+function tokens(source){
+ const it=tokenizer(source,opts),out=[];
+ for(;;){const t=it.getToken();if(t.type.label==='eof')break;out.push(t);}
+ return out;
+}
+function propertyName(n){if(!n)return null;if(n.type==='Identifier'||n.type==='PrivateIdentifier')return n.name;
+ if(n.type==='Literal'&&typeof n.value==='string')return n.value;return null;}
+function ownerInfo(node,ancestors,wrapperCallees){
+ const parent=ancestors.at(-1),grand=ancestors.at(-2),great=ancestors.at(-3);
+ const names=[];
+ let binding=node;
+ if(node.id?.name)names.push(node.id.name);
+ const addBinding=(p,g)=>{
+  if(p?.type==='VariableDeclarator'&&p.id?.type==='Identifier'){
+   names.push(p.id.name);binding=g?.type==='VariableDeclaration'?g:p;
+  }else if(p?.type==='AssignmentExpression'){
+   if(p.left?.type==='Identifier')names.push(p.left.name);
+   else if(p.left?.type==='MemberExpression'){const n=propertyName(p.left.property);if(n)names.push(n);}
+   binding=p;
+  }else if((p?.type==='Property'||p?.type==='MethodDefinition')&&p.value===node){const n=propertyName(p.key);if(n)names.push(n);binding=p;}
+  else if((p?.type==='ExportNamedDeclaration'||p?.type==='ExportDefaultDeclaration')&&p.declaration===node)binding=p;
+ };
+ addBinding(parent,grand);
+ // Only explicitly reviewed compiler wrapper callee may provide named owner context.
+ // Do not identify arbitrary anonymous callbacks or guess renamed identifiers.
+ if(parent?.type==='CallExpression'&&parent.arguments?.[0]===node&&parent.callee?.type==='Identifier'&&
+    wrapperCallees.has(parent.callee.name)&&grand?.type==='VariableDeclarator'&&grand.init===parent){
+  addBinding(grand,great);
+  const label=parent.arguments[1];if(label?.type==='Literal'&&typeof label.value==='string'&&/^[A-Za-z_$][\w$]{0,159}$/.test(label.value))names.push(label.value);
+ }
+ return {names:[...new Set(names)],protectedStart:binding.start,protectedEnd:binding.end};
+}
+function indexSource(source,ownerWrapperCallees=[]){
+ if(!Array.isArray(ownerWrapperCallees)||ownerWrapperCallees.length>20||ownerWrapperCallees.some(x=>typeof x!=='string'||!/^[A-Za-z_$][\w$]{0,159}$/.test(x)))throw Error('Explicit reviewed compiler wrapper name required');
+ const wrapperCallees=new Set(ownerWrapperCallees),ast=parse(source,opts),ownerNodes=[];
+ function walk(node,ancestors){
+  if(!node||typeof node!=='object'||typeof node.type!=='string')return;
+  if(FUN.has(node.type))ownerNodes.push({start:node.start,end:node.end,...ownerInfo(node,ancestors,wrapperCallees),shape:node.type});
+  const next=[...ancestors,node];
+  for(const key of Object.keys(node)){const v=node[key];
+   if(Array.isArray(v)){for(const child of v)if(child?.type)walk(child,next);}
+   else if(v?.type)walk(v,next);
+  }
+ }
+ walk(ast,[]);
+ return {source,tokens:tokens(source),ownerNodes};
+}
+function ownerAt(index,start,end,allowNestedAnonymous){
+ const containing=index.ownerNodes.filter(n=>n.start<=start&&n.end>=end).sort((a,b)=>(a.end-a.start)-(b.end-b.start));
+ if(!containing.length)return {names:['<module>'],shape:'Program'};
+ if(allowNestedAnonymous){const named=containing.find(n=>n.names.length);if(named)return named;}
+ const n=containing[0];return {...n,names:n.names.length?n.names:['<anonymous>']};
+}
+function pattern(index,a){
+ if(typeof a.id!=='string'||!a.id||typeof a.anchor!=='string'||!a.anchor.trim())throw Error('Explicit named anchor required');
+ if(a.anchor.length>20000)throw Error('Anchor too long');
+ const needle=tokens(a.anchor),decl=a.ignoreDeclarationKind===true;
+ if(!needle.length)throw Error('Anchor has no tokens');
+ if(decl&&a.edit?.mode==='replace')throw Error('Declaration normalization is location-only; never change const/let/var semantics');
+ const keys=needle.map(t=>tokenKey(t,decl));
+ const sourceKeys=index.tokens.map(t=>tokenKey(t,decl)),all=[];
+ const expectedOwners=Array.isArray(a.owner)?a.owner:[a.owner];
+ if(!expectedOwners.length||expectedOwners.some(x=>typeof x!=='string'||!x))throw Error('Explicit AST owner required');
+ for(let i=0;i+keys.length<=sourceKeys.length;i++){
+  if(sourceKeys[i]!==keys[0])continue;
+  let match=true;for(let j=1;j<keys.length;j++)if(sourceKeys[i+j]!==keys[j]){match=false;break;}
+  if(!match)continue;
+  const start=index.tokens[i].start,end=index.tokens[i+keys.length-1].end;
+  const owner=ownerAt(index,start,end,a.allowNestedAnonymous===true);
+  if(!owner.names.some(x=>expectedOwners.includes(x)))continue;
+  all.push({start,end,owner:owner.names,shape:owner.shape,sha256:sha256(index.source.slice(start,end))});
+ }
+ return all;
+}
+function ownerPin(index,owner){
+ if(typeof owner!=='string'||!owner)throw Error('Protected owner name required');
+ const found=index.ownerNodes.filter(n=>n.names.includes(owner));
+ if(found.length!==1)throw Error('Protected owner absent or ambiguous: '+owner);
+ return {owner,shape:found[0].shape,sha256:sha256(index.source.slice(found[0].protectedStart,found[0].protectedEnd))};
+}
+function manifest(index,{anchors=[],preserveOwners=[]}){
+ if(!Array.isArray(anchors)||!Array.isArray(preserveOwners)||anchors.length>100||preserveOwners.length>100||
+  new Set(anchors.map(a=>a.id)).size!==anchors.length)throw Error('Invalid anchor manifest');
+ return {anchors:anchors.map(a=>({id:a.id,matches:pattern(index,a)})),preserved:preserveOwners.map(o=>ownerPin(index,o))};
+}
+/* Read-only inspection returns only offsets/counts/hashes/owner shape. Never source text. */
+export function inspectActiveBundle(source,{beforeSha,anchors,preserveOwners=[],ownerWrapperCallees=[]}){
+ validatePin(source,beforeSha);
+ const report=manifest(indexSource(source,ownerWrapperCallees),{anchors,preserveOwners});
+ return {beforeSha,anchors:report.anchors.map(x=>({id:x.id,count:x.matches.length,matches:x.matches})),preserved:report.preserved};
+}
+/* Edit only after exact SHA and exactly-one contextual anchor. Output is candidate source
+ * for a private ephemeral build ONLY. Do not log source or upload raw bundle. 
+ * Optional expected afterSha required for approved re-run. Use only explicit reviewed text.
+ */
+export function patchActiveBundle(source,{beforeSha,afterSha,requireReviewedOutput=false,replacements=[],retainedAnchors=[],preserveOwners=[],ownerWrapperCallees=[]}){
+ validatePin(source,beforeSha);
+ if(requireReviewedOutput&&!HEX.test(afterSha??''))throw Error('Reviewed output SHA required');
+ if(!Array.isArray(replacements)||!replacements.length||replacements.length>50||
+    new Set(replacements.map(a=>a.id)).size!==replacements.length)throw Error('Explicit unique replacement anchors required');
+ const index=indexSource(source,ownerWrapperCallees),kept=manifest(index,{anchors:retainedAnchors,preserveOwners});
+ for(let i=0;i<kept.anchors.length;i++){
+  const n=kept.anchors[i].matches.length,expected=retainedAnchors[i].expectedCount??n;
+  if(n<1||n!==expected)throw Error('Retained anchor missing/ambiguous: '+kept.anchors[i].id);
+ }
+ const edits=replacements.map(a=>{
+  const matches=pattern(index,a);if(matches.length!==1)throw Error('Anchor not unique in required owner: '+a.id+' ('+matches.length+')');
+  const m=matches[0],mode=a.edit?.mode,text=a.edit?.text;
+  if(!['replace','insert-before','insert-after'].includes(mode)||typeof text!=='string'||!text)throw Error('Explicit edit required: '+a.id);
+  const start=mode==='insert-after'?m.end:m.start,end=mode==='insert-before'?m.start:m.end;
+  return {id:a.id,start,end,text,matched:m};
+ }).sort((a,b)=>a.start-b.start||a.end-b.end);
+ // Reject intersecting matching spans, not just final edit ranges. Prevent order-dependent insertions.
+ const byAnchor=[...edits].sort((a,b)=>a.matched.start-b.matched.start);
+ if(byAnchor.some((x,i)=>i>0&&x.matched.start<byAnchor[i-1].matched.end))throw Error('Overlapping source anchors');
+ if(edits.some((x,i)=>i>0&&(x.start<edits[i-1].end||x.start===edits[i-1].start)))throw Error('Overlapping or coincident edits');
+ let out='',cursor=0;
+ for(const e of edits){out+=source.slice(cursor,e.start)+e.text;cursor=e.end;}out+=source.slice(cursor);
+ // Parse entire output and verify retained behaviors/protected authorization function bytes.
+ const next=indexSource(out,ownerWrapperCallees),nextKept=manifest(next,{anchors:retainedAnchors,preserveOwners});
+ for(let i=0;i<kept.anchors.length;i++){
+  if(kept.anchors[i].matches.length!==nextKept.anchors[i].matches.length||
+    kept.anchors[i].matches.map(m=>m.sha256).sort().join(',')!==nextKept.anchors[i].matches.map(m=>m.sha256).sort().join(','))
+   throw Error('Retained exact behavior anchor changed: '+kept.anchors[i].id);
+ }
+ for(let i=0;i<kept.preserved.length;i++)if(kept.preserved[i].sha256!==nextKept.preserved[i].sha256)
+  throw Error('Protected owner content changed: '+kept.preserved[i].owner);
+ const hash=sha256(out);if(afterSha!=null&&hash!==afterSha)throw Error('Reviewed output hash mismatch');
+ return {candidateSource:out,report:{beforeSha,afterSha:hash,replacementCount:edits.length,edits:edits.map(e=>({id:e.id,start:e.start,end:e.end,anchor:e.matched})),preserved:kept.preserved,retained:kept.anchors.map(x=>({id:x.id,count:x.matches.length}))}};
+}
+
+/* Narrow read-only discovery for known RPC/action literals and reviewer-selected owner-name words.
+ * No source or arbitrary literal values emitted; input literals are already known to caller.
+ */
+export function discoverActiveAnchorOwners(source,{beforeSha,literals=[],ownerWords=[],ownerWrapperCallees=[]}){
+ validatePin(source,beforeSha);
+ if(!Array.isArray(literals)||literals.length>100||literals.some(x=>typeof x!=='string'||!x||x.length>160)||
+    !Array.isArray(ownerWords)||ownerWords.length>20||ownerWords.some(x=>typeof x!=='string'||!x||x.length>40))throw Error('Invalid discovery scope');
+ const index=indexSource(source,ownerWrapperCallees);
+ const results=literals.map(literal=>{
+  const matches=index.tokens.filter(x=>x.type.label==='string'&&x.value===literal).map(x=>{
+   const owner=ownerAt(index,x.start,x.end,true);
+   return {start:x.start,end:x.end,owner:owner.names,shape:owner.shape,sha256:sha256(source.slice(x.start,x.end))};
+  });return {literal,count:matches.length,matches};
+ });
+ const named=index.ownerNodes.filter(n=>n.names.some(name=>ownerWords.some(w=>name.toLowerCase().includes(w.toLowerCase())))).map(n=>({names:n.names,shape:n.shape,sha256:sha256(source.slice(n.protectedStart,n.protectedEnd))}));
+ return {beforeSha,literals:results,ownerCandidates:named};
+}

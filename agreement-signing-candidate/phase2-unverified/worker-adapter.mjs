@@ -69,7 +69,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
   }
   const store={find:s=>rpc('find',{s}),commit:p=>rpc('commit',{p}),
     pageExport:o=>rpc('export',{p_tenant:o.tenant,p_session_id:o.sessionId,p_actor:o.actorId,p_limit:o.limit,p_cursor:o.cursor,p_proof_ids:o.proofIds}),
-    ...(typeof loadDateRoster==='function'?{pageRoster:o=>loadDateRoster(env,o)}:{})};
+    ...(typeof loadDateRoster==='function'?{pageRoster:o=>loadDateRoster(env,{...o,staffRequest:{email:p.email,token:p.token}})}:{})};
   const service=createAgreementSigningService({resolveMemberScope:member,resolveAdminScope:q=>staff(q,'document'),resolveRosterScope:q=>staff(q,'roster'),store});
   try{
    let out;

@@ -12,10 +12,11 @@ for(const [file,md5] of [['coser_receive.sql','e16c46bef3fc71fac1aa324edd8bd599'
  const ddl=readFileSync(sourceDir+'/'+file,'utf8');assert.equal(createHash('md5').update(ddl).digest('hex'),md5);await db.exec(ddl);
 }
 for(const f of ['coser-receive.sql','invite.sql','invite-outbox.sql','mine.sql','active-coser-compat.sql','active-coser-mail.sql'])await db.exec(readFileSync(f,'utf8'));
+if(process.env.ACTIVE_ONLY_GRANTS_TEST==='1')await db.exec(`revoke execute on function public.bl_agreement_candidate_issue_invite(uuid,uuid,uuid,text),public.bl_agreement_candidate_coser_receive(text,text,text,uuid,text,jsonb,jsonb),public.bl_agreement_candidate_coser_receive_with_mail(text,text,text,uuid,text,jsonb,jsonb,jsonb),public.bl_agreement_candidate_coser_receive_active(text,text,text,uuid,text,jsonb,jsonb),public.bl_agreement_candidate_coser_priced_receive_active(text,text,text,uuid,text,jsonb,uuid,jsonb) from service_role;`);
 const t='tuibile',s='SES_46f5567c897d42a181d6',v='261230-2',a='player1@example.invalid',b='player2@example.invalid';
 const env={AGREEMENT_SIGNING_IDENTITY_KEY:'a'.repeat(64),AGREEMENT_SIGNING_OTP_KEY:'b'.repeat(64),AGREEMENT_SIGNING_MODE:'isolated-staging',AGREEMENT_SIGNING_TEST_ONLY:true,SUPABASE_URL:'https://fixture.invalid',AGREEMENT_SIGNING_STAGING_DB:'https://fixture.invalid',AGREEMENT_SIGNING_MAIL_MODE:'synthetic-idempotent',AGREEMENT_SIGNING_MAIL_KEY_ID:'fixture-key',AGREEMENT_SIGNING_MAIL_KEY:'c'.repeat(64),AGREEMENT_SIGNING_INVITE_KEY:'d'.repeat(64),AGREEMENT_SIGNING_FRONTEND_URL:'https://fixture.invalid/'};
 const dbRpc=async(_env,fn,args)=>{const keys=Object.keys(args);await db.exec('set role service_role');try{return (await q('select public.'+fn+'('+keys.map((k,i)=>k+' => $'+(i+1)).join(',')+') as result',keys.map(k=>typeof args[k]==='object'&&args[k]!==null&&!Array.isArray(args[k])?JSON.stringify(args[k]):['plans','deliveries','p_signing_plans','p_deliveries'].includes(k)?JSON.stringify(args[k]):args[k]))).rows[0].result;}finally{await db.exec('reset role');}};
-const verifyMemberSessionToken=async(e,tenant,token)=>{const email=token==='p1'?a:token==='p2'?b:null;return tenant===t&&email?{email,payload:{member_id:email},member:{email,name:token==='p1'?'選手一':'選手二',birth:'1999-01-01'}}:null;};
+const verifyMemberSessionToken=async(e,tenant,token)=>{const email=token==='p1'?a:token==='p2'?b:null;return tenant===t&&email?{email,payload:{member_id:email},member:{email,name:token==='p1'?'會員一':'會員二'}}:null;};
 const priceRevision=crypto.randomUUID();
 await q("insert into public.coser_event_config(tenant_id,session_id,accepting,start_at,end_at,contest_pricing_live,contest_solo_fee,contest_duo_fee,settings_revision) values($1,$2,true,now()-interval '1 day',now()+interval '1 day',true,150,300,$3)",[t,s,priceRevision]);
 await q("insert into public.coser_native_settings values($1,$2,true,true,now()+interval '1 day')",[t,s]);
@@ -31,7 +32,7 @@ for(const k of kinds){
  }
 }
 entries.talent.performer_member_id=b;
-const reviewed={duo:{players:[{name:'選手一',email:a,birth:'1999-01-01'},{name:'選手二',email:b,birth:'1998-01-01'}]},solo:{},talent:{performer:'partner'},debut:{performer:'applicant'},photographer:{}};
+const reviewed={duo:{players:[{name:'選手一',email:a,birth:'1999-01-01'},{name:'選手二',email:b,birth:'1998-01-01'}]},solo:{privatePlayer:{name:'單人正式姓名',email:a,birth:'1999-01-01'}},talent:{performer:'partner'},debut:{performer:'applicant'},photographer:{}};
 const input={binding:{tenant:t,sessionId:s,memberId:a,requestId:req,hmac:h,entries,priceRevision},reviewed,memberToken:'p1',
  readPublicSettings:async()=>cfg,verifyMemberSessionToken,dbRpc,disclosure:signingDisclosure,sourceReceiptVerified:async()=>true,activeRpc:'coser_priced_receive'};
 const counts=async()=>({receipt:(await q('select count(*)::int n from public.coser_receipt')).rows[0].n,entry:(await q('select count(*)::int n from public.coser_entry')).rows[0].n,scope:(await q('select count(*)::int n from bl_agreement_private.signing_scopes')).rows[0].n,marker:(await q('select count(*)::int n from bl_agreement_private.coser_intake_marker')).rows[0].n,mail:(await q('select count(*)::int n from bl_agreement_private.signing_invite_outbox')).rows[0].n});
@@ -60,7 +61,7 @@ for(const [memberToken,expected] of [['p1',['debut','duo-1','photographer','solo
  for(const item of mine.records){
   assert.equal(item.registrationId,out.receipt);assert.equal(item.agreementSigningState,'unsigned');
   const p={tenant:t,registrationId:item.registrationId,role:item.agreementSigningRole,memberToken};
-  const canonical=await call('agreementSigningRead',p);assert.equal(canonical.agreement.version,v);assert.equal(canonical.agreement.content,cfg[p.role.startsWith('duo-')?'duo':p.role].rule);
+  const canonical=await call('agreementSigningRead',p);if(p.role==='solo')assert.equal(canonical.signer.label,'單人正式姓名');assert.equal(canonical.agreement.version,v);assert.equal(canonical.agreement.content,cfg[p.role.startsWith('duo-')?'duo':p.role].rule);
   const wrong=await call('agreementSigningRead',{...p,memberToken:memberToken==='p1'?'p2':'p1'});assert.equal(wrong.ok,false);
  }
 }

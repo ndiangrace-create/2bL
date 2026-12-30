@@ -1,0 +1,106 @@
+// Candidate-specific manifest generator, derived from latest accessible market candidate shape.
+// Active mode requires exact known live byte SHA AND reviewer-supplied cleanup owner/action anchors.
+// It never writes files, reads network, deploys, or silently patches a partial active module.
+import {parse} from 'acorn';
+import {sha256,inspectActiveBundle,patchActiveBundle} from './active-bundle-anchor.mjs';
+import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
+const R=(id,owner,anchor,mode,text)=>({id,owner,anchor,edit:{mode,text}});
+const A=(id,owner,anchor)=>({id,owner,anchor,expectedCount:1});
+const candidateImports=`
+import {planAtomicNativeSigning as __blPlan,commitAtomicNativeSigning as __blCommit,atomicSigningDescriptors as __blDescriptors} from './active-native-compat.mjs';
+import {nativeMineHook as __blMine} from './native-integration.mjs';
+import {signingDisclosure as __blDisclosure} from './privacy-canonical.mjs';
+import {makeReviewedActiveRuntime as __blRuntime,makeReviewedCoserReceive as __blMakeCoserReceive,BL_PRIVATE_ROSTER as __blRosterSymbol} from './reviewed-active-runtime.mjs';
+import {BL_REVIEWED_BUILD as __blBuild} from './reviewed-build.mjs';
+`;
+function defaultBinding(source){
+ const ast=parse(source,{ecmaVersion:'latest',sourceType:'module',allowHashBang:true});
+ const found=[];
+ for(const node of ast.body){
+  if(node.type==='ExportNamedDeclaration'&&!node.source){
+   for(const item of node.specifiers??[]) if((item.exported.name??item.exported.value)==='default'&&item.local?.type==='Identifier')
+    found.push({node,local:item.local});
+  }else if(node.type==='ExportDefaultDeclaration'&&node.declaration.type==='Identifier')found.push({node,local:node.declaration});
+ }
+ if(found.length!==1)throw Error('Default active Worker export is absent/ambiguous/non-identifier; reviewed explicit binding required');
+ return found[0];
+}
+export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSION,fixturePreview=false,protectedOwners=[],cleanupAnchors=[],additionalRetained=[]}={}){
+ if(sha256(source)!==beforeSha)throw Error('Source SHA mismatch');
+ if(!fixturePreview&&(beforeSha!==KNOWN_ACTIVE_SHA256||activeVersion!==KNOWN_ACTIVE_VERSION||!protectedOwners.length||!cleanupAnchors.length))
+  throw Error('Active source pin and observed cleanup owner/action anchors are required');
+ const {node,local}=defaultBinding(source),exportText=source.slice(node.start,node.end),localName=local.name;
+ const replaced=source.slice(node.start,local.start)+'__blSigningWorker'+source.slice(local.end,node.end);
+ const baseDeps=`{dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,verifyStaff,hOnsiteRegs}`;
+ const exportReplacement=candidateImports+`\nconst __blSigningWorker=__blRuntime(${localName},${baseDeps},__blBuild);\n`+replaced;
+ const planDeps="{verifyMemberSessionToken,hGetSessionAgreement,disclosure:__blDisclosure}";
+ const replacements=[
+ R('native-plan','hRegister','const entry = await registrationAtomicEntry(env, b, prep);','insert-after',`\n const __blPending=await __blPlan(env,b,prep,${planDeps}); if(__blPending.error)return jsonErr('合約已更新或身分無法確認，請重新讀取後再報名');`),
+ R('native-commit-call','hRegister',"commitRegistrationAtomic(env, TENANT, [entry], [], '', b.email)",'replace',"commitRegistrationAtomic(env,TENANT,[entry],[],'',b.email,[__blPending])"),
+ R('native-descriptor','hRegister','return jsonOk({ success: true, ok: true, id, status: meta.status, total: meta.total });','replace',`const __blD=(await __blDescriptors(env,[__blPending],dbRpc,result))[0]; return jsonOk({success:true,ok:true,id,status:meta.status,total:meta.total,...(__blD?{...__blD,agreementSigning:__blD}:{})});`),
+ R('bundle-plans','hRegisterBundle','for (const {bb, prep} of preps) entries.push(await registrationAtomicEntry(env, bb, prep));','replace',`const __blPendings=[]; for(const {bb,prep} of preps){const version=bb.sessionId===b.sessionId?b.agreementVersion:b.agreementVersions?.[bb.sessionId]; const pending=await __blPlan(env,{...bb,agreementVersion:version},prep,${planDeps}); if(pending.error)return jsonErr('套組合約已更新或身分無法確認，請重新讀取後再報名');__blPendings.push(pending);entries.push(await registrationAtomicEntry(env,bb,prep));}`),
+ R('bundle-commit-call','hRegisterBundle','commitRegistrationAtomic(env, T, entries, merges, groupId, b.email)','replace','commitRegistrationAtomic(env,T,entries,merges,groupId,b.email,__blPendings)'),
+ R('bundle-descriptor-map','hRegisterBundle','const dueTotal = merges.reduce((n, m) => n + m._due, 0) + preps.reduce((n, x) => n + x.prep.meta.total, 0);','insert-after','\n const __blDMap=new Map((await __blDescriptors(env,__blPendings,dbRpc,res)).map(d=>[d.registrationId,d]));'),
+ R('bundle-descriptor-project','hRegisterBundle','registrations: preps.map((x) => ({ id: x.prep.id, sessionId: x.bb.sessionId, status: x.prep.meta.status, total: x.prep.meta.total }))','replace','registrations:preps.map(x=>({id:x.prep.id,sessionId:x.bb.sessionId,status:x.prep.meta.status,total:x.prep.meta.total,...(__blDMap.has(x.prep.id)?{...__blDMap.get(x.prep.id),agreementSigning:__blDMap.get(x.prep.id)}:{})}))'),
+ R('atomic-helper-optional-plans','commitRegistrationAtomic','async function commitRegistrationAtomic(env, tenantId, entries, merges, groupId, email) {','replace','async function commitRegistrationAtomic(env,tenantId,entries,merges,groupId,email,__blPending=[]) {'),
+ R('atomic-helper-rpc','commitRegistrationAtomic',"dbRpc(env,'commit_market_registration',args)",'replace',"__blCommit(env,{originalRpc:'commit_market_registration',args,pending:__blPending,dbRpc})"),
+ {...R('owner-mine','hGetMyRegs','agreementAccepted: r.agreement_accepted || false,','insert-after',' ...await __blMine(env,TENANT,memberSession,r,dbRpc),'),allowNestedAnonymous:true},
+ R('private-onsite-pairs','hOnsiteRegs','return jsonOk(onsiteRows.map((r) => formatOnsiteReg(r, dayMap[String(r.id)], activityDate, sessions[0])));','insert-before','if(p[__blRosterSymbol]===true)return {activityDate,rows:onsiteRows.map(row=>({row,dayOp:dayMap[String(row.id)]??null}))};\n '),
+ R('wrap-final-worker','<module>',exportText,'replace',exportReplacement)
+ ];
+ const retainedAnchors=[
+ A('native-food-stall-photo-write','hRegister','saveRegistrationStallPhotos(env,TENANT,[prep])'),
+ A('native-rejected-photo-compensation','hRegister','cleanupRejectedRegistrationPhotos(env,TENANT,[prep],result)'),
+ A('native-finalize','hRegister','finalizeRegistrationSafely(env, TENANT, b, ses, id, meta, ctx)'),
+ A('bundle-finalize','hRegisterBundle','finalizeRegistrationSafely(env, T, bb, prep.ses, prep.id, prep.meta, ctx)'),
+ A('native-eligible-filter','hOnsiteRegs','rows.filter((r) => !checkinGuard(r, false) && _registrationDates(r).includes(activityDate))'),
+ A('old-payment-confirm-route','routePost','case "confirmPayment": return hConfirmPayment(env, b);'),
+ A('old-payment-reminder-route','routePost','case "sendPaymentReminder": return hSendPaymentReminder(env, b);'),
+ ...cleanupAnchors,...additionalRetained];
+ const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...protectedOwners])];
+ return {beforeSha,replacements,retainedAnchors,preserveOwners,ownerWrapperCallees:['__name']};
+}
+/* Inspect only: returns manifest match counts, never emits active source. If any missing/ambiguous,
+ * do not compose a partial or substitute older Worker. Coser gate is separate until active source matches.
+ */
+export function inspectNativeRecipe(source,opts){
+ const spec=nativeRecipe(source,opts);
+ return inspectActiveBundle(source,{beforeSha:spec.beforeSha,anchors:[...spec.replacements,...spec.retainedAnchors],preserveOwners:spec.preserveOwners,ownerWrapperCallees:spec.ownerWrapperCallees});
+}
+export function composeNativeFixturePreview(source,opts){
+ if(opts.fixturePreview!==true)throw Error('Native-only composition is fixture preview, not complete active signature release');
+ return patchActiveBundle(source,nativeRecipe(source,opts));
+}
+
+/* Real Coser splice recipe derived from prior verified solo/pricing native candidate.
+ * In active mode owner aliases must be provided from exact source inspection. We do not
+ * infer renamed owners or bypass legacy protected branches. 
+ */
+export function coserRecipe({handleOwner='handle',nativeBindingsOwner='nativeTeamOnceBindings',pricedOwner='receiveTeamOnce',wireOwner='recv'}={}){
+ return {
+  replacements:[
+   R('coser-compiled-after-protected-stage',handleOwner,"if(teamOnce||keys.includes('solo'))return project(await deps.receiveTeamOnce({...binding,priceRevision:p.priceRevision}));",'insert-before',`if(!duoInitialRefs.length&&typeof deps.blAgreementSigningReceive==='function'){const __blResult=await deps.blAgreementSigningReceive({binding:{...binding,priceRevision:p.priceRevision},reviewed,memberToken:identity?.memberToken,selected:(teamOnce||keys.includes('solo'))?'team-once':'receive'});if(__blResult!==undefined){const __blProjected=project(__blResult);if(__blProjected?.body?.ok&&Array.isArray(__blResult.agreementSigning))__blProjected.body.agreementSigning=__blResult.agreementSigning;return __blProjected;}}\n `),
+   R('coser-verified-native-dependency',nativeBindingsOwner,'return {...solo,contestFinance:bindContestFinance({env,dbRpc,memberBinding:options.memberBinding,readTransferSnapshot:options.readTransferSnapshot})};','replace',`return {...solo,blAgreementSigningReceive:__blMakeCoserReceive(env,{dbRpc,verifyMemberSessionToken,readPublicSettings:solo.readPublicSettings.bind(solo),build:__blBuild}),contestFinance:bindContestFinance({env,dbRpc,memberBinding:options.memberBinding,readTransferSnapshot:options.readTransferSnapshot})};`)
+  ],retainedAnchors:[
+   A('coser-paid-price-rpc',pricedOwner,"dbRpc(env,'coser_priced_receive',"),
+   A('coser-original-wire-rpc',wireOwner,"dbRpc(env,'coser_wire_team_once_submit',"),
+   A('coser-original-priced-branch',handleOwner,"if(teamOnce||keys.includes('solo'))return project(await deps.receiveTeamOnce({...binding,priceRevision:p.priceRevision}));"),
+   A('coser-old-protected-branch',handleOwner,'return project(await deps.receiveWithDuoProofs({...binding,initialRefs:duoInitialRefs}));'),
+   A('coser-generic-receive',handleOwner,'return project(await deps.receive(binding));')
+  ]
+ };
+}
+export function fullActiveRecipe(source,opts){
+ if(opts.fixturePreview!==true&&!opts.coserOwners)throw Error('Explicit exact-source Coser owner names are required');
+ const spec=nativeRecipe(source,opts),coser=coserRecipe(opts.coserOwners);
+ return {...spec,replacements:[...spec.replacements,...coser.replacements],retainedAnchors:[...spec.retainedAnchors,...coser.retainedAnchors]};
+}
+export function inspectFullActiveRecipe(source,opts){
+ const spec=fullActiveRecipe(source,opts);
+ return inspectActiveBundle(source,{beforeSha:spec.beforeSha,anchors:[...spec.replacements,...spec.retainedAnchors],preserveOwners:spec.preserveOwners,ownerWrapperCallees:spec.ownerWrapperCallees});
+}
+export function composeFullActiveCandidate(source,opts){
+ const spec=fullActiveRecipe(source,opts);
+ // Exact reviewed output required when caller explicitly requests verification. No partial fallback.
+ return patchActiveBundle(source,{...spec,afterSha:opts.afterSha,requireReviewedOutput:opts.requireReviewedOutput===true});
+}

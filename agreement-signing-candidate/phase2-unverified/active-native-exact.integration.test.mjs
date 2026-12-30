@@ -12,6 +12,7 @@ for(const [file,md5] of [['commit_market_registration.sql','bf356854e82b8c7b194f
 }
 await db.exec('grant select,insert,update,delete on all tables in schema public to service_role; grant execute on function public.commit_market_registration(text,jsonb,jsonb,text,text),public.create_bundle_registrations_atomic(text,text,jsonb,jsonb) to service_role');
 for(const f of ['private-proof.sql','adapter.sql','native-link.sql','active-native-compat.sql','mine.sql'])await db.exec(readFileSync(f,'utf8'));
+if(process.env.ACTIVE_ONLY_GRANTS_TEST==='1')await db.exec('revoke execute on function public.bl_agreement_candidate_stage_native(jsonb) from service_role');
 const t='tuibile',a='candidate@example.invalid',env={AGREEMENT_SIGNING_IDENTITY_KEY:'a'.repeat(64),AGREEMENT_SIGNING_OTP_KEY:'b'.repeat(64),AGREEMENT_SIGNING_MODE:'isolated-staging',AGREEMENT_SIGNING_TEST_ONLY:true,SUPABASE_URL:'https://fixture.invalid',AGREEMENT_SIGNING_STAGING_DB:'https://fixture.invalid'};
 const verifyMemberSessionToken=async(_e,t2,token)=>t2===t&&token==='p1'?{email:a,member:{email:a}}:null;
 const calls=[];
@@ -32,7 +33,7 @@ assert.ok(p1.enabled);const first=await market([e1],[],[p1]);assert.deepEqual(fi
 assert.equal((await state()).scope,1);assert.equal((await state()).queue,0);assert.equal((await state()).finance,1);
 assert.equal((await atomicSigningDescriptors(env,[p1],dbRpc,first))[0].registrationId,r1.id);
 const preserved=(await q('select custom_fields_json from registrations where id=$1',[r1.id])).rows[0].custom_fields_json;assert.deepEqual(preserved,r1.custom_fields_json);
-const afterFirst=await state();
+const afterFirst=await state();assert.deepEqual(await atomicSigningDescriptors(env,[p1],async()=>{throw Error('synthetic read failure')},{replayed:true}),[]);
 // Actual idempotent replay with same plan and newly rebuilt plan both preserve the first proof scope.
 for(const p of [p1,await plan(r1)]){
  const replay=await market([e1],[],[p]);assert.deepEqual(replay,{ok:true,replayed:true});assert.deepEqual(await state(),afterFirst);

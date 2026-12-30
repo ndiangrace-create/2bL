@@ -4,6 +4,7 @@ import {planCoserSigning,committedCoserDescriptors} from './coser-link.mjs';
 import {nativeSigningStageEnabled} from './native-integration.mjs';
 import {prepareDurablePartnerInvitation} from './invite-outbox.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
+const matchingMail=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.trim().normalize('NFKC').toLowerCase()===b.trim().normalize('NFKC').toLowerCase();
 const ageAtEvent=b=>typeof b==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b)?b>'2009-03-13':true;
 export async function receiveCoserSigningHook(env,{binding,reviewed,memberToken,readPublicSettings,verifyMemberSessionToken,dbRpc,
  disclosure,sourceReceiptVerified,issueOpaqueLink,queuePartnerDelivery,activeRpc=null}){
@@ -21,7 +22,17 @@ export async function receiveCoserSigningHook(env,{binding,reviewed,memberToken,
   let people;
   if(kind==='duo')people=duo?.map(p=>({name:p.name,email:p.email,minor:ageAtEvent(p.birth)}));
   else if(selected?.performer==='partner'&&duo?.length===2)people=[{name:duo[1].name,email:duo[1].email,minor:ageAtEvent(duo[1].birth)}];
-  else people=[{name:verified.member.name,email:verified.email,minor:ageAtEvent(verified.member.birth??verified.member.birth_date)}];
+  else {
+   // Actual compiled solo/private profile is authoritative only for the same verified account;
+   // never copy a different applicant's DOB or identity. Same applicant can also use verified
+   // duo player data for an additional show. No DOB -> paper path, not a fabricated adult.
+   const exactSolo=reviewed.solo?.privatePlayer;
+   const exactDuo=duo?.find(p=>matchingMail(p.email,verified.email));
+   const actual=kind==='solo'?exactSolo:(exactDuo??exactSolo);
+   if(kind==='solo'&&exactSolo&&!matchingMail(exactSolo.email,verified.email))people=[];
+   else if(actual&&matchingMail(actual.email,verified.email))people=[{name:actual.name,email:actual.email,minor:ageAtEvent(actual.birth)}];
+   else people=[{name:verified.member.name,email:verified.email,minor:ageAtEvent(verified.member.birth??verified.member.birth_date)}];
+  }
   // Native member records do not always contain DOB: paper path is deliberate.
   // Do not manufacture age, identity or partner authorization.
   if(!people?.length||people.some(p=>!p.name))continue;

@@ -41,8 +41,8 @@ export async function atomicSigningDescriptors(env,pending,dbRpc,result=null){
  const out=[];
  for(const p of pending){
   if(result?.replayed===true&&p?.enabled){
-   const sc=await dbRpc(env,'bl_agreement_candidate_scope',{t:p.tenant,r:p.registrationId,k:'registrant',a:p.signerId});
-   if(sc?.enabled&&sc.sessionId===p.plan.sessionId&&sc.signerId===p.signerId)out.push({registrationId:p.registrationId,agreementSigningAvailable:true,agreementSigningRole:'registrant'});
+   try{const sc=await dbRpc(env,'bl_agreement_candidate_scope',{t:p.tenant,r:p.registrationId,k:'registrant',a:p.signerId});
+   if(sc?.enabled&&sc.sessionId===p.plan.sessionId&&sc.signerId===p.signerId)out.push({registrationId:p.registrationId,agreementSigningAvailable:true,agreementSigningRole:'registrant'});}catch{/* committed registration remains successful even if descriptor read fails */}
    continue;
   }
   const d=await afterNativeHook(env,p,dbRpc);if(d.agreementSigningAvailable)out.push(d.agreementSigning);
