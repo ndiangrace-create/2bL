@@ -2,7 +2,7 @@ import {createAgreementSigningService} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const ROLE=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
-const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine','agreementSigningCoserDateList','agreementSigningCoserDateAssign','agreementSigningCoserDateArrival']);
+const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine']);
 const fail=code=>({ok:false,code});
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -28,7 +28,7 @@ async function boundedJson(req){
  * The production allowlist is deliberately absent; removal of staging guard needs review.
  */
 export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,
-  assertStagingDatabase,assertSession,allowDocumentExport,allowOnsiteRoster,loadDateRoster,deliverCode,allowedOrigin,claimPartnerInvite,allowCoserDateManage,allowCoserDateArrival}){
+  assertStagingDatabase,assertSession,allowDocumentExport,allowOnsiteRoster,loadDateRoster,deliverCode,allowedOrigin,claimPartnerInvite,loadActivityDates}){
  return {...base,async fetch(req,env,ctx){
   const action=new URL(req.url).searchParams.get('action');
   if(!A.has(action))return base.fetch(req,env,ctx);
@@ -61,8 +61,9 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
       typeof assertSession!=='function')return null;
     const auth=await loadFreshAdminAuthorization(env,q.email,q.token,q.tenant);
     if(!auth||auth.tenantId!==q.tenant||!_authAllowsSession(auth,q.sessionId)||!await assertSession(env,q.tenant,q.sessionId))return null;
-    const gate=kind==='document'?allowDocumentExport:kind==='roster'?allowOnsiteRoster:kind==='date-manage'?allowCoserDateManage:allowCoserDateArrival;
+    const gate=kind==='document'?allowDocumentExport:kind==='roster'?allowOnsiteRoster:null;
     if(typeof gate!=='function'||!await gate(env,auth,q.sessionId,q.activityDate))return null;
+    if(kind==='roster'&&q.activityDate!==undefined){if(typeof loadActivityDates!=='function')return null;const days=await loadActivityDates(env,{tenant:q.tenant,sessionId:q.sessionId});if(!Array.isArray(days)||!days.includes(q.activityDate))return null;}
     const actorId=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,q.tenant,auth.email,'staff');
     return {actorId,tenant:q.tenant,sessionId:q.sessionId,activityDate:q.activityDate,
       canExportSignedAgreements:kind==='document',canPrintOnsiteRoster:kind==='roster'};
@@ -78,40 +79,11 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     if(out.ok)out.verificationAvailable=canVerify&&out.electronicAllowed!==false;
    }else if(action==='agreementSigningSubmit')out=await service.submit(p);
    else if(action==='agreementSigningAdminAvailability'){
-    const [doc,roster,dateManage,dateArrival]=await Promise.all([staff(p,'document'),staff(p,'roster'),staff(p,'date-manage'),staff(p,'date-arrival')]);
-    out={ok:true,agreementSigningAdminExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function',
-     ...(typeof allowCoserDateManage==='function'?{agreementSigningCoserDateManageAvailable:!!dateManage}:{}),
-     ...(typeof allowCoserDateArrival==='function'?{agreementSigningCoserDateArrivalAvailable:!!dateArrival}:{})};
+    const [doc,roster]=await Promise.all([staff(p,'document'),staff(p,'roster')]);
+    let activityDates=[];if(roster&&typeof loadActivityDates==='function'){const d=await loadActivityDates(env,{tenant:p.tenant,sessionId:p.sessionId});if(Array.isArray(d)&&d.length<=31&&d.every(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x))&&new Set(d).size===d.length)activityDates=d;}
+    out={ok:true,agreementSigningAdminExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function'&&activityDates.length>0,activityDates};
    }else if(action==='agreementSigningAdminExport')out=await service.adminExport(p);
    else if(action==='agreementSigningOnsiteRoster')out=await service.onsiteRoster(p);
-   else if(['agreementSigningCoserDateList','agreementSigningCoserDateAssign','agreementSigningCoserDateArrival'].includes(action)){
-    const arrival=action==='agreementSigningCoserDateArrival';
-    const auth=await staff(p,arrival?'date-arrival':'date-manage');if(!auth)return cors(fail('unavailable'),403);
-    const kinds=['solo','duo','talent','debut','photographer'];
-    const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
-    const dateList=x=>Array.isArray(x)&&x.length<=31&&x.every(date)&&new Set(x).size===x.length;
-    const t=p.tenant,s=p.sessionId,a=auth.actorId;
-    if(action==='agreementSigningCoserDateList'){
-      const cursor=p.cursor??0,limit=p.limit??100;if(!Number.isInteger(cursor)||cursor<0||!Number.isInteger(limit)||limit<1||limit>100)return cors(fail('invalid-request'),400);
-      const result=await rpc('coser_date_list',{t,s,p_after:cursor,p_limit:limit});
-      if(!result?.ok||!Array.isArray(result.records)||result.records.length>limit||!Number.isInteger(result.dateUnconfirmedCount)||result.dateUnconfirmedCount<0||
-       (result.nextCursor!=null&&(!Number.isInteger(result.nextCursor)||result.nextCursor<=cursor))||
-       result.records.some(x=>!UUID.test(x.receipt??'')||!kinds.includes(x.kind)||typeof x.registrationNumber!=='string'||!/^\d{1,10}$/.test(x.registrationNumber)||(x.revision!=null&&!UUID.test(x.revision))||
-        !dateList(x.allowedDates)||!dateList(x.declaredDates)||!dateList(x.assignedDates)||!['日期未確認','日期需重新確認','已確認'].includes(x.dateState)))return cors(fail('temporarily-unavailable'),503);
-      out={ok:true,dateUnconfirmedCount:result.dateUnconfirmedCount,nextCursor:result.nextCursor??null,records:result.records.map(x=>({receipt:x.receipt,kind:x.kind,registrationNumber:x.registrationNumber,revision:x.revision??null,allowedDates:x.allowedDates,declaredDates:x.declaredDates,assignedDates:x.assignedDates,dateState:x.dateState}))};
-    }else{
-     if(!UUID.test(p.receipt??'')||!kinds.includes(p.kind))return cors(fail('invalid-request'),400);
-     if(arrival){
-      if(!date(p.activityDate)||typeof p.checked!=='boolean'||(p.kind==='duo'?!['duo-1','duo-2'].includes(p.role):p.role!==p.kind))return cors(fail('invalid-request'),400);
-      const r=await rpc('coser_day_arrival',{t,s,r:p.receipt,k:p.kind,d:p.activityDate,person_role:p.role,checked:p.checked,a});
-      out=r?.ok===true&&typeof r.checkedIn==='boolean'?{ok:true,checkedIn:r.checkedIn,...(r.replayed===true?{replayed:true}:{})}:fail(typeof r?.code==='string'?r.code:'temporarily-unavailable');
-     }else{
-      if(!dateList(p.dates)||(p.expectedRevision!=null&&!UUID.test(p.expectedRevision)))return cors(fail('invalid-request'),400);
-      const r=await rpc('coser_date_assign',{t,s,r:p.receipt,k:p.kind,dates:p.dates,expected:p.expectedRevision??null,a});
-      out=r?.ok===true&&UUID.test(r.revision??'')&&dateList(r.dates)?{ok:true,revision:r.revision,dates:r.dates,...(r.replayed===true?{replayed:true}:{})}:fail(typeof r?.code==='string'?r.code:'temporarily-unavailable');
-     }
-    }
-   }
    else if(action==='agreementSigningMine'){
     if(typeof p.memberToken!=='string'||!p.memberToken||!ID.test(p.sessionId??'')||typeof assertSession!=='function'||!await assertSession(env,p.tenant,p.sessionId))return cors(fail('unavailable'),403);
     const auth=await verifyMemberSessionToken(env,p.tenant,p.memberToken);
