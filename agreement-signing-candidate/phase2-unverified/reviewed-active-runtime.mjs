@@ -17,6 +17,10 @@ export function makeReviewedActiveRuntime(base,original,build){
  if([dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,hOnsiteRegs].some(x=>typeof x!=='function'))
   throw Error('Reviewed native dependencies unavailable');
  const policy=build?.policy??{};
+ const validDate=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+ const loadActivityDates=async(env,o)=>{if(isCoser(env,o)&&env.COSER_NATIVE_ATTENDANCE_READY!=='true')return [];const rows=await dbGet(env,'sessions',`tenant_id=eq.${encodeURIComponent(o.tenant)}&id=eq.${encodeURIComponent(o.sessionId)}&select=id,tenant_id,dates_json`);if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==o.sessionId||rows[0].tenant_id!==o.tenant)return [];let raw=rows[0].dates_json;if(typeof raw==='string'){try{raw=JSON.parse(raw)}catch{return [];}}if(!Array.isArray(raw)||raw.length>31)return [];const days=raw.map(d=>typeof d==='string'?d:d?.date);return days.every(validDate)&&new Set(days).size===days.length?days.sort():[];};
+ const allowDocumentExport=async(env,auth,s)=>['platform_super_admin','organizer_owner'].includes(auth?.role)&&auth.capabilities?.canManageRegistrations===true&&(!policy.allowDocumentExport||await policy.allowDocumentExport(env,auth,s));
+ const allowOnsiteRoster=async(env,auth,s,d)=>auth?.capabilities?.canManageOnsite===true&&(!policy.allowOnsiteRoster||await policy.allowOnsiteRoster(env,auth,s,d));
  const loadDateRoster=makeActiveDateRoster({isCoserSession:isCoser,
   readNativeEligibleDay:async(env,o)=>{
    if(!o.staffRequest?.email||!o.staffRequest?.token)return null;
@@ -32,8 +36,7 @@ export function makeReviewedActiveRuntime(base,original,build){
   allowedOrigin:o=>fixtureOrigin(o)&&typeof policy.allowedOrigin==='function'&&policy.allowedOrigin(o)===true,
   assertSession:async(env,t,s)=>{const rows=await dbGet(env,'sessions',`tenant_id=eq.${encodeURIComponent(t)}&id=eq.${encodeURIComponent(s)}&select=id,tenant_id`);return Array.isArray(rows)&&rows.length===1&&rows[0].id===s&&rows[0].tenant_id===t;},
   // No guessed role mapping: missing reviewed policy means closed, old base routes unaffected.
-  allowDocumentExport:policy.allowDocumentExport,allowOnsiteRoster:policy.allowOnsiteRoster,
-  allowCoserDateManage:policy.allowCoserDateManage,allowCoserDateArrival:policy.allowCoserDateArrival,
+  allowDocumentExport,allowOnsiteRoster,loadActivityDates,
   syntheticDelivery:policy.syntheticDelivery===true,
   deliverCode:policy.syntheticDelivery===true&&typeof policy.deliverCode==='function'?async(env,addr,code,meta)=>{
    if(!isolatedActiveEnvironment(env)||!fixtureMail(addr))return false;return policy.deliverCode(env,addr,code,meta);
