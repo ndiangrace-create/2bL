@@ -77,7 +77,16 @@
     "composeBlob": "4bb1b72886be1cc66f5b24f29b102ab6a438bb00",
     "runId": 52824155791,
     "jobId": 163517143035,
-    "exactIndividualExportPass": true
+    "exactIndividualExportPass": true,
+    "browserRunId": 52824943236,
+    "browserJobId": 163519806586,
+    "browserWidths": [
+      390,
+      1280
+    ],
+    "browserActualProductionProviderMock": true,
+    "browserHookBlob": "0fa85f7a78d3153ee975edb0fe1d66450dddfffb",
+    "browserIndexBlob": "1a212d31b48e0fbb0c23c637812cb377fc9ac74b"
   },
   "sqlOrder": [
     "private-proof.sql",
@@ -139,7 +148,7 @@
     ],
     "newCronRequired": false
   },
-  "uiGate": "Capacity index 1a212d31b48e0fbb0c23c637812cb377fc9ac74b candidate; actual production browser retest pending. CSS PR158 and admin rebase remain independent.",
+  "uiGate": "Capacity index and exact both-width browser passed. CSS PR158 and admin rebase remain independent; formal deployment not approved.",
   "policy": {
     "declarationVersion": "capacity-v1-20261231",
     "privacyVersion": "2026-12-31-signing-v2",
