@@ -26,8 +26,26 @@ for attempt in $(seq 1 15); do
     fi
   done
   if [[ "$verified" == 1 ]]; then
-    echo 'PASS exact public four Coser static file hashes'
-    exit 0
+    if curl --request GET --fail --silent --show-error --location --compressed --max-time 15 --output "$dir/settings.json" "https://2bl-v7.ndiangrace.workers.dev/?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6&_t=$(date +%s%N)" && python3 - "$dir/settings.json" <<'PY'
+import json,sys
+try:
+    raw=json.load(open(sys.argv[1],encoding='utf-8'))
+    cfg=raw.get('data',raw)
+    readiness={k:cfg.get('readiness',{}).get(k) is True for k in ('nativeRegistration','enabled','identity','receive','teamOnce','photoLinks','protectedProofs')}
+    pricing=cfg.get('competitionPricing',{})
+    prices={k:pricing.get(k) if type(pricing.get(k)) is int else None for k in ('solo','duo')}
+    opened={k:cfg.get(k,{}).get('open') if type(cfg.get(k,{}).get('open')) is bool else None for k in ('solo','duo','talent','debut','photographer')}
+    print(json.dumps({'readiness':readiness,'prices':prices,'open':opened},separators=(',',':')))
+    sys.exit(0 if all(readiness.values()) and prices=={'solo':200,'duo':400} and all(v is False for v in opened.values()) else 1)
+except Exception:
+    print('WAIT public readiness unavailable or unexpected shape')
+    sys.exit(1)
+PY
+    then
+      echo 'PASS exact public four Coser static file hashes and closed-intake canonical readiness'
+      exit 0
+    fi
+    echo 'WAIT public canonical readiness or closed intake not verified'
   fi
   sleep 7
 done
