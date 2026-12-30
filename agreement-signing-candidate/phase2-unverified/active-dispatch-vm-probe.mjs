@@ -32,7 +32,11 @@ async function execute(source,cases){
  const result=[];
  for(const c of cases){
   trace.length=0;const before=stats.blockedFetch;
-  const request=new Request('https://fixture.invalid/?action='+c.action,{method:c.method,headers:{origin:c.origin,'content-type':'application/json'},...(c.method==='POST'?{body:JSON.stringify({action:c.action,tenant:'fixture',sessionId:'SES_SYNTHETIC',memberToken:'fixture-token'})}:{})});
+  // Constructing Request never sends network; the sandbox's only fetch implementation throws.
+  // Allow public-site routing shape with its public tenant identifier, but synthetic session and token.
+  const host=c.host==='public'?'https://2b-love.com':'https://fixture.invalid',tenant=c.tenant==='tuibile'?'tuibile':'fixture';
+  const u=new URL(host);u.searchParams.set('action',c.action);u.searchParams.set('tenant',tenant);
+  const request=new Request(u,{method:c.method,headers:{origin:c.origin,'content-type':'application/json'},...(c.method==='POST'?{body:JSON.stringify({action:c.action,tenant,sessionId:'SES_SYNTHETIC',memberToken:'fixture-token'})}:{})});
   let timer;try{
    const response=await Promise.race([Promise.resolve(worker.fetch(request,fixtureEnv,{waitUntil(){},passThroughOnException(){}})),new Promise((_,reject)=>timer=setTimeout(()=>reject(diagnostic('request-timeout')),2500))]);
    if(!(response instanceof Response))throw diagnostic('not-fetch-response');
@@ -51,7 +55,7 @@ export async function runDispatchProbe(source,{beforeSha,selectors,cases}){
 async function main(){
  let source;try{source=readFileSync(process.argv[2],'utf8');}catch(error){throw diagnostic('source-unavailable',error);}if(sha256(source)!==KNOWN_ACTIVE_SHA256)throw diagnostic('active-source-pin-mismatch');
  const result=await runDispatchProbe(source,{beforeSha:KNOWN_ACTIVE_SHA256,selectors:[{id:'legacy-handle',owner:'handle',parents:['makeCoserAdapter']},{id:'outer-handle',owner:'handle',parents:['makeCoserAdapter2']}],
-  cases:[{id:'submit-public-origin',action:'coserSubmit',method:'POST',origin:'https://2b-love.com'},{id:'submit-fixture-origin',action:'coserSubmit',method:'POST',origin:'https://fixture.invalid'},{id:'mine-public-origin',action:'coserMine',method:'POST',origin:'https://2b-love.com'},{id:'mine-get',action:'coserMine',method:'GET',origin:'https://2b-love.com'}]});
+  cases:[{id:'submit-public-origin',action:'coserSubmit',method:'POST',origin:'https://2b-love.com'},{id:'submit-fixture-origin',action:'coserSubmit',method:'POST',origin:'https://fixture.invalid'},{id:'mine-public-origin',action:'coserMine',method:'POST',origin:'https://2b-love.com'},{id:'mine-get',action:'coserMine',method:'GET',origin:'https://2b-love.com'},{id:'submit-public-route-shape',action:'coserSubmit',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'},{id:'mine-public-route-shape',action:'coserMine',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'}]});
  process.stdout.write(JSON.stringify({activeVersion:KNOWN_ACTIVE_VERSION,...result},null,2)+'\n');if(result.diagnostic)process.exitCode=2;
 }
 if(process.argv[1]&&new URL('file://'+process.argv[1]).href===import.meta.url)main().catch(error=>{const e=error instanceof ProbeFailure?error:diagnostic('unexpected-probe-failure',error);process.stderr.write(JSON.stringify({diagnostic:e.label,errorType:e.errorType,missingGlobal:e.missingGlobal})+'\n');process.exitCode=1;});
