@@ -35,7 +35,7 @@ export function makeExistingSigningProvider(env,{vendorEmailSendProvider,authori
    // Existing provider adds its established vendor-registration/ prefix. Distinct signing nonce namespace cannot collide with original UUID.
    const p={to:x.recipient,subject,nonce:'signing-'+x.kind+'-'+x.id};
    const result=await vendorEmailSendProvider(env,p,html,x.from,x.replyTo);
-   return {accepted:result?.status==='accepted',retryable:result?.status!=='rejected'};
+   return {accepted:result?.status==='accepted',retryable:result?.status!=='rejected'||result?.provider_http_status===429};
   }catch{return {accepted:false,retryable:true};}
  }
  return {production:true,idempotent:true,send};
