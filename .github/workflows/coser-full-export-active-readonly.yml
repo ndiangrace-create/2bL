@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3c7e202698b3aa75877671b4aaa97f957a6e3f09
+          ref: eaa9db46e8411fb59fd01c273696cf8a1ce92222
           persist-credentials: false
       - name: Verify synthetic SQL and reviewed source blobs
         run: |
