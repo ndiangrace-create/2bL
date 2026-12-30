@@ -1,0 +1,37 @@
+name: Fengle public Pages release verification
+on:
+  push:
+    branches: [release/fengle-worker-stage-20261230]
+    paths: [.github/workflows/fengle-public-release-verification.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/release/fengle-worker-stage-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Compare served frontend and admin exact shipped files
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/fengle-pages"
+          mkdir -m 700 "$dir"
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error --location --compressed --max-time 15 --retry 1 --output "$dir/index.html" "https://2b-love.com/index.html?release=dd2b0f0dd189-${attempt}" && curl --fail --silent --show-error --location --compressed --max-time 15 --retry 1 --output "$dir/admin.html" "https://2b-love.com/admin.html?release=dd2b0f0dd189-${attempt}"; then
+              a=$(git hash-object "$dir/index.html")
+              b=$(git hash-object "$dir/admin.html")
+              if [ "$a" = 865729a055b256414083e5a36bfbbcc2d5e1dd19 ] && [ "$b" = f717737cc9614ca237a6464a76face419897260a ]; then
+                echo "PASS exact public index and admin fingerprints $a $b"
+                exit 0
+              fi
+              echo "Await Pages rollout; current public hashes: $a $b"
+            fi
+            sleep 8
+          done
+          echo "Public release not yet verified; do not enable settings."
+          exit 1
+      - name: Remove ephemeral public files
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/fengle-pages"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
