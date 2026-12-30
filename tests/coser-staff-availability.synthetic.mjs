@@ -4,7 +4,7 @@ const sid='SES_46f5567c897d42a181d6',receipt='11111111-2222-3333-4444-5555555555
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{for(const width of [390,1280]){
  const page=await browser.newPage({viewport:{width,height:850}}),calls=[];
- let rows=['solo','duo','debut','talent','photographer'].map(kind=>({receipt,kind,registrationId:'REG-COSER-'+receipt.replaceAll('-','')+'-'+kind,status:'accepted',summary:'測試 '+kind,availability:kind==='duo'?[d1,d2]:[d2],assignedDate:kind==='duo'?null:d2,contestFeeTwd:kind==='solo'?200:kind==='duo'?400:0}));
+ let rows=['solo','duo','debut','talent','photographer'].map(kind=>({receipt,kind,registrationId:'REG-COSER-'+receipt.replaceAll('-','')+'-'+kind,status:'accepted',summary:'測試 '+kind,availability:['duo','photographer'].includes(kind)?[d1,d2]:[d2],assignedDate:['duo','photographer'].includes(kind)?null:d2,contestFeeTwd:kind==='solo'?200:kind==='duo'?400:0}));
  rows.push({receipt:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',kind:'duo',status:'accepted',summary:'舊件無日期'});
  await page.route('**/*',async r=>{
  const u=new URL(r.request().url());
@@ -27,7 +27,8 @@ try{for(const width of [390,1280]){
  await duo.getByText('本人可參與日期：'+d1+'、'+d2).waitFor();await duo.getByText('主辦已安排日期：尚未安排').waitFor();
  assert.equal(await duo.getByText('報名費：NT$ 400（收件金額，不代表已付款）').count(),1);
  await legacy.getByText('本人可參與日期：舊件未提供／待確認').waitFor();assert.equal(await legacy.getByRole('button',{name:'儲存安排日期'}).count(),0);
- await roster.getByLabel('依可參與日期篩選').selectOption(d1);assert.equal(await roster.locator('article').count(),1);assert.equal(await duo.count(),1);
+ const photAdmin=roster.locator('article').filter({hasText:'測試 photographer'});await photAdmin.getByText('本人可參與日期：'+d1+'、'+d2).waitFor();await photAdmin.getByText('主辦已安排日期：不適用（攝影可出勤多日）').waitFor();assert.equal(await photAdmin.getByRole('button',{name:'儲存安排日期'}).count(),0);
+ await roster.getByLabel('依可參與日期篩選').selectOption(d1);assert.equal(await roster.locator('article').count(),2);assert.equal(await duo.count(),1);
  await roster.getByLabel('依主辦安排日期篩選').selectOption(d2);assert.equal(await roster.locator('article').count(),0);
  await roster.getByLabel('依主辦安排日期篩選').selectOption('unassigned');assert.equal(await duo.count(),1);
  await duo.getByLabel('主辦安排日期').selectOption(d2);assert.equal(calls.length,0);
@@ -43,6 +44,7 @@ try{for(const width of [390,1280]){
  const door=page.locator('#coser-staff-dialog');
  await door.getByText('主辦已安排日期：'+d2).first().waitFor();assert.equal(await door.getByRole('button',{name:'儲存安排日期'}).count(),0);
  const phot=door.locator('article').filter({hasText:'測試 photographer'});await phot.getByText('攝影師的報到請使用原系統現場報到名單；此處僅顯示日期。').waitFor();assert.equal(await phot.getByRole('button',{name:'確認報到'}).count(),0);
+ await door.getByLabel('依主辦安排日期篩選').selectOption('not-applicable');await phot.getByText('本人可參與日期：'+d1+'、'+d2).waitFor();assert.equal(await door.locator('article').count(),1);
  await door.getByLabel('依主辦安排日期篩選').selectOption('unassigned');await door.getByText('舊件無日期').waitFor();assert.equal(await door.getByText('測試 duo',{exact:true}).count(),0);
  assert.equal(calls.length,1);await page.close();console.log(width+'px separate preference/assignment, exact duo action, legacy read-only, onsite date filter passed');
 }}finally{await browser.close();}
