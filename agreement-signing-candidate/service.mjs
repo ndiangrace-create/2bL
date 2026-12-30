@@ -157,24 +157,24 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     return {ok:true,records,nextCursor:page.nextCursor??null};
   }
   async function onsiteRoster(p) {
-    if(!p||!isId(p.tenant)||!isId(p.sessionId)||(p.cursor!=null&&!/^[A-Za-z0-9_-]{1,160}$/.test(p.cursor)))return err('invalid-request');
+    if(!p||!isId(p.tenant)||!isId(p.sessionId)||!/^\d{4}-\d{2}-\d{2}$/.test(p.activityDate??'')||(p.cursor!=null&&!/^[A-Za-z0-9_-]{1,160}$/.test(p.cursor)))return err('invalid-request');
     const limit=p.limit??100;
     if(!Number.isInteger(limit)||limit<1||limit>100)return err('invalid-request');
     if(typeof resolveRosterScope!=='function'||typeof store.pageRoster!=='function')return err('unavailable');
     const auth=await resolveRosterScope(p);
-    if(!auth||auth.tenant!==p.tenant||auth.sessionId!==p.sessionId||auth.canPrintOnsiteRoster!==true||
+    if(!auth||auth.tenant!==p.tenant||auth.sessionId!==p.sessionId||auth.activityDate!==p.activityDate||auth.canPrintOnsiteRoster!==true||
        !isUuid(auth.actorId))return err('unavailable');
     // Adapter enumerates actual signers/participants; LEFT JOIN proof by exact role and scope.
     // Legacy, paper and unsigned registrations are not filtered from this projection.
     const page=await store.pageRoster({tenant:auth.tenant,sessionId:auth.sessionId,actorId:auth.actorId,
-      limit,cursor:p.cursor??null});
+      activityDate:auth.activityDate,limit,cursor:p.cursor??null});
     if(!page||!Array.isArray(page.rows)||page.rows.length>limit||
        (page.nextCursor!=null&&!/^[A-Za-z0-9_-]{1,160}$/.test(page.nextCursor)))return err('temporarily-unavailable');
-    if(page.rows.some(r=>!r||r.tenant!==auth.tenant||r.sessionId!==auth.sessionId||!isId(r.registrationId)||
+    if(page.rows.some(r=>!r||r.tenant!==auth.tenant||r.sessionId!==auth.sessionId||r.activityDate!==auth.activityDate||!isId(r.registrationId)||(r.registrationNumber!=null&&!text(r.registrationNumber,160))||
        !safeRole(r.role)||!text(r.signer?.label,160)||typeof r.checkedIn!=='boolean'||
        !['signed','unsigned','paper'].includes(r.agreementState)))return err('temporarily-unavailable');
     return {ok:true,records:page.rows.map(r=>({registrationId:r.registrationId,sessionId:r.sessionId,role:r.role,
-      signer:{label:r.signer.label},checkedIn:r.checkedIn,agreementState:r.agreementState})),nextCursor:page.nextCursor??null};
+      signer:{label:r.signer.label},activityDate:r.activityDate,registrationNumber:r.registrationNumber??null,checkedIn:r.checkedIn,agreementState:r.agreementState})),nextCursor:page.nextCursor??null};
   }
   return {read,submit,adminExport,onsiteRoster};
 }
