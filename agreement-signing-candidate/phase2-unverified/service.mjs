@@ -58,6 +58,8 @@ function matches(s,p,actor) {
 const publicScope=s=>({registrationId:s.registrationId,sessionId:s.sessionId,role:s.role});
 const publicProof=p=>({id:p.id,revision:p.agreement.revision,createdAt:p.createdAt,mode:p.mode});
 const publicState=p=>p?.mode==='electronic'?'signed':p?.mode==='paper'?'paper':'unsigned';
+const paperReason=s=>['guardian','identity-unverified','shared-contact'].includes(s?.paperRequiredReason)?s.paperRequiredReason:null;
+const policy=s=>({electronicAllowed:!paperReason(s),requiresGuardian:paperReason(s)==='guardian',paperRequiredReason:paperReason(s)});
 
 /*
  * All adapter inputs are production-server data only, never trusted client claims.
@@ -93,7 +95,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     const {scope:s,actor,verification}=auth;
     const proof=await store.find(s.id);
     return {ok:true,scope:publicScope(s),signer:{label:s.signerLabel},agreement:publicAgreement(s.agreement),consentText:CONSENT_TEXT,
-      state:publicState(proof),verificationRequired:!verified(verification,s,actor,now()),
+      state:publicState(proof),...policy(s),verificationRequired:!paperReason(s)&&!verified(verification,s,actor,now()),
       ...(proof?{proof:publicProof(proof)}:{})};
   }
   async function submit(p) {
@@ -103,6 +105,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     if(p.revision!==s.agreement.revision)return err('agreement-changed');
     let signature=null;
     if(p.mode==='electronic') {
+      if(paperReason(s))return err('paper-required');
       if(p.consentElectronic!==true||(signature=validateSignature(p.signature))===null)return err('signature-required');
     } else if(p.consentElectronic!==false||p.signature!=null) return err('paper-cannot-include-electronic-signature');
     const fingerprint=await digest([DIGEST_VERSION,s.id,p.requestId,p.revision,p.mode,p.consentElectronic,signature]);
@@ -122,6 +125,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     const stored=await store.commit(proof);
     if(stored?.status==='stale')return err('agreement-changed');
     if(stored?.status==='verification-required')return err('verification-required');
+    if(stored?.status==='paper-required')return err('paper-required');
     if(stored?.status==='conflict')return err('already-recorded');
     if(!['inserted','same'].includes(stored?.status)||!stored.proof||stored.proof.scopeId!==s.id||
        stored.proof.requestId!==p.requestId||stored.proof.fingerprint!==fingerprint)return err('temporarily-unavailable');
