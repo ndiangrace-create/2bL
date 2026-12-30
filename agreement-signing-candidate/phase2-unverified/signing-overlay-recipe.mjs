@@ -89,7 +89,7 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
  A('native-rejected-photo-compensation','hRegister','cleanupRejectedRegistrationPhotos(env,TENANT,[prep],result)'),
  A('native-finalize','hRegister','finalizeRegistrationSafely(env, TENANT, b, ses, id, meta, ctx)'),
  A('bundle-finalize','hRegisterBundle','finalizeRegistrationSafely(env, T, bb, prep.ses, prep.id, prep.meta, ctx)'),
- A('native-eligible-filter','hOnsiteRegs','rows.filter((r) => !checkinGuard(r, false) && _registrationDates(r).includes(activityDate))'),
+ A('native-eligible-filter','hOnsiteRegs','rows.filter((r) => !checkinGuard(r, false) && (nativeCoserCanonicalReg(r)||_registrationDates(r).includes(activityDate)))'),
  A('old-payment-confirm-route','routePost','case "confirmPayment": return hConfirmPayment(env, b);'),
  A('old-payment-reminder-route','routePost','case "sendPaymentReminder": return hSendPaymentReminder(env, b);'),
  ...(fixturePreview?[]:[...FOOD_RELEASE_RETAINED,...VENDOR_EMAIL_RELEASE_RETAINED]),...cleanupAnchors,...additionalRetained];
