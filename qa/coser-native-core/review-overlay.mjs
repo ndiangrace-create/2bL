@@ -130,7 +130,7 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
  for(const k of ['stallCount','stall_count']){
    const v=prop(fmtObj,k).value;add(v.start,v.end,'(nativeCoserCanonicalReg('+fmtRow+')?0:('+text(v)+'))','native-admin-'+k);
  }
- add(fmtObj.end-1,fmtObj.end-1,',coserNativeCore:nativeCoserCanonicalReg('+fmtRow+'),...(nativeCoserCanonicalReg('+fmtRow+')?{coserNativeKind:'+fmtRow+'.coser_native_core_kind}:{})','native-admin-marker');
+ add(fmtObj.properties.at(-1).end,fmtObj.properties.at(-1).end,',coserNativeCore:nativeCoserCanonicalReg('+fmtRow+'),...(nativeCoserCanonicalReg('+fmtRow+')?{coserNativeKind:'+fmtRow+'.coser_native_core_kind}:{})','native-admin-marker');
  const dep=decl('_regDeposit'),dr=dep.params[0]?.name;
  add(dep.body.start+1,dep.body.start+1,'\n if(nativeCoserCanonicalReg('+dr+'))return 0;\n','native-zero-deposit');
  const money=decl('_regFinanceAmounts'),mr=money.params[0]?.name;
@@ -167,7 +167,7 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
    const v=prop(obj,k)?.value;if(!v)throw Error('COSER_ONSITE_FIELD_'+k);
    add(v.start,v.end,'(nativeCoserCanonicalReg('+orow+')?('+expr+'):('+text(v)+'))','native-onsite-'+k);
  }
- add(obj.end-1,obj.end-1,',coserNativeCore:nativeCoserCanonicalReg('+orow+'),...(nativeCoserCanonicalReg('+orow+')?{coserNativeKind:'+orow+'.coser_native_core_kind}:{})','native-onsite-marker');
+ add(obj.properties.at(-1).end,obj.properties.at(-1).end,',coserNativeCore:nativeCoserCanonicalReg('+orow+'),...(nativeCoserCanonicalReg('+orow+')?{coserNativeKind:'+orow+'.coser_native_core_kind}:{})','native-onsite-marker');
  // Shared helpers exist in this exact active baseline; never stub authorization or payment snapshot.
  for(const n of ['loadFreshAdminAuthorization','_authAllowsSession','dbGet','dbUpdateReturning','dbRpc','coserOriginalTransferProfile','vendorEmailSendProvider','vendorEmailRecipient','vendorEmailEscape','getTenantCtx','emailWrap'])decl(n);
  const route=decl('routePost');
@@ -178,7 +178,7 @@ export function applyCanonicalCoserReview(source,edits){
  const sorted=[...edits].sort((a,b)=>b.start-a.start||b.end-a.end);
  let out=source;
  for(const e of sorted){if(source.slice(e.start,e.end)!==e.original)throw Error('COSER_REVIEW_EDIT_MISMATCH');out=out.slice(0,e.start)+e.replacement+out.slice(e.end);}
- parse(out,AST);
+ try{parse(out,AST)}catch(e){throw Error('COSER_REVIEW_PARSE_'+String(e?.pos||0))}
  // Disjoint insertion patches preserve all original source exactly, including food hotfix.
  let restored=out, offset=0;
  for(const e of [...edits].sort((a,b)=>a.start-b.start||a.end-b.end)){const start=e.start+offset;if(restored.slice(start,start+e.replacement.length)!==e.replacement)throw Error('COSER_REVIEW_INVERSE');restored=restored.slice(0,start)+e.original+restored.slice(start+e.replacement.length);}
