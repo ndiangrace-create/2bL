@@ -70,10 +70,10 @@ begin
   and o.status in ('pending','leased') and (o.status='pending' or o.lease_until<=stamp)
   and (i.expires_at<=stamp or i.revoked_at is not null or exists(select 1 from bl_agreement_private.signed_proofs p where p.scope_id=o.scope_id) or not exists(select 1 from bl_agreement_private.signing_scopes sc where sc.id=o.scope_id and sc.enabled));
  update bl_agreement_private.signing_invite_outbox o set status='dead',envelope=null,completed_at=stamp,lease_id=null,lease_until=null
- where o.tenant=t and o.session_id=s and o.status in ('pending','leased') and o.attempts>=8
+ where o.tenant=t and o.session_id=s and o.status in ('pending','leased') and (o.attempts>=8 or o.created_at<=stamp-interval '20 hours')
   and (o.status='pending' or o.lease_until<=stamp);
  select o.* into job from bl_agreement_private.signing_invite_outbox o join bl_agreement_private.signing_invites i on i.id=o.invite_id
- where o.tenant=t and o.session_id=s and o.attempts<8 and i.expires_at>stamp and i.revoked_at is null
+ where o.tenant=t and o.session_id=s and o.attempts<8 and o.created_at>stamp-interval '20 hours' and i.expires_at>stamp and i.revoked_at is null
    and not exists(select 1 from bl_agreement_private.signed_proofs p where p.scope_id=o.scope_id)
    and exists(select 1 from bl_agreement_private.signing_scopes sc where sc.id=o.scope_id and sc.enabled)
    and ((o.status='pending' and o.next_at<=stamp) or(o.status='leased' and o.lease_until<=stamp))
