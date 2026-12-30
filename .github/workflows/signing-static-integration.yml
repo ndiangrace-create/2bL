@@ -48,6 +48,6 @@ jobs:
         run: |
           set -euo pipefail
           cp qa-front-source/qa/signature-capacity-20261231/capacity-browser.cjs qa-run/
-          sed -i "s@require('/opt/codex/cua_node/lib/node_modules/playwright')@require('playwright')@;s@executablePath:await require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').executablePath(),args:require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').args,@channel:'chrome',@" qa-run/capacity-browser.cjs
+          sed -i "s|require('//opt/codex/cua_node/lib/node_modules/playwright')|require('playwright')|;s|executablePath:await require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').executablePath(),args:require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').args,|channel:'chrome',|" qa-run/capacity-browser.cjs
           INDEX="$PWD/index.html" WIDTH=390 COMPETITION=solo node qa-run/capacity-browser.cjs
           INDEX="$PWD/index.html" WIDTH=1280 COMPETITION=duo node qa-run/capacity-browser.cjs
