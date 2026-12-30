@@ -1,0 +1,50 @@
+name: Dynamic template isolated admin rebase test
+on:
+  push:
+    branches: [qa/dynamic-template-active-readonly-20261230]
+    paths: [.github/workflows/dynamic-template-admin-isolated.yml]
+permissions:
+  contents: read
+jobs:
+  ui:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/dynamic-template-active-readonly-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 370d090dc717b82e11f721d9a28661a0788c5b4a
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: dd2b0f0dd189a23054e846b6d0a11e43da45d62c
+          path: current-main
+          persist-credentials: false
+      - name: Build isolated candidates from reviewed exact files
+        run: |
+          set -euo pipefail
+          D=qa/dynamic-agreement-templates
+          test "$(git hash-object current-main/worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
+          test "$(git hash-object current-main/admin.html)" = f717737cc9614ca237a6464a76face419897260a
+          test "$(git hash-object "$D/admin-authorization.template-candidate.js")" = 38c7a5ae6c3da66980abd203203d7b20e72558b7
+          test "$(git hash-object "$D/create-template-v2.sql")" = 920bb99e0eb03f7f83735597a008566b85311d5c
+          test "$(git hash-object "$D/test-http-ui.mjs")" = 3939d230953e2e5761ca487b720f3c6de1b417a3
+          node "$D/build-candidate.mjs" worker current-main/worker.js "$D/worker.template-candidate.mjs"
+          node "$D/build-candidate.mjs" admin current-main/admin.html "$D/admin.template-candidate.html"
+          echo "Admin candidate blob $(git hash-object "$D/admin.template-candidate.html")"
+      - name: Pinned official browser and PGlite fixture dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/template-deps"
+          npm install --prefix "$RUNNER_TEMP/template-deps" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.6.4 playwright@1.52.0
+          node "$RUNNER_TEMP/template-deps/node_modules/playwright/cli.js" install chromium
+      - name: Loopback-only admin 390 and 1280 checks
+        run: |
+          set -euo pipefail
+          DEPS="$RUNNER_TEMP/template-deps"
+          export PGLITE_PATH="$DEPS/node_modules/@electric-sql/pglite"
+          export PLAYWRIGHT_MODULE="$DEPS/node_modules/playwright"
+          export CHROMIUM_BIN=$(node -e 'console.log(require(process.argv[1]).chromium.executablePath())' "$PLAYWRIGHT_MODULE")
+          for width in 390 1280; do
+            WIDTH=$width node --no-warnings qa/dynamic-agreement-templates/test-http-ui.mjs
+          done
