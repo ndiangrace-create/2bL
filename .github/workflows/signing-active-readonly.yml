@@ -17,13 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f2ad9f08c0c1779be82451286a2ddfa4c3d385a6
+          ref: 834c7c409953c0a9ade578d8fc802514d092498f
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
         run: |
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
-          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 8fe53fd9bb6703d0010879ebb6bd5872196eec25
+          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = d9f984e8f9d0da85dc16e6f913dbf2ad478d8e98
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -61,18 +61,33 @@ jobs:
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
           }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
           JS
-      - name: Discover known anchor owners and counts only
+      - name: Discover exact default Coser composition and inspect both unreviewed variants
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
-          env -i PATH="$PATH" node "$RUNNER_TEMP/signing-tools/recipe/inspect-signing-recipe.mjs" discover "$dir/base.mjs" >"$dir/discovery.json" 2>"$dir/error.log" || { echo "Read-only discovery blocked; no production action."; exit 1; }
-          node --input-type=module - "$dir/discovery.json" <<'JS'
+          base="$RUNNER_TEMP/signing-tools/recipe"
+          test "$(git hash-object "$base/inspect-options-handle1.unreviewed.json")" = 1fdd5e757b3a4bd566d92fbb06e1108233d41259
+          test "$(git hash-object "$base/inspect-options-handle2.unreviewed.json")" = e49ece2b700f9069466e8baf135b300ecb9172d1
+          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-composition "$dir/base.mjs" >"$dir/composition.json" 2>"$dir/error.log" || { echo "Read-only composition discovery blocked"; exit 1; }
+          node --input-type=module - "$dir/composition.json" <<'JS'
           import fs from 'node:fs';
           const d=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-          const literals=d.literals.map(x=>({literal:x.literal,count:x.count,owners:x.matches.map(m=>({owner:m.owner,shape:m.shape,ownerChain:m.ownerChain}))}));
-          const owners=d.ownerCandidates.filter(x=>x.names.some(n=>/^(recv|receiveTeamOnce|handle\d*|nativeTeamOnceBindings\d*|makeCoserAdapter\d*|wireCoserStaging\d*|wireCoserStaffStaging\d*|hRegister|hRegisterBundle|registrationAtomicEntry|commitRegistrationAtomic|routePost|hSafeDuplicateMemberCleanup)$/.test(n))).map(x=>({names:x.names,shape:x.shape,ownerChain:x.ownerChain,sha256:x.sha256}));
-          console.log(JSON.stringify({sha:d.beforeSha,literals,owners,callSites:d.callSites,defaultExports:d.defaultExports}));
+          console.log('COMPOSITION '+JSON.stringify(d));
           JS
+          for h in handle1 handle2; do
+            set +e
+            env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect "$dir/base.mjs" "$base/inspect-options-$h.unreviewed.json" >"$dir/$h.json" 2>"$dir/$h.err"
+            result=$?
+            set -e
+            echo "INSPECT $h status=$result"
+            if [ -s "$dir/$h.json" ]; then
+              node --input-type=module - "$dir/$h.json" "$h" <<'JS'
+          import fs from 'node:fs';
+          const d=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          console.log('INSPECT '+process.argv[3]+' '+JSON.stringify({allAnchorsUnique:d.allAnchorsUnique,anchors:d.anchors?.map(a=>({id:a.id,count:a.count})),protectedOwners:d.protectedOwners?.map(x=>({owner:x.owner,sha256:x.sha256}))}));
+          JS
+            fi
+          done
       - name: Remove ephemeral inputs
         if: always()
         run: |
