@@ -28,7 +28,7 @@ jobs:
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = d62052015dccfd6fcb5ddce01a054506f8840a90
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 6d229d87175c75c3cee27e9b3d45d56fbee97fb1
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
-          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = aadef21f7c8d94922b462d3eb18c026d8a1222d7
+          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = f949370e8f79f0e9e6d58fc3d52f1f37011cfdf5
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
