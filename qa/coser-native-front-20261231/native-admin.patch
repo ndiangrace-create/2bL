@@ -1,0 +1,72 @@
+--- a/admin.html
++++ b/admin.html
+@@ -5334,6 +5334,38 @@
+     if(current())elements.forEach((el,i)=>el.textContent=[n.receipts+' 筆',n.pending+' 項',n.accepted+' 項'][i]);
+   }catch{if(current())elements.forEach(el=>el.textContent='讀取失敗');}
+ }
++// The five special registration forms are detail extensions of canonical native rows.
++function canonicalCoserTodoId(row){
++  const id=String(row?.id||row?.regId||row?.registrationId||row?.registration_id||'');
++  const sid=String(row?.sessionId||row?.session_id||row?.sessionID||'');
++  return sid===coserOpsSid&&/^REG-COSER-[0-9a-f]{32}-(?:solo|duo|talent|debut|photographer)$/i.test(id)?id.toLowerCase():'';
++}
++function isPendingCanonicalCoserTodo(row){
++  if(!canonicalCoserTodoId(row)||row.todoSource==='coser')return false;
++  const status=String(row.reviewStatus||row.review_status||row.status||'');
++  const kind=String(row.kind||row.filter||'');
++  return ['待審核','待審','報名成功','pending'].includes(status)||kind==='pending';
++}
++function mergeCanonicalCoserTodos(ordinary,detail){
++  const nativePending=new Map(ordinary.filter(isPendingCanonicalCoserTodo).map(row=>[canonicalCoserTodoId(row),row]));
++  const matched=new Set();
++  const specials=detail.map(row=>{
++   const receipt=String(row.receipt||''),kind=String(row.coserKind||'');
++   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(receipt)||!['solo','duo','talent','debut','photographer'].includes(kind))return row;
++   const key='reg-coser-'+receipt.replaceAll('-','').toLowerCase()+'-'+kind;
++   const native=nativePending.get(key);
++   if(!native)return row;
++   matched.add(key);
++   return {...row,nativeRegistrationId:String(native.id||native.regId||native.registrationId||native.registration_id)};
++  });
++  // Never offer a second generic approval button while the special detail queue is absent.
++  // Accepted payment/report rows remain in the original finance queue.
++  return {rows:[...ordinary.filter(row=>!isPendingCanonicalCoserTodo(row)),...specials],missing:nativePending.size>matched.size};
++}
++function coserReviewNoticeText(notification){
++ const status=notification?.status;
++ return status==='accepted'?'通知已交由寄送服務。':status==='pending'?'通知待寄送。':status==='rejected'?'通知寄送未成功，請查看通知紀錄。':status==='not-applicable'?'':'通知狀態尚未確認。';
++}
+ let todoLoadSequence=0, coserTodoUnavailable=false;
+ async function loadTodos(){
+   if(AdminState.currentPage!=='todos') return;
+@@ -5358,8 +5390,9 @@
+     if(!Array.isArray(rows)||!rows.some(hasTodoRegId))rows=await buildTodoRowsFromSessions();
+     const extra=await coser;
+     if(!current())return;
+-    coserTodoUnavailable=!!extra.failed;
+-    renderTodoRows([...(Array.isArray(rows)?rows:[]),...extra.rows]);
++    const merged=mergeCanonicalCoserTodos(Array.isArray(rows)?rows:[],Array.isArray(extra.rows)?extra.rows:[]);
++    coserTodoUnavailable=!!extra.failed||merged.missing;
++    renderTodoRows(merged.rows);
+   }catch(e){
+     if(current())$('todoList').innerHTML='<div class="empty">待辦載入失敗：'+safe(e.message)+'<br><span class="sub">版本：'+safe(ADMIN_BUILD)+'</span></div>';
+   }
+@@ -5376,8 +5409,8 @@
+     const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
+     const current=coserAdminSession();
+     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
+-    await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
+-    toast('已更新');
++    const result=await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
++    toast('已更新。'+coserReviewNoticeText(result?.notification),5000);
+     if(AdminState.currentPage==='todos'&&AdminState.currentLayer==='todos')await loadTodos();
+   }catch(e){toast('操作失敗：'+(e.message||e),6000);}
+   finally{card?.querySelectorAll('button').forEach(b=>b.disabled=false);}
+@@ -5435,6 +5468,7 @@
+     +'<div class="todo-session-title">'+safe(r.sessionName)+'</div>'
+     +'<div class="todo-brand-row"><span class="todo-brand-name">'+safe(r.brandName)+'</span></div>'
+     +'<div class="todo-contact-line">收件編號 '+safe(r.receipt)+'</div>'
++    +(r.nativeRegistrationId?'<div class="todo-contact-line">原系統報名編號 '+safe(r.nativeRegistrationId)+'</div>':'')
+     +(['solo','duo'].includes(r.coserKind)&&Number.isSafeInteger(r.contestFeeTwd)&&r.contestFeeTwd>=0&&r.contestFeeTwd<=1000000?'<div class="todo-contact-line">'+(r.contestFeeTwd===0?'報名費：免費':'報名費：NT$ '+r.contestFeeTwd.toLocaleString('zh-TW')+'（不代表已付款）')+'</div>':'')
+     +'<details style="margin:.6rem 0;overflow-wrap:anywhere" ontoggle="toggleCoserTodoAttachment(\''+attr(r.id)+'\',this)">'
+     +'<summary style="cursor:pointer;color:#254471;font-weight:700;padding:.55rem 0">查看報名資料與'+(r.coserKind==='photographer'?'作品集':'照片')+'</summary>'
