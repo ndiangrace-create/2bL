@@ -19,3 +19,6 @@ jobs:
       - run: node tests/coser-canonical-export.synthetic.mjs
       - run: node tests/coser-protected-export.synthetic.mjs
       - run: python tests/coser-protected-export.synthetic.py
+      - run: |
+          INDEX=index.html WIDTH=390 COMPETITION=solo node tests/coser-release-exclusive.synthetic.cjs
+          INDEX=index.html WIDTH=1280 COMPETITION=duo node tests/coser-release-exclusive.synthetic.cjs
