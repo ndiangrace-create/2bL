@@ -96,22 +96,25 @@ export function composeNativeFixturePreview(source,opts){
  * In active mode owner aliases must be provided from exact source inspection. We do not
  * infer renamed owners or bypass legacy protected branches. 
  */
-export function coserRecipe({handleOwner='handle',nativeBindingsOwner='nativeTeamOnceBindings',pricedOwner='receiveTeamOnce',wireOwner='recv'}={}){
+export function coserRecipe({handleOwner='handle',nativeBindingsOwner='nativeTeamOnceBindings',pricedOwner='receiveTeamOnce',wireOwner='recv',handleOwnerParents,nativeBindingsOwnerParents,pricedOwnerParents,wireOwnerParents,retainedOtherWireParents=[]}={}){
+ const scoped=(x,p)=>p?.length?{...x,ownerParents:p}:x;
  return {
   replacements:[
-   R('coser-compiled-after-protected-stage',handleOwner,"if(teamOnce||keys.includes('solo'))return project(await deps.receiveTeamOnce({...binding,priceRevision:p.priceRevision}));",'insert-before',`if(!duoInitialRefs.length&&typeof deps.blAgreementSigningReceive==='function'){const __blResult=await deps.blAgreementSigningReceive({binding:{...binding,priceRevision:p.priceRevision},reviewed,memberToken:identity?.memberToken,selected:(teamOnce||keys.includes('solo'))?'team-once':'receive'});if(__blResult!==undefined){const __blProjected=project(__blResult);if(__blProjected?.body?.ok&&Array.isArray(__blResult.agreementSigning))__blProjected.body.agreementSigning=__blResult.agreementSigning;return __blProjected;}}\n `),
-   R('coser-verified-native-dependency',nativeBindingsOwner,'return {...solo,contestFinance:bindContestFinance({env,dbRpc,memberBinding:options.memberBinding,readTransferSnapshot:options.readTransferSnapshot})};','replace',`return {...solo,blAgreementSigningReceive:__blMakeCoserReceive(env,{dbRpc,verifyMemberSessionToken,readPublicSettings:solo.readPublicSettings.bind(solo),build:__blBuild}),contestFinance:bindContestFinance({env,dbRpc,memberBinding:options.memberBinding,readTransferSnapshot:options.readTransferSnapshot})};`)
+   scoped(R('coser-compiled-after-protected-stage',handleOwner,"if(teamOnce||keys.includes('solo'))return project(await deps.receiveTeamOnce({...binding,priceRevision:p.priceRevision}));",'insert-before',`if(!duoInitialRefs.length&&typeof deps.blAgreementSigningReceive==='function'){const __blResult=await deps.blAgreementSigningReceive({binding:{...binding,priceRevision:p.priceRevision},reviewed,memberToken:identity?.memberToken,selected:(teamOnce||keys.includes('solo'))?'team-once':'receive'});if(__blResult!==undefined){const __blProjected=project(__blResult);if(__blProjected?.body?.ok&&Array.isArray(__blResult.agreementSigning))__blProjected.body.agreementSigning=__blResult.agreementSigning;return __blProjected;}}\n `),handleOwnerParents),
+   scoped(R('coser-verified-native-dependency',nativeBindingsOwner,'return {...solo,contestFinance:bindContestFinance({env,dbRpc,memberBinding:options.memberBinding,readTransferSnapshot:options.readTransferSnapshot})};','replace',`return {...solo,blAgreementSigningReceive:__blMakeCoserReceive(env,{dbRpc,verifyMemberSessionToken,readPublicSettings:solo.readPublicSettings.bind(solo),build:__blBuild}),contestFinance:bindContestFinance({env,dbRpc,memberBinding:options.memberBinding,readTransferSnapshot:options.readTransferSnapshot})};`),nativeBindingsOwnerParents)
   ],retainedAnchors:[
-   A('coser-paid-price-rpc',pricedOwner,"dbRpc(env,'coser_priced_receive',"),
-   A('coser-original-wire-rpc',wireOwner,"dbRpc(env,'coser_wire_team_once_submit',"),
-   A('coser-original-priced-branch',handleOwner,"if(teamOnce||keys.includes('solo'))return project(await deps.receiveTeamOnce({...binding,priceRevision:p.priceRevision}));"),
-   A('coser-old-protected-branch',handleOwner,'return project(await deps.receiveWithDuoProofs({...binding,initialRefs:duoInitialRefs}));'),
-   A('coser-generic-receive',handleOwner,'return project(await deps.receive(binding));')
+   scoped(A('coser-paid-price-rpc',pricedOwner,"dbRpc(env,'coser_priced_receive',"),pricedOwnerParents),
+   scoped(A('coser-original-wire-rpc',wireOwner,"dbRpc(env,'coser_wire_team_once_submit',"),wireOwnerParents),
+   ...retainedOtherWireParents.map((p,i)=>scoped(A('coser-other-wire-rpc-'+i,wireOwner,"dbRpc(env,'coser_wire_team_once_submit',"),p)),
+   scoped(A('coser-original-priced-branch',handleOwner,"if(teamOnce||keys.includes('solo'))return project(await deps.receiveTeamOnce({...binding,priceRevision:p.priceRevision}));"),handleOwnerParents),
+   scoped(A('coser-old-protected-branch',handleOwner,'return project(await deps.receiveWithDuoProofs({...binding,initialRefs:duoInitialRefs}));'),handleOwnerParents),
+   scoped(A('coser-generic-receive',handleOwner,'return project(await deps.receive(binding));'),handleOwnerParents)
   ]
  };
 }
 export function fullActiveRecipe(source,opts){
- if(opts.fixturePreview!==true&&!opts.coserOwners)throw Error('Explicit exact-source Coser owner names are required');
+ if(opts.fixturePreview!==true&&(!opts.coserOwners||!opts.coserOwners.wireOwnerParents?.length||!opts.coserOwners.retainedOtherWireParents?.length))throw Error('Explicit exact-source Coser owner names and both distinct wire parent chains are required');
+ if(opts.fixturePreview!==true){const chains=[opts.coserOwners.wireOwnerParents,...opts.coserOwners.retainedOtherWireParents];if(chains.some(c=>!Array.isArray(c)||!c.length)||new Set(chains.map(c=>JSON.stringify(c))).size!==chains.length)throw Error('Distinct wire parent chain per retained RPC required');}
  const spec=nativeRecipe(source,opts),coser=coserRecipe(opts.coserOwners);
  return {...spec,replacements:[...spec.replacements,...coser.replacements],retainedAnchors:[...spec.retainedAnchors,...coser.retainedAnchors]};
 }

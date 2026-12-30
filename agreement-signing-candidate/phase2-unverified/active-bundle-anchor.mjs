@@ -66,10 +66,13 @@ function indexSource(source,ownerWrapperCallees=[]){
   }
  }
  walk(ast,[]);
- return {source,tokens:tokens(source),ownerNodes};
+ return {source,tokens:tokens(source),ownerNodes,ast};
+}
+function owningChain(index,start,end){
+ return index.ownerNodes.filter(n=>n.start<=start&&n.end>=end).sort((a,b)=>(a.end-a.start)-(b.end-b.start));
 }
 function ownerAt(index,start,end,allowNestedAnonymous){
- const containing=index.ownerNodes.filter(n=>n.start<=start&&n.end>=end).sort((a,b)=>(a.end-a.start)-(b.end-b.start));
+ const containing=owningChain(index,start,end);
  if(!containing.length)return {names:['<module>'],shape:'Program'};
  if(allowNestedAnonymous){const named=containing.find(n=>n.names.length);if(named)return named;}
  const n=containing[0];return {...n,names:n.names.length?n.names:['<anonymous>']};
@@ -91,6 +94,12 @@ function pattern(index,a){
   const start=index.tokens[i].start,end=index.tokens[i+keys.length-1].end;
   const owner=ownerAt(index,start,end,a.allowNestedAnonymous===true);
   if(!owner.names.some(x=>expectedOwners.includes(x)))continue;
+  if(a.ownerParents!=null){
+   if(!Array.isArray(a.ownerParents)||!a.ownerParents.length||a.ownerParents.some(x=>typeof x!=='string'||!x))throw Error('Explicit ordered parent owners required');
+   const parents=owningChain(index,start,end).filter(n=>n.start<=owner.start&&n.end>=owner.end&&n!==owner&&(n.start!==owner.start||n.end!==owner.end));
+   const named=parents.filter(n=>n.names.length);
+   if(a.ownerParents.length>named.length||a.ownerParents.some((p,i)=>!named[i].names.includes(p)))continue;
+  }
   all.push({start,end,owner:owner.names,shape:owner.shape,sha256:sha256(index.source.slice(start,end))});
  }
  return all;
@@ -155,17 +164,30 @@ export function patchActiveBundle(source,{beforeSha,afterSha,requireReviewedOutp
 /* Narrow read-only discovery for known RPC/action literals and reviewer-selected owner-name words.
  * No source or arbitrary literal values emitted; input literals are already known to caller.
  */
-export function discoverActiveAnchorOwners(source,{beforeSha,literals=[],ownerWords=[],ownerWrapperCallees=[]}){
+export function discoverActiveAnchorOwners(source,{beforeSha,literals=[],ownerWords=[],ownerWrapperCallees=[],knownIdentifiers=[],knownCalls=[]}){
  validatePin(source,beforeSha);
  if(!Array.isArray(literals)||literals.length>100||literals.some(x=>typeof x!=='string'||!x||x.length>160)||
     !Array.isArray(ownerWords)||ownerWords.length>20||ownerWords.some(x=>typeof x!=='string'||!x||x.length>40))throw Error('Invalid discovery scope');
+ if(!Array.isArray(knownIdentifiers)||knownIdentifiers.length>100||knownIdentifiers.some(x=>typeof x!=='string'||!/^[A-Za-z_$][\w$]{0,159}$/.test(x))||
+ !Array.isArray(knownCalls)||knownCalls.length>50||knownCalls.some(x=>typeof x!=='string'||!/^[A-Za-z_$][\w$]{0,159}$/.test(x)))throw Error('Invalid known identifiers/calls scope');
  const index=indexSource(source,ownerWrapperCallees);
+ const scope=(start,end)=>owningChain(index,start,end).map(n=>({names:n.names.length?n.names:['<anonymous>'],shape:n.shape}));
  const results=literals.map(literal=>{
   const matches=index.tokens.filter(x=>x.type.label==='string'&&x.value===literal).map(x=>{
    const owner=ownerAt(index,x.start,x.end,true);
-   return {start:x.start,end:x.end,owner:owner.names,shape:owner.shape,sha256:sha256(source.slice(x.start,x.end))};
+   return {start:x.start,end:x.end,owner:owner.names,shape:owner.shape,ownerChain:scope(x.start,x.end),sha256:sha256(source.slice(x.start,x.end))};
   });return {literal,count:matches.length,matches};
  });
- const named=index.ownerNodes.filter(n=>n.names.some(name=>ownerWords.some(w=>name.toLowerCase().includes(w.toLowerCase())))).map(n=>({names:n.names,shape:n.shape,sha256:sha256(source.slice(n.protectedStart,n.protectedEnd))}));
- return {beforeSha,literals:results,ownerCandidates:named};
+ const relevant=n=>n.names.some(name=>knownIdentifiers.includes(name)||ownerWords.some(w=>name.toLowerCase().includes(w.toLowerCase())));
+ const named=index.ownerNodes.filter(relevant).map(n=>({names:n.names,shape:n.shape,ownerChain:scope(n.start,n.end),sha256:sha256(source.slice(n.protectedStart,n.protectedEnd))}));
+ const callSites=[];function walk(n){if(!n||typeof n!=='object'||!n.type)return;
+  if(n.type==='CallExpression'){const name=n.callee.type==='Identifier'?n.callee.name:n.callee.type==='MemberExpression'?propertyName(n.callee.property):null;
+   if(knownCalls.includes(name)){const chain=scope(n.start,n.end);if(chain.some(o=>o.names.some(x=>knownIdentifiers.includes(x))))callSites.push({callee:name,ownerChain:chain,argumentCount:n.arguments.length,knownLiteralArguments:n.arguments.map((arg,index)=>arg.type==='Literal'&&literals.includes(arg.value)?{index,literal:arg.value}:null).filter(Boolean)});}
+  }
+  for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(walk);else if(v?.type)walk(v);}
+ }
+ walk(index.ast);
+ const defaultExports=[];for(const n of index.ast.body){if(n.type==='ExportDefaultDeclaration')defaultExports.push({shape:n.declaration.type,binding:n.declaration.type==='Identifier'?n.declaration.name:null});
+ if(n.type==='ExportNamedDeclaration'&&!n.source)for(const e of n.specifiers??[])if(propertyName(e.exported)==='default')defaultExports.push({shape:e.type,binding:e.local?.type==='Identifier'?e.local.name:null});}
+ return {beforeSha,literals:results,ownerCandidates:named,callSites,defaultExports};
 }
