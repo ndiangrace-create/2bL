@@ -52,8 +52,7 @@ BEGIN
    RETURN jsonb_build_object('ok',false,'code','finance-review-required'); END IF;
  new_payment:=CASE WHEN fee=0 THEN '免費' WHEN p_next IN ('rejected','cancelled') THEN '免收' ELSE '未繳費' END;
  IF EXISTS(SELECT 1 FROM public.coser_native_review_outbox WHERE registration_id=reg.id AND state='claimed' AND claimed_at>now()-interval '2 minutes') THEN RETURN jsonb_build_object('ok',false,'code','notification-in-progress'); END IF;
- UPDATE public.coser_native_review_outbox SET state='unknown',finished_at=now() WHERE registration_id=reg.id AND state='claimed';
- UPDATE public.coser_native_review_outbox SET state='superseded',finished_at=now() WHERE registration_id=reg.id AND state='pending';
+
  IF p_next='accepted' AND fee>0 THEN
    IF p_profile_id IS NULL OR jsonb_typeof(p_snapshot) IS DISTINCT FROM 'object'
     OR p_snapshot->>'payment_profile_id' IS DISTINCT FROM p_profile_id
@@ -71,6 +70,8 @@ BEGIN
  PERFORM set_config('bl.coser_core_review',jsonb_build_array(p_t,p_s,p_r,p_k,p_expected,p_next)::text,true);
  res:=public.coser_review(p_t,p_s,p_r,p_k,p_expected,p_next,p_actor,p_note);
  IF res->>'ok' IS DISTINCT FROM 'true' THEN RETURN res; END IF;
+ UPDATE public.coser_native_review_outbox SET state='unknown',finished_at=now() WHERE registration_id=reg.id AND state='claimed';
+ UPDATE public.coser_native_review_outbox SET state='superseded',finished_at=now() WHERE registration_id=reg.id AND state='pending';
  UPDATE public.registrations SET review_status=next_native,payment_status=new_payment,
    payment_profile_id=CASE WHEN p_next='accepted' AND fee>0 THEN p_profile_id ELSE payment_profile_id END,
    payment_profile_snapshot=CASE WHEN p_next='accepted' AND fee>0 THEN p_snapshot||jsonb_build_object('allowed_methods',jsonb_build_object('bank',true,'linepay',false,'card',false),'linepay','{}'::jsonb,'card','{}'::jsonb) ELSE payment_profile_snapshot END,
