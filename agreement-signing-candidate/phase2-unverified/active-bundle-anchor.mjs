@@ -421,3 +421,31 @@ export function discoverRpcLiteralShapes(source,{beforeSha,literals=[],ownerWrap
  for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(c=>walk(c,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}}
  walk(index.ast,[]);return {beforeSha,results:out};
 }
+
+/* Known public-safe projection metadata only: object key names, identifier/member shapes,
+ * no values except null/bool, no source text. Used for native registrationId mapping. */
+export function discoverProjectionShapes(source,{beforeSha,owners=[]}){
+ validatePin(source,beforeSha);
+ if(!Array.isArray(owners)||owners.length>10||owners.some(n=>typeof n!=='string'||!/^[A-Za-z_$][\w$]{0,159}$/.test(n)))throw Error('Explicit projection owners required');
+ const index=indexSource(source,['__name']);const output=[];
+ function sh(n,d=0){if(!n||d>4)return n?{type:n.type}:null;
+  if(n.type==='Identifier')return {type:n.type,name:n.name};
+  if(n.type==='Literal')return {type:n.type,kind:n.value===null?'null':typeof n.value,...(n.value===null||typeof n.value==='boolean'?{value:n.value}:{})};
+  if(n.type==='MemberExpression')return {type:n.type,object:sh(n.object,d+1),property:n.computed?sh(n.property,d+1):{type:'Identifier',name:propertyName(n.property)},computed:n.computed};
+  if(n.type==='CallExpression')return {type:n.type,callee:sh(n.callee,d+1),args:n.arguments.slice(0,5).map(a=>sh(a,d+1))};
+  if(n.type==='ObjectExpression')return {type:n.type,properties:n.properties.slice(0,35).map(p=>({type:p.type,key:p.computed?null:propertyName(p.key),value:sh(p.value??p.argument,d+1)}))};
+  if(n.type==='ConditionalExpression')return {type:n.type,test:sh(n.test,d+1),consequent:sh(n.consequent,d+1),alternate:sh(n.alternate,d+1)};
+  if(n.type==='ChainExpression'||n.type==='UnaryExpression')return {type:n.type,operator:n.operator,argument:sh(n.argument??n.expression,d+1)};
+  if(n.type==='BinaryExpression'||n.type==='LogicalExpression')return {type:n.type,operator:n.operator,left:sh(n.left,d+1),right:sh(n.right,d+1)};
+  return {type:n.type};
+ }
+ function walk(n){if(!n?.type)return;
+  if(n.type==='ObjectExpression'){
+   const chain=owningChain(index,n.start,n.end).filter(x=>x.names.length),own=chain[0];if(own?.names.some(x=>owners.includes(x))){
+    output.push({owner:own.names,parents:chain.slice(1).map(x=>x.names),objectSha:sha256(source.slice(n.start,n.end)),shape:sh(n)});
+   }
+  }
+  for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(walk);else if(v?.type)walk(v);}
+ }
+ walk(index.ast);return {beforeSha,objects:output};
+}

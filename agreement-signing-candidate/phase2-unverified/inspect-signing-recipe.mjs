@@ -2,7 +2,7 @@
 // No network, no workflow creation, no deployment. Never prints source or candidate body.
 import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {discoverActiveAnchorOwners,discoverCompositionPaths,discoverScopedCallShapes,discoverDefaultFetchShape,discoverRpcLiteralShapes,inspectActiveBundle} from './active-bundle-anchor.mjs';
+import {discoverActiveAnchorOwners,discoverCompositionPaths,discoverScopedCallShapes,discoverDefaultFetchShape,discoverRpcLiteralShapes,discoverProjectionShapes,inspectActiveBundle} from './active-bundle-anchor.mjs';
 import {inspectFullActiveRecipe,inspectNativeRecipe,composeFullActiveCandidate,coserRecipe} from './signing-overlay-recipe.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 try{
@@ -10,9 +10,10 @@ try{
  if(!['discover','discover-composition','discover-shapes','discover-default-dispatch','discover-review-rpcs','inspect-native','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|discover-shapes|discover-default-dispatch|discover-review-rpcs|inspect-native|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
  const source=readFileSync(input,'utf8');
  if(mode==='discover-review-rpcs'){
-  const report=discoverRpcLiteralShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,literals:['coser_review_native_transfer','coser_native_review','coser_confirm_native_transfer','coser_prepare_native_transfer','coser_read_native_charge','coser_review','coser_payment_confirm','coser_report_native_transfer','coser_confirm_transfer','coser_wire_staff_roster','coser_priced_receive','coser_wire_team_once_submit']});
-  const owners=discoverActiveAnchorOwners(source,{beforeSha:KNOWN_ACTIVE_SHA256,literals:[],knownIdentifiers:['hApproveReg','hUpdateRegStatus','hBatchUpdateStatus','wireCoserStaffStaging2'],ownerWrapperCallees:['__name']});
-  process.stdout.write(JSON.stringify({...report,ownerCandidates:owners.ownerCandidates},null,2)+'\n');
+  const report=discoverRpcLiteralShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,literals:['coser_review_native_transfer','coser_native_review','coser_confirm_native_transfer','coser_prepare_native_transfer','coser_read_native_charge','coser_review','coser_payment_confirm','coser_report_native_transfer','coser_confirm_transfer','coser_wire_staff_roster','coser_wire_read_mine','coser_native_staff_roster','coser_native_read_mine','coser_priced_receive','coser_wire_team_once_submit']});
+  const owners=discoverActiveAnchorOwners(source,{beforeSha:KNOWN_ACTIVE_SHA256,literals:[],knownIdentifiers:['hApproveReg','hUpdateRegStatus','hBatchUpdateStatus','wireCoserStaffStaging2','candidateRpcBindings','candidateRpcBindings2','safeRows','safeRows2','ownMine','ownMine2'],ownerWrapperCallees:['__name']});
+  const projections=discoverProjectionShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,owners:['safeRows','safeRows2','ownMine','ownMine2']});
+  process.stdout.write(JSON.stringify({...report,ownerCandidates:owners.ownerCandidates,projectionObjects:projections.objects},null,2)+'\n');
  }else if(mode==='discover-default-dispatch'){
   const report=discoverDefaultFetchShape(source,{beforeSha:KNOWN_ACTIVE_SHA256,binding:'huanri_entry_122fdb43_76c4_430c_a3e8_9a03ebd6c1c4_default',
    allowedLiterals:['action','coser','coserSubmit','coserMine','configured','staging','off','true','false','COSER_INTEGRATION_MODE']});
@@ -20,7 +21,7 @@ try{
  }else if(mode==='discover-shapes'){
   const report=discoverScopedCallShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,
    owners:['prepareRegistration','collectFoodSafetyProof','hRegister','hRegisterBundle','commitRegistrationAtomic','handle','handle2','nativeTeamOnceBindings2','recv','receiveTeamOnce','wireCoserStaging2','wireCoserStaging','fetch','hOnsiteRegs'],
-   callees:['collectFoodSafetyProof','foodSafetyFilePath','foodSafetyScoped','commitRegistrationAtomic','registrationAtomicEntry','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','finalizeRegistrationSafely','jsonOk','dbRpc','receiveTeamOnce','receiveWithDuoProofs','receive','project','bindContestFinance','makeCoserAdapter','makeCoserAdapter2','nativeTeamOnceBindings','nativeTeamOnceBindings2','fetch'],
+   callees:['collectFoodSafetyProof','foodSafetyFilePath','foodSafetyScoped','commitRegistrationAtomic','registrationAtomicEntry','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','finalizeRegistrationSafely','jsonOk','dbRpc','receiveTeamOnce','receiveWithDuoProofs','receive','project','bindContestFinance','makeCoserAdapter','makeCoserAdapter2','safeRows','safeRows2','ownMine','ownMine2','nativeTeamOnceBindings','nativeTeamOnceBindings2','fetch'],
    allowedLiterals:['coser_priced_receive','coser_wire_team_once_submit','commit_market_registration','create_bundle_registrations_atomic','solo','duo','coserSubmit','coserMine']});
   process.stdout.write(JSON.stringify(report,null,2)+'\n');
  }else if(mode==='discover-composition'){
