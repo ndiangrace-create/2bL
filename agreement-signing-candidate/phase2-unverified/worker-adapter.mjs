@@ -12,7 +12,7 @@ async function hmac(raw, parts){
  return new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(JSON.stringify(parts))));
 }
 export async function agreementSignerId(key,tenant,account,kind='member'){
- const bytes=(await hmac(key,['2BL-signing-signer/v1',tenant,kind,account.trim().toLowerCase()])).slice(0,16);
+ const bytes=(await hmac(key,['2BL-signing-signer/v1',tenant,kind,account.trim().normalize('NFKC').toLowerCase()])).slice(0,16);
  bytes[6]=(bytes[6]&15)|128;bytes[8]=(bytes[8]&63)|128;
  const s=hex(bytes);return s.slice(0,8)+'-'+s.slice(8,12)+'-'+s.slice(12,16)+'-'+s.slice(16,20)+'-'+s.slice(20);
 }
@@ -75,7 +75,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
    let out;
    if(action==='agreementSigningRead'){
     out=await service.read(p);
-    if(out.ok)out.verificationAvailable=canVerify;
+    if(out.ok)out.verificationAvailable=canVerify&&out.electronicAllowed!==false;
    }else if(action==='agreementSigningSubmit')out=await service.submit(p);
    else if(action==='agreementSigningAdminAvailability'){
     const [doc,roster,dateManage,dateArrival]=await Promise.all([staff(p,'document'),staff(p,'roster'),staff(p,'date-manage'),staff(p,'date-arrival')]);
@@ -120,17 +120,18 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     const mine=await rpc('mine',{t:p.tenant,s:p.sessionId,a:actor});
     if(!mine||typeof mine.complete!=='boolean'||!Array.isArray(mine.records)||mine.records.length>100||
       mine.records.some(r=>!ID.test(r.registrationId??'')||r.agreementSigningAvailable!==true||!ROLE.has(r.agreementSigningRole)||!['signed','paper','unsigned'].includes(r.agreementSigningState)))return cors(fail('temporarily-unavailable'),503);
-    out={ok:true,complete:mine.complete,records:mine.records.map(r=>({registrationId:r.registrationId,agreementSigningAvailable:true,agreementSigningRole:r.agreementSigningRole,agreementSigningState:r.agreementSigningState}))};
+    out={ok:true,complete:mine.complete,records:mine.records.map(r=>({registrationId:r.registrationId,agreementSigningAvailable:true,agreementSigningRole:r.agreementSigningRole,agreementSigningState:r.agreementSigningState,electronicAllowed:r.electronicAllowed!==false,requiresGuardian:r.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null}))};
    }else if(action==='agreementSigningInviteClaim'){
     if(typeof claimPartnerInvite!=='function')return cors(fail('unavailable'),503);
     const d=await claimPartnerInvite(env,p,{verifyMemberSessionToken,dbRpc});
-    if(!d||d.agreementSigningAvailable!==true||!ID.test(d.registrationId??'')||!['duo-1','duo-2'].includes(d.agreementSigningRole))return cors(fail('unavailable'),403);
-    out={ok:true,registrationId:d.registrationId,agreementSigningAvailable:true,agreementSigningRole:d.agreementSigningRole};
+    if(!d||d.agreementSigningAvailable!==true||!ID.test(d.registrationId??'')||!['duo-1','duo-2','talent','debut','photographer'].includes(d.agreementSigningRole))return cors(fail('unavailable'),403);
+    out={ok:true,registrationId:d.registrationId,agreementSigningAvailable:true,agreementSigningRole:d.agreementSigningRole,electronicAllowed:d.electronicAllowed!==false,requiresGuardian:d.requiresGuardian===true,paperRequiredReason:d.paperRequiredReason??null};
    }
    else {
     if(!canVerify)return cors(fail('unavailable'),503);
     const auth=await member(p);if(!auth||p.revision!==auth.scope.agreement.revision)return cors(fail('unavailable'),403);
     const {scope,actor}=auth;
+    if(scope.electronicAllowed===false||scope.paperRequiredReason)return cors(fail('paper-required'),403);
     const c=action==='agreementSigningChallengeStart'?crypto.randomUUID():p.challengeId;
     const code=action==='agreementSigningChallengeStart'?otp():p.code;
     if(!UUID.test(c??'')||typeof code!=='string'||!/^\d{6}$/.test(code))return cors(fail('invalid-request'),400);
