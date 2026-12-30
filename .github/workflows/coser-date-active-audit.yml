@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 3c7e202
+          ref: 3c7e202698b3aa75877671b4aaa97f957a6e3f09
           path: market-review-reference
           persist-credentials: false
       - name: Pin synthetic source metadata tools
