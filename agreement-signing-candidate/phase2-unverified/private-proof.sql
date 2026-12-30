@@ -33,6 +33,12 @@ create table bl_agreement_private.signing_scopes (
 );
 alter table bl_agreement_private.signing_scopes enable row level security;
 revoke all on bl_agreement_private.signing_scopes from public, anon, authenticated, service_role;
+-- Re-evaluate actual Taipei date; independent saved age boundary is not government age verification.
+create function bl_agreement_private.effective_paper_reason(s bl_agreement_private.signing_scopes) returns text
+language sql stable set search_path='' as $f$
+ select case when (s).paper_required_reason='guardian' and (s).adult_eligible_on is not null and (s).adult_eligible_on<=(statement_timestamp() at time zone 'Asia/Taipei')::date then null else (s).paper_required_reason end
+$f$;
+revoke all on function bl_agreement_private.effective_paper_reason(bl_agreement_private.signing_scopes) from public,anon,authenticated,service_role;
 
 -- Populated by future verified-delivery adapter. Never store raw OTP or mailbox in this table.
 create table bl_agreement_private.verified_challenges (
