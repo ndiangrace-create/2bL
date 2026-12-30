@@ -8,12 +8,12 @@ const source=readFileSync(input,'utf8');
 assert.equal(createHash('sha256').update(source).digest('hex'),'0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e');
 const S='SES_46f5567c897d42a181d6', R='11111111-1111-4111-8111-111111111111', N='REG-COSER-'+R.replace(/-/g,'')+'-duo';
 const origin='https://douhmxipedgpfbvfynbq.supabase.co';
-const env={JWT_SECRET:'fixture-only-secret',AUTH_SECRET:'fixture-only-secret',SUPABASE_URL:origin,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',RESEND_KEY:'fixture-only',COSER_CONTEST_RELEASE_READY:'true',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_PROFILE_KEY_HEX:'3'.repeat(64),COSER_PROFILE_KEY_ID:'fixture',COSER_PRIVATE_UNTIL:'2099-01-01T00:00:00Z'};
+const env={JWT_SECRET:'fixture-only-secret',AUTH_SECRET:'fixture-only-secret',SUPABASE_URL:origin,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',RESEND_KEY:'fixture-only',COSER_CONTEST_RELEASE_READY:'true',COSER_CONTEST_PAYMENT_READY:'true',COSER_SOLO_READY:'true',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_PROFILE_KEY_HEX:'3'.repeat(64),COSER_PROFILE_KEY_ID:'fixture',COSER_PRIVATE_UNTIL:'2099-01-01T00:00:00Z'};
 for(const marker of ['coserPaymentRead','coserPaymentReport','coser_review_native_transfer','coser_confirm_native_transfer','coser_prepare_native_transfer','coser_report_native_transfer','coser_wire_team_once_submit'])console.log('AUDIT marker '+marker+' '+(source.includes(marker)?'present':'absent'));
 const calls=[];let active=true, phase='init', role='organizer_owner';
 const resp=(x,status=200)=>Response.json(x,{status});
 const reg={id:N,tenant_id:'tuibile',session_id:S,email:'vendor@example.test',name:'Fixture',total_amount:300,amount:300,payment_status:'付款待確認',review_status:'已錄取',payment_method:'匯款',paid_amount:0,payment_last5:'12345'};
-const allowedRpc=new Set(['coser_review','coser_review_native_transfer','coser_confirm_native_transfer','coser_report_native_transfer','coser_wire_mine','coser_payment_read','coser_payment_read_native_transfer','coser_wire_staff_roster','coser_wire_team_once_submit','coser_payment_state']);
+const allowedRpc=new Set(['coser_review','coser_review_native_transfer','coser_confirm_native_transfer','coser_report_native_transfer','coser_wire_mine','coser_payment_read','coser_payment_read_native_transfer','coser_wire_staff_roster','coser_wire_team_once_submit','coser_payment_state','coser_read_owned_contest_fee','coser_read_native_charge','coser_wire_read_mine']);
 async function fakeFetch(raw,opts={}){
  const u=new URL(typeof raw==='string'?raw:raw.url),q=u.searchParams;
  if(u.origin==='https://api.resend.com'){
