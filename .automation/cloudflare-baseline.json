@@ -8,7 +8,7 @@
   "worker_name": "2bl-v7",
   "forbidden_worker_untouched": "tobeloved-api",
   "deployed_bundle_content_type": "application/json (active version)",
-  "deployed_content_sha256": "13677d487a91abad168d4e181a621c8acb4e85607420d6c5aadeb788c06b962b",
+  "deployed_content_sha256": "2ee898e6bce6a5adc07b757c3b6c019e95eb0f0ede92eebe1d6305d5271499b0",
   "deployed_content_type": "application/javascript+module",
   "deployed_entrypoint": "worker.js",
   "deployed_parts": [
@@ -199,16 +199,18 @@
   "current_version_created_on": "2026-12-17T16:35:21.358396Z",
   "deployed_bundle_sha256": "788e3b1ef67cc6c54b0aa929e5ceca012abdb1792d09279d4b43a887f0af6b20",
   "worker_source_baseline_receipt": {
-    "previous_content_sha256": "0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e",
-    "previous_verified_version": "003125cf-3dc9-418e-86c0-b61ba361652d",
-    "verified_active_version": "c11daa62-773f-4667-8745-d2a81ce744fd",
-    "verified_deployment_id": "3e4c1fd8-1b0e-45da-a0dc-470702ee30eb",
-    "approved_stage_run": 52793037997,
-    "verified_activation_run": 52793248111,
-    "read_only_audit_run": 52792457794,
-    "observed_at": "2026-12-30T16:36:40.1036927Z",
+    "previous_content_sha256": "13677d487a91abad168d4e181a621c8acb4e85607420d6c5aadeb788c06b962b",
+    "previous_verified_version": "c11daa62-773f-4667-8745-d2a81ce744fd",
+    "verified_active_version": "64729421-3f4c-4458-ac8a-930a9dd34ed0",
+    "verified_deployment_id": "0d94a72b-e05d-45d0-bb71-6484e74ad760",
+    "approved_stage_run": 52800549241,
+    "verified_activation_run": 52801421493,
+    "verified_activation_job": 163439596095,
+    "read_only_audit_run": 52799859951,
+    "observed_at": "2026-12-30T17:21:59.392Z",
     "verified_config_sha256": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
     "traffic_percentage": 100,
+    "activation_scope": "Canonical Coser and protected full-export readiness only; intake remains closed",
     "prior_fengle_release": {
       "active_version": "d8a5458c-9430-49fe-9882-51e57a072f6a",
       "activation_run": 52780925982,
@@ -226,6 +228,36 @@
       "observed_at": "2026-12-30T16:03:23.9431114Z",
       "verified_config_sha256": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
       "traffic_percentage": 100
+    },
+    "prior_food_only_release": {
+      "previous_content_sha256": "0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e",
+      "previous_verified_version": "003125cf-3dc9-418e-86c0-b61ba361652d",
+      "verified_active_version": "c11daa62-773f-4667-8745-d2a81ce744fd",
+      "verified_deployment_id": "3e4c1fd8-1b0e-45da-a0dc-470702ee30eb",
+      "approved_stage_run": 52793037997,
+      "verified_activation_run": 52793248111,
+      "read_only_audit_run": 52792457794,
+      "observed_at": "2026-12-30T16:36:40.1036927Z",
+      "verified_config_sha256": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+      "traffic_percentage": 100,
+      "prior_fengle_release": {
+        "active_version": "d8a5458c-9430-49fe-9882-51e57a072f6a",
+        "activation_run": 52780925982,
+        "stage_run": 52780725907,
+        "public_verification_run": 52782023692
+      },
+      "prior_vendor_mail_release": {
+        "previous_content_sha256": "2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627",
+        "previous_verified_version": "d8a5458c-9430-49fe-9882-51e57a072f6a",
+        "verified_active_version": "003125cf-3dc9-418e-86c0-b61ba361652d",
+        "verified_deployment_id": "0faa3aa2-4e40-4d29-b833-acb2a208b28e",
+        "approved_stage_run": 52786836726,
+        "verified_activation_run": 52787159478,
+        "read_only_audit_run": 52786174856,
+        "observed_at": "2026-12-30T16:03:23.9431114Z",
+        "verified_config_sha256": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+        "traffic_percentage": 100
+      }
     }
   }
 }
