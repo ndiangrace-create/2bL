@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9abd4bf74d8cebc0d0c25a2d913d23e1854ccb2d
+          ref: 0cb3ac9f1f67ed59a58a0446cca2cef78bc14c30
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
           test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 3cb62de5eb53333e5d6e3a5844d1d852edb35e3e
-          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 1f584560a96dac2fef645860e75389c03a53bf30
+          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 52cee769d28213ab0f254e81dc4be6591f4e8cef
           test "$(git hash-object "$base/verify-vendor-email-delta.mjs")" = da01a39e1200d2f0b1365f631c4ca8fc8bed5fab
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = ec3565d5f846ca6df26cd5f8dc367f4752a883fa
           test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = 20689e104b9671b4d54e3ed080c040daaba56677
