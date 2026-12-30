@@ -6,7 +6,7 @@ const env={SUPABASE_URL:'https://douhmxipedgpfbvfynbq.supabase.co',SUPABASE_SERV
 const member={id:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',member_id:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',tenant_id:T,email:'coser-fixture@example.invalid',phone:'0900000000',name:'合成選手甲',brand_name:'合成品牌'};
 const revision='99999999-8888-4777-8666-555555555555',ruleVersion='fixture-v1';
 const settings={...Object.fromEntries(kinds.map(k=>[k,{open:true,limit:100,used:0,rule:'合成規則',version:ruleVersion,displayName:'合成項目',availableDates:['2027-03-13','2027-03-14']} ])),competitionPricing:{active:true,revision,solo:150,duo:300}};
-const stats={blockedExternal:0,unknownFixtureEndpoint:0,photoReady:0,settingsRead:0,memberRead:0,staged:0,nativeReceipt:0,oldReceipt:0,mappingRejected:0};let stage='pin',last=null;const rpcCalls=[];
+const stats={blockedExternal:0,unknownFixtureEndpoint:0,photoReady:0,settingsRead:0,memberRead:0,memberReadMatch:0,memberReadTenantMatch:0,memberReadEmailMatch:0,staged:0,nativeReceipt:0,oldReceipt:0,mappingRejected:0};let stage='pin',last=null,authProbe=null;const rpcCalls=[];
 function response(x,status=200){return Response.json(x,{status});}
 const field=(u,k)=>String(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'');
 async function run(source){
@@ -16,7 +16,7 @@ async function run(source){
   const u=new URL(typeof raw==='string'?raw:raw.url),m=opt.method||'GET';
   // A configured host string is needed only for original release guard. All fetches stay inside mock.
   if(u.origin!==env.SUPABASE_URL){stats.blockedExternal++;throw Error('network denied');}
-  if(u.pathname==='/rest/v1/members'&&m==='GET'){stats.memberRead++;return response(field(u,'tenant_id')===T&&field(u,'email')===member.email?[member]:[]);}
+  if(u.pathname==='/rest/v1/members'&&m==='GET'){stats.memberRead++;const tm=field(u,'tenant_id')===T,em=field(u,'email')===member.email;stats.memberReadTenantMatch+=Number(tm);stats.memberReadEmailMatch+=Number(em);stats.memberReadMatch+=Number(tm&&em);return response(tm&&em?[member]:[]);}
   if(u.pathname.startsWith('/rest/v1/rpc/')&&m==='POST'){
    const fn=u.pathname.split('/').at(-1),p=JSON.parse(opt.body??'{}'),scope=p.t??p.p_t;
    if(scope!==undefined)assert.equal(scope,T);
@@ -41,8 +41,8 @@ async function run(source){
  const sandbox={URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
  for(const k of ['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','performance','queueMicrotask','URLPattern'])if(globalThis[k]!==undefined)sandbox[k]=globalThis[k];
  const context=vm.createContext(sandbox,{codeGeneration:{strings:false,wasm:false}});vm.runInContext('self=globalThis',context);
- stage='canonical-vm-link';const m=new vm.SourceTextModule(built.candidate+'\nexport {issueMemberToken};',{context,importModuleDynamically:()=>{throw Error('imports denied')}});await m.link(()=>{throw Error('imports denied')});stage='canonical-vm-eval';await m.evaluate({timeout:2500});
- const {default:worker,issueMemberToken}=m.namespace;const token=await issueMemberToken(member,T,env);
+ stage='canonical-vm-link';const m=new vm.SourceTextModule(built.candidate+'\nexport {issueMemberToken,verifyAdminJwt,verifyMemberIdentitySignature,verifyMemberSessionToken,memberIdentitySignature};',{context,importModuleDynamically:()=>{throw Error('imports denied')}});await m.link(()=>{throw Error('imports denied')});stage='canonical-vm-eval';await m.evaluate({timeout:2500});
+ const {default:worker,issueMemberToken,verifyAdminJwt,verifyMemberIdentitySignature,verifyMemberSessionToken,memberIdentitySignature}=m.namespace;const token=await issueMemberToken(member,T,env);const payload=await verifyAdminJwt(token,env);const actualAuth=await verifyMemberSessionToken(env,T,token);authProbe={jwt:!!payload,tenant:payload?.tenant_id===T,memberType:payload?.type==='member',issuer:payload?.iss==='2BL-V8',identitySigMatch:payload?.identity_sig===await memberIdentitySignature(member,T,env),sigVerify:await verifyMemberIdentitySignature(payload?.identity_sig,member,T,env),actualAuth:actualAuth?.email===member.email};
  function clean(raw){const error=typeof raw?.error==='string'?raw.error:'';const known=[[/登入/,'auth'],[/暫未開放|尚未開放|報名尚未/,'closed'],[/雙人/,'duo-validation'],[/單人/,'solo-validation'],[/攝影/,'photo-validation'],[/核對|資料/,'validation'],[/規則|規範/,'rules'],[/收件|紀錄/,'receipt'],[/費用|金額/,'price']];return {ok:raw?.ok===true,errorCategory:known.find(([p])=>p.test(error))?.[1]??(error?'other':null),errorHash:error?sha256(error):null,code:['price-changed','invalid','scope','closed'].includes(raw?.code)?raw.code:null};}
  const call=async(action,p,e=env,method='POST')=>{const u=new URL('https://fixture.invalid/');u.searchParams.set('action',action);if(method==='GET'){u.searchParams.set('tenant',T);u.searchParams.set('sessionId',S);}
   const r=await worker.fetch(new Request(u,{method,headers:{origin:'https://2b-love.com','content-type':'application/json'},...(method==='POST'?{body:JSON.stringify({tenant:T,sessionId:S,...p})}:{})}),e,{waitUntil(){}});const raw=await r.json();last={action,status:r.status,...clean(raw)};return {status:r.status,raw};};
@@ -57,7 +57,7 @@ async function run(source){
  stage='free-selected-native';const free=await submit({talent,debut:show,photographer:all.photographer});assert.equal(free.raw.ok,true);assert.equal(free.raw.registrations.length,3);assert.equal(stats.nativeReceipt,1);assert.equal(rpcCalls.at(-1).contestTotal,0);
  stage='all-five-native';const full=await submit(all);assert.equal(full.raw.ok,true);assert.equal(full.raw.registrations.length,5);assert.equal(full.raw.contestTotal,450);assert.equal(stats.nativeReceipt,2);assert.equal(stats.oldReceipt,0);
  stage='malformed-mapping';badMapping=true;const invalid=await submit({talent});assert.equal(invalid.raw.ok,false);assert.equal(stats.nativeReceipt,3);stats.mappingRejected++;
- return {passed:true,candidateSha:built.report.afterSha,editCount:built.report.editCount,stats,receipts:rpcCalls,coverage:'actual-active-default-route-staged-five-kind-with-mock-rpcs-not-real-DB'};
+ return {passed:true,authProbe,candidateSha:built.report.afterSha,editCount:built.report.editCount,stats,receipts:rpcCalls,coverage:'actual-active-default-route-staged-five-kind-with-mock-rpcs-not-real-DB'};
 }
 try{const r=await run(readFileSync(process.argv[2],'utf8'));console.log(JSON.stringify(r));}
-catch(e){console.log(JSON.stringify({passed:false,stage,last,stats,receipts:rpcCalls,errorType:['Error','AssertionError','ReferenceError','TypeError','SyntaxError'].includes(e?.name)?e.name:'Other'}));process.exitCode=2;}
+catch(e){console.log(JSON.stringify({passed:false,stage,last,authProbe,stats,receipts:rpcCalls,errorType:['Error','AssertionError','ReferenceError','TypeError','SyntaxError'].includes(e?.name)?e.name:'Other'}));process.exitCode=2;}
