@@ -1,4 +1,4 @@
-import {downloadCoserWorkbook,httpsPhotoLink} from './coser-export.mjs';
+import {downloadCoserWorkbook,downloadCoserFullWorkbook,httpsPhotoLink} from './coser-export.mjs';
 export const COSER_WORKSPACE='SES_46f5567c897d42a181d6';
 const names={solo:'幻日祭 Coser 全國賽｜單人組',duo:'幻日祭 Coser 全國賽｜雙人組',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
 const statuses={pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
@@ -50,7 +50,7 @@ export async function readCoserReviewQueue(options){
  const entries=await readOriginalCoserRoster(options);
  return entries.filter(row=>row.status==='pending').map(row=>{
   const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
-  return {id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核',
+  return {id,todoSource:'coser',receipt,registrationId:typeof row.registrationId==='string'?row.registrationId:'',coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核',
    registeredAt:typeof row.registeredAt==='string'?row.registeredAt:'',
    ...(['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000?{contestFeeTwd:row.contestFeeTwd}:{}),
    ...(row.kind==='photographer'?{availability:Array.isArray(row.availability)?row.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)):[],experience:typeof row.experience==='string'?row.experience:''}:{})};
@@ -88,6 +88,20 @@ export async function downloadCoserStaffWorkbook({mode='admin',endpoint,session,
  if(!r.ok||x?.ok!==true||!Array.isArray(x.entries))throw Error(x?.error||'無法確認名單，不下載舊資料。');
  return downloadCoserWorkbook(x.entries,{kind,onsite});
 }
+export function authForCoserFullExport(auth){
+ return authForMode({...auth,mode:'admin'})&&['platform_super_admin','organizer_owner'].includes(auth.nativeRole);
+}
+export async function downloadCoserFullStaffWorkbook({endpoint,session,kind='all'}){
+ const auth=session();
+ if(!authForCoserFullExport(auth))throw Error('完整個資名單限本場授權主辦或總管理員');
+ const u=new URL(endpoint);u.searchParams.set('action','coserFullExport');
+ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'coserFullExport',tenant:'tuibile',sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,kind}),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
+ const x=await r.json().catch(()=>null);
+ const current=session();
+ if(!r.ok||x?.ok!==true||x.complete!==true||!authForCoserFullExport(current)||current.token!==auth.token||current.email!==auth.email||current.authorization!==auth.authorization)throw Error('無法核實完整報名資料或權限已變更，未下載。');
+ const filename=downloadCoserFullWorkbook(x,{kind});
+ return {filename,total:x.total,partialCount:x.entries.filter(e=>e.dataState==='legacy_partial').length};
+}
 export async function readCoserOrganizerSettings({endpoint,session}){
  const x=session();
  if(!authForMode({...x,mode:'settings'}))throw Error('目前登入沒有修改報名設定的權限');
@@ -97,7 +111,7 @@ export async function readCoserOrganizerSettings({endpoint,session}){
  if(!res.ok||g?.ok!==true)throw Error(g?.error||'無法讀取四項設定');
  return g;
 }
-export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved}){
+export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved,resolveNativeId,onRegistrationMail}){
  const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
  if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
  const css=node('style',`.coser-ops,.coser-ops *{box-sizing:border-box;min-width:0}.coser-ops{max-width:980px;margin:auto;overflow-wrap:anywhere}.coser-ops button,.coser-ops input,.coser-ops select,.coser-ops textarea{max-width:100%;min-height:44px}.coser-ops .co-flow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.55rem 0}.coser-ops article{padding:.8rem;border:1px solid #d7d2de;border-radius:.5rem;margin:.55rem 0;background:#fff;color:#202538}.coser-ops h3,.coser-ops p{margin:.45rem 0}.coser-ops .co-state{font-weight:700}.coser-ops [data-error=true]{color:#a20f25}.coser-ops .co-btn{width:100%}.coser-ops .co-notes{width:100%}`);
@@ -226,7 +240,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   await downloadCoserStaffWorkbook({mode,endpoint,session,kind});
   notice(kind==='all'?'已下載含總覽與各項分頁的 Excel。':'已產出此項目 Excel。');
  });}
- header.append(refresh,button('下載完整 Excel',()=>download('all')),button('下載所選項目 Excel',()=>{
+ async function downloadFull(){await task(async()=>{
+  const result=await downloadCoserFullStaffWorkbook({endpoint,session,kind:'all'});
+  notice('完整可取得報名資料已下載（共 '+result.total+' 項'+(result.partialCount?'；'+result.partialCount+' 筆舊件缺漏已明確標示':'')+'）。');
+ });}
+ header.append(refresh,button(onsite?'下載錄取報到 Excel':'下載審核摘要 Excel',()=>download('all')));
+ if(mode==='admin'&&authForCoserFullExport(session()))header.append(button('下載完整報名 Excel（含舊件缺漏標示）',downloadFull));
+ header.append(button('下載所選項目 Excel',()=>{
   if(kinds.value==='all'){notice('先選一個項目再下載。',true);return;}
   return download(kinds.value);
  }));
@@ -253,6 +273,10 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(!onsite&&Array.isArray(row.availability))card.append(node('p','可出勤：'+row.availability.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、')));
    }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
    const target={receipt:row.receipt,kind:row.kind};
+   const nativeLinked=typeof resolveNativeId!=='function'||(typeof row.registrationId==='string'&&!!row.registrationId&&resolveNativeId(target.receipt,target.kind)===row.registrationId);
+   if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
+    const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind,row.registrationId);});card.append(mail);
+   }
    if(onsite){
     if(row.kind==='duo'){
      card.append(node('p','請兩位選手各自出示本人證件，由工作人員核對，並由兩位本人各自親簽。勿輸入證件號碼、拍照或留存影本。未成年選手依主辦通知處理家長或法定代理人同意。'));
@@ -324,11 +348,14 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     })));
     if(photo?.external){const a=node('a',row.kind==='photographer'?'開啟攝影作品集連結':'開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
     if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
+    if(!nativeLinked){card.append(node('p','尚未連結原系統報名，僅供查看。'));list.append(card);continue;}
     const edit=select('更新此項審核狀態',Object.entries(statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
     edit.value=row.status;note.maxLength=300;note.placeholder='審核備註（勿填個資）';note.setAttribute('aria-label','審核備註');
     controls.append(edit,button('儲存此項審核',()=>task(async()=>{
-      await call('coserReview',{...target,expectedStatus:row.status,status:edit.value,note:note.value.trim()});revokePhotos();rows=[];
-      try{await load();notice('此項審核已更新。');}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
+      const review=await call('coserReview',{...target,expectedStatus:row.status,status:edit.value,note:note.value.trim()});revokePhotos();rows=[];
+      const delivery=review?.notification?.status;
+      const msg=delivery==='accepted'?'通知已交由寄送服務。':delivery==='pending'?'通知待寄送。':delivery==='rejected'?'通知寄送未成功，請查看通知紀錄。':delivery==='not-applicable'?'':'通知狀態尚未確認。';
+      try{await load();notice('此項審核已更新。'+msg);}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
     })));
     card.append(controls,note);
     if(row.kind!=='photographer'&&row.status==='accepted'){
