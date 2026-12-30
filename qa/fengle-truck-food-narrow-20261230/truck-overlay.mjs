@@ -132,7 +132,22 @@ function collectStallCategoryDetails(session,b,rule) {`);
    s=onceWorker(s,requiredAnchor.replace('const required=','const '+matches[0]+'='),requiredNext.replace('const required=','const '+matches[0]+'='));
  }
  s=onceWorker(s,"label:mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'","label:truck?'餐車實際照片':mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'");
- s=onceWorker(s,"return {answers,bytes,path};","return {answers,bytes,path,truckProof:truck};");
+ // Scope this bundled-object fallback to collectStallDisplayPhoto only;
+ // preserve the original three property spellings and local compiler names.
+ const returnScopeStart=[...s.matchAll(/\bfunction\s+collectStallDisplayPhoto\s*\(/g)],returnScopeEnd=[...s.matchAll(/\bfunction\s+stallDisplayStorage\s*\(/g)];
+ if(returnScopeStart.length!==1||returnScopeEnd.length!==1||returnScopeEnd[0].index<=returnScopeStart[0].index)throw Error('Missing/repeated collectStallDisplayPhoto return scope');
+ const returnStart=returnScopeStart[0].index,returnEnd=returnScopeEnd[0].index;
+ const returnScope=s.slice(returnStart,returnEnd);
+ const property=k=>'(?:'+k+'|(?:'+k+'|"'+k+'"|\''+k+'\')\\s*:\\s*'+k+'(?:\\d+)?)';
+ const returnRe=new RegExp('\\breturn\\s*\\{\\s*'+property('answers')+'\\s*,\\s*'+property('bytes')+'\\s*,\\s*'+property('path')+'\\s*,?\\s*\\}\\s*;','g');
+ if([...returnScope.matchAll(returnRe)].length!==1)throw Error('Missing/repeated scoped return object: answers,bytes,path');
+ const patchedReturnScope=returnScope.replace(returnRe,matched=>{
+   const close=matched.lastIndexOf('}');
+   const before=matched.slice(0,close),trailing=before.match(/\s*$/)?.[0]||'';
+   const content=before.slice(0,before.length-trailing.length);
+   return content+(content.endsWith(',')?'':',')+'truckProof:truck'+trailing+matched.slice(close);
+ });
+ s=s.slice(0,returnStart)+patchedReturnScope+s.slice(returnEnd);
  s=onceWorker(s,"const must=/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(category)","const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)");
  s=onceWorker(s,"  if(!response.ok) throw Error('陳列照上傳失敗，請再試一次或改貼連結');","  if(!response.ok) throw Error(attachment.truckProof?'餐車照片上傳失敗，請重新上傳':'陳列照上傳失敗，請再試一次或改貼連結');\n  if(attachment.truckProof)attachment.storedByThisAttempt=true;");
  s=onceWorker(s,"  if(!attachment?.path) return;\n  try{","  if(!attachment?.path||(attachment.truckProof&&attachment.storedByThisAttempt!==true)) return;\n  try{");
