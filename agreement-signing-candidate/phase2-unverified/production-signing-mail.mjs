@@ -22,10 +22,11 @@ async function open(env,d){
   x.from!==env.AGREEMENT_SIGNING_MAIL_FROM||x.replyTo!==env.AGREEMENT_SIGNING_MAIL_REPLY_TO)throw Error('Outbox identity or sender changed');
  return x;
 }
-export function makeExistingSigningProvider(env,{vendorEmailSendProvider}){
- if(!productionAttested(env)||typeof vendorEmailSendProvider!=='function')return null;
+export function makeExistingSigningProvider(env,{vendorEmailSendProvider,authorizeDelivery}){
+ if(!productionAttested(env)||(typeof vendorEmailSendProvider!=='function'||typeof authorizeDelivery!=='function'))return null;
  async function send(x){
   if(!productionAttested(env)||!x||!signingAddressAllowed(env,x.recipient)||!UUID.test(x.id??'')||!['otp','invite'].includes(x.kind)||x.from!==env.AGREEMENT_SIGNING_MAIL_FROM||x.replyTo!==env.AGREEMENT_SIGNING_MAIL_REPLY_TO)return {accepted:false,retryable:false};
+  if(!await authorizeDelivery(env))return {accepted:false,retryable:true};
   const otp=x.kind==='otp',url=otp?null:new URL(x.url);
   if(otp?!/^\d{6}$/.test(x.code??''):url.origin!=='https://2b-love.com'||url.pathname!=='/'||url.search||!/^#agreementSigningInvite=[a-f0-9]{64}$/.test(url.hash))return {accepted:false,retryable:false};
   const subject=otp?'兔彼樂｜活動合約簽署驗證碼':'兔彼樂｜請完成您的活動合約簽署';
