@@ -30,7 +30,8 @@ create function public.bl_agreement_candidate_challenge_start_queued(s uuid,a uu
 language plpgsql security definer set search_path='' as $f$
 declare exp timestamptz;
 begin
- if p_tenant is distinct from 'tuibile' or not exists(select 1 from bl_agreement_private.production_readiness z where z.tenant=p_tenant and z.enabled) or
+ perform 1 from bl_agreement_private.production_readiness z where z.tenant=p_tenant and z.enabled for share;
+ if not found or p_tenant is distinct from 'tuibile' or
  jsonb_typeof(p_envelope) is distinct from 'object' or (select count(*) from jsonb_object_keys(p_envelope))<>3 or
  coalesce(p_envelope->>'keyId','') !~ '^[A-Za-z0-9_-]{8,80}$' or coalesce(p_envelope->>'iv','') !~ '^[a-f0-9]{24}$' or
  length(coalesce(p_envelope->>'cipher','')) not between 24 and 8000 or coalesce(p_envelope->>'cipher','') !~ '^[A-Za-z0-9+/]+={0,2}$' then return false; end if;
@@ -46,7 +47,8 @@ create function public.bl_agreement_candidate_otp_mail_lease(p_tenant text,p_lea
 language plpgsql security definer set search_path='' as $f$
 declare at_time timestamptz:=clock_timestamp(); x bl_agreement_private.otp_delivery_outbox%rowtype;
 begin
- if p_tenant is distinct from 'tuibile' or p_lease is null or not exists(select 1 from bl_agreement_private.production_readiness z where z.tenant=p_tenant and z.enabled) then return null; end if;
+ perform 1 from bl_agreement_private.production_readiness z where z.tenant=p_tenant and z.enabled for share;
+ if not found or p_tenant is distinct from 'tuibile' or p_lease is null then return null; end if;
  update bl_agreement_private.otp_delivery_outbox o set state='dead',envelope=null,lease_id=null,lease_until=null,completed_at=at_time where o.tenant=p_tenant and o.state in ('queued','leased','retry') and (o.expires_at<=at_time or (o.attempts>=5 and (o.lease_until is null or o.lease_until<=at_time)));
  select o.* into x from bl_agreement_private.otp_delivery_outbox o
  join bl_agreement_private.pending_challenges p on p.id=o.challenge_id and p.scope_id=o.scope_id and p.actor_id=o.actor_id
