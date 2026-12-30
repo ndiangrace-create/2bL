@@ -1,7 +1,7 @@
 // Client side, no reliance on third-party script, no public URLs or external fonts.
 // Input is the authorized immutable server response from agreementSigningAdminExport.
 const html = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const roleLabel = Object.freeze({solo:'單人組',duo1:'雙人組選手 1',duo2:'雙人組選手 2',member:'報名本人',guardian:'法定代理人',participant:'參與者'});
+const roleLabel = Object.freeze({solo:'單人組',duo1:'雙人組選手 1',duo2:'雙人組選手 2','duo-1':'雙人組選手 1','duo-2':'雙人組選手 2',member:'報名本人',guardian:'法定代理人',participant:'參與者'});
 const required=(v,n,max=200000)=>{if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('簽署證明缺少有效欄位：'+n);return v;};
 export const printCSS=`
 @page{size:A4 portrait;margin:12mm 14mm 12mm}
