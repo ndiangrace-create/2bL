@@ -1,3 +1,4 @@
+import {productionAttested,signingAddressAllowed} from './production-signing-policy.mjs';
 import {createAgreementSigningService} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
@@ -28,7 +29,7 @@ async function boundedJson(req){
  * The production allowlist is deliberately absent; removal of staging guard needs review.
  */
 export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,
-  assertStagingDatabase,assertSession,allowDocumentExport,allowOnsiteRoster,loadDateRoster,deliverCode,allowedOrigin,claimPartnerInvite,loadActivityDates}){
+  assertStagingDatabase,assertSession,allowDocumentExport,allowOnsiteRoster,loadDateRoster,deliverCode,queueChallenge,afterQueue,allowedOrigin,claimPartnerInvite,loadActivityDates}){
  return {...base,async fetch(req,env,ctx){
   const action=new URL(req.url).searchParams.get('action');
   if(!A.has(action))return base.fetch(req,env,ctx);
@@ -37,18 +38,18 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
   const cors=(data,status=200)=>{const response=json(data,status);response.headers.set('Access-Control-Allow-Origin',origin);response.headers.set('Vary','Origin');return response;};
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Cache-Control':'no-store','Vary':'Origin'}});
   if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))return cors(fail('method-not-allowed'),405);
-  if(env.AGREEMENT_SIGNING_MODE!=='isolated-staging'||typeof assertStagingDatabase!=='function'||
-    !await assertStagingDatabase(env)||!env.AGREEMENT_SIGNING_IDENTITY_KEY||!env.AGREEMENT_SIGNING_OTP_KEY)
+  const production=productionAttested(env);
+  if((!production&&(env.AGREEMENT_SIGNING_MODE!=='isolated-staging'||typeof assertStagingDatabase!=='function'||!await assertStagingDatabase(env)))||!env.AGREEMENT_SIGNING_IDENTITY_KEY||!env.AGREEMENT_SIGNING_OTP_KEY)
     return cors(fail('unavailable'),503);
   const p=await boundedJson(req);
-  if(!p||(p.action!==undefined&&p.action!==action)||typeof p.tenant!=='string'||!ID.test(p.tenant))return cors(fail('invalid-request'),400);
+  if(!p||(p.action!==undefined&&p.action!==action)||typeof p.tenant!=='string'||!ID.test(p.tenant)||(production&&p.tenant!=='tuibile'))return cors(fail('invalid-request'),400);
   const rpc=(name,args)=>dbRpc(env,'bl_agreement_candidate_'+name,args);
-  const canVerify=typeof deliverCode==='function';
+  const canVerify=production?typeof queueChallenge==='function'&&typeof afterQueue==='function':typeof deliverCode==='function';
   async function member(q){
     if(typeof q.memberToken!=='string'||!q.memberToken||!ID.test(q.registrationId??''))return null;
     const role=q.role??'registrant';if(!ROLE.has(role))return null;
     const auth=await verifyMemberSessionToken(env,q.tenant,q.memberToken);
-    if(!auth?.email||!auth.member||typeof auth.email!=='string')return null;
+    if(!auth?.email||!auth.member||typeof auth.email!=='string'||!signingAddressAllowed(env,auth.email))return null;
     const actor={id:await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,q.tenant,auth.email)};
     const scope=await rpc('scope',{t:q.tenant,r:q.registrationId,k:role,a:actor.id});
     if(!scope?.enabled||scope.signerId!==actor.id||scope.tenant!==q.tenant||scope.registrationId!==q.registrationId||scope.role!==role||
@@ -110,9 +111,14 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     const h=hex(await hmac(env.AGREEMENT_SIGNING_OTP_KEY,['2BL-signing-otp/v1',scope.id,actor.id,p.revision,c,code]));
     const args={s:scope.id,a:actor.id,r:p.revision,c,h};
     if(action==='agreementSigningChallengeStart'){
-      if(await rpc('challenge_start',args)!==true)return cors(fail('temporarily-unavailable'),429);
-      // Scope binding and opaque challenge ID; do not return contact address, OTP or provider payload.
-      if(await deliverCode(env,auth.verifiedDeliveryAddress,code,{expiresMinutes:5})!==true)return cors(fail('temporarily-unavailable'),503);
+      if(production){
+       if(await queueChallenge(env,{scope,actor,challengeId:c,code,address:auth.verifiedDeliveryAddress,args})!==true)return cors(fail('temporarily-unavailable'),429);
+       // Challenge + encrypted delivery already committed. Scheduler retry durable; do not disclose OTP, address or queue payload.
+       afterQueue(env,ctx);
+      }else{
+       if(await rpc('challenge_start',args)!==true)return cors(fail('temporarily-unavailable'),429);
+       if(await deliverCode(env,auth.verifiedDeliveryAddress,code,{expiresMinutes:5})!==true)return cors(fail('temporarily-unavailable'),503);
+      }
       out={ok:true,challengeId:c};
     }else {
       if(await rpc('challenge_verify',args)!==true)return cors(fail('verification-required'),403);
