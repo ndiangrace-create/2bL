@@ -1,0 +1,24 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {plan} from './overlay-active-agreement.mjs';
+const require=createRequire(import.meta.url);const acorn=require(process.env.ACORN_PATH||'acorn');
+const [baseFile,candidateFile,authFile]=process.argv.slice(2);assert.ok(baseFile&&candidateFile&&authFile);
+const reference=fs.readFileSync(baseFile,'utf8'),candidate=fs.readFileSync(candidateFile,'utf8');
+const authOriginal=fs.readFileSync(authFile,'utf8').replace(/,\s*'createAgreementTemplate'/,'');
+const auth=authOriginal.replace(/\bexport\s+/g,'');
+const tree=s=>acorn.parse(s,{ecmaVersion:'latest',sourceType:'module'});
+function walk(n,f){if(!n?.type)return;f(n);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(x=>walk(x,f));else if(v&&typeof v==='object')walk(v,f);}}
+const imp=tree(reference).body.filter(n=>n.type==='ImportDeclaration'&&n.source.value==='./lib/admin-authorization.js');assert.equal(imp.length,1);
+const cleanup='async function hSyntheticMemberCleanup(env,b){return {status:"unchanged"}}\nfunction syntheticCleanupDispatch(a){switch(a){case "adminSafeMemberCleanup": return hSyntheticMemberCleanup(null,null);}}\n';
+const flat=reference.slice(0,imp[0].start)+auth+reference.slice(imp[0].end)+cleanup;
+function reformat(source){const reps=[];walk(tree(source),n=>{if(n.type==='Literal'&&typeof n.value==='string'&&source[n.start]==="'")reps.push({a:n.start,b:n.end,s:JSON.stringify(n.value)});});reps.sort((a,b)=>b.a-a.a);for(const e of reps)source=source.slice(0,e.a)+e.s+source.slice(e.b);return source;}
+for(const f of [flat,reformat(flat)]){const x=plan(f,reference,candidate);assert(x.reversible);assert.equal(x.edits.length,9);assert.ok(x.out.endsWith(cleanup));console.log('PASS isolated joined source / quote variation, cleanup unchanged, exact inverse');}
+const alt=flat.replace('async function hGetAgreementTemplate(env, p) {','const hGetAgreementTemplate = async (env, p) => {').replace('// saveAgreementTemplate（儲存指定 slot 的範本）',';\n// saveAgreementTemplate（儲存指定 slot 的範本）');
+assert.notEqual(alt,flat);assert(plan(alt,reference,candidate).reversible);console.log('PASS variable-bound async arrow declaration');
+assert.throws(()=>plan(flat,reference,candidate,{live:true}));
+assert.throws(()=>plan(flat.replace("'saveAgreementTemplate', 'saveAgreementTemplates'","'saveAgreementTemplates'"),reference,candidate));
+assert.throws(()=>plan(flat.replace(/(async function hGetAgreementTemplate\(env, p\) \{\s*)const TENANT/, '$1let TENANT'),reference,candidate));
+console.log('PASS fail closed wrong hash or missing anchor; lexical declaration kind retained');
+if(process.env.TEST_ESBUILD==='1'){
+ const esbuild=require(process.env.ESBUILD_PATH||'esbuild');
+ const compiled=await esbuild.build({stdin:{contents:reference+cleanup,resolveDir:process.cwd(),sourcefile:'worker.js',loader:'js'},bundle:true,write:false,format:'esm',platform:'neutral',keepNames:true,plugins:[{name:'fixture-auth',setup(b){b.onResolve({filter:/^\.\/lib\/admin-authorization\.js$/},()=>({path:'fixture-auth',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:authOriginal,loader:'js'}));}}]});
+ const result=plan(compiled.outputFiles[0].text,reference,candidate);assert(result.reversible);console.log('PASS genuine esbuild compilation overlay');
+}
