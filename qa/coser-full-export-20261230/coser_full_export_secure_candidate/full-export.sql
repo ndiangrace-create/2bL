@@ -1,4 +1,4 @@
--- Isolated schema candidate based on 2026-12-19 retained Coser five-kind tables.
+-- Isolated schema candidate based on 2026-12-19 retained Coser five-kind tables; production column/index metadata confirmed 12/30 16:21.
 -- Server service role only. No mutation of registration data and no public grant.
 -- Do not apply to production until the active Worker/SQL schema, retention and owner authorization are reverified.
 begin;
@@ -15,15 +15,18 @@ begin
   'contestFeeTwd',case when e.kind in ('solo','duo') and e.contest_fee_revision is not null then e.contest_fee_twd else null end,
   'payloadAvailable',case when e.kind='duo' then team.ref is not null else show.ref is not null end,
   'payload',case when e.kind='duo' then team.performance else show.payload end,
-  'envelope',case when e.kind='duo' then team.private_profile when e.kind='solo' then show.solo_private_profile else null end
+  'envelope',case when e.kind='duo' then team.private_profile when e.kind='solo' then show.solo_private_profile else null end,
+  'memberContact',case when member.member_id is not null then jsonb_build_object('tenant',member.tenant_id,'memberId',member.member_id,'verified',true,'historical',false,'contact',jsonb_build_object('name',member.name,'nickname',member.display_name,'phone',member.phone,'email',member.email)) else null end
  ) order by r.created_at,r.id,e.kind),'[]'::jsonb)) into v
  from public.coser_receipt r join public.coser_entry e
  on (e.tenant_id,e.session_id,e.receipt_id,e.member_id)=(r.tenant_id,r.session_id,r.id,r.member_id)
+ left join public.coser_native_settings retention on (retention.tenant_id,retention.session_id)=(r.tenant_id,r.session_id) and retention.approved and retention.private_until>statement_timestamp()
  left join public.coser_wire_team_once team
- on e.kind='duo' and team.discard_at>statement_timestamp() and team.rule_version=e.rule_version and team.request_id=r.request_id
+ on retention.tenant_id is not null and e.kind='duo' and team.discard_at>statement_timestamp() and team.rule_version=e.rule_version and team.request_id=r.request_id
  and (team.tenant_id,team.session_id,team.member_id,team.receipt_id,team.ref)=(e.tenant_id,e.session_id,e.member_id,e.receipt_id,e.protected_ref)
- left join public.coser_wire_staged_show show on e.kind<>'duo' and show.expires>statement_timestamp()
+ left join public.coser_wire_staged_show show on retention.tenant_id is not null and e.kind<>'duo' and show.expires>statement_timestamp()
  and (show.t,show.s,show.m,show.request_id,show.kind,show.ref)=(e.tenant_id,e.session_id,e.member_id,r.request_id,e.kind,e.protected_ref)
+ left join public.members member on (member.tenant_id,member.member_id)=(r.tenant_id,r.member_id) and (team.ref is not null or show.ref is not null)
  where r.tenant_id=p_t and r.session_id=p_s and (p_kind='all' or e.kind=p_kind);
  return v;
 end $f$;
