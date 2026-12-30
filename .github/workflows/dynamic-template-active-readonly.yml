@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 892cdc6d1821f9af25fa748333ff7b84a94ded80
+          ref: cc185c713073a1688ef953afb24ef9c76ed9796e
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
@@ -25,7 +25,7 @@ jobs:
           qa="qa/dynamic-agreement-templates"
           test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
           test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 278b5253591d6c6086601e631bc6585fcfd717bf
-          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 3876702e2df9e1387b19dcda595150287c95fbc2
+          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 3f07d1f48247b4454d75c7cfdc09cfe18a6c8807
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
           node "$qa/build-candidate.mjs" worker worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs"
