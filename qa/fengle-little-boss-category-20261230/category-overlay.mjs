@@ -34,8 +34,52 @@ function foodSafetyFieldHtml(s){`);
  s=once(s,"    choices[f.id]=draft.choices[f.id];", "    choices[f.id]=draft.choices[f.id];\n    if(String(f.id)===LITTLE_BOSS_FOOD_CATEGORY_SID&&littleBossFoodCategoryState(session,$('foodSafetyChoice')?.value).wrong)return {error:LITTLE_BOSS_FOOD_CATEGORY_ERROR};");
  return s;
 }
+
+// Tolerate only source formatting / equivalent quoted string literals. All original
+// semantic tokens must match, exactly one occurrence. Never match arbitrary code.
+function workerAnchorPattern(anchor){
+ const quote=x=>String(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ function stringAlternative(value){
+  const charPattern=(c,q)=>{
+   if(c===q||c==='\\')return quote('\\'+c);
+   if(c==='\n')return '\\\\n';
+   if(c==='\r')return '\\\\r';
+   if(c==='\t')return '\\\\t';
+   const cp=c.codePointAt(0);
+   if(cp>=0x80&&cp<=0xffff)return '(?:'+quote(c)+'|\\\\u'+cp.toString(16).split('').map(h=>/[a-f]/.test(h)?'['+h+h.toUpperCase()+']':h).join('')+')';
+   return quote(c);
+  };
+  return '(?:'+["'",'"'].map(q=>q+Array.from(value,c=>charPattern(c,q)).join('')+q).join('|')+')';
+ }
+ const parts=[];
+ for(let i=0;i<anchor.length;){
+   const c=anchor[i];
+   if(/\s/.test(c)){i++;continue;}
+   if(c==="'"||c==='"'){
+     let end=i+1;
+     while(end<anchor.length&&anchor[end]!==c){if(anchor[end]==='\\')end++;end++;}
+     if(end>=anchor.length)throw Error('Unterminated static anchor literal');
+     const raw=anchor.slice(i,end+1);
+     // Anchor is this file's own static literal, never input code.
+     parts.push(stringAlternative(Function('return '+raw)()));
+     i=end+1;continue;
+   }
+   const arrow=anchor.slice(i).match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*=>/);
+   if(arrow){parts.push('(?:'+quote(arrow[1])+'|'+quote('(')+'\\s*'+quote(arrow[1])+'\\s*'+quote(')')+')\\s*=>');i+=arrow[0].length;continue;}
+   const word=anchor.slice(i).match(/^[A-Za-z_$][A-Za-z0-9_$]*|^\d+/);
+   if(word){parts.push(quote(word[0]));i+=word[0].length;}
+   else{parts.push(quote(c));i++;}
+ }
+ return new RegExp(parts.join('\\s*'),'g');
+}
+function onceWorker(s,a,b){
+ if(s.split(a).length===2)return s.replace(a,()=>b);
+ const re=workerAnchorPattern(a);
+ if([...s.matchAll(re)].length!==1)throw Error('Missing/repeated semantic worker anchor: '+a.slice(0,150));
+ return s.replace(re,()=>b);
+}
 export function worker(s){
- s=once(s,'function collectFoodSafetyProof(session,b,tenant,id,stallCategory,rule,answers){',`const LITTLE_BOSS_FOOD_CATEGORY_SID=${JSON.stringify(SID)};
+ s=onceWorker(s,'function collectFoodSafetyProof(session,b,tenant,id,stallCategory,rule,answers){',`const LITTLE_BOSS_FOOD_CATEGORY_SID=${JSON.stringify(SID)};
 const LITTLE_BOSS_NONFOOD_CATEGORIES=new Set(${JSON.stringify(nonfood)});
 const LITTLE_BOSS_FOOD_CATEGORIES=new Set(${JSON.stringify(food)});
 const LITTLE_BOSS_FOOD_CATEGORY_ERROR=${JSON.stringify(message)};
@@ -44,9 +88,9 @@ function littleBossFoodCategoryError(session,b,tenant,stallCategory){
  return b?.foodSafetyProof?.declared==='yes'&&LITTLE_BOSS_NONFOOD_CATEGORIES.has(String(stallCategory?.value||''))?LITTLE_BOSS_FOOD_CATEGORY_ERROR:'';
 }
 function collectFoodSafetyProof(session,b,tenant,id,stallCategory,rule,answers){`);
- s=once(s," const category=String(stallCategory?.value||'');\n const must=", " const category=String(stallCategory?.value||'');\n const categoryError=littleBossFoodCategoryError(session,b,tenant,stallCategory);if(categoryError)return {error:categoryError};\n const must=");
- s=once(s,"const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)||/^(food|cart|truck)$/.test(String(rule?.kind??''));","const must=String(session.id)===LITTLE_BOSS_FOOD_CATEGORY_SID?LITTLE_BOSS_FOOD_CATEGORIES.has(category):/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)||/^(food|cart|truck)$/.test(String(rule?.kind??''));");
- s=once(s," if(!must&&b.foodSafetyProof?.declared!=='yes'&&b.foodSafetyProof?.declared!=='no')return {error:'請選擇是否販售或提供食品、飲料'};",
+ s=onceWorker(s," const category=String(stallCategory?.value||'');\n const must=", " const category=String(stallCategory?.value||'');\n const categoryError=littleBossFoodCategoryError(session,b,tenant,stallCategory);if(categoryError)return {error:categoryError};\n const must=");
+ s=onceWorker(s,"const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)||/^(food|cart|truck)$/.test(String(rule?.kind??''));","const must=String(session.id)===LITTLE_BOSS_FOOD_CATEGORY_SID?LITTLE_BOSS_FOOD_CATEGORIES.has(category):/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)||/^(food|cart|truck)$/.test(String(rule?.kind??''));");
+ s=onceWorker(s," if(!must&&b.foodSafetyProof?.declared!=='yes'&&b.foodSafetyProof?.declared!=='no')return {error:'請選擇是否販售或提供食品、飲料'};",
  ` if(String(session.id)===LITTLE_BOSS_FOOD_CATEGORY_SID){
   const declared=b.foodSafetyProof?.declared;
   if(declared!=='yes'&&declared!=='no')return {error:'請選擇是否販售或提供食品、飲料'};
@@ -55,7 +99,7 @@ function collectFoodSafetyProof(session,b,tenant,id,stallCategory,rule,answers){
   answers.push({key:'registrationFoodDeclaration',kind:'little_boss_food_declaration_v1',label:'是否販售或提供食品、飲料',value:declared==='yes'?'有':'沒有'});
  }
  if(!must&&b.foodSafetyProof?.declared!=='yes'&&b.foodSafetyProof?.declared!=='no')return {error:'請選擇是否販售或提供食品、飲料'};`);
- s=once(s,"  if(stallCategory?.error)return {error:stallCategory.error};","  if(stallCategory?.error)return {error:stallCategory.error};\n  const littleBossCategoryError=littleBossFoodCategoryError(ses,b,TENANT,stallCategory);if(littleBossCategoryError)return {error:littleBossCategoryError};");
+ s=onceWorker(s,"  if(stallCategory?.error)return {error:stallCategory.error};","  if(stallCategory?.error)return {error:stallCategory.error};\n  const littleBossCategoryError=littleBossFoodCategoryError(ses,b,TENANT,stallCategory);if(littleBossCategoryError)return {error:littleBossCategoryError};");
  return s;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)&&process.argv.length===5)fs.writeFileSync(process.argv[4],({front,worker})[process.argv[2]](fs.readFileSync(process.argv[3],'utf8')),{flag:'wx'});
