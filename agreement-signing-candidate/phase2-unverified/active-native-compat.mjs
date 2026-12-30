@@ -7,16 +7,16 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
  try {
   const row=prepared?.row;
   if(!row||row.tenant_id!==input._tenantId||row.session_id!==input.sessionId||
-      typeof row.id!=='string'||typeof row.email!=='string'||typeof row.name!=='string'||!row.name.trim())throw Error('invalid registration');
+      typeof row.id!=='string'||typeof row.email!=='string'||typeof row.name!=='string'||!row.name.trim())return {enabled:false,error:'signing-registration-mismatch'};
   const response=await hGetSessionAgreement(env,{_tenantId:row.tenant_id,id:row.session_id});
   const raw=await response.json();const a=raw?.data??raw;
   if(!a?.content?.trim())return {enabled:false};
   if(typeof a.version!=='string'||!a.version.trim()||input.agreementVersion&&input.agreementVersion!==a.version)
     return {enabled:false,error:'signing-agreement-changed'};
   const member=await verifyMemberSessionToken(env,row.tenant_id,input.memberToken);
-  if(!member?.member||member.email?.trim().toLowerCase()!==row.email.trim().toLowerCase())throw Error('identity mismatch');
+  if(!member?.member||member.email?.trim().toLowerCase()!==row.email.trim().toLowerCase())return {enabled:false,error:'signing-identity-mismatch'};
   const agreement={title:a.title,content:a.content,version:a.version,privacyDisclosure:disclosure};
-  const revision=await agreementRevision(agreement);if(!revision)throw Error('missing canonical revision');
+  const revision=await agreementRevision(agreement);if(!revision)return {enabled:false,error:'signing-canonical-invalid'};
   agreement.revision=revision;
   const signerId=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,row.tenant_id,member.email);
   const id=crypto.randomUUID();

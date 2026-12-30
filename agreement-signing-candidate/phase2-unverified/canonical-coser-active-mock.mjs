@@ -1,0 +1,63 @@
+// Private exact-active canonical Coser mock only. No data source/network/provider calls.
+import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import {webcrypto} from 'node:crypto';
+import {sha256} from './active-bundle-anchor.mjs';import {composeCanonicalCoser} from './canonical-coser-submit-overlay.mjs';import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
+const T='tuibile', S='SES_46f5567c897d42a181d6',kinds=['solo','duo','talent','debut','photographer'];
+const env={SUPABASE_URL:'https://douhmxipedgpfbvfynbq.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'fixture-only',JWT_SECRET:'fixture-only-jwt',AUTH_SECRET:'fixture-only-auth',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_PROFILE_KEY_HEX:'a'.repeat(64),COSER_PROFILE_KEY_ID:'fixture-profile',COSER_PRIVATE_UNTIL:'2035-01-01T00:00:00Z',COSER_FIXTURE_HMAC_KEY:'b'.repeat(64),COSER_SOLO_READY:'true',COSER_PRICING_READY:'true',COSER_CONTEST_RELEASE_READY:'true',COSER_NATIVE_REGISTRATION_READY:'true'};
+const member={id:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',member_id:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',tenant_id:T,email:'coser-fixture@example.invalid',phone:'0900000000',name:'合成選手甲',brand_name:'合成品牌'};
+const revision='99999999-8888-4777-8666-555555555555',ruleVersion='fixture-v1';
+const settings={...Object.fromEntries(kinds.map(k=>[k,{open:true,limit:100,used:0,rule:'合成規則',version:ruleVersion,displayName:'合成項目',availableDates:['2027-03-13','2027-03-14']} ])),competitionPricing:{active:true,revision,solo:150,duo:300}};
+const stats={blockedExternal:0,unknownFixtureEndpoint:0,photoReady:0,settingsRead:0,memberRead:0,staged:0,nativeReceipt:0,oldReceipt:0,mappingRejected:0};let stage='pin',last=null;const rpcCalls=[];
+function response(x,status=200){return Response.json(x,{status});}
+const field=(u,k)=>String(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'');
+async function run(source){
+ assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);stage='canonical-compose';const built=composeCanonicalCoser(source);assert.ok(built.report.exactInverse);
+ let badMapping=false;const stages=new Map();
+ async function fakeFetch(raw,opt={}){
+  const u=new URL(typeof raw==='string'?raw:raw.url),m=opt.method||'GET';
+  // A configured host string is needed only for original release guard. All fetches stay inside mock.
+  if(u.origin!==env.SUPABASE_URL){stats.blockedExternal++;throw Error('network denied');}
+  if(u.pathname==='/rest/v1/members'&&m==='GET'){stats.memberRead++;return response(field(u,'tenant_id')===T&&field(u,'email')===member.email?[member]:[]);}
+  if(u.pathname.startsWith('/rest/v1/rpc/')&&m==='POST'){
+   const fn=u.pathname.split('/').at(-1),p=JSON.parse(opt.body??'{}'),scope=p.t??p.p_t;
+   if(scope!==undefined)assert.equal(scope,T);
+   const session=p.s??p.p_s;if(session!==undefined)assert.equal(session,S);
+   if(fn==='coser_photo_link_ready'){stats.photoReady++;return response(true);}
+   if(fn==='coser_pricing_read_public'){stats.settingsRead++;return response(settings);}
+   if(['coser_wire_stage_show_link','coser_wire_team_once_stage','coser_stage_solo_protected'].includes(fn)){
+    const ref=webcrypto.randomUUID();stats.staged++;stages.set(ref,{fn,kind:p.p_kind??p.k});return response(ref);
+   }
+   if(fn==='coser_register_native_event'||fn==='coser_priced_receive'||fn==='coser_wire_team_once_submit'){
+    if(fn==='coser_register_native_event')stats.nativeReceipt++;else stats.oldReceipt++;
+    const entries=p.p_entries;assert.ok(entries&&typeof entries==='object');const keys=Object.keys(entries);assert.ok(keys.every(k=>kinds.includes(k)));
+    for(const k of keys){assert.equal(entries[k].rule_version,ruleVersion);assert.ok(stages.has(entries[k].protected_ref));}
+    const paid=keys.includes('solo')||keys.includes('duo');if(fn==='coser_register_native_event')assert.equal(p.p_price_revision,paid?revision:null);
+    const receipt=webcrypto.randomUUID(),contestTotal=(keys.includes('solo')?150:0)+(keys.includes('duo')?300:0);rpcCalls.push({fn,keys,priceCorrect:p.p_price_revision===(paid?revision:null),contestTotal});
+    return response({ok:true,receipt,registrations:badMapping?[]:keys.map(kind=>({kind,registrationId:'REG-COSER-'+receipt.replace(/-/g,'')+'-'+kind})),replayed:false,contestTotal});
+   }
+   if(fn==='coser_wire_read_mine')return response({entries:[]});
+  }
+  stats.unknownFixtureEndpoint++;throw Error('unknown fixture endpoint');
+ }
+ const sandbox={URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
+ for(const k of ['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','performance','queueMicrotask','URLPattern'])if(globalThis[k]!==undefined)sandbox[k]=globalThis[k];
+ const context=vm.createContext(sandbox,{codeGeneration:{strings:false,wasm:false}});vm.runInContext('self=globalThis',context);
+ stage='canonical-vm-link';const m=new vm.SourceTextModule(built.candidate+'\nexport {issueMemberToken};',{context,importModuleDynamically:()=>{throw Error('imports denied')}});await m.link(()=>{throw Error('imports denied')});stage='canonical-vm-eval';await m.evaluate({timeout:2500});
+ const {default:worker,issueMemberToken}=m.namespace;const token=await issueMemberToken(member,T,env);
+ function clean(raw){const error=typeof raw?.error==='string'?raw.error:'';const known=[[/登入/,'auth'],[/暫未開放|尚未開放|報名尚未/,'closed'],[/雙人/,'duo-validation'],[/單人/,'solo-validation'],[/攝影/,'photo-validation'],[/核對|資料/,'validation'],[/規則|規範/,'rules'],[/收件|紀錄/,'receipt'],[/費用|金額/,'price']];return {ok:raw?.ok===true,errorCategory:known.find(([p])=>p.test(error))?.[1]??(error?'other':null),errorHash:error?sha256(error):null,code:['price-changed','invalid','scope','closed'].includes(raw?.code)?raw.code:null};}
+ const call=async(action,p,e=env,method='POST')=>{const u=new URL('https://fixture.invalid/');u.searchParams.set('action',action);if(method==='GET'){u.searchParams.set('tenant',T);u.searchParams.set('sessionId',S);}
+  const r=await worker.fetch(new Request(u,{method,headers:{origin:'https://2b-love.com','content-type':'application/json'},...(method==='POST'?{body:JSON.stringify({tenant:T,sessionId:S,...p})}:{})}),e,{waitUntil(){}});const raw=await r.json();last={action,status:r.status,...clean(raw)};return {status:r.status,raw};};
+ stage='gate-off-new';assert.equal((await call('registerCoserEvent',{memberToken:token},{...env,COSER_NATIVE_REGISTRATION_READY:'false'})).status,503);assert.equal(stats.nativeReceipt,0);
+ stage='gate-on-old';assert.equal((await call('coserSubmit',{memberToken:token})).status,410);assert.equal(stats.oldReceipt,0);
+ stage='settings-readiness';const visible=await call('coserSettings',{},env,'GET');assert.equal(visible.raw.readiness?.nativeRegistration,true);
+ stage='wrong-identity';assert.equal((await call('registerCoserEvent',{memberToken:'fixture-bad',entries:{talent:{}}})).status,401);assert.equal(stats.nativeReceipt,0);
+ const player={name:'合成選手甲',alias:'fixture-a',birth:'2000-01-01',mobile:member.phone,email:member.email,work:'合成作品',character:'合成角色',publicAs:'alias'},partner={...player,name:'合成選手乙',alias:'fixture-b',birth:'2001-02-02',mobile:'0900000001',email:'coser-partner@example.invalid',character:'合成角色乙'};
+ const photoUrl='https://fixture.invalid/photo',show={performer:'applicant',character:'合成角色',photoUrl,social:'@fixture_coser'},talent={...show,title:'合成才藝',description:'合成表演內容',duration:'60',needs:''};
+ const all={duo:{team:'合成隊',primary:'1',workType:'game',performance:'合成雙人演出',intro:'合成簡介',props:'none',propsDetail:'',audio:'none',audioDetail:'',photoMode:'now',photoUrl,photoExpected:'',players:[player,partner],acceptDoor:true,nonRestricted:true,times:{setup:'10',show:'60',clear:'10'}},solo:{players:[player],photoUrl,performance:'合成單人演出',intro:'合成簡介'},talent,debut:show,photographer:{photoUrl,availability:['2027-03-13'],experience:'【攝影合作】無償互惠'}};
+ const submit=(entries,priceRevision=revision)=>call('registerCoserEvent',{memberToken:token,requestId:webcrypto.randomUUID(),agreements:Object.fromEntries(Object.keys(entries).map(k=>[k,ruleVersion])),priceRevision,entries,contact:{name:member.name,nickname:'fixture-a',phone:member.phone,email:member.email}});
+ stage='free-selected-native';const free=await submit({talent,debut:show,photographer:all.photographer});assert.equal(free.raw.ok,true);assert.equal(free.raw.registrations.length,3);assert.equal(stats.nativeReceipt,1);assert.equal(rpcCalls.at(-1).contestTotal,0);
+ stage='all-five-native';const full=await submit(all);assert.equal(full.raw.ok,true);assert.equal(full.raw.registrations.length,5);assert.equal(full.raw.contestTotal,450);assert.equal(stats.nativeReceipt,2);assert.equal(stats.oldReceipt,0);
+ stage='malformed-mapping';badMapping=true;const invalid=await submit({talent});assert.equal(invalid.raw.ok,false);assert.equal(stats.nativeReceipt,3);stats.mappingRejected++;
+ return {passed:true,candidateSha:built.report.afterSha,editCount:built.report.editCount,stats,receipts:rpcCalls,coverage:'actual-active-default-route-staged-five-kind-with-mock-rpcs-not-real-DB'};
+}
+try{const r=await run(readFileSync(process.argv[2],'utf8'));console.log(JSON.stringify(r));}
+catch(e){console.log(JSON.stringify({passed:false,stage,last,stats,receipts:rpcCalls,errorType:['Error','AssertionError','ReferenceError','TypeError','SyntaxError'].includes(e?.name)?e.name:'Other'}));process.exitCode=2;}

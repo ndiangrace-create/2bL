@@ -9,7 +9,7 @@ const session={id:sid,tenant_id:tenant,status:'報名中',type:'市集場次',na
 const field=(u,k)=>String(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'');
 const clone=x=>JSON.parse(JSON.stringify(x));
 const body=(x,status=200)=>Response.json(x,{status});
-const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,registrationReads:0,foodPathProbe:[],challengeStart:0,challengeVerify:0,signatureProofs:0};
+const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,registrationReads:0,foodPathProbe:[],planProbe:[],tokenVerified:false,canonicalProbe:false,challengeStart:0,challengeVerify:0,signatureProofs:0};
 let stage='source-pin',lastResponse=null;
 async function run(source,options,foodNarrow=false){
  assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);assert.equal(options.beforeSha,KNOWN_ACTIVE_SHA256);assert.equal(options.activeVersion,KNOWN_ACTIVE_VERSION);assert.equal(options.reviewState,'read-only-inspect-only');
@@ -62,7 +62,7 @@ async function run(source,options,foodNarrow=false){
   }
   stats.unexpected++;throw Error('unknown fixture endpoint');
  };
- const sandbox={__BL_FOOD_PATH_PROBE__:stats.foodPathProbe,__BL_FIXTURE_CODES__:deliveredCodes,URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
+ const sandbox={__BL_FOOD_PATH_PROBE__:stats.foodPathProbe,__BL_PLAN_PROBE__:stats.planProbe,__BL_FIXTURE_CODES__:deliveredCodes,URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
  for(const k of ['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','performance','queueMicrotask','URLPattern'])if(globalThis[k]!==undefined)sandbox[k]=globalThis[k];
  const context=vm.createContext(sandbox,{codeGeneration:{strings:false,wasm:false}});vm.runInContext('globalThis.self=globalThis',context);
  const modules=new Map();
@@ -71,7 +71,10 @@ async function run(source,options,foodNarrow=false){
  const getModule=(name,content)=>{if(modules.has(name))return modules.get(name);let m=new vm.SourceTextModule(content,{context,identifier:name,importModuleDynamically:()=>{throw Error('fixture imports denied')}});modules.set(name,m);return m;};
  const linker=async(specifier)=>{if(specifier==='./reviewed-build.mjs')return getModule('reviewed-build.mjs',buildSource);
   if(!specifier.startsWith('./')||!moduleFiles.has(specifier.slice(2)))throw Error('fixture module denied');
-  const n=specifier.slice(2);return getModule(n,readFileSync(new URL('./'+n,import.meta.url),'utf8'));
+  const n=specifier.slice(2);let code=readFileSync(new URL('./'+n,import.meta.url),'utf8');
+  // Private instrumentation records safe plan reason only (no row, account, agreement or signature data).
+  if(n==='active-native-compat.mjs'){const anchor='export async function planAtomicNativeSigning(';assert.equal(code.split(anchor).length,2);code=code.replace(anchor,'async function __blPlanInternal(')+ '\nexport async function planAtomicNativeSigning(...args){const r=await __blPlanInternal(...args);globalThis.__BL_PLAN_PROBE__.push({enabled:r?.enabled===true,reason:typeof r?.error==="string"&&/^signing-[a-z-]+$/.test(r.error)?r.error:null});return r;}';}
+  return getModule(n,code);
  };
  stage='candidate-vm-link';
  // The exact composition SHA is computed before fixture-only observation. No actual output file.
@@ -80,10 +83,10 @@ async function run(source,options,foodNarrow=false){
  assert.equal(probes.length,1);const p=probes[0];assert.equal(p.params.length,4);assert.ok(p.params.every(x=>x.type==='Identifier'));const [t,sidArg,idArg,ext]=p.params.map(x=>x.name);
  const probeText=`globalThis.__BL_FOOD_PATH_PROBE__.push({tenantMatch:${t}==='tuibile',sessionMatch:${sidArg}==='SES_5c1f464a6844423b9bc3',idType:typeof ${idArg},idValid:typeof ${idArg}==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(${idArg}),extValid:['jpg','png','pdf'].includes(${ext})});`;
  const offset=p.body.start+1,observed=built.candidateSource.slice(0,offset)+probeText+built.candidateSource.slice(offset);
- const m=getModule('exact-private-candidate',observed+'\nexport {issueMemberToken};');
+ const m=getModule('exact-private-candidate',observed+'\nexport {issueMemberToken,verifyMemberSessionToken,hGetSessionAgreement};');
  await m.link(linker);stage='candidate-vm-evaluate';await m.evaluate({timeout:2500});
- const {default:worker,issueMemberToken}=m.namespace;assert.equal(typeof worker.fetch,'function');assert.equal(typeof issueMemberToken,'function');
- stage='native-token';const activeEnv=foodNarrow?{...stageEnv,AGREEMENT_SIGNING_MODE:'off'}:stageEnv;const token=await issueMemberToken(member,tenant,activeEnv);assert.ok(token);
+ const {default:worker,issueMemberToken,verifyMemberSessionToken,hGetSessionAgreement}=m.namespace;assert.equal(typeof worker.fetch,'function');assert.equal(typeof issueMemberToken,'function');
+ stage='native-token';const activeEnv=foodNarrow?{...stageEnv,AGREEMENT_SIGNING_MODE:'off'}:stageEnv;const token=await issueMemberToken(member,tenant,activeEnv);assert.ok(token);const verifiedToken=await verifyMemberSessionToken(activeEnv,tenant,token);stats.tokenVerified=verifiedToken?.email===member.email;const directCanonical=(await (await hGetSessionAgreement(activeEnv,{_tenantId:tenant,id:sid})).json());const dc=directCanonical?.data??directCanonical;stats.canonicalProbe=dc?.version===session.agreement_version&&dc?.content===session.agreement_content;
  const pdf=Buffer.from('%PDF-1.7\nsynthetic certificate\n%%EOF'),jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDxyiiiv3E8w//Z','base64');
  const input={sessionId:sid,tenant,email:member.email,phone:member.phone,name:member.name,brand:member.brand_name,sellCat:'餐車',sellItem:'合成餐車食品',sellItems:'合成餐車食品',products:'合成餐車食品',productText:'合成餐車食品',stallCount:1,selectedDates:[],invoiceType:'不需要',needInvoice:false,customFields:[],equip:{},addonQty:{},participantsJson:{adultCount:1,childCount:0,childAges:[]},memberToken:token,agreementViewed:true,agreementAccepted:true,agreementVersion:session.agreement_version,registrationStallCategories:{[sid]:'餐車'},registrationStallDetails:{[sid]:{fengleTruckLengthCm:'500',fengleTruckWidthCm:'200',fengleTruckOpenSpace:'600 × 300'}},stallDisplayPhoto:{category:'cart',image:'data:image/jpeg;base64,'+jpeg.toString('base64')},foodSafetyProof:{declared:'yes',data:'data:application/pdf;base64,'+pdf.toString('base64')}};
  const pending=[];const ctx={waitUntil:p=>pending.push(p),passThroughOnException(){}};
