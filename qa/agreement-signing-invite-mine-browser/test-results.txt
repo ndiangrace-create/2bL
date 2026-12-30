@@ -1,0 +1,18 @@
+PASS 1280 actual encrypted synthetic invite -> guest login -> owner-only Mine, wrong actor denied, fragment removed/no storage, duo-2 + talent independent browser signatures, reload recovery, representative own 4 roles, logout/feature gate, one receipt only
+PASS 390 actual encrypted synthetic invite -> guest login -> owner-only Mine, wrong actor denied, fragment removed/no storage, duo-2 + talent independent browser signatures, reload recovery, representative own 4 roles, logout/feature gate, one receipt only
+PASS full frontend: disabled by default, authenticated record + registration continuation, canonical privacy, logout cleanup, no proxy duo record, no submit
+PASS 390 matching
+PASS 390 mismatch
+PASS 390 missing
+PASS 390 closed
+PASS 390 member privacy isolation; no registration POSTs
+PASS 1280 matching
+PASS 1280 mismatch
+PASS 1280 missing
+PASS 1280 closed
+PASS 1280 member privacy isolation; no registration POSTs
+PASS 390 three cooperation paths -> synthetic submission -> admin labels; original consent version and prior records preserved
+PASS 1280 three cooperation paths -> synthetic submission -> admin labels; original consent version and prior records preserved
+PASS 390 duo+photographer one receipt, distinct agreements and roles, no second-party proxy, fail closed verification, one synthetic registration
+PASS 1280 duo+photographer one receipt, distinct agreements and roles, no second-party proxy, fail closed verification, one synthetic registration
+Exit 0 for final exact candidate 418842d446d6e0ac7b38b246ca7d7dc9c971816c, both browser sizes, zero browser or transport errors in actual invitation/Mine tests. No production requests or real email.
