@@ -74,13 +74,13 @@ function plan(source,reference,candidate,{live=false}={}){
   const copy=structuredClone(n);walk(copy,(x,ps)=>{if(x.type==='Identifier'&&aliases.has(x.name)){assert.ok(safeIdentifier(x,ps),'ambiguous mapped reference');x.name=aliases.get(x.name);}});return copy;
  }
  function sameLocal(n,o,l){same(normalizedLocal(n),o,l);}
- function localKindEquivalent(active,known,scope,name){
-  sameLocal(active.declarations[0],known.declarations[0],name+' binding');
+ function localKindEquivalent(active,known,scope,name,{skipInitializer=false,strictScope=false}={}){
+  if(!skipInitializer)sameLocal(active.declarations[0],known.declarations[0],name+' binding');
   const actual=active.declarations[0].id.name;
   if(active.kind!==known.kind)assert.ok(known.kind==='const'&&active.kind==='var','only compiler const to var for one proven local');
-  if(actual===name&&active.kind===known.kind)return;
+  if(!strictScope&&actual===name&&active.kind===known.kind)return;
   const binding=active.declarations[0].id;
-  const definitions=all(scope,n=>(n.type==='VariableDeclarator'||n.type==='FunctionDeclaration'||n.type==='ClassDeclaration')&&n.id?.name===actual);
+  const definitions=all(scope,n=>(n.type==='VariableDeclarator'||n.type==='FunctionDeclaration'||n.type==='ClassDeclaration')&&all(n.id||{},x=>x.type==='Identifier'&&x.name===actual).length>0);
   assert.equal(definitions.length,1);
   assert.equal(all(scope,n=>n.type==='Identifier'&&n.name===actual&&n!==binding&&n.start<active.end).length,0);
   assert.equal(all(scope,n=>(n.type==='AssignmentExpression'||n.type==='UpdateExpression'||n.type==='ForInStatement'||n.type==='ForOfStatement')&&all(n.left||n.argument||{},x=>x.type==='Identifier'&&x.name===actual).length>0&&!(n.type==='AssignmentExpression'&&n.left.type==='MemberExpression'&&n.left.object?.name===actual)).length,0);
@@ -186,7 +186,24 @@ function plan(source,reference,candidate,{live=false}={}){
   writeArgMatches:rw.expression.argument.arguments.map((n,i)=>JSON.stringify(normal(normalizedLocal(aw.expression.argument.arguments[i])))===JSON.stringify(normal(n)))
  };
  at('SESSION_LOCAL_INITIALIZERS');
- localKindEquivalent(sessionTenant,refSessionTenant,sb,'TENANT');localKindEquivalent(sessionPatch,refSessionPatch,sb,'patch');
+ localKindEquivalent(sessionTenant,refSessionTenant,sb,'TENANT',{strictScope:true});
+ // Other existing session settings may have been added to the deployed initializer. Never rewrite its object.
+ // Prove only the agreement fields whose semantics the inserted guard depends on, plus immutable query identity.
+ const requiredAgreementKeys=['agreement_required','agreement_title','agreement_content','agreement_version','agreement_updated_at'];
+ function patchShape(d){
+  const init=d.declarations[0].init;
+  const props=init?.type==='ObjectExpression'?init.properties:[];
+  const key=x=>x?.key?.type==='Identifier'?x.key.name:x?.key?.type==='Literal'&&typeof x.key.value==='string'?x.key.value:null;
+  const valid=props.every(p=>p.type==='Property'&&!p.computed&&p.kind==='init'&&!p.method&&!p.shorthand&&key(p)!==null);
+  const map=new Map(props.map(p=>[key(p),p]));
+  return {valid:init?.type==='ObjectExpression'&&valid,unique:map.size===props.length,map,identityAbsent:!map.has('id')&&!map.has('tenant_id')&&!map.has('__proto__')};
+ }
+ const ap=patchShape(sessionPatch),rp=patchShape(refSessionPatch);
+ function agreementEqual(k){const a=ap.map.get(k),r=rp.map.get(k);return !!a&&!!r&&JSON.stringify(normal(normalizedLocal(a.value)))===JSON.stringify(normal(r.value));}
+ if(live)Object.assign(safeSessionDiagnostic,{staticPatchProperties:ap.valid,uniquePatchKeys:ap.unique,patchIdentityAbsent:ap.identityAbsent,knownAgreementKeysPresent:requiredAgreementKeys.map(k=>ap.map.has(k)),knownAgreementValuesEqual:requiredAgreementKeys.map(agreementEqual)});
+ at('SESSION_PATCH_SHAPE');assert.ok(ap.valid&&rp.valid&&ap.unique&&rp.unique&&ap.identityAbsent&&rp.identityAbsent);
+ at('SESSION_AGREEMENT_FIELDS');assert.ok(requiredAgreementKeys.every(agreementEqual));
+ at('SESSION_PATCH_BINDING_SCOPE');localKindEquivalent(sessionPatch,refSessionPatch,sb,'patch',{skipInitializer:true,strictScope:true});
  at('SESSION_WRITE_SEMANTICS');sameLocal(aw,rw,'session write');
  // Both bindings and authorization must precede the unique direct sessions write.
  at('SESSION_AUTHORIZATION');assert.ok(sb.body.includes(aw)&&sessionTenant.start<sessionPatch.start&&sessionPatch.start<aw.start);
