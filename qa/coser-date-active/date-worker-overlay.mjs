@@ -1,7 +1,7 @@
 // Exact current active additive Coser date availability; no deploy, no external calls in patch tool.
 import {parse} from 'acorn';import {createHash} from 'node:crypto';import {readFileSync,writeFileSync} from 'node:fs';import {resolve} from 'node:path';import {fileURLToPath} from 'node:url';
 const ACTIVE='2ee898e6bce6a5adc07b757c3b6c019e95eb0f0ede92eebe1d6305d5271499b0',AST={ecmaVersion:'latest',sourceType:'module'};
-const hashes={makeCoserAdapter2:'8e39528b3dca11eeee0777d752bcb8a71af636b31df20d9e5bd09d6cd3054e58',withContestPricingBindings:'adb96be0c3745830c3df7ec24daec66ce9af8a71593befaa55b0f9115d0ed5d2',wireCoserStaging2:'748b6a17315d595b27aa64a892d7c96813c4533aea5375d77f3a0974b8ddb9b9',ownMine2:'5ec549d2b534447e3fb2ad95828e4b07cba5e19eb69e435a146e68e56ece1866',safeRows2:'a63bf9fc81f4388005c2aaf3e2ab962d42a2d26d7fc671ab53a55ff9094'};
+const hashes={makeCoserAdapter2:'8e39528b3dca11eeee0777d752bcb8a71af636b31df20d9e5bd09d6cd3054e58',withContestPricingBindings:'adb96be0c3745830c3df7ec24daec66ce9af8a71593befaa55b0f9115d0ed5d2',wireCoserStaging2:'748b6a17315d595b27aa64a892d7c96813c4533aea5375d77f3a0974b8ddb9b9',ownMine2:'5ec549d2b534447e3fb2ad95828e4b07cba5e19eb69e435a146e68e56ece1866',safeRows2:'a63bf9fc81f4388005c2aaf3e2ab962ed562d42a2d26d7fc671ab53a55ff9094'};
 const sha=x=>createHash('sha256').update(x).digest('hex'),FUN=new Set(['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression']);
 const id=(n,v)=>n?.type==='Identifier'&&(!v||n.name===v),lit=(n,v)=>n?.type==='Literal'&&n.value===v;
 const key=p=>p?.computed?null:p?.key?.name??p?.key?.value;
