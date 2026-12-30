@@ -24,6 +24,8 @@ create table bl_agreement_private.signing_scopes (
     and char_length(document->'privacyDisclosure'->>'content') between 1 and 20000
     and char_length(document->'privacyDisclosure'->>'version') between 1 and 180),
   enabled boolean not null default false,
+  paper_required_reason text check (paper_required_reason in ('guardian','identity-unverified','shared-contact')),
+  source_rule_version text check (source_rule_version is null or char_length(source_rule_version) between 1 and 180),
   source_registration_created_at timestamptz not null,
   created_at timestamptz not null default clock_timestamp(),
   unique (tenant, session_id, registration_id, role)
@@ -102,6 +104,7 @@ begin
      or p->>'proofDigest' is null then
     return jsonb_build_object('status','stale');
   end if;
+  if requested_mode='electronic' and s.paper_required_reason is not null then return jsonb_build_object('status','paper-required'); end if;
   if requested_mode='electronic' and p->'consentElectronic'='true'::jsonb and
      jsonb_typeof(p->'signature')='object' and char_length(p->>'consentText') between 1 and 600 then
     update bl_agreement_private.verified_challenges
