@@ -1,0 +1,884 @@
+<!-- FULL_FLOW_FIX_20260721：現場報到／撤場／押金／通行碼統一入口 -->
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2BL 現場管理</title>
+  <style>
+    :root{
+      --bg:#f7f6f2; --card:#fff; --text:#202523; --muted:#69716e;
+      --line:#dedbd3; --main:#356b61; --soft:#e7efec; --warn:#f9e9e6; --yellow:#fff2da;
+      --ok:#e4efe7; --blue:#e9eef1; --shadow:0 8px 24px rgba(35,48,44,.07);
+      --radius:18px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","Segoe UI",sans-serif;font-size:17px;line-height:1.55}
+    header{position:sticky;top:0;z-index:5;background:rgba(247,244,238,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+    .bar{max-width:980px;margin:0 auto;padding:14px 16px;display:flex;align-items:center;gap:12px;justify-content:space-between}
+    .brand{font-weight:900;font-size:20px}.sub{font-size:13px;color:var(--muted)}
+    main{max-width:980px;margin:0 auto;padding:16px 14px 90px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin:12px 0}
+    .login{min-height:55vh;display:grid;place-items:center}.login .card{max-width:440px;width:100%;text-align:center}
+    button,.btn{border:0;border-radius:999px;padding:10px 15px;background:var(--main);color:#fff;font-weight:800;font-size:15px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+    button.secondary{background:#fff;color:#34413d;border:1px solid #d7d9d6}
+    button.danger{background:#f8e8e5;color:#963f38;border:1px solid #e4b8b2}
+    button.warn{background:#fff1dc;color:#76501f;border:1px solid #e8c990}
+    button:disabled{opacity:1;cursor:not-allowed;background:#f2f3f2!important;color:#a2a7a4!important;border:1px solid #e1e3e1!important;box-shadow:none!important}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stat{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px}.stat b{display:block;font-size:22px}.stat span{color:var(--muted);font-size:13px}
+    .session{display:grid;gap:10px}.session-title{font-weight:900;font-size:18px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tag{display:inline-flex;align-items:center;border-radius:999px;padding:4px 9px;font-size:13px;font-weight:800;background:var(--blue)}.tag.ok{background:var(--ok)}.tag.warn{background:var(--yellow)}.tag.bad{background:var(--warn)}
+    /* 場次小卡：電腦版並排，手機自動單欄 */
+    .session-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-items:start}
+    .session-grid .card{margin:0;padding:14px}
+    .session-grid .session-title{font-size:17px}
+    .session-grid .stat{padding:9px;border-radius:12px}
+    .session-grid .stat b{font-size:17px}
+    .session-grid .stat span{font-size:12px}
+    .session-grid .tag{font-size:12px;padding:3px 8px}
+    @media(min-width:1100px){ main{max-width:1200px} .bar{max-width:1200px} }
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.toolbar input,.toolbar select,textarea{width:100%;border:1px solid var(--line);border-radius:14px;padding:11px 12px;font-size:16px;background:#fff}.toolbar input{flex:1;min-width:180px}.toolbar select{width:auto;min-width:150px}
+    .reg{border:1px solid var(--line);border-radius:16px;background:#fff;padding:14px;margin:10px 0;display:block}.reg h3{margin:0 0 8px;font-size:20px}.reg-left{min-width:0}.reg-actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%;min-width:0;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.reg-actions button{width:100%;min-width:0;min-height:42px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;font-size:15px;padding:8px 5px;border-radius:10px;box-shadow:none}.kv{display:grid;grid-template-columns:88px 1fr;gap:4px 10px;font-size:16px}.kv .k{color:var(--muted)}.noteBox{display:none;margin-top:10px}.empty{text-align:center;color:var(--muted);padding:30px 10px}.err{background:var(--warn);border:1px solid #e4b8b2;color:#8b2d24;border-radius:14px;padding:12px;margin:12px 0}.okmsg{background:var(--ok);border:1px solid #bdd5c3;color:#315225;border-radius:14px;padding:12px;margin:12px 0}.hidden{display:none!important}
+    @media(min-width:681px) and (max-width:1099px){.reg-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    @media(max-width:680px){.grid{grid-template-columns:repeat(2,1fr)}.bar{align-items:flex-start}.kv{grid-template-columns:80px 1fr}.reg{display:block}.reg-actions{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.toolbar select{width:100%}}
+    /* COMPACT_DESKTOP_REG_CARDS_20260816：桌機像場次卡一樣兩張並排，資料改為雙欄。 */
+    @media(min-width:1100px){
+      #regsList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+      #regsList>.onsite-refund-summary{grid-column:1/-1;margin:0;padding:9px 11px;border-radius:10px;background:#f8f6f0;border:1px solid #e5dfd4;color:#594f43;font-size:14px}
+      #regsList>.empty,#regsList>.loading,#regsList>.notice{grid-column:1/-1;margin:0}
+      #regsList .reg{margin:0;min-width:0}
+      #regsList .reg .kv{grid-template-columns:72px minmax(0,1fr) 72px minmax(0,1fr);gap:4px 8px;font-size:15px}
+      #regsList .reg .kv>div{min-width:0;overflow-wrap:anywhere}
+      #regsList .reg .kv>div:last-child{grid-column:2/-1}
+      #regsList .reg-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+      #regsList .reg-actions button{min-height:38px;font-size:14px;padding:7px 4px}
+    }
+  
+    .onsite-map-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0}.onsite-map-card summary{font-weight:900;font-size:17px;cursor:pointer}.onsite-map-card img{display:block;max-width:100%;max-height:60vh;object-fit:contain;margin:10px auto 0;border-radius:12px;background:#f5f5f5}.onsite-map-stage{position:relative;width:max-content;max-width:100%;margin:10px auto 0}.onsite-map-stage img{margin:0;max-height:none;width:auto;max-width:100%;height:auto}.onsite-map-marker{position:absolute;transform:translate(-50%,-50%);min-width:48px;max-width:120px;padding:4px 6px;border:2px solid #fff;border-radius:10px;background:#26312f;color:#fff;box-shadow:0 2px 7px rgba(0,0,0,.25);font-size:11px;font-weight:900;line-height:1.1;text-align:center}.onsite-map-marker.special{background:#e9eef7;color:#26324a;border-color:#fff}.onsite-map-marker small{display:block;font-size:9px;font-weight:800;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.onsite-equip-total{background:#edf7f1;border:1px solid #c9dfd1;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}.onsite-blank-note{background:#fff8e6;border:1px solid #eed29a;border-radius:10px;padding:9px;margin:8px 0;font-weight:800}.onsite-blank-row{margin:10px 0}.onsite-blank-row-head{font-weight:900;margin-bottom:5px}.onsite-blank-grid{display:grid;gap:5px;overflow-x:auto}.onsite-blank-cell{min-height:58px;border:1px solid var(--line);border-radius:9px;padding:5px;background:#f7faf8;display:flex;flex-direction:column}.onsite-blank-cell.used{background:#26312f;color:#fff}.onsite-blank-cell.special{background:#e9eef7;color:#26324a;border-color:#b9c9e6;font-weight:850}.onsite-blank-cell b{font-size:16px}.onsite-blank-cell span{font-size:12px;line-height:1.25;word-break:break-word}.onsite-blank-cell .equip{font-size:10px;color:#d9f0e6;margin-top:3px}.onsite-blank-cell.special .equip{color:#52606f}.onsite-free-stage{position:relative;width:100%;height:62vh;min-height:430px;background-color:#fbfbf8;background-image:linear-gradient(#ece9e2 1px,transparent 1px),linear-gradient(90deg,#ece9e2 1px,transparent 1px);background-size:22px 22px;border:1px solid var(--line);border-radius:12px;overflow:hidden}.onsite-free-marker{position:absolute;transform:translate(-50%,-50%);width:98px;min-height:62px;padding:5px;border-radius:10px;background:#26312f;color:#fff;border:2px solid #fff;box-shadow:0 2px 7px rgba(0,0,0,.2);font-size:11px;line-height:1.15}.onsite-free-marker.special{background:#e9eef7;color:#26324a}.onsite-free-marker.free{background:#eef7ef;color:#26324a;border-color:#c7deca}.onsite-free-marker b{font-size:16px}.onsite-free-marker small{display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.position-banner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:5px 0 9px}.position-no{font-size:28px;font-weight:950;line-height:1;background:#26312f;color:#fff;border-radius:12px;padding:8px 12px;letter-spacing:.5px}.position-no.none{background:#e7e1d7;color:#766}.position-label{font-size:14px;color:var(--muted);font-weight:800}
+.onsite-free-stage{min-height:520px;background-color:#fff;background-image:linear-gradient(#edf0ec 1px,transparent 1px),linear-gradient(90deg,#edf0ec 1px,transparent 1px);background-size:24px 24px;overflow:hidden}.onsite-free-object{position:absolute;transform:translate(-50%,-50%);z-index:4;min-width:100px;max-width:220px;padding:8px 12px;border:2px dashed #86a6a0;border-radius:11px;background:#eef7f5;color:#24413d;font-weight:900;text-align:center}.onsite-free-object.blocked{background:#f2ecec;border-color:#b98b8b;color:#713f3f}@media(max-width:680px){.onsite-free-stage{min-height:420px}.onsite-free-object{min-width:78px;font-size:12px;padding:6px 8px}}
+
+/* ===== 2BL 現場手機工作模式：位置圖先看、卡片精簡、避免長頁面 ===== */
+.onsite-map-fit{
+  position:relative;
+  width:100%;
+  overflow:hidden;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:#fbfbf8;
+  margin-top:8px;
+}
+.onsite-map-virtual{
+  position:absolute;
+  left:0;top:0;
+  width:1200px;height:700px;
+  transform-origin:top left;
+  background-color:#fbfbf8;
+  background-image:linear-gradient(#ece9e2 1px,transparent 1px),linear-gradient(90deg,#ece9e2 1px,transparent 1px);
+  background-size:24px 24px;
+}
+.onsite-map-virtual .onsite-map-marker{
+  width:112px;min-width:112px;max-width:112px;min-height:72px;
+  padding:6px;border-radius:12px;font-size:11px;line-height:1.15;
+}
+.onsite-map-virtual .onsite-map-marker b{font-size:17px}
+.onsite-map-virtual .onsite-map-marker small{font-size:10px}
+.onsite-map-virtual .onsite-free-object{
+  min-width:110px;max-width:220px;padding:8px 12px;font-size:13px;
+}
+.onsite-map-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0}
+.onsite-map-actions button{padding:8px 12px;font-size:14px}
+.onsite-map-marker.focused-seat{
+  outline:7px solid rgba(255,163,26,.92);
+  box-shadow:0 0 0 3px #fff,0 7px 22px rgba(0,0,0,.35);
+  z-index:20;
+}
+.onsite-map-fullscreen{
+  position:fixed;inset:0;z-index:9999;background:#f7f4ee;
+  display:flex;flex-direction:column;
+}
+.onsite-map-fullscreen.hidden{display:none!important}
+.onsite-map-fullscreen-head{
+  flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:10px 12px;background:#fff;border-bottom:1px solid var(--line)
+}
+.onsite-map-fullscreen-body{
+  flex:1;overflow:auto;-webkit-overflow-scrolling:touch;
+  padding:10px;touch-action:pan-x pan-y pinch-zoom;
+}
+.onsite-map-fullscreen-scroll{
+  position:relative;width:1200px;height:700px;
+  background-color:#fbfbf8;
+  background-image:linear-gradient(#ece9e2 1px,transparent 1px),linear-gradient(90deg,#ece9e2 1px,transparent 1px);
+  background-size:24px 24px;
+  border:1px solid var(--line);border-radius:12px;
+  transform-origin:top left;
+}
+.onsite-map-fullscreen-scroll .onsite-map-marker{
+  width:112px;min-width:112px;max-width:112px;min-height:72px;
+  padding:6px;border-radius:12px;font-size:11px;line-height:1.15;
+}
+.onsite-map-fullscreen-scroll .onsite-map-marker b{font-size:17px}
+.onsite-map-fullscreen-scroll .onsite-map-marker small{font-size:10px}
+.onsite-map-fullscreen-scroll .onsite-free-object{min-width:110px;max-width:220px;padding:8px 12px;font-size:13px}
+.onsite-map-marker,.onsite-map-virtual .onsite-map-marker,.onsite-map-fullscreen-scroll .onsite-map-marker,.onsite-free-marker,.onsite-blank-cell,.position-no{border-radius:4px}
+
+/* 現場攤商卡：桌機維持完整，手機改成工作小卡 */
+.mobile-reg-main{display:none}
+.reg-more{display:none}
+.reg-more.open{display:block}
+
+@media(max-width:680px){
+  body{font-size:16px}
+  header .bar{padding:9px 10px;align-items:center}
+  .brand{font-size:17px}
+  header .sub{font-size:11px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  main{padding:8px 8px 70px}
+  .card{margin:7px 0;padding:10px;border-radius:13px}
+  #regsView>.card{padding:9px;margin-top:4px}
+  #backBtn{font-size:13px;padding:7px 10px}
+  #sessionTitle{font-size:19px;line-height:1.25;margin-top:8px!important}
+  #sessionSub{font-size:12px;margin-top:3px}
+
+  /* 位置圖是第一個工作區，但只佔約一個手機畫面的 35~40% */
+  .onsite-map-card{padding:8px;margin:8px 0}
+  .onsite-map-card summary{font-size:15px}
+  .onsite-equip-total{font-size:12px;padding:6px 8px;margin:6px 0}
+  .onsite-blank-note{font-size:12px;padding:6px 8px}
+  .onsite-map-fit{height:clamp(190px,36vh,300px)}
+  .onsite-map-actions{margin-top:6px}
+  .onsite-map-actions button{flex:1;font-size:13px;padding:7px 8px}
+
+  /* 搜尋區縮短，不再吃掉一大段螢幕 */
+  .toolbar{margin:7px 0;gap:6px}
+  .toolbar input,.toolbar select{font-size:15px;padding:9px 10px;border-radius:11px}
+  .toolbar input{min-width:100%}
+  .toolbar select{width:100%;min-width:0}
+
+  /* 一個手機畫面可看約 2~3 張工作卡 */
+  #regsList{display:grid;grid-template-columns:1fr;gap:7px}
+  .reg{
+    margin:0;padding:10px 10px 9px;border-radius:13px;
+    display:block;min-height:142px;box-shadow:0 2px 8px rgba(0,0,0,.04)
+  }
+  .reg>.reg-left,.reg>.reg-actions{display:none!important}
+  .mobile-reg-main{display:block}
+  .mobile-reg-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .mobile-reg-brand{
+    font-size:18px;font-weight:950;line-height:1.22;
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+  }
+  .mobile-reg-seat{
+    flex:0 0 auto;background:#26312f;color:#fff;font-size:15px;font-weight:950;
+    border-radius:9px;padding:5px 8px;line-height:1
+  }
+  .mobile-reg-seat.none{background:#e7e1d7;color:#6d655d}
+  .mobile-reg-equip{
+    margin-top:6px;font-size:14px;font-weight:800;color:#384946;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+  }
+  .mobile-reg-state{margin-top:4px;font-size:12px;color:var(--muted)}
+  .mobile-reg-buttons{
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px
+  }
+  .mobile-reg-buttons button{
+    width:100%;min-width:0;padding:8px 4px;font-size:13px;border-radius:10px;white-space:nowrap
+  }
+  .mobile-reg-buttons .checked{background:#5d8f64}
+  .reg-more{
+    margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);
+    font-size:13px
+  }
+  .reg-more .kv{grid-template-columns:64px 1fr;font-size:13px;gap:3px 7px}
+  .reg-more-actions{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px
+  }
+  .reg-more-actions button{width:100%;min-width:0;padding:8px 4px;font-size:12px;border-radius:9px}
+
+  /* 退費現金統計壓成一條，不再佔一整張大卡 */
+  .onsite-refund-summary{
+    grid-column:1/-1;margin:0 0 2px;padding:7px 9px;border-radius:10px;
+    background:#fff8ed;border:1px solid #f5d7a1;font-size:12px;color:#6c552e
+  }
+  .onsite-refund-summary b{font-size:13px}
+}
+
+
+.onsite-day-tabs{display:flex;gap:7px;overflow:auto;padding:2px 0 6px;-webkit-overflow-scrolling:touch}
+.onsite-day-btn{flex:0 0 auto;border:1px solid var(--line);background:#fff;color:#273330;border-radius:999px;padding:8px 13px;font-weight:900}
+.onsite-day-btn.active{background:#26312f;color:#fff;border-color:#26312f}
+.session-days{display:grid;gap:7px;margin:10px 0}
+.session-day-btn{width:100%;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;text-align:left;background:#fff;color:#26312f;border:1px solid var(--line);padding:10px 12px;border-radius:12px}
+.session-day-btn.today{border:2px solid #26312f;background:#f4f8f2}
+.session-day-btn small{font-size:12px;color:var(--muted)}
+.session-day-progress{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}.session-day-progress span{padding:4px 7px;border-radius:8px;background:#edf3ed;font-size:12px;font-weight:900}.session-day-progress .warn{background:#fff0d5}.session-day-enter{font-style:normal;font-weight:900;color:#365b4d}
+@media(max-width:520px){.session-day-btn{min-height:72px;font-size:15px;grid-template-columns:1fr auto}.session-day-btn small{grid-column:1/-1}.session-grid{grid-template-columns:1fr}.session-day-enter{grid-row:1;grid-column:2}}
+
+/* INTUITIVE_ONSITE_UX_20260810 */
+.onsite-live-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}.onsite-live-stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 8px}.onsite-live-stat span{display:block;font-size:10.5px;color:var(--muted);font-weight:850;white-space:nowrap}.onsite-live-stat b{font-size:17px;line-height:1.15}.onsite-quick-scroll{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:0 0 6px}.onsite-quick-scroll::-webkit-scrollbar{display:none}.onsite-quick-chip{flex:0 0 auto;border:1px solid var(--line);background:#fff;color:#333;border-radius:999px;padding:7px 10px;font-size:12.5px;font-weight:900}.onsite-quick-chip.active{background:#26312f;color:#fff;border-color:#26312f}.mobile-reg-state-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}.mobile-reg-main .mobile-reg-buttons{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;overflow:visible!important}.mobile-reg-main .mobile-reg-buttons button{width:100%!important;min-width:0!important;padding:8px 5px!important;white-space:normal!important;line-height:1.2!important}
+@media(max-width:680px){.onsite-live-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.toolbar{display:block}.toolbar input{margin-bottom:5px}#filter{display:none}.reg{min-height:0!important;padding:8px 9px!important}.mobile-reg-equip{font-size:13px!important;margin-top:4px!important}.mobile-reg-state{display:none}.mobile-reg-brand{font-size:16.5px!important}.mobile-reg-seat{font-size:13px!important;padding:4px 7px!important}.reg-more-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important}.reg-more-actions button{width:100%!important;min-width:0!important;white-space:normal!important;line-height:1.2!important}}
+
+/* UNIFIED_ACTION_COLOR_20260816：現場操作統一質感淺灰綠，不用多色區分按鈕。 */
+.reg-actions button,
+.mobile-reg-buttons button,
+.reg-more-actions button{
+  background:#eef4f1!important;
+  color:#334640!important;
+  border:1px solid #d4e1dc!important;
+  box-shadow:none!important;
+}
+.reg-actions button:disabled,
+.mobile-reg-buttons button:disabled,
+.reg-more-actions button:disabled{
+  background:#f6f5f2!important;
+  color:#a5aaa7!important;
+  border-color:#e7e5df!important;
+}
+
+/* DESKTOP_REG_CARD_REFLOW_20260816：品牌在左、攤位在右，資料改成閱讀小格，長備註可展開。 */
+@media(min-width:1100px){
+  #regsList .desktop-reg-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:9px}
+  #regsList .desktop-reg-title{min-width:0;flex:1}
+  #regsList .desktop-reg-title h3{font-size:20px;line-height:1.25;margin:0 0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #regsList .desktop-reg-status{display:flex;gap:5px;flex-wrap:wrap}
+  #regsList .desktop-reg-status .tag{font-size:11.5px;padding:3px 7px}
+  #regsList .desktop-reg-header .position-banner{flex:0 0 auto;margin:0;justify-content:flex-end}
+  #regsList .desktop-reg-header .position-label:first-child{display:none}
+  #regsList .desktop-reg-header .position-no{font-size:24px;border-radius:10px;padding:7px 10px}
+  #regsList .desktop-reg-info{display:grid;grid-template-columns:1.25fr .85fr 1fr;gap:7px}
+  #regsList .desktop-info-cell{min-width:0;background:#f8faf8;border:1px solid #e4ebe7;border-radius:10px;padding:7px 8px}
+  #regsList .desktop-info-cell span{display:block;color:#73807c;font-size:11px;font-weight:850;margin-bottom:2px}
+  #regsList .desktop-info-cell b{display:block;color:#24332f;font-size:13.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #regsList .desktop-info-cell:last-child:nth-child(3n+2){grid-column:span 2}
+  #regsList .desktop-reg-note{margin-top:7px;border:1px solid #e7e4dd;border-radius:10px;background:#fbfaf7;overflow:hidden}
+  #regsList .desktop-reg-note summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;padding:7px 8px;cursor:pointer;list-style:none}
+  #regsList .desktop-reg-note summary::-webkit-details-marker{display:none}
+  #regsList .desktop-reg-note summary span{font-size:11px;color:#7b746b;font-weight:900}
+  #regsList .desktop-reg-note summary b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#4d4943}
+  #regsList .desktop-reg-note summary i{font-style:normal;font-size:11px;color:#8d887f}
+  #regsList .desktop-reg-note[open] summary i{transform:rotate(180deg)}
+  #regsList .desktop-reg-note div{border-top:1px dashed #e2ddd4;padding:8px;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+}
+
+</style>
+<link rel="icon" type="image/jpeg" href="https://raw.githubusercontent.com/ndiangrace-create/2bL/main/logo.jpg"><link rel="apple-touch-icon" href="https://raw.githubusercontent.com/ndiangrace-create/2bL/main/logo.jpg"></head>
+<body>
+<header>
+  <div class="bar">
+    <div><div class="brand">2BL 現場管理</div><div class="sub" id="who">Google 登入或 4 位通行碼</div></div>
+    <button class="secondary" id="logoutBtn" onclick="logout()" style="display:none">登出</button>
+  </div>
+</header>
+<main>
+  <section id="loginView" class="login">
+    <div class="card">
+      <h1>現場管理入口</h1>
+      <p class="sub">此頁只顯示授權場次與該場名單，不進入完整後台。</p>
+      <a class="btn" id="googleLogin" href="#">使用 Google 登入</a><div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)"><p class="sub" style="margin:0 0 8px">現場工作人員：輸入 4 位通行碼（免登入）</p><input id="pcInput" inputmode="numeric" maxlength="4" placeholder="4 位數字" style="text-align:center;font-size:26px;letter-spacing:10px;width:100%;border:1px solid var(--line);border-radius:14px;padding:12px;background:#fff" onkeydown="if(event.key===&quot;Enter&quot;)enterByPasscode()" /><button class="btn" style="margin-top:10px;width:100%" onclick="enterByPasscode()">進入現場</button></div>
+      <div id="loginErr" class="err hidden"></div>
+    </div>
+  </section>
+
+  <section id="appView" class="hidden">
+    <div id="msg"></div>
+    <section id="sessionsView">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div><h2 style="margin:0">我的場次</h2><div class="sub">只列出此帳號被授權的場次</div></div>
+          <button class="secondary" onclick="loadSessions()">重新整理</button>
+        </div>
+      </div>
+      <div id="sessionsList" class="session-grid"></div>
+    </section>
+
+    <section id="regsView" class="hidden">
+      <div class="card">
+        <button class="secondary" id="backBtn" onclick="backToSessions()">← 回我的場次</button>
+        <h2 id="sessionTitle" style="margin-bottom:0"></h2>
+        <div class="sub" id="sessionSub"></div><div id="onsiteDayTabs"></div><div id="onsiteSeatMap"></div>
+        <div class="toolbar">
+          <input id="kw" placeholder="搜尋角色、Cos、品牌、姓名、手機、位置" oninput="renderRegs()" />
+          <select id="filter" onchange="renderRegs()">
+            <option value="all">全部名單</option>
+            <option value="canCheckin">可報到</option>
+            <option value="checked">已報到</option>
+            <option value="notChecked">未報到</option>
+            <option value="issue">特殊／退費標記</option>
+          </select>
+        </div>
+      </div>
+      <div id="onsiteLiveSummary"></div><div id="onsiteQuickFilters" class="onsite-quick-scroll"></div><div id="regsList"></div>
+    </section>
+  </section>
+</main>
+
+<div id="onsiteMapFullscreen" class="onsite-map-fullscreen hidden" aria-hidden="true">
+  <div class="onsite-map-fullscreen-head">
+    <div>
+      <b id="onsiteMapFullscreenTitle">本場位置圖</b>
+      <div class="sub">可左右／上下拖動畫布查看位置</div>
+    </div>
+    <button class="secondary" onclick="closeOnsiteMapFullscreen()">關閉</button>
+  </div>
+  <div id="onsiteMapFullscreenBody" class="onsite-map-fullscreen-body"></div>
+</div>
+
+<script>
+const API='https://2bl-v7.ndiangrace.workers.dev';
+const TENANT='tuibile';
+const LS_TOKEN='2bl_onsite_admin_token';
+const LS_EMAIL='2bl_onsite_email';
+const LS_OPERATOR='2bl_onsite_operator';
+let token='', email='', me=null, sessions=[], regs=[], currentSession=null;
+let passcode='', operatorName='';
+let currentActivityDate='', currentDaySummary={}, onsiteQuickFilter='all';
+function $(id){return document.getElementById(id)}
+function money(n){return 'NT$ '+(Number(n)||0).toLocaleString('zh-TW')}
+function dt(v){if(!v)return '—'; try{return new Date(v).toLocaleString('zh-TW',{hour12:false})}catch(e){return v}}
+function onsiteDateTs(v){
+  if(v===null||v===undefined||v==='')return Infinity;
+  if(Array.isArray(v)){const a=v.map(onsiteDateTs).filter(Number.isFinite);return a.length?Math.min(...a):Infinity;}
+  if(typeof v==='object')return onsiteDateTs(v.date||v.day||v.value||v.start||'');
+  const s=String(v||'').trim();if(!s)return Infinity;
+  const d=new Date(/^\d{4}-\d{2}-\d{2}$/.test(s)?s+'T00:00:00+08:00':s);
+  return Number.isNaN(d.getTime())?Infinity:d.getTime();
+}
+function onsiteOperationalDate(s){
+  let raw=s&&s.dates||[];
+  if(typeof raw==='string'){try{raw=JSON.parse(raw)}catch(_e){raw=[raw]}}
+  if(!Array.isArray(raw))raw=[raw];
+  const ds=raw.map(onsiteDateTs).filter(Number.isFinite).sort((a,b)=>a-b);
+  const now=new Date();now.setHours(0,0,0,0);const base=now.getTime();
+  const next=ds.find(x=>x>=base);
+  return next!=null?{bucket:0,ts:next}:{bucket:1,ts:(ds.length?ds[ds.length-1]:Infinity)};
+}
+function sortOnsiteSessions(list){
+  return (list||[]).slice().sort((a,b)=>{
+    const aa=onsiteOperationalDate(a),bb=onsiteOperationalDate(b);
+    if(aa.bucket!==bb.bucket)return aa.bucket-bb.bucket;
+    if(aa.bucket===0&&aa.ts!==bb.ts)return aa.ts-bb.ts;
+    if(aa.bucket===1&&aa.ts!==bb.ts)return bb.ts-aa.ts;
+    return String(a.name||'').localeCompare(String(b.name||''),'zh-Hant');
+  });
+}
+function esc(s){return String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
+function equipText(v){let o=v; if(typeof o==='string'){try{o=JSON.parse(o||'{}')}catch(e){o={}}} const arr=[]; Object.keys(o||{}).forEach(k=>{const n=Number(o[k]); if(n>0) arr.push(`${k} × ${n}`)}); return arr.length?arr.join('、'):'—'}
+function showMsg(t,type='ok'){ $('msg').innerHTML=t?`<div class="${type==='err'?'err':'okmsg'}">${esc(t)}</div>`:''; if(t) setTimeout(()=>$('msg').innerHTML='',2600)}
+async function apiGet(action, extra={}){const u=new URL(API); u.searchParams.set('action',action); u.searchParams.set('tenant',TENANT); u.searchParams.set('token',token); u.searchParams.set('email',email||'_'); if(passcode) u.searchParams.set('passcode',passcode); Object.entries(extra).forEach(([k,v])=>u.searchParams.set(k,v)); const r=await fetch(u); const j=await r.json().catch(()=>null); if(!r.ok||!j||j.error||j.ok===false) throw new Error(j?.error||j?.message||'API 錯誤'); return j.data!==undefined?j.data:j}
+async function apiPost(action, body={}){const r=await fetch(API+'?action='+encodeURIComponent(action),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,tenant:TENANT,token,email:email||'_',passcode})}); const j=await r.json().catch(()=>null); if(!r.ok||!j||j.error||j.ok===false) throw new Error(j?.error||j?.message||'API 錯誤'); return j.data!==undefined?j.data:j}
+function logout(){localStorage.removeItem(LS_TOKEN);localStorage.removeItem(LS_EMAIL);sessionStorage.removeItem(LS_OPERATOR);location.href='onsite.html'}
+function ensureOperatorName(){ let n=(sessionStorage.getItem(LS_OPERATOR)||'').trim(); while(!n){ n=(prompt('請輸入你的名字（現場報到記錄用，本次開啟期間有效）：')||'').trim(); } sessionStorage.setItem(LS_OPERATOR,n); operatorName=n; return n; }
+function changeOperatorName(){ const n=(prompt('換人操作？輸入新的名字：',operatorName||'')||'').trim(); if(!n) return; sessionStorage.setItem(LS_OPERATOR,n); operatorName=n; if(passcode){ $('who').textContent='現場碼｜操作人：'+n+(currentSession&&currentSession.name?'｜'+currentSession.name:''); } showMsg('已切換操作人：'+n); }
+async function enterByPasscode(){ const code=($('pcInput').value||'').trim(); if(!/^\d{4}$/.test(code)){ $('loginErr').textContent='請輸入 4 位數字通行碼'; $('loginErr').classList.remove('hidden'); return; } try{ const r=await apiGet('onsitePasscodeVerify',{code}); passcode=code; email='_'; const who=ensureOperatorName(); $('who').innerHTML=esc('現場碼｜操作人：'+who+(r.sessionName?'｜'+r.sessionName:''))+' <a href="javascript:void(0)" onclick="changeOperatorName()" style="text-decoration:underline">換人</a>'; $('logoutBtn').style.display='inline-flex'; $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); $('sessionsView').classList.add('hidden'); const bb=$('backBtn'); if(bb) bb.style.display='none'; currentSession={id:r.sessionId,name:r.sessionName,dates:r.dates||[],seatMapUrl:r.seatMapUrl||'',seatBoard:r.seatBoard||{}}; await openSession(r.sessionId); }catch(e){ $('loginErr').textContent=e.message; $('loginErr').classList.remove('hidden'); } }
+function handleCallback(){const u=new URL(location.href); const t=u.searchParams.get('admin_token'); const tenant=u.searchParams.get('tenant'); const err=u.searchParams.get('login_error'); if(err){$('loginErr').textContent='登入失敗：'+err; $('loginErr').classList.remove('hidden')} if(t){localStorage.setItem(LS_TOKEN,t); if(tenant)localStorage.setItem('2bl_onsite_tenant',tenant); history.replaceState({},'',location.pathname);}}
+async function boot(){handleCallback(); token=localStorage.getItem(LS_TOKEN)||''; $('googleLogin').href=API+'/auth/google/unified/start?tenant='+encodeURIComponent(TENANT)+'&next=onsite'; if(!token){$('loginView').classList.remove('hidden');return} try{me=await apiGet('adminMe',{email:'_'}); email=me.email; localStorage.setItem(LS_EMAIL,email); $('who').textContent=`${me.display_name||me.email}｜${me.role||''}`; $('logoutBtn').style.display='inline-flex'; $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); await loadSessions();}catch(e){localStorage.removeItem(LS_TOKEN); $('loginView').classList.remove('hidden'); $('loginErr').textContent=e.message; $('loginErr').classList.remove('hidden')}}
+async function loadSessions(){try{sessions=sortOnsiteSessions(await apiGet('onsiteSessions')); renderSessions()}catch(e){showMsg(e.message,'err')}}
+function renderSessions(){
+  installCoserOnsiteOps();
+  window.rbInstallOnsiteDate?.();
+  const box=$('sessionsList');
+  if(!sessions.length){box.innerHTML='<div class="card empty" style="grid-column:1/-1">目前沒有可報到的場次<br><span style="font-size:14px;color:var(--muted)">（僅顯示有已繳費名單、且未封存的場次）</span></div>';return}
+  box.innerHTML=sessions.map(s=>{
+    const stats=Array.isArray(s.dayStats)&&s.dayStats.length?s.dayStats:[{activityDate:s.activityDate,payable:s.payable||0,checkedIn:s.checkedIn||0,stallCount:s.stallCount||0}];
+    const multi=stats.length>1;
+    const dayButtons=stats.map((x,i)=>{
+      const active=String(x.activityDate||'')===String(s.activityDate||'');
+      const depositText=Number(x.depositTotalCount||0)>0
+        ?`押金：待處理 ${x.depositPendingCount||0}／已完成 ${x.depositDoneCount||0}`
+        :(multi&&i<stats.length-1?'押金：最後一天處理':'押金：本日無需處理');
+      return `<button class="session-day-btn ${active?'today':''}" onclick="event.stopPropagation();openSession('${esc(s.id)}','${esc(x.activityDate||'')}')"><b>${esc((x.activityDate||'').replace(/^\d{4}-/,''))}${multi?'｜第'+(i+1)+'天':''}</b><small>品牌 ${x.payable||0}・攤位 ${x.stallCount||0}</small><em class="session-day-enter">進入處理 ›</em><div class="session-day-progress"><span>報到 ${x.checkedIn||0}/${x.payable||0}</span><span>撤場 ${x.teardownDone||0}/${x.payable||0}</span><span class="${Number(x.depositPendingCount||0)>0?'warn':''}">${esc(depositText)}</span></div></button>`;
+    }).join('');
+    return `<div class="card session"><div class="session-title">${esc(s.name)}</div><div class="sub">${multi?'同一場活動・請直接點日期':'請點日期進入名單'}</div><div class="session-days">${dayButtons}</div>${s.refundFlag?`<span class="tag bad">退費標記 ${s.refundFlag}</span>`:''}</div>`;
+  }).join('');
+}
+function onsiteSessionDays(s){
+  let raw=s&&s.dates||[];
+  if(typeof raw==='string'){try{raw=JSON.parse(raw)}catch(_e){raw=[raw]}}
+  if(!Array.isArray(raw))raw=[raw];
+  return raw.map(x=>String((x&&typeof x==='object')?(x.date||x.key||x.value||''):x).slice(0,10)).filter(Boolean);
+}
+function pickOnsiteDefaultDay(s){
+  const ds=onsiteSessionDays(s);if(!ds.length)return '';
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  return ds.includes(today)?today:(ds.find(d=>d>=today)||ds[ds.length-1]);
+}
+function renderOnsiteDayTabs(){
+  const box=$('onsiteDayTabs');if(!box)return;
+  const ds=onsiteSessionDays(currentSession);
+  if(ds.length<=1){box.innerHTML='';return;}
+  box.innerHTML='<div class="onsite-day-tabs">'+ds.map((d,i)=>`<button class="onsite-day-btn ${d===currentActivityDate?'active':''}" onclick="switchOnsiteDay('${esc(d)}')">${esc(d.replace(/^\d{4}-/,''))}${ds.length>1?'・第'+(i+1)+'天':''}</button>`).join('')+'</div>';
+}
+async function switchOnsiteDay(day){
+  currentActivityDate=String(day||'').slice(0,10);renderOnsiteDayTabs();await loadOnsiteRegsForDay();
+}
+async function loadOnsiteRegsForDay(){
+  if(!currentSession)return;
+  $('sessionSub').textContent=(currentActivityDate?currentActivityDate+'｜':'')+'載入現場報到名單中…';
+  try{
+    const [list,sum]=await Promise.all([
+      apiGet('onsiteRegs',{sessionId:currentSession.id,activityDate:currentActivityDate}),
+      apiGet('onsiteDaySummary',{sessionId:currentSession.id,activityDate:currentActivityDate})
+    ]);
+    regs=Array.isArray(list)?list:[];
+    currentDaySummary=sum||{};
+    renderOnsiteSeatMap();
+    $('sessionSub').textContent=(currentActivityDate?currentActivityDate+'｜':'')+`現場名單 ${regs.length} 筆`;
+    renderOnsiteLiveSummary();renderRegs();
+  }catch(e){showMsg(e.message,'err')}
+}
+async function openSession(id,requestedDay=''){
+  const found=sessions.find(s=>String(s.id)===String(id));
+  currentSession=found||currentSession||{id,name:'',dates:[]};
+  if(!currentSession.id)currentSession.id=id;
+  const days=onsiteSessionDays(currentSession);
+  currentActivityDate=days.includes(String(requestedDay||'').slice(0,10))?String(requestedDay).slice(0,10):pickOnsiteDefaultDay(currentSession);
+  $('sessionsView').classList.add('hidden');$('regsView').classList.remove('hidden');
+  $('sessionTitle').textContent=currentSession.name||'';
+  renderOnsiteDayTabs();renderOnsiteSeatMap();
+  await loadOnsiteRegsForDay();
+}
+function onsiteMapMarkerHtml(m){
+  const code=String(m&&m.code||'');
+  const label=String(m&&m.specialLabel||m&&m.brand||'空位');
+  const equip=(!m.specialLabel&&m.brand)?'<small>設備：'+esc(m.equipmentText||'設備自備')+'</small>':'';
+  return '<div class="onsite-map-marker '+(m.specialLabel?'special':'')+'" data-code="'+esc(code)+'" style="left:'+Math.max(1,Math.min(99,Number(m.x)||50))+'%;top:'+Math.max(2,Math.min(98,Number(m.y)||50))+'%"><b>'+esc(code)+'</b><small>'+esc(label)+'</small>'+equip+'</div>';
+}
+function onsiteMapObjectHtml(o){
+  return '<div class="onsite-free-object '+(String(o.kind||'')==='blocked'?'blocked':'')+'" style="left:'+Math.max(1,Math.min(99,Number(o.x)||50))+'%;top:'+Math.max(2,Math.min(98,Number(o.y)||50))+'%">'+esc(o.label||'自訂區塊')+'</div>';
+}
+function onsiteMapCanvasHtml(cfg,includeBg){
+  const markers=Array.isArray(cfg.markers)?cfg.markers:[];
+  const freeObjects=Array.isArray(cfg.freeObjects)?cfg.freeObjects:[];
+  const markerHtml=markers.filter(m=>(Number(m.x)>0||Number(m.y)>0)).map(onsiteMapMarkerHtml).join('');
+  const objectHtml=freeObjects.map(onsiteMapObjectHtml).join('');
+  const bg=includeBg&&currentSession&&currentSession.seatMapUrl
+    ? '<img src="'+esc(currentSession.seatMapUrl)+'" alt="本場位置圖" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none">'
+    : '';
+  return bg+markerHtml+objectHtml;
+}
+function fitOnsiteMap(){
+  const fit=$('onsiteMapFit'),canvas=$('onsiteMapVirtual');
+  if(!fit||!canvas)return;
+  const vw=1200,vh=700;
+  const scale=Math.min(fit.clientWidth/vw,fit.clientHeight/vh);
+  canvas.style.transform='scale('+scale+')';
+  canvas.style.left=Math.max(0,(fit.clientWidth-vw*scale)/2)+'px';
+  canvas.style.top=Math.max(0,(fit.clientHeight-vh*scale)/2)+'px';
+}
+function openOnsiteMapFullscreen(){
+  const cfg=(currentSession&&currentSession.seatBoard)||{};
+  const modal=$('onsiteMapFullscreen'),body=$('onsiteMapFullscreenBody');
+  if(!modal||!body)return;
+  $('onsiteMapFullscreenTitle').textContent=(currentSession&&currentSession.name?currentSession.name+'｜':'')+'本場位置圖';
+  body.innerHTML='<div id="onsiteMapFullscreenCanvas" class="onsite-map-fullscreen-scroll">'+onsiteMapCanvasHtml(cfg,String(cfg.mode||'')!=='blank')+'</div>';
+  modal.classList.remove('hidden');modal.setAttribute('aria-hidden','false');
+  document.body.style.overflow='hidden';
+  setTimeout(()=>{
+    const c=$('onsiteMapFullscreenCanvas'),b=$('onsiteMapFullscreenBody');
+    if(!c||!b)return;
+    // 手機預設放大到「字可辨識」而不是把 1200px 全塞進 360px。
+    const scale=Math.max(.62,Math.min(1,b.clientWidth/760));
+    c.style.transform='scale('+scale+')';
+    c.parentElement.style.minWidth=(1200*scale+20)+'px';
+    c.parentElement.style.minHeight=(700*scale+20)+'px';
+  },0);
+}
+function closeOnsiteMapFullscreen(){
+  const modal=$('onsiteMapFullscreen');if(!modal)return;
+  modal.classList.add('hidden');modal.setAttribute('aria-hidden','true');
+  document.body.style.overflow='';
+}
+function focusOnsiteSeat(regId){
+  const r=regs.find(x=>String(x.id)===String(regId));if(!r)return;
+  const raw=String(r.stallNumber||'').trim();
+  if(!raw){showMsg('這位攤商目前尚未排位','err');return;}
+  const codes=raw.split(/[、,，\/\s]+/).map(x=>x.trim()).filter(Boolean);
+  const details=document.querySelector('#onsiteSeatMap details');if(details)details.open=true;
+  document.querySelectorAll('#onsiteSeatMap .onsite-map-marker').forEach(el=>{
+    el.classList.toggle('focused-seat',codes.includes(String(el.dataset.code||'')));
+  });
+  const map=$('onsiteSeatMap');if(map)map.scrollIntoView({behavior:'smooth',block:'start'});
+  showMsg('帶位位置：'+codes.join('、'));
+  setTimeout(()=>{
+    document.querySelectorAll('#onsiteSeatMap .onsite-map-marker.focused-seat').forEach(el=>el.classList.remove('focused-seat'));
+  },7000);
+}
+function renderOnsiteSeatMap(){
+  const box=$('onsiteSeatMap');if(!box)return;
+  const cfg=(currentSession&&currentSession.seatBoard)||{};
+  const markers=Array.isArray(cfg.markers)?cfg.markers:[];
+  const freeObjects=Array.isArray(cfg.freeObjects)?cfg.freeObjects:[];
+  const url=String((currentSession&&currentSession.seatMapUrl)||'').trim();
+  if(!markers.length&&!freeObjects.length&&!url){box.innerHTML='';return;}
+  const equipTotal=String(cfg.equipmentTotalText||'').trim();
+  const equipSummary=equipTotal?'<div class="onsite-equip-total"><b>本場設備：</b>'+esc(equipTotal)+'</div>':'';
+  const note=cfg.topNote?'<div class="onsite-blank-note">'+esc(cfg.topNote).replace(/\n/g,'<br>')+'</div>':'';
+  const includeBg=String(cfg.mode||'')!=='blank';
+  box.innerHTML=
+    '<details class="onsite-map-card" open>'
+      +'<summary>📍 本場位置圖</summary>'
+      +equipSummary+note
+      +'<div id="onsiteMapFit" class="onsite-map-fit"><div id="onsiteMapVirtual" class="onsite-map-virtual">'
+      +onsiteMapCanvasHtml(cfg,includeBg)
+      +'</div></div>'
+      +'<div class="onsite-map-actions"><button type="button" class="secondary" onclick="fitOnsiteMap()">適合螢幕</button><button type="button" onclick="openOnsiteMapFullscreen()">放大位置圖</button></div>'
+    +'</details>';
+  requestAnimationFrame(fitOnsiteMap);
+}
+function backToSessions(){ if(passcode) return; currentSession=null; regs=[]; $('regsView').classList.add('hidden'); $('sessionsView').classList.remove('hidden')}
+
+// Per-session field switches use the existing modules/custom_fields JSON columns.
+const REGISTRATION_FORM_FIELDS = [{"key":"name","label":"聯絡人姓名","type":"text","aliases":["name"]},{"key":"brand","label":"攤位／品牌名稱","type":"text","aliases":["brand"]},{"key":"brandIntro","label":"品牌介紹","type":"textarea","aliases":["brandIntro"]},{"key":"sellItem","label":"販售商品／內容","type":"text","aliases":["sellItem"]},{"key":"fb","label":"FB 網址","type":"url","aliases":["fb","fb_url"]},{"key":"ig","label":"IG 網址","type":"url","aliases":["ig","ig_url"]},{"key":"website","label":"官網網址","type":"url","aliases":["collabUrl","collab_url","website","web"]},{"key":"lineId","label":"LINE ID","type":"text","aliases":["lineId"]},{"key":"city","label":"所在城市","type":"text","aliases":["city"]},{"key":"invoice","label":"發票資料","type":"invoice","aliases":["invoiceType","invoiceTitle","company","taxId","invoiceEmail","invoiceCarrier"]},{"key":"note","label":"備註留言","type":"textarea","aliases":["remark"]}];
+function registrationFormJson(value, fallback) {
+  try { for(let i=0;i<2 && typeof value==='string';i++) value=JSON.parse(value); }
+  catch(_e) { return fallback; }
+  return value == null ? fallback : value;
+}
+function registrationFormSettings(session) {
+  const modules=registrationFormJson(session && (session.modules ?? session.modules_json), {});
+  const raw=modules && modules.registrationForm;
+  if(!raw || typeof raw!=='object' || Array.isArray(raw)) return null;
+  const fields={};
+  for(const field of REGISTRATION_FORM_FIELDS) fields[field.key]=raw.fields?.[field.key]===true;
+  return {enabled:raw.enabled===true,fields,onsiteCheckin:raw.onsiteCheckin!==false};
+}
+function registrationCustomFields(session) {
+  const modules=registrationFormJson(session && (session.modules ?? session.modules_json), {});
+  const fields=registrationFormJson(session && (session.customFields ?? session.custom_fields_json ?? modules.customFields), []);
+  return Array.isArray(fields) ? fields.filter(f=>f && f.label && f.enabled!==false) : [];
+}
+function registrationAnswers(reg) {
+  const fields=registrationFormJson(reg && (reg.customFields ?? reg.custom_fields_json), []);
+  return Array.isArray(fields) ? fields.filter(f=>f && f.label && String(f.value ?? '').trim()) : [];
+}
+function registrationAnswerText(reg) {
+  return registrationAnswers(reg).map(f=>String(f.label)+'：'+String(f.value)).join('｜');
+}
+function registrationDisplayName(reg) {
+  const cos=registrationAnswers(reg).find(f=>f.key==='cosName' || ['Cos 名稱','Cos名稱','Cos 名稱／暱稱'].includes(f.label));
+  return String(cos?.value || reg?.brand || reg?.brand_name || reg?.brandName || reg?.name || reg?.email || '未填姓名');
+}
+function registrationCheckinEnabled(session) {
+  const form=registrationFormSettings(session);
+  return !form?.enabled || form.onsiteCheckin;
+}
+
+function registrationAnswersHtml(reg){return registrationAnswers(reg).map(f=>'<div><b>'+esc(f.label)+'：</b>'+esc(f.value)+'</div>').join('');}
+function canCheckin(r){return r.checkinEnabled!==false && r.status==='已錄取' && (String(r.payStatus).includes('已繳費') || r.payStatus==='免費') && !String(r.transferStatus||'').includes('退費')}
+function filteredRegs(){
+  const kw=$('kw').value.trim().toLowerCase();
+  return regs.filter(r=>{
+    const hay=[r.brand,r.name,r.phone,r.email,r.stallNumber,r.equipmentText,registrationAnswerText(r)].join(' ').toLowerCase();
+    if(kw&&!hay.includes(kw))return false;
+    if(onsiteQuickFilter==='unchecked')return r.checkin!=='已報到';
+    if(onsiteQuickFilter==='checked')return r.checkin==='已報到';
+    if(onsiteQuickFilter==='notTeardown')return String(r.teardown||'未撤場')!=='已撤場';
+    if(onsiteQuickFilter==='allDeposit')return r.depositEligible&&Number(r.deposit||0)>0;
+    if(onsiteQuickFilter==='refundedDeposit')return r.depositEligible&&Number(r.deposit||0)>0&&String(r.depositRefunded||'')==='已退押金';
+    if(onsiteQuickFilter==='notDeposit')return r.depositEligible&&Number(r.deposit||0)>0&&!['已退押金','押金沒收'].includes(String(r.depositRefunded||'未退押金'));
+    return true;
+  });
+}
+function toggleRegMore(id){
+  const el=document.getElementById('regMore_'+String(id).replace(/[^a-zA-Z0-9_-]/g,'_'));
+  if(el)el.classList.toggle('open');
+}
+
+function setOnsiteQuickFilter(f){onsiteQuickFilter=f||'all';renderOnsiteLiveSummary();renderRegs();}
+function renderOnsiteLiveSummary(){
+  const s=currentDaySummary||{},a=s.attendance||{},t=s.teardown||{},d=s.deposit||{};
+  const total=Number(a.total)||regs.length,checked=Number(a.checked)||0,unchecked=Number(a.unchecked)||0,notTeardown=Number(t.pending)||0;
+  const eq=Array.isArray(s.equipment)?s.equipment:[];
+  const nextStep=unchecked>0
+    ?`現在先處理：未報到 ${unchecked} 位`
+    :(notTeardown>0?`下一步：待撤場 ${notTeardown} 位`:(Number(d.pendingCount||0)>0?`最後一步：待退押金 ${Number(d.pendingCount)||0} 筆`:'本日現場工作已全部完成'));
+  if($('onsiteLiveSummary'))$('onsiteLiveSummary').innerHTML=`
+    <div class="notice" style="margin:8px 0"><b>${esc(nextStep)}</b></div>
+    <div class="onsite-live-summary">
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('all')"><span>應報到</span><b>${total}</b></button>
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('checked')"><span>已報到</span><b>${checked}</b></button>
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('unchecked')"><span>未報到</span><b>${unchecked}</b></button>
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('notTeardown')"><span>待撤場</span><b>${notTeardown}</b></button>
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('notDeposit')"><span>待退押金</span><b>${Number(d.pendingCount)||0}</b></button>
+    </div>
+    <div class="onsite-live-summary" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('allDeposit')"><span>當日押金總額</span><b>${money(d.totalAmount||0)}</b></button>
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('refundedDeposit')"><span>已退 ${Number(d.refundedCount)||0}</span><b>${money(d.refundedAmount||0)}</b></button>
+      <button class="onsite-live-stat" onclick="setOnsiteQuickFilter('notDeposit')"><span>待退 ${Number(d.pendingCount)||0}</span><b>${money(d.pendingAmount||0)}</b></button>
+    </div>
+    ${Number(d.totalCount||0)===0?`<div class="sub" style="margin:3px 0 6px">本日沒有應退押金；連續多日報名只在最後一個實際參加日退還。</div>`:''}
+    ${eq.length?`<div class="sub" style="margin:4px 0 8px"><b>當日設備：</b>${eq.map(x=>`${esc(x.name)} × ${Number(x.qty)||0}`).join('、')}</div>`:''}`;
+  const chips=[['all','全部 '+total],['unchecked','未報到 '+unchecked],['checked','已報到 '+checked],['notTeardown','待撤場 '+notTeardown],['allDeposit','全部押金 '+(Number(d.totalCount)||0)],['refundedDeposit','已退押金 '+(Number(d.refundedCount)||0)],['notDeposit','待退押金 '+(Number(d.pendingCount)||0)]];
+  if($('onsiteQuickFilters'))$('onsiteQuickFilters').innerHTML=chips.map(([f,label])=>`<button class="onsite-quick-chip ${onsiteQuickFilter===f?'active':''}" onclick="setOnsiteQuickFilter('${f}')">${esc(label)}</button>`).join('');
+}
+
+function renderRegs(){
+  const box=$('regsList');
+  const list=filteredRegs();
+  let totDeposit=0,totPartial=0;
+  regs.forEach(r=>{
+    const dr=String(r.depositRefunded||'');
+    if(Number(r.deposit||0)>0&&dr!=='已退押金'&&dr!=='押金沒收')totDeposit+=Number(r.deposit||0);
+    if(dr!=='已退押金')totPartial+=Number(r.pendingPartialRefund||0);
+  });
+  const total=totDeposit+totPartial;
+  const totalHtml=total>0
+    ? `<div class="onsite-refund-summary"><b>現場待處理退款 ${money(total)}</b>｜押金 ${money(totDeposit)}｜部分退款 ${money(totPartial)}</div>`
+    : '';
+  if(!list.length){box.innerHTML=totalHtml+'<div class="card empty">沒有符合條件的名單</div>';return}
+
+  box.innerHTML=totalHtml+list.map(r=>{
+    const hasDeposit=Number(r.deposit||0)>0;
+    const safeId=String(r.id).replace(/[^a-zA-Z0-9_-]/g,'_');
+    const equipment=esc(r.equipmentText||equipText(r.equip)||'設備自備');
+    const seat=esc(r.stallNumber||'未排位');
+    const checkBtn=r.checkinEnabled===false?'':r.checkin==='已報到'
+      ? `<button class="checked" disabled>已報到</button>`
+      : `<button onclick="mark('${esc(r.id)}','checkin')" ${canCheckin(r)?'':'disabled'}>報到</button>`;
+
+    const depositTag=hasDeposit
+      ? `<span class="tag ${r.depositRefunded==='已退押金'?'ok':r.depositRefunded==='押金沒收'?'bad':'warn'}">${esc(r.depositRefunded||'未退押金')}</span>`
+      : '';
+
+    return `<div class="reg">
+      <!-- 手機工作小卡 -->
+      <div class="mobile-reg-main">
+        <div class="mobile-reg-head">
+          <div class="mobile-reg-brand">${esc(registrationDisplayName(r))}</div>
+          <div class="mobile-reg-seat ${r.stallNumber?'':'none'}">${seat}</div>
+        </div>
+        <div class="reg-custom-fields" style="line-height:1.7;margin:6px 0">${registrationAnswersHtml(r)}</div>
+        <div class="mobile-reg-equip">設備｜${equipment}</div>
+        <div class="mobile-reg-state-tags">
+          <span class="tag ${r.checkin==='已報到'?'ok':''}">${esc(r.checkin||'未報到')}</span>
+          <span class="tag ${r.teardown==='已撤場'?'ok':''}">${esc(r.teardown||'未撤場')}</span>
+          ${hasDeposit?`<span class="tag ${r.depositRefunded==='已退押金'?'ok':r.depositRefunded==='押金沒收'?'bad':'warn'}">${esc(r.depositRefunded||'未退押金')}</span>`:''}
+        </div>
+        <div class="mobile-reg-buttons">
+          ${checkBtn}
+          <button class="secondary" onclick="mark('${esc(r.id)}','${r.teardown==='已撤場'?'teardownUndo':'teardownDone'}')">${r.teardown==='已撤場'?'取消撤場':'撤場'}</button>
+          ${hasDeposit?`<button class="secondary" onclick="mark('${esc(r.id)}','${r.depositRefunded==='已退押金'?'depositUnrefund':'depositRefund'}')" ${r.depositEligible&&(r.depositRefunded==='已退押金'||r.teardown==='已撤場')?'':'disabled'}>${r.depositRefunded==='已退押金'?'撤銷已退押金 '+money(r.deposit||0):r.depositEligible?'退押金 '+money(r.deposit||0):'最後一天退'}</button>`:''}
+          <button class="secondary" onclick="focusOnsiteSeat('${esc(r.id)}')">帶位</button>
+          <button class="secondary" onclick="toggleRegMore('${safeId}')">更多</button>
+        </div>
+        <div id="regMore_${safeId}" class="reg-more">
+          <div class="kv">
+            <div class="k">聯絡人</div><div>${esc(r.name)}｜${esc(r.phone)}</div>
+            <div class="k">付款</div><div>${esc(r.payStatus||'—')}｜${money(r.amount||r.totalAmount||0)}</div>
+            <div class="k">位置</div><div><b>${seat}</b></div>
+            <div class="k">攤位數</div><div>${r.stallCount||1}</div>
+            <div class="k">設備</div><div><b>${equipment}</b></div>
+            ${hasDeposit?`<div class="k">押金</div><div>${money(r.deposit||0)}｜${esc(r.depositRefunded||'未退押金')}</div>`:''}
+            ${Number(r.pendingPartialRefund||0)>0?`<div class="k">待退款</div><div>${money(r.pendingPartialRefund)} ${esc(r.pendingPartialNote||'')}</div>`:''}
+            <div class="k">備註</div><div>${esc(r.adminNote||'—')}</div>
+          </div>
+          <div class="row" style="margin-top:7px">
+            <span class="tag ${canCheckin(r)?'ok':'bad'}">${esc(r.status||'')}</span>
+            <span class="tag ${String(r.payStatus).includes('已繳費')||r.payStatus==='免費'?'ok':'warn'}">${esc(r.payStatus||'')}</span>
+            ${depositTag}
+            ${r.transferStatus?`<span class="tag bad">${esc(r.transferStatus)}</span>`:''}
+          </div>
+          <div class="reg-more-actions">
+            ${r.checkinEnabled===false?'':`<button class="secondary" onclick="mark('${esc(r.id)}','undoCheckin')" ${r.checkin==='已報到'?'':'disabled'}>取消報到</button>`}
+            <button class="secondary" onclick="mark('${esc(r.id)}','noShow')">未到</button>
+            <button class="warn" onclick="mark('${esc(r.id)}','lateFlag')">遲到</button>
+            <button class="warn" onclick="mark('${esc(r.id)}','ruleFlag')">違規</button>
+            <button class="warn" onclick="mark('${esc(r.id)}','earlyFlag')">早退</button>
+            <button onclick="mark('${esc(r.id)}','teardownDone')" ${r.teardown==='已撤場'?'disabled':''}>已撤場</button>
+            <button class="secondary" onclick="mark('${esc(r.id)}','teardownUndo')" ${r.teardown==='已撤場'?'':'disabled'}>取消撤場</button>
+            ${hasDeposit?`<button onclick="mark('${esc(r.id)}','${r.depositRefunded==='已退押金'?'depositUnrefund':'depositRefund'}')" ${r.depositEligible&&(r.depositRefunded==='已退押金'||r.teardown==='已撤場')?'':'disabled'}>${r.depositRefunded==='已退押金'?'撤銷已退押金 '+money(r.deposit||0):r.depositEligible?'退押金 '+money(r.deposit||0):'最後一天退'}</button>${passcode?'':`<button class="danger" onclick="mark('${esc(r.id)}','depositForfeited')" ${r.depositEligible?'':'disabled'}>沒收押金</button>`}`:''}
+            <button class="secondary" onclick="mark('${esc(r.id)}','note')">特殊備註</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 桌機沿用完整資料卡 -->
+      <div class="reg-left">
+        <div class="desktop-reg-header">
+          <div class="desktop-reg-title">
+            <h3>${esc(registrationDisplayName(r))}</h3>
+            <div class="desktop-reg-status">
+              <span class="tag ${canCheckin(r)?'ok':'bad'}">${esc(r.status||'')}</span>
+              <span class="tag ${String(r.payStatus).includes('已繳費')||r.payStatus==='免費'?'ok':'warn'}">${esc(r.payStatus)}</span>
+              <span class="tag ${r.checkin==='已報到'?'ok':''}">${esc(r.checkin||'未報到')}</span>
+              <span class="tag ${r.teardown==='已撤場'?'ok':''}">${esc(r.teardown||'未撤場')}</span>
+              ${r.violation?`<span class="tag bad">違規：${esc(r.violation)}</span>`:''}
+              ${depositTag}
+              ${r.transferStatus?`<span class="tag bad">${esc(r.transferStatus)}</span>`:''}
+            </div>
+          </div>
+          <div class="position-banner"><span class="position-label">位置</span><span class="position-no ${r.stallNumber?'':'none'}">${seat}</span><span class="position-label">${r.stallCount||1} 攤</span></div>
+        </div>
+        <div class="desktop-reg-info">
+          <div class="desktop-info-cell"><span>聯絡人</span><b>${esc(r.name)}｜${esc(r.phone)}</b></div>
+          <div class="desktop-info-cell"><span>已繳金額</span><b>${money(r.amount||r.totalAmount||0)}</b></div>
+          <div class="desktop-info-cell"><span>設備</span><b>${equipment}</b></div>
+          <div class="desktop-info-cell"><span>付款時間</span><b>${dt(r.paidAt)}</b></div>
+          <div class="desktop-info-cell"><span>押金</span><b>${money(r.deposit||0)}｜${esc(r.depositRefunded||'未退押金')}</b></div>
+          ${Number(r.pendingPartialRefund||0)>0?`<div class="desktop-info-cell"><span>部分退款待處理</span><b>${money(r.pendingPartialRefund)}${r.pendingPartialNote?`｜${esc(r.pendingPartialNote)}`:''}</b></div>`:''}
+        </div>
+        <div class="reg-custom-fields" style="line-height:1.7;margin:6px 0">${registrationAnswersHtml(r)}</div>
+        ${r.adminNote?`<details class="desktop-reg-note"><summary><span>備註</span><b>${esc(r.adminNote)}</b><i>⌄</i></summary><div>${esc(r.adminNote)}</div></details>`:''}
+      </div>
+      <div class="reg-actions">
+        ${r.checkinEnabled===false?'':`<button onclick="mark('${esc(r.id)}','checkin')" ${canCheckin(r)&&r.checkin!=='已報到'?'':'disabled'}>報到</button>`}
+        ${r.checkinEnabled===false?'':`<button class="secondary" onclick="mark('${esc(r.id)}','undoCheckin')" ${r.checkin==='已報到'?'':'disabled'}>取消報到</button>`}
+        <button class="secondary" onclick="focusOnsiteSeat('${esc(r.id)}')">帶位</button>
+        <button class="secondary" onclick="mark('${esc(r.id)}','noShow')">未到</button>
+        <button class="warn" onclick="mark('${esc(r.id)}','lateFlag')">遲到</button>
+        <button class="warn" onclick="mark('${esc(r.id)}','ruleFlag')">不遵守規定</button>
+        <button class="warn" onclick="mark('${esc(r.id)}','earlyFlag')">早退</button>
+        <button onclick="mark('${esc(r.id)}','teardownDone')" ${r.teardown==='已撤場'?'disabled':''}>已撤場</button>
+        <button class="secondary" onclick="mark('${esc(r.id)}','teardownUndo')" ${r.teardown==='已撤場'?'':'disabled'}>未撤場</button>
+        ${hasDeposit?`<button onclick="mark('${esc(r.id)}','${r.depositRefunded==='已退押金'?'depositUnrefund':'depositRefund'}')" ${r.depositEligible&&(r.depositRefunded==='已退押金'||r.teardown==='已撤場')?'':'disabled'}>${r.depositRefunded==='已退押金'?'撤銷已退押金 '+money(r.deposit||0):r.depositEligible?'退押金 '+money(r.deposit||0):'最後一天退'}</button>${passcode?'':`<button class="danger" onclick="mark('${esc(r.id)}','depositForfeited')" ${r.depositEligible?'':'disabled'}>沒收押金</button>`}`:''}
+        <button class="secondary" onclick="mark('${esc(r.id)}','note')">特殊備註</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+async function mark(id,mode){
+  const needNote=['refundFlag','noShow','depositForfeited','note'];
+  const confirmMsgs={
+    depositRefund:'確認退還押金給攤商？',
+    depositUnrefund:'確認撤銷「已退押金」並恢復為「未退押金」？這不會改動報到、撤場或付款。',
+    depositForfeited:'確認沒收押金（違約）？押金將轉為收入。'
+  };
+  if(confirmMsgs[mode] && !confirm(confirmMsgs[mode])) return;
+  const note=needNote.includes(mode)?prompt('可輸入現場備註（可留空）',''):'';
+  try{await apiPost('onsiteMark',{regId:id,mode,note,operatorName,activityDate:currentActivityDate}); showMsg('已更新'); if(currentSession) await loadOnsiteRegsForDay()}catch(e){showMsg(e.message,'err')}
+}
+window.addEventListener('resize',()=>{if($('onsiteMapFit'))fitOnsiteMap();});
+boot();
+</script>
+<script>
+
+let coserOpsDialog;
+async function openCoserOps(mode,session){
+  const m=await import('./coser-staff-ui.mjs');
+  if(!m.authForMode({...session(),mode}))return;
+  if(!coserOpsDialog){
+    const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';
+    d.style.cssText='width:min(61rem,calc(100vw - 20px));max-width:none;max-height:90vh;border:1px solid #b9aec7;border-radius:.8rem;padding:.85rem;color:#222;';
+    const back=document.createElement('button');back.textContent='返回 2BL';back.type='button';back.addEventListener('click',()=>d.close());
+    const heading=document.createElement('h2');heading.textContent=mode==='onsite'?'幻日祭 Coser 現場報到':'幻日祭 Coser 名單與審核';
+    const content=document.createElement('div');content.dataset.coserStaffRoot='1';
+    d.append(back,heading,content);document.body.append(d);
+  }
+  if(coserOpsDialog.open)return;
+  coserOpsDialog.showModal();
+  const target=coserOpsDialog.querySelector('[data-coser-staff-root]');
+  target.textContent='載入中…';
+  const mounted=await m.mountStaffWorkspace({root:target,mode,endpoint:API,session});
+  if(coserOpsDialog.open)coserOpsDialog.addEventListener('close',()=>mounted.close(),{once:true});else mounted.close();
+}
+function makeCoserOpsButton(label,fn){
+  const b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent=label;
+  b.addEventListener('click',()=>fn().catch(e=>{b.textContent='暫時無法開啟，請再試';console.warn('Coser 工作台沒有載入',e?.message)}));return b;
+}
+
+const coserOpsSid='SES_46f5567c897d42a181d6';
+const coserOnsiteSession=()=>({tenant:TENANT,authorization:me?.authorization,nativeRole:me?.normalized_role||me?.role,token,email});
+function installCoserOnsiteOps(){
+  if(passcode||!me||!token)return;
+  const a=coserOnsiteSession(), scope=a.authorization, grid=$('sessionsList');
+  if(!grid)return;
+  let b=$('coser-onsite-open');
+  const allowed=a.tenant==='tuibile'&&(scope?.allowedSessionIds===null||scope?.allowedSessionIds?.includes(coserOpsSid))&&(scope?.capabilities?.canManageOnsite===true||scope?.role==='session_coordinator');
+  if(!allowed){b?.remove();if(coserOpsDialog?.open)coserOpsDialog.close();return;}
+  if(!b){b=makeCoserOpsButton('幻日祭 Coser 現場報到',()=>openCoserOps('onsite',coserOnsiteSession));b.id='coser-onsite-open';grid.before(b);}
+}
+
+</script>
+<script>
+/* Isolated standalone onsite exact-date Coser check-in. No passcode or owner-only access expansion. */
+(function(){
+ const SID='SES_46f5567c897d42a181d6';
+ const names=Object.freeze({solo:'全國賽單人組',duo:'全國賽雙人組（同組兩位）',talent:'達人秀',debut:'亮相秀',photographer:'官方攝影師'});
+ const roleNames=Object.freeze({'duo-1':'選手 1','duo-2':'選手 2',solo:'單人組',talent:'達人秀',debut:'亮相秀',photographer:'攝影師'});
+ const states={signed:'已完成電子合約',unsigned:'尚未簽署',paper:'紙本待核'};
+ const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+ const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+ const kindOf=role=>['duo-1','duo-2'].includes(role)?'duo':role;
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+ const button=(label,cls='secondary')=>{const b=el('button',label,cls);b.type='button';return b;};
+ const enabled=()=>window.RB_AGREEMENT_SIGNING_ADMIN_ENABLED===true&&window.RB_AGREEMENT_SIGNING_COSER_DATE_OPS_ENABLED===true;
+ const localAllowed=()=>{const a=me?.authorization,role=me?.normalized_role||me?.role;return enabled()&&TENANT==='tuibile'&&!passcode&&!!token&&!!email&&['platform_super_admin','organizer_owner','session_coordinator','onsite_staff'].includes(role)&&a&&(a.allowedSessionIds===null||Array.isArray(a.allowedSessionIds)&&a.allowedSessionIds.includes(SID))&&(a.capabilities?.canManageOnsite===true||a.role==='session_coordinator');};
+ let dialog;
+ const msg=code=>({'door-verification-required':'請先使用既有 Coser 身分核對入口，完成本人入場驗證，再報到。','date-not-assigned':'此人尚未安排這個活動日期。','not-accepted':'此筆已非錄取狀態。','invalid-date':'活動日期未核定或已變更。',unavailable:'你目前沒有本場、本日操作權限，或服務尚未開放。'})[code]||'尚未確認操作成功，請重新讀取本日名單。';
+ async function api(action,body,c){
+  if(!c.current())throw Error(msg('unavailable'));
+  const r=await fetch(API+'?action='+encodeURIComponent(action),{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({action,...body,tenant:TENANT,sessionId:SID,email:c.email,token:c.token})});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok||j?.ok!==true)throw Error(msg(j?.code));
+  return j;
+ }
+ function validRosterRow(x,c,d){return x&&UUID.test(x.registrationId||'')&&x.sessionId===SID&&x.activityDate===d&&Object.hasOwn(roleNames,x.role)&&typeof x.registrationNumber==='string'&&/^\d{1,10}$/.test(x.registrationNumber)&&typeof x.signer?.label==='string'&&x.signer.label.trim()&&x.signer.label.length<=160&&typeof x.checkedIn==='boolean'&&Object.hasOwn(states,x.agreementState);}
+ async function readRoster(c,d){
+  let cursor=null,rows=[],pending=null,seen=new Set(),seenCursor=new Set();
+  do{
+   const r=await api('agreementSigningOnsiteRoster',{activityDate:d,cursor,limit:100},c);
+   if(typeof r.complete!=='boolean'||!Number.isInteger(r.dateUnconfirmedCount)||r.dateUnconfirmedCount<0||r.complete!==(r.dateUnconfirmedCount===0)||!Array.isArray(r.records)||r.records.length>100||!r.records.every(x=>validRosterRow(x,c,d)))throw Error(msg('unavailable'));
+   if(pending!==null&&pending!==r.dateUnconfirmedCount)throw Error('日期安排已變動，請重新讀取。');pending=r.dateUnconfirmedCount;
+   for(const x of r.records){const k=x.registrationId+'|'+x.role;if(seen.has(k))throw Error('名單重複。');seen.add(k);rows.push(x);}
+   cursor=r.nextCursor??null;if(cursor!==null){if(!/^[a-f0-9]{64}$/.test(cursor)||seenCursor.has(cursor)||!r.records.length)throw Error('名單分頁異常');seenCursor.add(cursor);}
+   if(rows.length>10000||seenCursor.size>100)throw Error('名單過多。');
+  }while(cursor!==null);
+  const groups=new Map();
+  for(const x of rows){const kind=kindOf(x.role),key=x.registrationId+'|'+kind,g=groups.get(key)||[];g.push(x);groups.set(key,g);}
+  for(const g of groups.values())if(kindOf(g[0].role)==='duo'&&(g.length!==2||new Set(g.map(x=>x.role)).size!==2||g[0].registrationNumber!==g[1].registrationNumber))throw Error('雙人組資料不完整，請重新讀取。');
+  return {groups,pending};
+ }
+ function open(){
+  if(!localAllowed()||dialog?.open)return;
+  const snapshotToken=token,snapshotEmail=email,auth=me;
+  const d=dialog=el('dialog');d.id='rb-onsite-coser-date';d.style.cssText='width:min(58rem,calc(100vw - 20px));max-height:90vh;border:1px solid #aab6a9;border-radius:12px;padding:15px;overflow:auto;box-sizing:border-box';
+  const close=button('返回現場入口');close.onclick=()=>d.close();
+  const s=sessions.find(x=>String(x.id)===SID),days=[...new Set(onsiteSessionDays(s).filter(date))].sort();
+  const selector=el(days.length?'select':'input');selector.setAttribute('aria-label','活動日期');selector.dataset.rbOnsiteDate='';
+  if(days.length){const blank=el('option','選擇活動日期');blank.value='';selector.append(blank);for(const day of days){const o=el('option',day);o.value=day;selector.append(o);}}
+  else selector.type='date';
+  const load=button('讀取本日名單'),box=el('section');
+  d.append(close,el('h2','幻日祭｜每日個別報到'),el('p','先透過原「幻日祭 Coser 現場報到」核對入場身分，再於此頁按實際參與日期逐人報到。雙人組各有自己的報到和合約狀態。'),selector,load,box);
+  document.body.append(d);d.addEventListener('close',()=>{d.replaceChildren();d.remove();if(dialog===d)dialog=null;},{once:true});d.showModal();
+  let serial=0;
+  const c={token:snapshotToken,email:snapshotEmail,current:()=>dialog===d&&d.open&&d.isConnected&&localAllowed()&&token===snapshotToken&&email===snapshotEmail&&me===auth};
+  async function render(){
+   const day=selector.value,n=++serial,valid=()=>c.current()&&n===serial&&selector.value===day;
+   if(!date(day)||(days.length&&!days.includes(day))){box.replaceChildren(el('p','請先選擇活動日期。'));return;}
+   box.replaceChildren(el('p','讀取本日名單…'));
+   try{
+    const a=await api('agreementSigningAdminAvailability',{activityDate:day},c);if(!valid())return;
+    if(a.agreementSigningCoserDateArrivalAvailable!==true||a.agreementSigningRosterAvailable!==true)throw Error(msg('unavailable'));
+    const {groups,pending}=await readRoster(c,day);if(!valid())return;
+    box.replaceChildren();const note=el('p',pending?'尚有 '+pending+' 筆報名日期待確認。以下僅已安排名單，並非完整簽到表。':'本場日期已確認；以下為 '+day+' 名單。');note.dataset.rbOnsiteCompleteness=pending?'partial':'complete';box.append(note);
+    if(!groups.size)box.append(el('p','本日目前沒有已安排的參與者。'));
+    for(const g of groups.values()){
+     g.sort((a,b)=>a.role.localeCompare(b.role));const first=g[0],kind=kindOf(first.role),card=el('article',null,'card');card.dataset.rbOnsiteReceipt=first.registrationId;card.dataset.rbOnsiteKind=kind;card.append(el('h3','報名編號 '+first.registrationNumber+'｜'+names[kind]));
+     for(const x of g){
+      const row=el('div');row.dataset.rbOnsiteRole=x.role;row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0';
+      const label=el('div');label.append(el('b',x.signer.label+'｜'+roleNames[x.role]),el('div','合約：'+states[x.agreementState]+'；'+(x.checkedIn?'已報到':'未報到'),'sub'));
+      const b=button(x.checkedIn?'取消本日報到':'確認本日報到'),status=el('p',null,'sub');status.setAttribute('role','status');row.append(label,b,status);card.append(row);
+      b.onclick=async()=>{
+       if(!valid()||b.disabled)return;
+       if(x.signer.label==='（姓名待核）'&&!x.checkedIn){status.textContent='姓名尚待核對；請先使用原身分核對入口，重新讀取後再報到。';return;}
+       if(!confirm('確認'+(x.checkedIn?'取消':'完成')+' '+day+' '+roleNames[x.role]+' '+x.signer.label+' 的報到？')||!valid())return;
+       b.disabled=true;status.textContent='儲存中…';
+       try{const r=await api('agreementSigningCoserDateArrival',{activityDate:day,receipt:x.registrationId,kind,role:x.role,checked:!x.checkedIn},c);if(!valid())return;if(r.checkedIn!==!x.checkedIn)throw Error(msg('unavailable'));await render();}
+       catch(e){if(valid()){status.textContent=e.message||msg('unavailable');b.disabled=false;}}
+      };
+     }box.append(card);
+    }
+   }catch(e){if(valid())box.replaceChildren(el('p',e.message||msg('unavailable')));}
+  }
+  load.onclick=()=>void render();selector.onchange=()=>{serial++;box.replaceChildren();};
+ }
+ window.rbInstallOnsiteDate=()=>{
+  const grid=$('sessionsList');if(!grid)return;let b=$('rb-onsite-coser-date-open');
+  if(!localAllowed()){b?.remove();if(dialog?.open)dialog.close();return;}
+  if(!b){b=button('幻日祭｜每日個別報到');b.id='rb-onsite-coser-date-open';b.onclick=open;grid.before(b);}
+ };
+})();
+
+if(me&&token)window.rbInstallOnsiteDate?.();
+</script>
+</body>
+</html>
