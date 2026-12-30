@@ -294,7 +294,8 @@ button,a,[onclick]{touch-action:manipulation}
 .explore-filter,.explore-filter *{display:none!important}
 .portal-hero,.portal-hero-inner{background:var(--c1);padding:20px 16px}
 .form-hero{position:relative;min-height:120px;background:var(--c3);overflow:hidden}
-.form-gallery{position:relative;width:100%;height:100%;aspect-ratio:1/1;background:#f8f6f1}
+.form-gallery{position:relative;width:100%;min-width:0;background:#f8f6f1}
+.form-gallery-main{position:relative;width:100%;aspect-ratio:1/1;overflow:hidden}
 .form-gallery-track{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;border-radius:inherit}
 .form-gallery-track::-webkit-scrollbar{display:none}
 .form-gallery-track:focus-visible{outline:3px solid #385a94;outline-offset:-4px}
@@ -302,11 +303,23 @@ button,a,[onclick]{touch-action:manipulation}
 .form-gallery-slide img{display:block;width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
 .form-gallery-slide [hidden]{display:none!important}
 .form-gallery-error{padding:12px;color:#444}
-.form-gallery button{position:absolute;z-index:2;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(17,24,39,.76);color:#fff;font-size:28px;line-height:1;cursor:pointer}
-.form-gallery button:disabled{opacity:.3;cursor:default}
+.form-gallery-main>button{position:absolute;z-index:2;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(17,24,39,.76);color:#fff;font-size:28px;line-height:1;cursor:pointer}
+.form-gallery-main>button:disabled{opacity:.3;cursor:default}
 .form-gallery-prev{left:10px}.form-gallery-next{right:10px}
 .form-gallery-count{position:absolute;right:12px;top:12px;z-index:2;background:rgba(17,24,39,.76);color:#fff;border-radius:20px;padding:4px 9px;font-size:13px;pointer-events:none}
-.form-gallery+ .form-hero-overlay{pointer-events:none}
+.form-gallery-main .form-hero-overlay{pointer-events:none}
+.form-gallery-thumbs{display:flex;gap:6px;overflow-x:auto;padding:7px 8px;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#a6a29b transparent;background:#faf9f6;min-width:0;align-items:center}
+.form-gallery-thumb{position:relative;flex:0 0 54px;width:54px;height:54px;border:2px solid transparent;border-radius:9px;background:#eae7e0;padding:1px;overflow:hidden;cursor:pointer}
+.form-gallery-thumb[aria-current="true"]{border-color:#25564b;box-shadow:0 0 0 1px #fff inset}
+.form-gallery-thumb:focus-visible{outline:3px solid #385a94;outline-offset:-3px}
+.form-gallery-thumb img{display:block;width:100%;height:100%;object-fit:contain;border-radius:6px;pointer-events:none}
+.form-gallery-thumb [hidden]{display:none!important}
+.form-gallery-thumb-error{font-size:11px;display:grid;place-items:center;height:100%;color:#56534e}
+@media(min-width:900px){
+  #regFormModal #formHero.form-hero-has-gallery{aspect-ratio:auto;max-height:none}
+  .form-gallery-thumb{width:60px;height:60px;flex-basis:60px}
+}
+@media(min-width:900px) and (max-height:740px){#regFormModal #formHero.form-hero-has-gallery{position:relative;top:auto}}
 .form-hero-overlay{position:absolute;bottom:0;left:0;right:0;padding:16px;background:linear-gradient(0deg,rgba(0,0,0,.45) 0%,transparent 100%)}
 .form-hero-title{color:#fff;font-size:17px;font-weight:700;line-height:1.3}
 .front-line-share{background:#06c755!important;color:#fff!important;font-size:11px!important;width:44px!important;height:44px!important}
@@ -1753,7 +1766,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
 </style>
 <template id="rbPrivacyNoticeTemplate"><details class="rb-privacy-notice" open>
 <summary>個人資料蒐集告知事項</summary>
-<dl><div class="rb-privacy-row"><dt>蒐集者</dt><dd>兔彼樂共創活動有限公司。</dd></div><div class="rb-privacy-row"><dt>蒐集目的</dt><dd>活動報名、資格或攤位審核、會員身分核對、聯繫通知、繳退款及對帳、現場報到、活動執行及必要爭議處理。</dd></div><div class="rb-privacy-row"><dt>資料類別</dt><dd>依本場欄位所需蒐集姓名、電話、電子郵件、報名／品牌與社群資料、活動照片或附件、年齡與參與人數、繳退款及發票資訊；非必要欄位可自由選填。</dd></div><div class="rb-privacy-row"><dt>利用期間</dt><dd>自報名日起至活動、退款、帳務及必要爭議處理完畢；依法令或契約需保存者依其期限辦理。自主會員資料依會員服務目的及必要期間另行管理。</dd></div><div class="rb-privacy-row"><dt>利用地區、對象及方式</dt><dd>臺灣及全球（本公司依法使用的雲端、電子郵件、通訊及支付服務可能跨境傳輸或處理）。由本公司授權人員、履行活動所必需且依法受託之服務單位、依法得調閱之機關，透過報名系統、電子文件、必要紙本、電話、電子郵件或通訊軟體於上述目的範圍內處理；本案受託資料依契約限制辦理，不挪作其他行銷。</dd></div><div class="rb-privacy-row"><dt>當事人權利</dt><dd>您得依法請求查詢、閱覽或取得複製本、補充或更正、停止蒐集、處理或利用及刪除個資。請聯繫 ndiangrace@gmail.com，本公司核對身分後依法辦理。</dd></div><div class="rb-privacy-row"><dt>不提供資料之影響</dt><dd>可自由選擇是否提供；未提供報名及服務所需的必要資料，可能無法完成報名、審核、聯繫、付款核對或相關服務。</dd></div></dl>
+<dl><div class="rb-privacy-row"><dt>蒐集者</dt><dd>兔彼樂共創活動有限公司。</dd></div><div class="rb-privacy-row"><dt>蒐集目的</dt><dd>活動報名、資格或攤位審核、會員身分核對、聯繫通知、繳退款及對帳、現場報到、活動執行及必要爭議處理。</dd></div><div class="rb-privacy-row"><dt>資料類別</dt><dd>依本場欄位所需蒐集姓名、電話、電子郵件、報名／品牌與社群資料、活動照片或附件、年齡與參與人數、繳退款及發票資訊；非必要欄位可自由選填。</dd></div><div class="rb-privacy-row"><dt>利用期間</dt><dd>自報名日起至活動、退款、帳務及必要爭議處理完畢；依法令或契約需保存者依其期限辦理。自主會員資料依會員服務目的及必要期間另行管理。</dd></div><div class="rb-privacy-row"><dt>利用地區、對象及方式</dt><dd>臺灣及全球（本公司依法使用的雲端、電子郵件、通訊及支付服務可能跨境傳輸或處理）。由本公司授權人員、履行活動所必需且依法受託之服務單位、依法得調閱之機關，透過報名系統、電子文件、必要紙本、電話、電子郵件或通訊軟體於上述目的範圍內處理；本案受託資料依契約限制辦理，不挪作其他行銷。</dd></div><div class="rb-privacy-row"><dt>當事人權利</dt><dd>您得依法請求查詢、閱覽或取得複製本、補充或更正、停止蒐集、處理或利用及刪除個資。請聯繫 <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="fb959f929a959c899a989ebb9c969a9297d5989496">[email&#160;protected]</a>，本公司核對身分後依法辦理。</dd></div><div class="rb-privacy-row"><dt>不提供資料之影響</dt><dd>可自由選擇是否提供；未提供報名及服務所需的必要資料，可能無法完成報名、審核、聯繫、付款核對或相關服務。</dd></div></dl>
 <p class="rb-privacy-extra"><strong>代填他人資料：</strong>如代為報名或填寫同行者資料，請先將本告知提供當事人或其法定代理人閱讀，並取得合法授權。主辦依個資法第9條在處理或利用前依法告知資料來源及告知事項（依法免告知者除外）。請勿填寫非本活動要求的個資。</p>
 <p class="rb-privacy-version">告知版本：2026-12-30 v1</p></details></template>
 <div id="rbNoticeOnlyModal" class="overlay" style="display:none;position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.55);align-items:center;justify-content:center" onclick="if(event.target===this)rbCloseNoticeOnly()">
@@ -2325,7 +2338,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
 <!-- Toast -->
 <div class="toast" id="toastEl"></div>
 
-<script>
+<script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script>
 
 // ── 品牌皮膚系統 ──
 const defaultBrandSkin = {
@@ -5845,30 +5858,50 @@ function frontSessionGallery(s,image){
 function frontGalleryMarkup(images, title){
   const start=images[0];
   return `<div class="form-gallery" role="region" aria-label="活動相簿">
-    <div class="form-gallery-track" tabindex="0" aria-label="活動圖片，可左右切換">${images.map((src,i)=>`<div class="form-gallery-slide"><img src="${escHtml(src)}" alt="${escHtml(i===0?title:'活動相簿第 '+(i+1)+' 張')}" ${src===start?'':'loading="lazy"'} draggable="false"><span class="form-gallery-error" hidden>圖片暫時無法載入</span></div>`).join('')}</div>
+    <div class="form-gallery-main"><div class="form-gallery-track" tabindex="0" aria-label="活動圖片，可左右切換">${images.map((src,i)=>`<div class="form-gallery-slide"><img src="${escHtml(src)}" alt="${escHtml(i===0?title:'活動相簿第 '+(i+1)+' 張')}" ${src===start?'':'loading="lazy"'} draggable="false"><span class="form-gallery-error" hidden>圖片暫時無法載入</span></div>`).join('')}</div>
     <button type="button" class="form-gallery-prev" aria-label="上一張" disabled>‹</button><button type="button" class="form-gallery-next" aria-label="下一張">›</button>
-    <span class="form-gallery-count" role="status" aria-atomic="true">1 / ${images.length}</span></div>`;
+    <span class="form-gallery-count" role="status" aria-atomic="true">1 / ${images.length}</span>
+    <div class="form-hero-overlay"><div class="form-hero-title">${escHtml(title)}</div></div></div>
+    <div class="form-gallery-thumbs" role="group" aria-label="活動相簿縮圖，可左右滑動">${images.map((src,i)=>`<button type="button" class="form-gallery-thumb" data-gallery-index="${i}" aria-label="顯示第 ${i+1} 張圖片" aria-current="${i===0?'true':'false'}"><img src="${escHtml(src)}" alt="" loading="lazy" decoding="async" draggable="false"><span class="form-gallery-thumb-error" hidden>${i+1}</span></button>`).join('')}</div></div>`;
 }
 function bindFrontSessionGallery(hero,count){
   const track=hero.querySelector('.form-gallery-track');
   const prev=hero.querySelector('.form-gallery-prev'), next=hero.querySelector('.form-gallery-next');
   const counter=hero.querySelector('.form-gallery-count');
+  const strip=hero.querySelector('.form-gallery-thumbs');
+  const thumbs=Array.from(strip.querySelectorAll('.form-gallery-thumb'));
   const current=()=>Math.min(count-1,Math.max(0,Math.round(track.scrollLeft/(track.clientWidth||1))));
-  const move=delta=>{
-    const i=Math.min(count-1,Math.max(0,current()+delta));
+  const goTo=i=>{
+    i=Math.min(count-1,Math.max(0,i));
     track.scrollTo({left:i*track.clientWidth,behavior:'instant'});
+    update();
   };
+  const move=delta=>goTo(current()+delta);
   const update=()=>{
     const i=current(), label=(i+1)+' / '+count;
     prev.disabled=i===0; next.disabled=i===count-1;
     if(counter.textContent!==label) counter.textContent=label;
+    thumbs.forEach((thumb,n)=>{const on=n===i?'true':'false';if(thumb.getAttribute('aria-current')!==on)thumb.setAttribute('aria-current',on);});
+    const active=thumbs[i];
+    if(active&&strip.clientWidth){
+      const outer=strip.getBoundingClientRect(), inner=active.getBoundingClientRect();
+      if(inner.left<outer.left+4) strip.scrollBy({left:inner.left-outer.left-6,behavior:'instant'});
+      else if(inner.right>outer.right-4) strip.scrollBy({left:inner.right-outer.right+6,behavior:'instant'});
+    }
   };
-  for(const img of track.querySelectorAll('img')){
+  for(const img of hero.querySelectorAll('.form-gallery-slide img,.form-gallery-thumb img')){
     const fail=()=>{img.hidden=true;img.nextElementSibling.hidden=false;};
     img.addEventListener('error',fail,{once:true});
     if(img.complete&&!img.naturalWidth) fail();
   }
   prev.addEventListener('click',()=>move(-1)); next.addEventListener('click',()=>move(1));
+  thumbs.forEach((thumb,i)=>{
+    thumb.addEventListener('click',()=>goTo(i));
+    thumb.addEventListener('keydown',event=>{
+      const delta=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
+      if(delta){event.preventDefault();const target=Math.min(count-1,Math.max(0,i+delta));goTo(target);thumbs[target].focus({preventScroll:true});}
+    });
+  });
   track.addEventListener('keydown',event=>{
     const delta=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
     if(delta){event.preventDefault();move(delta);}
@@ -5879,7 +5912,8 @@ function buildFormHero(s, cover){
   const image=frontSessionCover(s)||cover||'';
   const line=$('formLineShare'); if(line) line.innerHTML=frontLineButton('session',s.id,s.name);
   const gallery=frontSessionGallery(s,image), hero=$('formHero');
-  hero.innerHTML=(gallery.length>1?frontGalleryMarkup(gallery,s.name||'活動圖片'):(gallery[0]||image)
+  hero.classList.toggle('form-hero-has-gallery',gallery.length>1);
+  hero.innerHTML=gallery.length>1?frontGalleryMarkup(gallery,s.name||'活動圖片'):((gallery[0]||image)
     ? `<img class="form-hero-img" src="${escHtml(gallery[0]||image)}" alt="${escHtml(s.name||'活動示意圖')}" onerror="this.hidden=true;if(this.nextElementSibling)this.nextElementSibling.hidden=false"><div class="form-hero-placeholder" hidden>圖片暫時無法載入</div>`
     : '<div class="form-hero-placeholder">尚未提供活動圖片</div>')
     +`<div class="form-hero-overlay"><div class="form-hero-title">${escHtml(s.name||'')}</div></div>`;
@@ -6451,6 +6485,7 @@ async function openSession(sessionId, options={}){
   }else{
     $('formActivityInfo').innerHTML='';
     $('formLineShare').innerHTML='';
+    $('formHero').classList.remove('form-hero-has-gallery');
     $('formHero').innerHTML='<div class="form-hero-placeholder">🎪</div>';
     $('formBackTitle').textContent='活動詳情';
   }
