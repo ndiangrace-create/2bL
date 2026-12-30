@@ -18,7 +18,7 @@ const dateProjection=`
   const allowedDate=d=>d==='2027-03-13'||d==='2027-03-14';
   const availability=Array.isArray(row.availability)&&row.availability.length>0&&row.availability.length<=2&&new Set(row.availability).size===row.availability.length&&row.availability.every(allowedDate)?[...row.availability].sort():null;
   const assignedDate=row.assignedDate===null?null:row.assignedDate;
-  if(assignedDate!==null&&(!allowedDate(assignedDate)||!availability?.includes(assignedDate)))throw Error('assigned date inconsistent');
+  if(assignedDate!==null&&(row.kind==='photographer'||!allowedDate(assignedDate)||!availability?.includes(assignedDate)))throw Error('assigned date inconsistent');
   if(!availability)missing.push('可配合日期未保留或無法核實');
   `;
 export function exportDateEdits(source,{onEdits=null,fixture=false}={}){
