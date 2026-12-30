@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2bcf5973e287f6a7a968896e35687f320b2e851d
+          ref: 74250c82ed6e36f1bd3f82a3e51cf360b9af79d8
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 6fb1c47ea5156fe16e5cd7b73f6ad729e9822062
+          ref: 060ba5669756d88562d699e84bcf34c1c23e5851
           path: review-audit-reference
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
@@ -40,14 +40,14 @@ jobs:
           test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = b0dc15e2e14d4fa59fb97817014e8120f0a394a6
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 21196dfd9580b725f9a6c07b274f136d68d38f25
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 93806b7ff295cfcb08ee285630bb3ec961b416e3
-          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 84a144cefec86f9c6847022bffb5eb3df53838da
+          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 9c4e2881394d89248158e527b31ec5efec6ab97a
           test "$(git hash-object "$base/food-id-compiled-fix.mjs")" = c98b50f8fa817d0d89e77d7dce192e8a59ff884f
           test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = 5dbc149a96b41fa215b2690491f9d7689fc9c5fd
-          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = 2f31d1ce7d4f541f0b741c03156da0d5403e0fc0
-          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = 1999045c1fbc8b440d2354e09dc421e9248c57f8
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = ad910a79c2f9bf52dbc4c1d28f9e18e1de12b6d9
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = ab78e2f03c881aeb05de8c1b58f60cd65be99802
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 5ad66048fd5e4e5fefeb7edc2f96d42472dd745e
+          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = a80d4d0709d6540f8c571360c558c557e12fe1b8
+          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = fb1d1bba7339887fe528de755248282e921b1fb5
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = f78332455118f7ca2e518b81012d66bf9687fcde
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = cf2e3a2b5d4cd580a476262e5f5e5518a1c52f3f
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 27a3ff17844106d03afbb92ef0e100427db08dac
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
