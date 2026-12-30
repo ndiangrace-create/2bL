@@ -7,6 +7,9 @@
 const NS='2bl-signing';
 const STATES=new Set(['unsigned','signed','paper']);
 const W=600,H=200,MAX_POINTS=1200,MAX_STROKES=36;
+const SIGNING_CAPACITY_VERSION='capacity-v1-20261231';
+const SIGNING_CAPACITY_TEXT='本人已滿18歲，或具有合法代表／簽署權限，並由本人完成本次簽署。';
+const validCapacity=d=>d?.version===SIGNING_CAPACITY_VERSION&&d.text===SIGNING_CAPACITY_TEXT;
 function node(doc,name,text,attrs={}){
   const el=doc.createElement(name);
   if(text!=null)el.textContent=text;
@@ -104,6 +107,8 @@ function mountAgreementSigning({root,api,registrationId,role,signal}){
     body.append(contract,node(doc,'h3',privacy.title),node(doc,'p','個資告知版本：'+privacy.version),disclosure);
     if(data.state!=='unsigned'){
       const when=timeLabel(data.proof?.createdAt);
+      const declaration=data.proof?.capacityDeclaration;
+      if(data.state==='signed'&&validCapacity(declaration))body.append(node(doc,'h3','本人簽署資格聲明'),node(doc,'p',declaration.text),node(doc,'p','聲明版本：'+declaration.version+(timeLabel(declaration.declaredAt)?'｜記錄時間：'+timeLabel(declaration.declaredAt):'')));
       message((data.state==='signed'?'已保存電子簽名。':'已登記改用現場紙本，尚未簽署。'+(data.requiresGuardian===true?'法定代理人同意仍須確認。':''))+(when?' 記錄時間：'+when:''));
       return;
     }
@@ -113,20 +118,28 @@ function mountAgreementSigning({root,api,registrationId,role,signal}){
     const agree=node(doc,'input',null,{type:'checkbox'});label.append(agree,node(doc,'span','我已閱讀並同意這份合約，也同意採用電子方式，由我本人簽名。'));
     const consentText=data.consentText;
     label.lastChild.textContent=consentText;
+    const capacityRequired=data.capacityDeclarationRequired===true;
+    const capacityValid=validCapacity(data.capacityDeclaration);
+    const capacityLabel=node(doc,'label');capacityLabel.style.cssText='display:flex;gap:10px;align-items:start;padding:12px 0';
+    const capacity=node(doc,'input',null,{type:'checkbox','aria-label':'本人簽署資格聲明'});capacityLabel.append(capacity,node(doc,'span',capacityValid?data.capacityDeclaration.text:''));
+    const capacitySection=node(doc,'section',null,{'aria-label':'本人簽署資格聲明'});capacitySection.append(capacityLabel,node(doc,'p','此為本人資格聲明，不代表系統已驗證您的年齡。'));
+    const capacityReady=()=>capacityRequired&&capacityValid&&capacity.checked;
+    const capacityFields=()=>capacityRequired?{capacityDeclaration:true,capacityDeclarationVersion:data.capacityDeclaration.version}:{};
     const paper=node(doc,'button','改用現場紙本簽名',{type:'button'});
     const save=node(doc,'button','儲存本人電子簽名',{type:'submit'});
     const actions=node(doc,'div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:10px;margin-top:12px';
     const paperNote=node(doc,'p','不使用電子簽名也可改為現場紙本簽署。紙本選項不等於已簽署。');
     let pad=null,verificationId='',challengeId='',challenging=false;try{pad=makePad(doc);}catch{}
-    const paperOnly=data.requiresGuardian===true||data.electronicAllowed===false;
+    const paperOnly=data.requiresGuardian===true||data.electronicAllowed===false||!capacityRequired||!capacityValid;
+    let syncChallenge=()=>{},resetChallenge=()=>{};
     const challengeAllowed=!paperOnly&&data.verificationRequired===true&&data.verificationAvailable===true;
     const verified=()=>!paperOnly&&(data.verificationRequired===false||!!verificationId);
     if(paperOnly){pad=null;message(data.requiresGuardian===true||data.paperRequiredReason==='guardian'?'此參與者須完成法定代理人同意，尚不可使用電子簽名。請依主辦通知由本人及法定代理人辦理紙本簽署。':'目前無法確認本人電子簽署身分，請依主辦通知辦理紙本簽署。');}
-    else if(pad&&(verified()||challengeAllowed)){actions.append(save);form.append(label,pad.wrap);}else message(!verified()?'需要完成本人驗證才可電子簽名。若無法驗證，可改用現場紙本。':'此設備不支援手寫簽名。可改為現場紙本簽署。');
+    else if(pad&&(verified()||challengeAllowed)){actions.append(save);if(capacityRequired)form.append(capacitySection);form.append(label,pad.wrap);}else message(!verified()?'需要完成本人驗證才可電子簽名。若無法驗證，可改用現場紙本。':'此設備不支援手寫簽名。可改為現場紙本簽署。');
     actions.append(paper);form.append(paperNote,actions);body.append(form);
     function sync(){
-      save.disabled=inFlight||challenging||!verified()||!agree.checked||!pad?.valid();
-      agree.disabled=inFlight||!verified();paper.disabled=inFlight||challenging;pad?.enable(!inFlight&&verified());
+      save.disabled=inFlight||challenging||!capacityReady()||!verified()||!agree.checked||!pad?.valid();
+      capacity.disabled=inFlight||challenging;agree.disabled=inFlight||!capacityReady()||!verified();paper.disabled=inFlight||challenging;pad?.enable(!inFlight&&capacityReady()&&verified());syncChallenge();
       if(pad?.limited()&&!inFlight)message('簽名筆畫超出上限，請清除重簽，或改用現場紙本。');
     }
     if(challengeAllowed&&pad){
@@ -137,12 +150,14 @@ function mountAgreementSigning({root,api,registrationId,role,signal}){
       pinLabel.append(pin);const verify=node(doc,'button','確認驗證碼',{type:'button'});
       pinLabel.hidden=verify.hidden=true;
       area.append(node(doc,'p','線上簽署前，請驗證本人帳號。每位選手都須自己完成，不可代簽。'),start,pinLabel,verify);
-      form.prepend(area);
+      if(capacityRequired)capacitySection.after(area);else form.prepend(area);
+      syncChallenge=()=>{start.disabled=inFlight||challenging||!capacityReady();verify.disabled=inFlight||challenging||!capacityReady()||!challengeId;pin.disabled=inFlight||challenging||!capacityReady();};
+      resetChallenge=()=>{challengeId='';verificationId='';pin.value='';pinLabel.hidden=verify.hidden=true;start.textContent='寄送本人簽署驗證碼';if(!area.isConnected)capacitySection.after(area);};
       async function challenge(action,extra,valid){
-        if(destroyed||challenging||inFlight)return;
+        if(destroyed||challenging||inFlight||!capacityReady())return;
         challenging=true;start.disabled=verify.disabled=true;sync();
         try{
-          const r=await api(action,{...params,revision:a.revision,...extra},signal);
+          const r=await api(action,{...params,revision:a.revision,...capacityFields(),...extra},signal);
           if(!destroyed&&r?.ok===true&&valid(r))return;
           message('無法完成驗證。可稍後重試或改用現場紙本。');
         }catch{message('連線中斷，請稍後重試本人驗證。');}
@@ -168,9 +183,9 @@ function mountAgreementSigning({root,api,registrationId,role,signal}){
       return last.id;
     }
     async function submit(mode){
-      if(destroyed||inFlight||(mode==='electronic'&&(!verified()||!agree.checked||!pad?.valid())))return;
+      if(destroyed||inFlight||(mode==='electronic'&&(!capacityReady()||!verified()||!agree.checked||!pad?.valid())))return;
       const fields={...params,revision:a.revision,mode,consentElectronic:mode==='electronic',
-        ...(mode==='electronic'?{signature:pad.data(),...(verificationId?{verificationId}:{})}:{})};
+        ...(mode==='electronic'?{...capacityFields(),signature:pad.data(),...(verificationId?{verificationId}:{})}:{})};
       const requestId=retryKey(fields);inFlight=true;sync();message('正在保存，請勿關閉視窗…');
       try{
         const result=await api('agreementSigningSubmit',{...fields,requestId},signal);
@@ -189,6 +204,7 @@ function mountAgreementSigning({root,api,registrationId,role,signal}){
     }
     form.addEventListener('submit',e=>{e.preventDefault();void submit('electronic');});
     paper.addEventListener('click',()=>void submit('paper'));
+    capacity.addEventListener('change',()=>{if(!capacity.checked){agree.checked=false;resetChallenge();pad?.clear();message('本人簽署資格聲明已取消；欲線上簽署需重新確認並驗證。');}sync();});
     agree.addEventListener('change',sync);pad?.wrap.addEventListener('signaturechange',sync);
     dispose=()=>{if(pad){pad.wrap.removeEventListener('signaturechange',sync);pad.clear();}last=null;};
     syncCurrent=sync;sync();
