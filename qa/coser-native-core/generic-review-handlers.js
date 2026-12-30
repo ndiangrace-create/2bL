@@ -54,3 +54,16 @@ async function coserNativeProspective(env,ref){
  const row=coserNativeOne(await dbGet(env,'coser_native_core_receipts',q));
  return !!row&&row.receipt_id===String(ref.receiptId).toLowerCase()&&row.member_id===ref.memberId;
 }
+
+async function hNativeCoserConfirmPayment(env,b,reg){
+ try{
+  const tenant=b?._tenantId,session=COSER_NATIVE_NOTICE_SESSION,parts=nativeCoserRegParts(reg?.id);
+  if(tenant!=='tuibile'||!parts||reg?.tenant_id!==tenant||reg?.session_id!==session)return jsonErr('找不到幻日祭付款資料');
+  const staff=await loadFreshAdminAuthorization(env,b.email,b.token,tenant);
+  if(!staff?.staffId||staff.tenantId!==tenant||!_authAllowsSession(staff,session)||staff.capabilities?.canManageFinance!==true)return jsonErr('沒有此場次財務權限');
+  const result=await dbRpc(env,'coser_native_confirm_transfer',{p_t:tenant,p_s:session,p_reg:reg.id,p_actor:String(staff.staffId)});
+  if(result?.ok!==true)return jsonErr('這筆幻日祭款項沒有可核對的回報');
+  const notification=result.replayed?{status:'not-applicable'}:result.notificationId?await sendCoserNativeReviewNotice(env,{tenant,sessionId:session,receipt:parts.receipt,kind:parts.kind,notificationId:result.notificationId,actorId:String(staff.staffId)}):{status:'unknown'};
+  return jsonOk({success:true,notification,replayed:result.replayed===true});
+ }catch{return jsonErr('無法確認本次款項，請先重新整理');}
+}
