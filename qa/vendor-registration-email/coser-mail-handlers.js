@@ -15,7 +15,7 @@ async function resolveCoserReceiptContact(env,input,{authorizeStaff,dbGet}){
  const entry=coserMailOne(await dbGet(env,'coser_entry',base+'&receipt_id=eq.'+r+'&kind=eq.'+kind+'&select=tenant_id,session_id,receipt_id,kind,member_id&limit=2'));
  if(!entry||entry.tenant_id!==tenant||entry.session_id!==session||entry.receipt_id!==r||entry.kind!==kind||!coserMailIdentifier(entry.member_id))return {error:'MISSING_OR_AMBIGUOUS_ENTRY'};
  const owner=entry.member_id;
- const receiptRow=coserMailOne(await dbGet(env,'coser_receipt',base+'&coserMailIdentifier=eq.'+r+'&member_id=eq.'+encodeURIComponent(owner)+'&select=tenant_id,session_id,id,member_id&limit=2'));
+ const receiptRow=coserMailOne(await dbGet(env,'coser_receipt',base+'&id=eq.'+r+'&member_id=eq.'+encodeURIComponent(owner)+'&select=tenant_id,session_id,id,member_id&limit=2'));
  if(!receiptRow||receiptRow.tenant_id!==tenant||receiptRow.session_id!==session||receiptRow.id!==r||receiptRow.member_id!==owner)return {error:'MISSING_OR_AMBIGUOUS_RECEIPT'};
  const member=coserMailOne(await dbGet(env,'members','tenant_id=eq.'+tenant+'&member_id=eq.'+encodeURIComponent(owner)+'&select=tenant_id,member_id,email&limit=2'));
  if(!member||member.tenant_id!==tenant||member.member_id!==owner||!coserMailValidEmail(member.email))return {error:'MISSING_OR_AMBIGUOUS_CONTACT'};
