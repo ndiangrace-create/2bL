@@ -1,0 +1,33 @@
+name: Read-only exact existing Worker cron patterns
+on:
+  push:
+    branches: [qa/signature-production-capable-20261231]
+    paths: [.github/workflows/signature-existing-cron-read.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  read:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signature-production-capable-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Existing cron patterns only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('invalid protection');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep?.id!=='8f262608-4cea-400e-8bf5-24fc020112a8'||dep.versions?.length!==1||dep.versions[0].version_id!=='e2293602-1619-4474-aca5-f400b784f615'||Number(dep.versions[0].percentage)!==100)throw Error('active version differs');
+           const data=await get('/scripts/2bl-v7/schedules'),arr=Array.isArray(data)?data:data.schedules;
+           if(!Array.isArray(arr)||arr.length>50)throw Error('schedule shape invalid');const pats=arr.map(x=>x.cron);
+           if(pats.some(x=>typeof x!=='string'||x.length>100||!/^[A-Za-z0-9*?\/ ,#LW-]+$/.test(x)))throw Error('pattern unavailable');
+           console.log('EXISTING_CRON_PATTERNS '+JSON.stringify([...new Set(pats)].sort()));
+          }catch(e){console.error('EXISTING_CRON_READ_BLOCKED');process.exit(1)}
+          JS
