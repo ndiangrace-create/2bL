@@ -19,7 +19,7 @@ const config=Object.fromEntries(kinds.map(k=>[k,{version:'rule-v1',displayName:k
 const calls=[];let status='unknown';const vendorEmailSendProvider=async(_e,p,html,fr,re)=>{assert.equal(p.to,people.partner.email);assert.equal(fr,from);assert.equal(re,replyTo);calls.push({nonce:p.nonce,html,subject:p.subject});return {status};};
 try{
  await db.exec('alter table public.sessions add column dates_json jsonb');await q('update public.sessions set dates_json=$1 where id=$2',[days.map(date=>({date})),S]);await q('update public.coser_event_config set accepting=false where session_id=$1',[S]);await db.exec(readFileSync('../coser_date_qa/migration.sql','utf8'));
- for(const n of ['private-proof.sql','adapter.sql','coser-receive.sql','invite.sql','invite-outbox.sql','mine.sql','roster.sql','coser-native-dates-signing.sql','production-otp-outbox.sql','production-invite-gate.sql'])await db.exec(readFileSync(n,'utf8'));
+ for(const n of ['private-proof.sql','adapter.sql','invite.sql','production-invite-outbox.sql','mine.sql','roster.sql','coser-native-dates-signing.sql','production-otp-outbox.sql','production-invite-gate.sql'])await db.exec(readFileSync(n,'utf8'));
  await q('update public.members set email=$1,name=$2 where tenant_id=$3 and member_id=$4',[people.owner.email,people.owner.name,T,memberOne]);
  await q('insert into public.members values($1,$2,$3,$4,$5)',[T,people.partner.id,people.partner.email,'0900000000',people.partner.name]);
  for(const k of kinds)await q('update public.coser_event_option set rule_text=$1 where tenant_id=$2 and session_id=$3 and kind=$4',[config[k].rule,T,S,k]);
