@@ -17,13 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: aa6e9af1f2a5e73d492fa605873f538aa4f23cf3
+          ref: 5f119abb001e4caf0020f99c21a4a698ecf9c046
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
         run: |
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
-          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 8b0a6e3b2fbef475fd009093410a9af703cb29a1
+          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = a0af296844d034f4f9f46a60d8f2c4c26e6c60b2
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -61,16 +61,29 @@ jobs:
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
           }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
           JS
-      - name: Discover bounded semantic call shapes only
+      - name: Inspect native anchors only and probe dispatch without network
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
-          env -i PATH="$PATH" node "$RUNNER_TEMP/signing-tools/recipe/inspect-signing-recipe.mjs" discover-shapes "$dir/base.mjs" >"$dir/shapes.json" 2>"$dir/error.log" || { echo "Read-only shape discovery blocked; no production action."; exit 1; }
-          node --input-type=module - "$dir/shapes.json" <<'JS'
+          base="$RUNNER_TEMP/signing-tools/recipe"
+          test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = aad9ad4da9c7f8ff4bb47122ed85efead536d5fc
+          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = d19f2b2bc73436aa0e951579138ec80ee931c403
+          set +e
+          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect-native "$dir/base.mjs" "$base/inspect-options-native.unreviewed.json" >"$dir/native.json" 2>"$dir/native.err"
+          result=$?
+          set -e
+          echo "NATIVE_INSPECT status=$result"
+          if [ -s "$dir/native.json" ]; then
+            node --input-type=module - "$dir/native.json" <<'JS'
           import fs from 'node:fs';
           const d=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-          const calls=d.calls.filter(x=>x.ownerChain.some(o=>o.names.some(n=>['hRegister','hRegisterBundle','makeCoserAdapter2','nativeTeamOnceBindings2','candidateTeamOnceBindings','candidateTeamOnceBindings2','receiveTeamOnce','withContestPricingBindings','wireCoserStaging2'].includes(n))) && ['commitRegistrationAtomic','jsonOk','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','finalizeRegistrationSafely','receiveTeamOnce','receiveWithDuoProofs','receive','bindContestFinance','dbRpc'].includes(x.callee));
-          console.log('BOUNDED_SHAPES '+JSON.stringify({beforeSha:d.beforeSha,truncated:d.truncated,calls}));
+          console.log('NATIVE_INSPECT '+JSON.stringify({allAnchorsUnique:d.allAnchorsUnique,anchors:d.anchors?.map(a=>({id:a.id,count:a.count})),protectedOwners:d.protectedOwners?.map(x=>({owner:x.owner,sha256:x.sha256}))}));
+          JS
+          fi
+          env -i PATH="$PATH" node --experimental-vm-modules "$base/active-dispatch-vm-probe.mjs" "$dir/base.mjs" >"$dir/vm.json" 2>"$dir/vm.err" || { echo "VM synthetic dispatch probe blocked"; exit 0; }
+          node --input-type=module - "$dir/vm.json" <<'JS'
+          import fs from 'node:fs';
+          console.log('DISPATCH_VM '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2],'utf8'))));
           JS
       - name: Remove ephemeral inputs
         if: always()
