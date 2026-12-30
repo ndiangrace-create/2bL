@@ -1,0 +1,82 @@
+name: Dynamic agreement template read-only active audit
+on:
+  push:
+    branches: [qa/dynamic-template-active-readonly-20261230]
+    paths: [.github/workflows/dynamic-template-active-readonly.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/dynamic-template-active-readonly-20261230'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 353689f090165e84eb1970765f9164bcdc62b309
+          persist-credentials: false
+      - name: Synthetic compiler regression only
+        run: |
+          set -euo pipefail
+          qa="qa/dynamic-agreement-templates"
+          test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 5344fd8185bedf1adc914e58104eb9ebda016f22
+          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 9c1c1f15b70ca95084c58878eeaab127eefb5922
+          mkdir -p "$RUNNER_TEMP/agreement-fixture"
+          npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
+          node "$qa/build-candidate.mjs" worker worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs"
+          ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" ESBUILD_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/esbuild" TEST_ESBUILD=1 node "$qa/test-active-overlay.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" lib/admin-authorization.js >"$RUNNER_TEMP/agreement-fixture/fixture.log" 2>&1 || { grep '^PASS' "$RUNNER_TEMP/agreement-fixture/fixture.log" || true; echo "Synthetic compiled regression blocked; no production action."; exit 1; }
+          grep '^PASS' "$RUNNER_TEMP/agreement-fixture/fixture.log"
+      - name: Read active version only, verify fingerprint in ephemeral runner
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const expectedId='bfa85f5b-480f-4255-801b-1242a9a43c04', expectedSha='5c730128132afd4b5dc49c006f64d985ef29cba68bd3e03370f1517b0392e1f5';
+          const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
+          const root='/accounts/'+account+'/workers';
+          async function get(route){
+            const r=await fetch('https://api.cloudflare.com/client/v4'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
+            if(!r.ok)throw new Error('Cloudflare GET HTTP '+r.status);
+            const b=await r.json(); if(b.success!==true||b.result==null)throw new Error('GET result rejected'); return b.result;
+          }
+          try{
+            if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw new Error('Reviewed protection or account unavailable');
+            const active=(await get(root+'/scripts/2bl-v7/deployments'))?.deployments?.[0]?.versions;
+            if(!Array.isArray(active)||active.length!==1||active[0].version_id!==expectedId||Number(active[0].percentage)!==100)throw new Error('Active version differs');
+            const info=await get(root+'/workers/2bl-v7');
+            if(info.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(info.id)||info.has_assets)throw new Error('Worker mismatch');
+            const v=await get(root+'/workers/'+encodeURIComponent(info.id)+'/versions/'+expectedId+'?include=modules,sourcemaps');
+            if(v.id!==expectedId||!Array.isArray(v.modules)||v.modules.length!==1||v.main_module!=='worker.js'||v.modules[0].name!=='worker.js'||v.modules[0].content_type!=='application/javascript+module')throw new Error('Executable inventory differs');
+            const buf=Buffer.from(v.modules[0].content_base64,'base64');
+            if(sha(buf)!==expectedSha)throw new Error('Executable fingerprint differs');
+            const dir=path.join(process.env.RUNNER_TEMP,'agreement-template-active-private');
+            fs.mkdirSync(dir,{mode:0o700});
+            fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
+            console.log('PASS active version and SHA256 pin; no source or credentials logged.');
+          }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
+          JS
+      - name: Exact active candidate AST and inverse-only verification
+        run: |
+          set -euo pipefail
+          qa="qa/dynamic-agreement-templates"
+          dir="$RUNNER_TEMP/agreement-template-active-private"
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 5344fd8185bedf1adc914e58104eb9ebda016f22
+          env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; exit 1; }
+          node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
+          cat "$dir/result.json"
+      - name: Remove ephemeral files
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP/agreement-template-active-private" "$RUNNER_TEMP/agreement-fixture"; do
+            if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          done
