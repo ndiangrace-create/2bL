@@ -306,3 +306,28 @@ export function resolveScopedCall(source,{beforeSha,owner,ownerParents=[],callee
  if(matches.length!==1)throw Error('Private call selector not unique '+owner+'/'+callee+' ('+matches.length+')');
  return matches[0];
 }
+
+/* Private instrumentation for a no-network VM diagnostic only; never deployed. Insertion
+ * is at an exact unique reviewed function body's opening brace and does not replace behavior. */
+export function instrumentDispatchProbe(source,{beforeSha,selectors=[],ownerWrapperCallees=['__name']}){
+ validatePin(source,beforeSha);
+ if(!Array.isArray(selectors)||!selectors.length||selectors.length>12)throw Error('Bounded dispatch selectors required');
+ const index=indexSource(source,ownerWrapperCallees),edits=[];
+ function walk(n){if(!n?.type)return;
+  if(FUN.has(n.type)&&n.body?.type==='BlockStatement'){
+   const chain=owningChain(index,n.start,n.end).filter(x=>x.names.length);
+   for(const a of selectors){
+    if(chain[0]?.names.includes(a.owner)&&(a.parents??[]).every((p,i)=>chain[i+1]?.names.includes(p))){
+     if(typeof a.id!=='string'||!/^[-A-Za-z0-9_]{1,80}$/.test(a.id))throw Error('Invalid trace label');
+     edits.push({id:a.id,offset:n.body.start+1,text:';globalThis.__BL_DISPATCH_TRACE__.push('+JSON.stringify(a.id)+');'});
+    }
+   }
+  }
+  for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(walk);else if(v?.type)walk(v);}
+ }
+ walk(index.ast);
+ for(const a of selectors)if(edits.filter(e=>e.id===a.id).length!==1)throw Error('Dispatch probe owner absent or ambiguous: '+a.id);
+ if(new Set(edits.map(e=>e.offset)).size!==edits.length)throw Error('Coincident trace probes');
+ let out=source;for(const e of edits.sort((a,b)=>b.offset-a.offset))out=out.slice(0,e.offset)+e.text+out.slice(e.offset);
+ parse(out,opts);return {source:out,probeSha:sha256(out),selectorIds:selectors.map(a=>a.id)};
+}
