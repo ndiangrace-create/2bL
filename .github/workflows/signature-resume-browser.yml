@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 18c9186e760cd584ce0b5bc6391db5a4d92d618f
+          ref: 8a14d3596f1457a8b242bf5bcc735a49b7c6d16d
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 44ffb73791b45829fa9d9c4c6bbc2d5890a9b4be
+          ref: 4a870826ff02e0e2b20f3ec6db4143b3c1c2e0e3
           path: browser-reference
           persist-credentials: false
       - name: Pin exact isolated source modules
@@ -46,7 +46,7 @@ jobs:
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = f949370e8f79f0e9e6d58fc3d52f1f37011cfdf5
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = 54d7dc27f000ed8eed619aaea164d23d76ab011f
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = 4bb1b72886be1cc66f5b24f29b102ab6a438bb00
-          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 1da395c227a0d7b73970c64e0abad858924adc8d
+          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 81419583a5789fc35157906948f02b57bac26d33
           test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
           test "$(git hash-object "$base/service.mjs")" = ae9f88a12437df09d91f78262c21a603bcbf904c
           test "$(git hash-object "$base/current-dynamic-union-vm-smoke.mjs")" = db6448762e66cea018f1ced2e2da10da4c679a47
@@ -62,7 +62,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           h=browser-reference/qa/signature-exact-browser-20261231/exact-worker-browser.mjs
           index=browser-reference/qa/signature-canonical-member-20261231/index.candidate.html
-          test "$(git hash-object "$h")" = a1582d16d75f5889639cf49b39f028797ce835db
+          test "$(git hash-object "$h")" = c77b49bf1142df615b8b834a86ee9de7e31034a1
           test "$(git hash-object "$index")" = 9929b2789761b29016586d2f076e45d8d1f76252
           cp "$h" "$RUNNER_TEMP/signing-tools/recipe/"
           cp "$index" "$RUNNER_TEMP/signing-tools/index.candidate.html"
@@ -134,7 +134,7 @@ jobs:
             set -e
             node --input-type=module - "$dir" "$width" "$rc" <<'JS'
           import fs from 'node:fs';let [d,w,rc]=process.argv.slice(2),x={};try{x=JSON.parse(fs.readFileSync(d+'/browser-'+w+'.json','utf8'))}catch{}
-          console.log('SIGNATURE_BROWSER_RESULT '+JSON.stringify({width:+w,status:+rc,passed:x.passed,stage:x.stage,browserStage:x.browserStage,stats:x.stats,result:x.result,errorType:x.errorType}));
+          console.log('SIGNATURE_BROWSER_RESULT '+JSON.stringify({width:+w,status:+rc,passed:x.passed,stage:x.stage,browserStage:x.browserStage,browserDiagnostics:x.browserDiagnostics,stats:x.stats,result:x.result,errorType:x.errorType}));
           JS
             test "$rc" -eq 0
           done
