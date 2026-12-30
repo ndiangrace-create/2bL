@@ -1,0 +1,40 @@
+name: Public Coser mobile CSS verification
+on:
+  push:
+    branches: [qa/coser-mobile-live-check-20261231]
+    paths: [.github/workflows/coser-mobile-live-check.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-mobile-live-check-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Install pinned browser dependency
+        run: |
+          mkdir -p "$RUNNER_TEMP/coser-live-readonly"
+          npm install --prefix "$RUNNER_TEMP/coser-live-readonly" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+      - name: Read-only public short URL and layout audit (never submit)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/coser-live-readonly"
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
+          const expected='6865b7e6a559e3cb75cb08fe22537402d4813eeb',url='https://2b-love.com/s/mr5vzb'; let browser,stage='live hash';
+          try{
+           let actual;for(let i=0;i<8;i++){const r=await fetch('https://2b-love.com/index.html?qa_layout='+Date.now(),{cache:'no-store'});assert.equal(r.status,200);const b=Buffer.from(await r.arrayBuffer());actual=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');if(actual===expected)break;await new Promise(r=>setTimeout(r,3000));}assert.equal(actual,expected);console.log('PASS exact live index '+actual);
+           browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+           for(const width of [320,390,412,1280]){
+            stage=width+' guest open';const ctx=await browser.newContext({viewport:{width,height:900},isMobile:width<500,hasTouch:width<500,serviceWorkers:'block'});
+            const p=await ctx.newPage(),blocked=[],errors=[];p.on('pageerror',()=>errors.push('page error'));
+            await ctx.route('**/*',r=>{const req=r.request(),u=new URL(req.url()),m=req.method(),a=u.searchParams.get('action')||'';if(!['GET','HEAD','OPTIONS'].includes(m)||/registerCoserEvent|submit|save|delete|update|send|login|logout|payment.*(report|confirm)/i.test(a)){blocked.push(m+':'+(a||'unknown'));return r.abort('blockedbyclient');}return r.continue();});
+            await p.goto(url,{waitUntil:'domcontentloaded',timeout:25000});const f=p.locator('[data-coser-native] form');await f.waitFor({state:'visible',timeout:25000});stage=width+' layout';
+            const data=await f.evaluate(f=>{const rect=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,w:r.width,h:r.height}};return {view:innerWidth,doc:document.documentElement.scrollWidth,cards:[...f.querySelectorAll('.choice')].map(l=>{const i=l.querySelector('input'),t=l.querySelector('span:not(.badge)'),b=l.querySelector('.badge');return {kind:i.value,card:rect(l),radio:rect(i),text:rect(t),badge:rect(b),open:!i.disabled,status:b.textContent.trim(),font:parseFloat(getComputedStyle(t).fontSize),scroll:l.scrollWidth,client:l.clientWidth}})}});
+            assert.equal(data.cards.length,5);assert.ok(data.doc<=width+1);for(const c of data.cards){assert.ok(c.open);assert.match(c.status,/開放中|剩餘/);assert.ok(c.radio.w>=16&&c.radio.w<=24);assert.ok(c.text.w>=c.font*5);assert.ok(c.text.right<=c.badge.left+1);assert.ok(c.badge.right<=c.card.right+1);assert.ok(c.scroll<=c.client+1);}
+            stage=width+' select';await f.locator('[name=contest_choice][value=solo]').check();assert.match(await f.locator('[data-contest-total]').innerText(),/NT\$\s*200/);await f.locator('[name=solo_date_2027-03-13]').check();assert.ok(await f.locator('[name=solo_date_2027-03-13]').isChecked());await f.locator('[name=contest_choice][value=duo]').check();assert.equal(await f.locator('[name=contest_choice][value=solo]').isChecked(),false);assert.match(await f.locator('[data-contest-total]').innerText(),/NT\$\s*400/);await f.locator('[name=duo_date_2027-03-14]').check();assert.ok(await f.locator('[name=duo_date_2027-03-14]').isChecked());await f.locator('[name=pick_photographer]').check();await f.locator('[name=photographer_date_2027-03-13]').check();assert.match(await f.locator('[data-contest-total]').innerText(),/NT\$\s*400/);assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
+            console.log('PASS LIVE '+JSON.stringify({width,at:p.url().split('?')[0],cardCount:data.cards.length,allOpen:data.cards.every(c=>c.open),docWidth:data.doc,radio:data.cards[0].radio.w,text:data.cards[0].text.w,cardScroll:data.cards[0].scroll,cardClient:data.cards[0].client,feeSolo:200,feeDuo:400,date:true,requestWrites:0}));await ctx.close();
+           }
+          }catch{console.error('FAIL ' + stage);process.exitCode=1;}finally{if(browser)await browser.close();}
+          
+          JS
