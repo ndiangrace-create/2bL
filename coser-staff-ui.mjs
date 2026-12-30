@@ -50,7 +50,7 @@ export async function readCoserReviewQueue(options){
  const entries=await readOriginalCoserRoster(options);
  return entries.filter(row=>row.status==='pending').map(row=>{
   const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
-  return {id,todoSource:'coser',receipt,coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核',
+  return {id,todoSource:'coser',receipt,registrationId:typeof row.registrationId==='string'?row.registrationId:'',coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核',
    registeredAt:typeof row.registeredAt==='string'?row.registeredAt:'',
    ...(['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000?{contestFeeTwd:row.contestFeeTwd}:{}),
    ...(row.kind==='photographer'?{availability:Array.isArray(row.availability)?row.availability.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)):[],experience:typeof row.experience==='string'?row.experience:''}:{})};
@@ -253,9 +253,9 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(!onsite&&Array.isArray(row.availability))card.append(node('p','可出勤：'+row.availability.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、')));
    }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
    const target={receipt:row.receipt,kind:row.kind};
-   const nativeLinked=typeof resolveNativeId!=='function'||!!resolveNativeId(target.receipt,target.kind);
+   const nativeLinked=typeof resolveNativeId!=='function'||(typeof row.registrationId==='string'&&!!row.registrationId&&resolveNativeId(target.receipt,target.kind)===row.registrationId);
    if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
-    const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind);});card.append(mail);
+    const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind,row.registrationId);});card.append(mail);
    }
    if(onsite){
     if(row.kind==='duo'){
