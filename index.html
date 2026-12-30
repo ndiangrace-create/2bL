@@ -1728,6 +1728,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
       <div class="form-wrap">
         <div id="formError" style="display:none;background:#fff0f0;border:1.5px solid #f87171;border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:16px;font-weight:600;color:#c0392b"></div>
         <div id="formActivityInfo"></div>
+        <div class="rb-privacy-slot" id="registrationPrivacyNotice" hidden><button class="rb-privacy-link" type="button" onclick="rbOpenNoticeForRegistration()">查看報名合約及個資告知 ›</button></div>
         <div id="dynForm"></div>
       </div>
       <div style="padding:12px 16px 40px">
@@ -1737,6 +1738,27 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
   </div>
 </div>
 
+<style id="rbPrivacyNoticeStyle">
+.rb-privacy-notice{margin:12px 0;padding:12px 15px;background:#fff;border:1px solid #c9dcc1;border-radius:14px;color:#27352b;line-height:1.65;font-size:15px}
+.rb-privacy-notice summary{cursor:pointer;font-weight:800;font-size:17px;color:#284c35}
+.rb-privacy-notice summary span{font-size:13px;font-weight:400;color:#555}
+.rb-privacy-notice dl{padding:0;margin:10px 0}
+.rb-privacy-row{padding:6px 0;border-bottom:1px solid #eff2ed}
+.rb-privacy-row dt{font-weight:800;color:#284c35;font-size:15px;margin:0}
+.rb-privacy-row dd{margin:2px 0 0;font-size:14px;color:#333;overflow-wrap:anywhere}
+.rb-privacy-extra,.rb-privacy-version{font-size:13px;margin:8px 0 0;color:#454545}
+.rb-privacy-version{font-size:12px;color:#666}
+.rb-privacy-link{background:#fff;border:1px solid #c9dcc1;color:#284c35;font-weight:800;border-radius:11px;padding:10px 13px;width:100%;text-align:left;margin:8px 0;cursor:pointer;font-size:15px}
+.rb-privacy-slot[hidden]{display:none!important}
+</style>
+<template id="rbPrivacyNoticeTemplate"><details class="rb-privacy-notice" open>
+<summary>個人資料蒐集告知事項</summary>
+<dl><div class="rb-privacy-row"><dt>蒐集者</dt><dd>兔彼樂共創活動有限公司。</dd></div><div class="rb-privacy-row"><dt>蒐集目的</dt><dd>活動報名、資格或攤位審核、會員身分核對、聯繫通知、繳退款及對帳、現場報到、活動執行及必要爭議處理。</dd></div><div class="rb-privacy-row"><dt>資料類別</dt><dd>依本場欄位所需蒐集姓名、電話、電子郵件、報名／品牌與社群資料、活動照片或附件、年齡與參與人數、繳退款及發票資訊；非必要欄位可自由選填。</dd></div><div class="rb-privacy-row"><dt>利用期間</dt><dd>自報名日起至活動、退款、帳務及必要爭議處理完畢；依法令或契約需保存者依其期限辦理。自主會員資料依會員服務目的及必要期間另行管理。</dd></div><div class="rb-privacy-row"><dt>利用地區、對象及方式</dt><dd>臺灣及全球（本公司依法使用的雲端、電子郵件、通訊及支付服務可能跨境傳輸或處理）。由本公司授權人員、履行活動所必需且依法受託之服務單位、依法得調閱之機關，透過報名系統、電子文件、必要紙本、電話、電子郵件或通訊軟體於上述目的範圍內處理；本案受託資料依契約限制辦理，不挪作其他行銷。</dd></div><div class="rb-privacy-row"><dt>當事人權利</dt><dd>您得依法請求查詢、閱覽或取得複製本、補充或更正、停止蒐集、處理或利用及刪除個資。請聯繫 ndiangrace@gmail.com，本公司核對身分後依法辦理。</dd></div><div class="rb-privacy-row"><dt>不提供資料之影響</dt><dd>可自由選擇是否提供；未提供報名及服務所需的必要資料，可能無法完成報名、審核、聯繫、付款核對或相關服務。</dd></div></dl>
+<p class="rb-privacy-extra"><strong>代填他人資料：</strong>如代為報名或填寫同行者資料，請先將本告知提供當事人或其法定代理人閱讀，並取得合法授權。主辦依個資法第9條在處理或利用前依法告知資料來源及告知事項（依法免告知者除外）。請勿填寫非本活動要求的個資。</p>
+<p class="rb-privacy-version">告知版本：2026-12-30 v1</p></details></template>
+<div id="rbNoticeOnlyModal" class="overlay" style="display:none;position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.55);align-items:center;justify-content:center" onclick="if(event.target===this)rbCloseNoticeOnly()">
+<div class="modal-box" style="width:94%;max-width:680px;max-height:88vh;overflow:auto;background:white;border-radius:18px;padding:16px">
+<div id="rbNoticeOnlyBody"></div><button class="btn-submit" type="button" onclick="rbCloseNoticeOnly()">關閉</button></div></div>
 <!-- ══ 合約 Modal ══ -->
 <div id="agreementModal" class="overlay" onclick="if(event.target===this)closeAgreementModal()" style="display:none;z-index:9999;position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center">
   <div class="modal-box" style="max-width:680px;width:94%;max-height:88vh;display:flex;flex-direction:column;border-radius:18px;overflow:hidden">
@@ -1745,7 +1767,8 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
       <button onclick="closeAgreementModal()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#999;line-height:1">×</button>
     </div>
     <div id="agreementModalBody" style="overflow-y:auto;padding:18px 20px;font-size:16px;line-height:1.9;white-space:pre-wrap;word-break:break-word;flex:1;color:#333">
-      <div style="color:#aaa;text-align:center;padding:40px 0">載入中…</div>
+      <div id="rbAgreementPrivacyNotice" hidden style="white-space:normal"></div>
+      <div id="agreementContractText"><div style="color:#aaa;text-align:center;padding:40px 0">載入中…</div></div>
     </div>
     <div style="padding:14px 20px;border-top:1px solid #eee;flex-shrink:0;background:#fff">
       <button onclick="onAgreementRead()" style="width:100%;background:var(--c-green);color:#111;border:2px solid #1b4332;border-radius:12px;padding:15px;font-size:18px;font-weight:950;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.16)">
@@ -1777,6 +1800,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
     </div>
     <div class="mcard" style="border-radius:22px;border:1px solid #d8e8cf;box-shadow:0 4px 14px rgba(79,122,51,.08)">
       <div style="background:#fff;border:1.5px solid #DDEAD1;border-radius:16px;padding:14px;margin-bottom:14px">
+        <div class="rb-privacy-slot" id="memberPrivacyNotice" hidden><button class="rb-privacy-link" type="button" onclick="rbOpenNoticeOnly()">查看個資告知事項 ›</button></div>
         <label style="font-size:16px;font-weight:900;color:#333">Email</label>
         <input type="email" id="memberLookupEmail" inputmode="email" placeholder="your@email.com" style="width:100%;box-sizing:border-box;margin:6px 0 10px;padding:12px;border:1.5px solid #ddd;border-radius:12px;font-size:16px">
         <label style="font-size:16px;font-weight:900;color:#333">手機</label>
@@ -2572,6 +2596,37 @@ const _urlParams = new URLSearchParams(window.location.search);
   }
 })();
 const TENANT_ID = sessionStorage.getItem('2bl_tenant') || _urlParams.get('tenant') || _urlParams.get('tenantId') || 'tuibile';
+// 兔彼樂共同告知：內容只在合約視窗及會員告知視窗內，不改舊合約原文或版本。
+function rbCloneNotice(target){
+  const t=document.getElementById('rbPrivacyNoticeTemplate');
+  if(target&&t&&!target.firstChild)target.append(t.content.cloneNode(true));
+}
+function rbOpenNoticeOnly(){
+  if(TENANT_ID!=='tuibile')return;
+  rbCloneNotice(document.getElementById('rbNoticeOnlyBody'));
+  const m=document.getElementById('rbNoticeOnlyModal');
+  if(m){m.style.display='flex';document.body.style.overflow='hidden';}
+}
+function rbCloseNoticeOnly(){
+  const m=document.getElementById('rbNoticeOnlyModal');
+  if(m)m.style.display='none';
+  document.body.style.overflow='';
+}
+function rbOpenNoticeForRegistration(){
+  if(TENANT_ID!=='tuibile')return;
+  const card=document.getElementById('contractCard');
+  if(card&&!card.hidden&&ST._agreementRequired!==false){openAgreementModal();return;}
+  rbOpenNoticeOnly();
+}
+if(TENANT_ID==='tuibile'){
+  for(const id of ['registrationPrivacyNotice','memberPrivacyNotice']){
+    const slot=document.getElementById(id);
+    if(slot)slot.hidden=false;
+  }
+  const section=document.getElementById('rbAgreementPrivacyNotice');
+  if(section){rbCloneNotice(section);section.hidden=false;}
+}
+
 if (!TENANT_ID) {
   document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;color:#b45309;font-size:16px;text-align:center;padding:24px">⚠️ 連結有誤，請透過活動頁面進入報名。<br><small style="color:#888;font-size:16px;margin-top:8px;display:block">（缺少 tenant 參數）</small></div>';
   throw new Error('缺少 tenant 參數，終止載入');
@@ -7007,7 +7062,7 @@ async function initAgreementArea(session) {
 function openAgreementModal() {
   const modal = $('agreementModal');
   if (!modal) return;
-  const body = $('agreementModalBody');
+  const body = $('agreementContractText');
   if (body) {
     const ag = ST._agreementData;
     if (ag && ag.content) {
@@ -7046,7 +7101,7 @@ function closeAgreementModal() {
 }
 
 function onAgreementRead() {
-  const body = $('agreementModalBody');
+  const body = $('agreementContractText');
   const txt = (body && body.textContent || '').trim();
   // 阻斷性防呆：合約仍在載入或載入失敗時，不可直接放行送出。
   if (ST._agreementRequired !== false) {
@@ -9124,6 +9179,8 @@ async function mountPublic(root,api){
  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
  <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'沒有報名雙人賽時，聯絡方式會沿用目前會員資料。':'填好再按送出，屆時才需要登入。登入後會回到本表確認，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
  </form>`;
+ const commonRules=root.querySelector('[data-agreements]');
+ if(commonRules&&TENANT_ID==='tuibile'){const notice=document.createElement('div');notice.setAttribute('data-coser-privacy-notice','');rbCloneNotice(notice);commonRules.insertBefore(notice,commonRules.querySelector('[data-agree]'));}
  const headings=root.querySelector('form > section');
  const out=root.querySelector('form');
  if(headings&&out){
