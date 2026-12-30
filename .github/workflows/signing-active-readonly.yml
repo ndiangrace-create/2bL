@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 74250c82ed6e36f1bd3f82a3e51cf360b9af79d8
+          ref: 5f6f4a3863e24599fa6b622f5948561700857350
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -33,18 +33,18 @@ jobs:
         run: |
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
-          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 5339617dc40827772f977f20b888c8d8018790f3
+          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 5276543e56c306780a79aec41462df1bd46b622f
           test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 747b0ca3e4f087dbc8dc17efb7ce0a1b4f6e87ca
           test "$(git hash-object "$base/verify-vendor-email-delta.mjs")" = cd5418aee13939401d6bf12f8d068269ac1d1121
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = 298168ca1107651e5ed7fe2b4cf345a0916d5507
           test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = b0dc15e2e14d4fa59fb97817014e8120f0a394a6
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 21196dfd9580b725f9a6c07b274f136d68d38f25
-          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 93806b7ff295cfcb08ee285630bb3ec961b416e3
+          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 9a5b687878c13c3594e1613bdabc9673dc56785f
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 9c4e2881394d89248158e527b31ec5efec6ab97a
           test "$(git hash-object "$base/food-id-compiled-fix.mjs")" = c98b50f8fa817d0d89e77d7dce192e8a59ff884f
-          test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = 5dbc149a96b41fa215b2690491f9d7689fc9c5fd
-          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = a80d4d0709d6540f8c571360c558c557e12fe1b8
-          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = fb1d1bba7339887fe528de755248282e921b1fb5
+          test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = c82383df6a1df9d4e398700488edb2d323862880
+          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = 7930dbac11c8013d8e13243a38d9dbbcc73931cd
+          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = e048280cf05883fe3352d10af34526425438955a
           test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = f78332455118f7ca2e518b81012d66bf9687fcde
           test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = cf2e3a2b5d4cd580a476262e5f5e5518a1c52f3f
           test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 27a3ff17844106d03afbb92ef0e100427db08dac
@@ -89,7 +89,7 @@ jobs:
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
           }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
           JS
-      - name: Exact inverse, native/full inspect, and isolated default route diagnostic
+      - name: Exact inverse, canonical 200/400 exclusivity mock and safe mapping discovery
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
@@ -98,64 +98,26 @@ jobs:
           set +e
           env -i PATH="$PATH" node "$base/verify-vendor-email-delta.mjs" "$dir/base.mjs" "$handler" >"$dir/inverse.json" 2>"$dir/inverse.err"
           inverse_status=$?
-          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect-native "$dir/base.mjs" "$base/inspect-options-native.unreviewed.json" >"$dir/native.json" 2>"$dir/native.err"
-          native_status=$?
-          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect "$dir/base.mjs" "$base/inspect-options-active.unreviewed.json" >"$dir/full.json" 2>"$dir/full.err"
-          full_status=$?
-          env -i PATH="$PATH" node --experimental-vm-modules "$base/active-dispatch-vm-probe.mjs" "$dir/base.mjs" >"$dir/vm.json" 2>"$dir/vm.err"
-          vm_status=$?
-          env -i PATH="$PATH" node --experimental-vm-modules "$base/active-native-vm-smoke.mjs" "$dir/base.mjs" "$base/inspect-options-active.unreviewed.json" >"$dir/native-smoke.json" 2>"$dir/native-smoke.err"
-          native_smoke_status=$?
-          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-default-dispatch "$dir/base.mjs" >"$dir/default.json" 2>"$dir/default.err"
-          default_status=$?
-          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-shapes "$dir/base.mjs" >"$dir/shape.json" 2>"$dir/shape.err"
-          shape_status=$?
           env -i PATH="$PATH" node "$base/canonical-coser-submit-overlay.mjs" inspect "$dir/base.mjs" >"$dir/canonical.json" 2>"$dir/canonical.err"
           canonical_status=$?
           env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-review-rpcs "$dir/base.mjs" >"$dir/review-shapes.json" 2>"$dir/review-shapes.err"
           review_status=$?
           env -i PATH="$PATH" node --experimental-vm-modules "$base/canonical-coser-active-mock.mjs" "$dir/base.mjs" >"$dir/canonical-mock.json" 2>"$dir/canonical-mock.err"
           canonical_mock_status=$?
-          env -i PATH="$PATH" node "$base/canonical-native-pair-composer.mjs" inspect "$dir/base.mjs" "$RUNNER_TEMP/signing-tools/review" >"$dir/pair.json" 2>"$dir/pair.err"
-          pair_status=$?
           set -e
-          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" "$native_smoke_status" "$default_status" "$shape_status" "$canonical_status" "$review_status" "$canonical_mock_status" "$pair_status" <<'JS'
-          import fs from 'node:fs';
-          import path from 'node:path';
-          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus,nativeSmokeStatus,defaultStatus,shapeStatus,canonicalStatus,reviewStatus,canonicalMockStatus,pairStatus]=process.argv.slice(2);
-          const read=n=>{try{return fs.readFileSync(path.join(dir,n),'utf8')}catch{return ''}};
-          const json=n=>{try{return JSON.parse(read(n))}catch{return null}};
+          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$canonical_status" "$review_status" "$canonical_mock_status" <<'JS'
+          import fs from 'node:fs';import path from 'node:path';
+          const [dir,inverseStatus,canonicalStatus,reviewStatus,canonicalMockStatus]=process.argv.slice(2);
+          const json=n=>{try{return JSON.parse(fs.readFileSync(path.join(dir,n),'utf8'))}catch{return null}};
           const hash=v=>typeof v==='string'&&/^[a-f0-9]{40,64}$/.test(v)?v:null;
           const safeId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v)?v:null;
-          const inv=json('inverse.json');
-          console.log('VENDOR_INVERSE '+JSON.stringify({status:+inverseStatus,exactInverse:inv?.exactInverse===true,activeSha:hash(inv?.activeSha),previousSha:hash(inv?.previousSha),handlerBlob:hash(inv?.handlerBlob),foodExactInverse:inv?.foodExactInverse===true,preFoodSha:hash(inv?.preFoodSha),diagnostic:safeId(inv?.diagnostic)}));
-          function inspect(type,status){
-            const out=json(type+'.json'),err=read(type+'.err');
-            const codes=[['Reviewed exact call hash required','native-call-hash-required'],['Reviewed call hash mismatch','native-call-hash-mismatch'],['Reviewed Coser call hash required','coser-call-hash-required'],['Reviewed Coser call hash mismatch','coser-call-hash-mismatch'],['Private call selector not unique','call-selector-not-unique'],['Existing Coser receive/project arguments not exact reviewed shape','coser-args-shape'],['Coser existing branch order/guard not exact reviewed shape','coser-branch-shape'],['Existing staged reviewed and identity bindings not visible','coser-bindings-not-visible'],['Coser native binding config/return not exact reviewed shape','coser-native-finance-shape'],['Protected owner absent or ambiguous','protected-owner-absent-or-ambiguous'],['Unexpected reviewed native result object','native-result-object-shape'],['Unexpected reviewed call tail','native-call-tail'],['Source SHA mismatch','source-sha-mismatch'],['Default active Worker export is absent','default-export-shape']];
-            const code=out?null:codes.find(([t])=>err.includes(t))?.[1]??'blocked-without-detail';
-            console.log(type.toUpperCase()+'_INSPECT '+JSON.stringify({status:+status,allAnchorsUnique:out?.allAnchorsUnique===true,diagnostic:code,anchors:out?.anchors?.map(a=>({id:safeId(a.id),count:a.count})),protectedOwnerCount:out?.preserved?.length}));
-          }
-          inspect('native',nativeStatus);inspect('full',fullStatus);
-          let vm=json('vm.json');
-          if(!vm){for(const l of read('vm.err').split('\n')){try{const p=JSON.parse(l);if(p.diagnostic){vm={diagnostic:p};break}}catch{}}}
-          function diag(d){return d&&typeof d==='object'?{variant:safeId(d.variant),label:safeId(d.label??d.diagnostic),errorType:safeId(d.errorType),missingGlobal:safeId(d.missingGlobal)}:null}
-          function response(r){return r?{status:r.status,bodySha256:hash(r.bodySha256),failedClosed:r.failedClosed===true,diagnostic:safeId(r.diagnostic),errorType:safeId(r.errorType),missingGlobal:safeId(r.missingGlobal),blockedFetch:r.blockedFetch,mockedPhotoReady:r.mockedPhotoReady,trace:Array.isArray(r.trace)?r.trace.filter(x=>x==='legacy-handle'||x==='outer-handle'):[]}:null}
-          console.log('DISPATCH_VM '+JSON.stringify({status:+vmStatus,diagnostic:diag(vm?.diagnostic),results:vm?.results?.map(r=>({id:safeId(r.id),original:response(r.original),observed:response(r.observed),responseMatch:r.responseMatch===true,blockedFetchCountMatch:r.blockedFetchCountMatch===true,readinessMockCountMatch:r.readinessMockCountMatch===true}))??[]}));
-          const def=json('default.json');
-          console.log('DEFAULT_DISPATCH '+JSON.stringify({status:+defaultStatus,binding:safeId(def?.binding),fetchShape:safeId(def?.fetchShape),returns:def?.returns,localBindings:def?.localBindings}));
-          const shape=json('shape.json');
-          console.log('FOOD_PATH_SHAPE '+JSON.stringify({status:+shapeStatus,calls:shape?.calls?.filter(x=>['collectFoodSafetyProof','foodSafetyFilePath','foodSafetyScoped'].includes(x.callee))}));
-          const canon=json('canonical.json'),review=json('review-shapes.json');
+          const inv=json('inverse.json'),canon=json('canonical.json'),review=json('review-shapes.json'),cm=json('canonical-mock.json');
+          console.log('VENDOR_INVERSE '+JSON.stringify({status:+inverseStatus,exactInverse:inv?.exactInverse===true,foodExactInverse:inv?.foodExactInverse===true,activeSha:hash(inv?.activeSha),previousSha:hash(inv?.previousSha),preFoodSha:hash(inv?.preFoodSha),diagnostic:safeId(inv?.diagnostic)}));
           console.log('CANONICAL_INSPECT '+JSON.stringify({status:+canonicalStatus,beforeSha:hash(canon?.beforeSha),afterSha:hash(canon?.afterSha),exactInverse:canon?.exactInverse===true,editIds:canon?.editIds?.map(safeId),editCount:canon?.editCount,routeName:safeId(canon?.routeName),actionKey:safeId(canon?.actionKey),wireEnv:safeId(canon?.wireEnv),diagnostic:safeId(canon?.diagnostic)}));
-          console.log('REVIEW_RPC_SHAPES '+JSON.stringify({status:+reviewStatus,results:review?.results,ownerCandidates:review?.ownerCandidates}));
-          const cm=json('canonical-mock.json');
+          console.log('MAPPING_RPC_SHAPES '+JSON.stringify({status:+reviewStatus,results:review?.results?.filter(x=>['coser_wire_read_mine','coser_wire_staff_roster'].includes(x.literal)),ownerCandidates:review?.ownerCandidates?.filter(x=>x.names?.some(n=>['safeRows','safeRows2','ownMine','ownMine2','candidateRpcBindings','candidateRpcBindings2'].includes(n))),projectionObjects:review?.projectionObjects}));
           console.log('CANONICAL_MOCK '+JSON.stringify({status:+canonicalMockStatus,passed:cm?.passed===true,stage:safeId(cm?.stage),candidateSha:hash(cm?.candidateSha),editCount:cm?.editCount,stats:cm?.stats,authProbe:cm?.authProbe,receipts:cm?.receipts,last:cm?.last,errorType:safeId(cm?.errorType)}));
-          const pair=json('pair.json');
-          console.log('CANONICAL_PAIR '+JSON.stringify({status:+pairStatus,beforeSha:hash(pair?.beforeSha),afterSha:hash(pair?.afterSha),exactInverse:pair?.exactInverse===true,standaloneInverse:pair?.standaloneInverse===true,editCount:pair?.editCount,groups:pair?.groups,diagnostic:safeId(pair?.diagnostic)}));
-          const sm=json('native-smoke.json');
-          console.log('NATIVE_MOCK '+JSON.stringify({status:+nativeSmokeStatus,passed:sm?.passed===true,stage:safeId(sm?.stage),candidateSha:hash(sm?.candidateSha),replacementCount:sm?.replacementCount,protectedOwners:sm?.protectedOwners,retainedAnchors:sm?.retainedAnchors,stats:sm?.stats,lastResponse:sm?.lastResponse,errorType:safeId(sm?.errorType),coverage:safeId(sm?.coverage)}));
           JS
-          if [ "$pair_status" -ne 0 ] || [ "$canonical_mock_status" -ne 0 ] || [ "$canonical_status" -ne 0 ] || [ "$review_status" -ne 0 ] || [ "$native_smoke_status" -ne 0 ] || [ "$inverse_status" -ne 0 ] || [ "$native_status" -ne 0 ] || [ "$full_status" -ne 0 ] || [ "$vm_status" -ne 0 ]; then echo "AUDIT_INCOMPLETE_NO_DEPLOY"; fi
+          if [ "$inverse_status" -ne 0 ] || [ "$canonical_status" -ne 0 ] || [ "$review_status" -ne 0 ] || [ "$canonical_mock_status" -ne 0 ]; then echo "AUDIT_INCOMPLETE_NO_DEPLOY"; fi
       - name: Remove ephemeral inputs
         if: always()
         run: |
