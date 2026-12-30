@@ -127,7 +127,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  pane.append(css);
  if(!settingsOnly)pane.append(node('p',onsite?'只顯示錄取名單；同一人參加多項，分項報到。':'同一筆收件可有多項；每項單獨審核、排上台順序。一般名單不顯示證件與聯絡資料。'));
  const list=node('div'),bar=node('div','','co-flow'),header=node('div','','co-flow'),msg=node('p','','co-state');msg.setAttribute('role','status');
- const kinds=select('篩選報名項目',[['all','全部項目'],...Object.entries(names).filter(([k])=>!onsite||k!=='photographer')]), states=select('篩選審核狀態',[['all','全部狀態'],...Object.entries(statuses)]);
+ const kinds=select('篩選報名項目',[['all','全部項目'],...Object.entries(names)]), states=select('篩選審核狀態',[['all','全部狀態'],...Object.entries(statuses)]);
  const availabilityFilter=select('依可參與日期篩選',[['all','全部可參與日期']]);
  const assignmentFilter=select('依主辦安排日期篩選',[['all','全部安排日期'],['unassigned','尚未安排']]);
  const search=node('input');search.type='search';search.placeholder='搜尋收件編號或演出';search.setAttribute('aria-label','搜尋收件編號或演出');
@@ -228,7 +228,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  }
  async function load(){
   const x=await call(onsite?'coserOnsite':'coserAdminRoster');
-  rows=(Array.isArray(x.entries)?x.entries:[]).filter(e=>Object.hasOwn(names,e.kind)&&Object.hasOwn(statuses,e.status)&&(!onsite||e.kind!=='photographer'&&e.status==='accepted'));
+  rows=(Array.isArray(x.entries)?x.entries:[]).filter(e=>Object.hasOwn(names,e.kind)&&Object.hasOwn(statuses,e.status)&&(!onsite||e.status==='accepted'));
   const dates=Array.from(new Set(rows.flatMap(e=>[...(coserAvailabilityDates(e.availability)||[]),...(validCoserDate(e.assignedDate)?[e.assignedDate]:[])]))).sort();
   const options=(filter,first,extra=[])=>{const previous=filter.value;filter.replaceChildren(...[[ 'all',first],...extra,...dates.map(d=>[d,d])].map(([v,t])=>new Option(t,v)));filter.value=Array.from(filter.options).some(o=>o.value===previous)?previous:'all';};
   options(availabilityFilter,'全部可參與日期',[['missing','舊件未提供／待確認']]);
@@ -272,7 +272,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   if(closed)return;
   total.textContent=onsite?'錄取 '+rows.length+' 項｜已報到 '+rows.filter(x=>x.checkedInAt).length+' 項':Object.entries(names).map(([k,v])=>v+' '+rows.filter(x=>x.kind===k).length+' 筆').join('｜');
   const q=search.value.trim().toLowerCase();
-  const show=rows.filter(e=>(!onsite||e.kind!=='photographer')&&(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||states.value===e.status)&&(onsite||availabilityFilter.value==='all'||(availabilityFilter.value==='missing'?!(coserAvailabilityDates(e.availability)||[]).length:(coserAvailabilityDates(e.availability)||[]).includes(availabilityFilter.value)))&&(assignmentFilter.value==='all'||(assignmentFilter.value==='unassigned'?!validCoserDate(e.assignedDate):e.assignedDate===assignmentFilter.value))&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
+  const show=rows.filter(e=>(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||states.value===e.status)&&(onsite||availabilityFilter.value==='all'||(availabilityFilter.value==='missing'?!(coserAvailabilityDates(e.availability)||[]).length:(coserAvailabilityDates(e.availability)||[]).includes(availabilityFilter.value)))&&(assignmentFilter.value==='all'||(assignmentFilter.value==='unassigned'?!validCoserDate(e.assignedDate):e.assignedDate===assignmentFilter.value))&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
   if(onsite)show.sort((a,b)=>(a.stageOrder??Infinity)-(b.stageOrder??Infinity)||(a.sequence??Infinity)-(b.sequence??Infinity));
   list.replaceChildren();
   if(!show.length)list.append(node('p','沒有符合條件的名單。'));
@@ -294,6 +294,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind,row.registrationId);});card.append(mail);
    }
    if(onsite){
+    if(row.kind==='photographer'){card.append(node('p','攝影師的報到請使用原系統現場報到名單；此處僅顯示日期。'));list.append(card);continue;}
     if(row.kind==='duo'){
      card.append(node('p','請兩位選手各自出示本人證件，由工作人員核對，並由兩位本人各自親簽。勿輸入證件號碼、拍照或留存影本。未成年選手依主辦通知處理家長或法定代理人同意。'));
      const details=identityDetails.get(row.receipt);
