@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {buildCoserFullWorkbook} from '../coser-export.mjs';
+import {authForCoserFullExport} from '../coser-staff-ui.mjs';
+const owner={tenant:'tuibile',nativeRole:'organizer_owner',email:'fixture-admin@example.invalid',token:'x.y.z',authorization:{role:'organizer_owner',allowedSessionIds:['SES_46f5567c897d42a181d6'],capabilities:{canManageRegistrations:true}}};
+assert.equal(authForCoserFullExport(owner),true);
+assert.equal(authForCoserFullExport({...owner,nativeRole:'organizer_admin',authorization:{...owner.authorization,role:'organizer_admin'}}),false);
+const contact={name:'合成聯絡人',phone:'0000000000',email:'fixture@example.invalid'},p1={name:'合成選手一',mobile:'0000000001',email:'p1@example.invalid'},p2={name:'合成選手二',mobile:'0000000002',email:'p2@example.invalid'};
+const entries=['solo','duo','debut','talent','photographer'].map((kind,i)=>({kind,receipt:'fixture-'+i,status:'accepted',contact,dataState:'complete',data:{players:kind==='solo'?[p1]:kind==='duo'?[p1,p2]:[]}}));
+entries.push({kind:'duo',receipt:'old-partial',status:'accepted',contact:{},dataState:'legacy_partial',data:{}});
+assert.throws(()=>buildCoserFullWorkbook({ok:true,complete:false,total:entries.length,entries}));
+assert.throws(()=>buildCoserFullWorkbook({ok:true,complete:true,total:1,entries:[{...entries[1],data:{players:[p1]}}]}));
+fs.writeFileSync('/tmp/combined-fixture.xlsx',buildCoserFullWorkbook({ok:true,complete:true,total:entries.length,entries}));
