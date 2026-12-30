@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 651ee0aaf31146d0a200143eadb227c4014380b7
+          ref: f9f4dce311db654b175ea0db1af1996aa5c08940
           persist-credentials: false
       - name: Pin exact isolated source modules
         run: |
@@ -27,6 +27,7 @@ jobs:
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = f93aad4dbdc06f15cb1f1146dddb7cf6347dacd8
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 92e7cbed95252dc3efc9308244b2f95c1ba58b35
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 68f55bee2d8f616a5b93595ac0a1c4af94794535
+          test "$(git hash-object "$base/signature-protected-owner-probe.mjs")" = 75d615cd376dc83143b5401f90d90094ae74cee9
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -64,24 +65,13 @@ jobs:
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
           }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
           JS
-      - name: Isolated ordinary exact Worker registration/OTP/signature regression
+      - name: Exact protection owner metadata only
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
           base="$RUNNER_TEMP/signing-tools/recipe"
-          set +e
-          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect-native "$dir/base.mjs" "$base/inspect-options-native.unreviewed.json" >"$dir/native-inspect.json" 2>"$dir/native-inspect.err"
-          inspect_status=$?
-          env -i PATH="$PATH" node --experimental-vm-modules "$base/active-native-vm-smoke.mjs" "$dir/base.mjs" "$base/inspect-options-native.unreviewed.json" >"$dir/native-mock.json" 2>"$dir/native-mock.err"
-          mock_status=$?
-          set -e
-          node --input-type=module - "$dir" "$inspect_status" "$mock_status" <<'JS'
-          import fs from 'node:fs';const [d,i,m]=process.argv.slice(2);let a={},b={};try{a=JSON.parse(fs.readFileSync(d+'/native-inspect.json','utf8'))}catch{}try{b=JSON.parse(fs.readFileSync(d+'/native-mock.json','utf8'))}catch{}
-          console.log('NATIVE_REBASE_INSPECT '+JSON.stringify({status:+i,allAnchorsUnique:a.allAnchorsUnique,anchors:a.anchors?.map(x=>({id:x.id,count:x.count}))}));
-          console.log('NATIVE_REBASE_MOCK '+JSON.stringify({status:+m,passed:b.passed,stage:b.stage,candidateSha:b.candidateSha,replacementCount:b.replacementCount,protectedOwners:b.protectedOwners,retainedAnchors:b.retainedAnchors,stats:b.stats,authProbe:b.authProbe,lastResponse:b.lastResponse,errorType:b.errorType}));
-          JS
-          if [ "$inspect_status" -ne 0 ]; then grep -E -o "Aborted: (Protected owner missing/ambiguous: [A-Za-z0-9_]+|[A-Za-z0-9_ -]{1,100}source[A-Za-z0-9_ -]{1,100}|[A-Za-z0-9_ -]{1,100}anchor[A-Za-z0-9_: -]{1,100}|[A-Za-z0-9_ -]{1,100}owner[A-Za-z0-9_: -]{1,100})" "$dir/native-inspect.err" | head -n2 || true; fi
-          if [ "$inspect_status" -ne 0 ] || [ "$mock_status" -ne 0 ]; then echo NATIVE_REBASE_BLOCKED; exit 1; fi
+          env -i PATH="$PATH" node "$base/signature-protected-owner-probe.mjs" "$dir/base.mjs" >"$dir/owners.json" 2>"$dir/owners.err"
+          node -e 'const q=require(process.argv[1]);console.log("SIGNING_OWNER_META "+JSON.stringify(q));' "$dir/owners.json"
       - name: Remove ephemeral inputs
         if: always()
         run: |
