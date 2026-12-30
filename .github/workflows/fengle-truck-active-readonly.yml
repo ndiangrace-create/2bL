@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: aba2caaafbed15bc616692b0d390c71e35e47017
+          ref: 208e33b7d44c87c84d3ef0d3801ef5a2416b4333
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -87,6 +87,14 @@ jobs:
           node --check "$dir/category.mjs" >/dev/null 2>&1 || { echo "Category syntax failed."; exit 1; }
           echo "PASS category exact-active overlay syntax, candidate fingerprint:"
           sha256sum "$dir/category.mjs" | cut -d ' ' -f1
+      - name: Run fixture-only smoke against exact active candidates with no production credentials
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/fengle-active-private"
+          testfile="qa/fengle-truck-food-narrow-20261230/test-active-smoke.mjs"
+          test "$(git hash-object "$testfile")" = 3cb8fb69007fb6e747d14720f202d85d3df081b1
+          env -i PATH="$PATH" RUNNER_TEMP="$dir" node "$testfile" "$dir/candidate.mjs"
+          env -i PATH="$PATH" RUNNER_TEMP="$dir" node "$testfile" "$dir/category.mjs" --category
       - name: Remove ephemeral inputs
         if: always()
         run: |
