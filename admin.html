@@ -2828,13 +2828,102 @@ function renderRegistrationCards(){
       +'<div class="reg-contact-line">'+safe(contact)+'</div>'
       +registrationAnswersHtml(r)
       +adminRegFixedBlockHtml(r)
-      +'<div class="reg-actions compact-action-row"><button class="btn secondary small" onclick="openRegDetail(\''+id+'\')">完整資料</button>'+actionButtons(r)+'</div>'
+      +'<div class="reg-actions compact-action-row"><button class="btn secondary small" onclick="openRegDetail(\''+id+'\')">完整資料</button>'+actionButtons(r)+vendorMailButtonHtml(r)+'</div>'
     +'</article>';
   }
   box.innerHTML=html;
 }
 function statusTags(r){ const review=r.reviewStatus||r.status||'待審核'; const pay=r.paymentStatus||r.payStatus||'未繳費'; const check=r.checkinStatus||r.checkin||'未報到'; const transfer=String(r.transferStatus||r.refundStatus||'').trim(); return '<span class="tag '+(String(review).includes('錄取')?'ok':String(review).includes('待')?'warn':'info')+'">審核：'+safe(review)+'</span><span class="tag '+(String(pay).includes('已繳')||String(pay).includes('免費')?'ok':String(pay).includes('回報')||String(pay).includes('待確認')?'warn':'bad')+'">付款：'+safe(pay)+'</span><span class="tag '+(String(check).includes('已報到')?'ok':'purple')+'">報到：'+safe(check)+'</span>'+(transfer?'<span class="tag info">處理：'+safe(transfer)+'</span>':''); }
 function socialLinks(r){ let out=''; if(r.fb) out+='<a class="tag info" href="'+attr(r.fb)+'" target="_blank">FB</a>'; if(r.ig) out+='<a class="tag bad" href="'+attr(r.ig)+'" target="_blank">IG</a>'; return out || '<span class="tag">未填社群</span>'; }
+
+function vendorMailDirectAllowed(sid){
+  const scope=AdminState.authorization;
+  return !!sid&&scope?.capabilities?.canManageRegistrations===true&&
+    ['platform_super_admin','organizer_owner','organizer_admin'].includes(scope.role)&&
+    (scope.allowedSessionIds===null||scope.allowedSessionIds?.some(x=>String(x)===sid));
+}
+function vendorMailIds(r, exactSid=''){
+  return {regId:String(r.id||r.regId||r.registrationId||r.registration_id||''),sessionId:String(exactSid||regSessionId(r)||'')};
+}
+function vendorMailButtonHtml(r){
+  const {regId,sessionId}=vendorMailIds(r);
+  if(!regId||!vendorMailDirectAllowed(sessionId))return '';
+  return '<button type="button" class="btn secondary small" data-vendor-mail data-reg-id="'+attr(regId)+'" data-session-id="'+attr(sessionId)+'" onclick="openVendorRegistrationMail(this)">寄信／補件</button>';
+}
+function vendorMailCoordinatorButton(r,sid){
+  const ids=vendorMailIds(r,sid);
+  const b=document.createElement('button');
+  b.type='button';b.className='btn secondary small';b.textContent='寄信／補件';
+  b.dataset.vendorMail='';b.dataset.regId=ids.regId;b.dataset.sessionId=ids.sessionId;
+  b.onclick=()=>openVendorRegistrationMail(b,true);
+  return b;
+}
+const vendorMailTemplates=[
+  ['一般溝通','關於您的市集報名','您好，想跟您確認這次市集的報名資料：\n\n謝謝您！'],
+  ['請提供補件資料','請補充市集報名資料','您好，收到您的市集報名了！請回覆這封信，提供以下資料，方便我們繼續審核：\n\n謝謝您！'],
+  ['請更正為餐飲類別','請確認市集報名類別','您好，我們看到您的販售內容包含食品或飲品。若確定會販售，請將報名類別改為餐飲攤；如無法自行修改，請回覆這封信，我們會協助您。謝謝！'],
+];
+async function vendorMailConfirm(payload){
+  const response=await fetch(API+'?_t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/json;charset=utf-8'},cache:'no-store',body:JSON.stringify({...payload,action:'sendVendorRegistrationEmail',tenant:activeTenant(),email:AdminState.email,token:AdminState.token})});
+  const parsed=await response.json();
+  return {responseOK:response.ok,http:response.status,...unwrap(parsed)};
+}
+function openVendorRegistrationMail(opener,coordinator=false){
+  const {regId,sessionId}=opener.dataset;
+  if(!regId||!sessionId||(!coordinator&&!vendorMailDirectAllowed(sessionId)))return;
+  if(document.getElementById('vendorMailDialog'))return;
+  const d=document.createElement('dialog');
+  d.id='vendorMailDialog';d.setAttribute('aria-labelledby','vendorMailTitle');
+  d.style.cssText='box-sizing:border-box;width:min(36rem,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:18px;border:1px solid var(--line,#ddd);border-radius:14px;overflow:auto;background:var(--paper,#fff);color:inherit';
+  d.innerHTML='<h2 id="vendorMailTitle" style="margin:0 0 12px;font-size:1.2rem">寄信／補件</h2><form style="display:grid;gap:10px"><label>套用範本<select id="vendorMailTemplate" style="display:block;width:100%"></select></label><label>信件主旨<input id="vendorMailSubject" type="text" maxlength="160" required style="display:block;width:100%"></label><label>信件內容<textarea id="vendorMailBody" maxlength="6000" rows="6" required style="display:block;width:100%"></textarea></label><small>這封信只用於聯絡攤商，不會更改報名類別、審核狀態或費用。</small></form><section hidden aria-label="信件預覽"><p><strong>收件人：</strong><span data-value="to"></span></p><p><strong>主旨：</strong><span data-value="subject"></span></p><p data-value="body" style="white-space:pre-wrap;overflow-wrap:anywhere"></p></section><p role="status" aria-live="polite"></p><div class="card-actions" style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn secondary" data-action="cancel">取消</button><button type="button" class="btn secondary" data-action="edit" hidden>返回編輯</button><button type="button" class="btn" data-action="preview">預覽信件</button><button type="button" class="btn" data-action="send" hidden>確認寄出</button></div>';
+  const form=d.querySelector('form'),preview=d.querySelector('section'),notice=d.querySelector('[role=status]');
+  const tmpl=d.querySelector('select'), subject=d.querySelector('input'), body=d.querySelector('textarea');
+  const button=k=>d.querySelector('[data-action="'+k+'"]');
+  const cancel=button('cancel'),edit=button('edit'),next=button('preview'),send=button('send');
+  const display=(el,show)=>{el.hidden=!show;el.style.display=show?'':'none';};
+  const showEdit=()=>{key='';display(form,true);display(preview,false);display(edit,false);display(send,false);display(next,true);notice.textContent='';subject.focus();};
+  let busy=false,key='',expiry=0;
+  for(const [i,entry] of vendorMailTemplates.entries())tmpl.add(new Option(entry[0],String(i)));
+  const applyTemplate=()=>{const entry=vendorMailTemplates[Number(tmpl.value)];subject.value=entry[1];body.value=entry[2];};
+  tmpl.onchange=applyTemplate;applyTemplate();
+  cancel.onclick=()=>d.close();
+  d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+  d.addEventListener('close',()=>{d.remove();if(opener.isConnected)opener.focus();});
+  const freeze=(value)=>{busy=value;for(const el of [cancel,next,edit,send,subject,body,tmpl])el.disabled=value;};
+  edit.onclick=showEdit;
+  next.onclick=async()=>{
+    if(busy||!form.reportValidity())return;
+    if(!subject.value.trim()||!body.value.trim()){notice.textContent='請填寫主旨和內容。';return;}
+    freeze(true);notice.textContent='正在準備信件預覽…';
+    try{
+      const out=await apiPost({action:'previewVendorRegistrationEmail',regId,sessionId,subject:subject.value,body:body.value},{noLoginRedirect:true});
+      if(!out||typeof out.to!=='string'||!out.to||typeof out.subject!=='string'||typeof out.body!=='string'||!out.previewKey)throw Error('未能確認收件人與預覽，請稍後再試。');
+      key=out.previewKey;expiry=Date.parse(out.expiresAt);
+      for(const k of ['to','subject','body'])preview.querySelector('[data-value="'+k+'"]').textContent=out[k];
+      display(form,false);display(preview,true);display(edit,true);display(send,true);display(next,false);
+      notice.textContent='請確認收件人、主旨和內容。';
+    }catch(e){notice.textContent='無法預覽，未寄出。'+(e.message||'');}
+    finally{freeze(false);if(key)edit.focus();}
+  };
+  form.onsubmit=e=>{e.preventDefault();next.click();};
+  send.onclick=async()=>{
+    if(busy||!key)return;
+    if(Number.isFinite(expiry)&&Date.now()>=expiry){showEdit();notice.textContent='預覽已逾時，請重新預覽。';return;}
+    const previewKey=key;key='';freeze(true);notice.textContent='正在寄送，請不要重複操作…';
+    try{
+      const out=await vendorMailConfirm({regId,sessionId,previewKey});
+      if(out.responseOK&&out.status==='accepted'&&out.success===true)notice.textContent='信件已送交寄信服務，不代表已送達。';
+      else if(out.status==='rejected')notice.textContent='寄信服務未接受這封信。';
+      else if(out.status==='pending')notice.textContent='寄送處理中，請勿重寄。';
+      else if(!out.status&&[400,401,403,404,409,422].includes(out.http))notice.textContent='本次未寄出。'+(out.error||'請重新開啟這筆報名。');
+      else notice.textContent='目前無法確認寄送結果，請先查證再重寄。';
+    }catch(e){notice.textContent='目前無法確認寄送結果，請先查證再重寄。'+(e.message||'');}
+    finally{freeze(false);display(edit,false);display(send,false);cancel.textContent='關閉';cancel.focus();}
+  };
+  display(edit,false);display(send,false);
+  document.body.append(d);d.showModal();tmpl.focus();
+}
+
 function actionButtons(r){
   const id=r.id||r.regId||r.registrationId||r.registration_id||'',sid=regSessionId(r)||r.sessionId||r.session_id||AdminState.currentSessionId||'';
   if(!Array.isArray(r.availableActions))return '<span class="tag">目前無可操作動作</span>';
@@ -2882,7 +2971,7 @@ function renderRegCard(r){
     +adminRegFixedBlockHtml(r)
     +dayOpsHtml(r)
     +'<div class="reg-small-muted">送出：'+safe(createdText)+'｜發票：'+safe(invoiceBrief(r))+'</div>'
-    +'<div class="reg-actions compact-action-row">'+actionButtons(r)+'</div>'
+    +'<div class="reg-actions compact-action-row">'+actionButtons(r)+vendorMailButtonHtml(r)+'</div>'
   +'</article>';
 }
 
@@ -3190,7 +3279,7 @@ async function refreshCurrentSessionOnly(){ const sid=AdminState.currentSessionI
 function openRegDetail(id){
   let r=null; for(const x of AdminState.currentList){ if(String(x.id||x.regId)===String(id)) r=x; }
   if(!r){toast('找不到資料');return;}
-  const html='<div class="readable-detail">'+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div><div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div><div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
+  const html='<div class="readable-detail"><div class="card-actions">'+vendorMailButtonHtml(r)+'</div>'+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div><div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div><div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
   openPanel('完整資料｜'+safe(r.brand||r.brandName||r.brand_name||'品牌'),'已改為可讀資料，不顯示工程 JSON',html);
 }
 
@@ -7040,7 +7129,7 @@ async function renderSessionCoordinator(keepId=''){
    ?apiPost({action:'sessionCoordinatorRegistrationDetail',sessionId:session.id,probe:true},{noLoginRedirect:true}).then(r=>r.supported===true).catch(()=>false):Promise.resolve(false);
   for(const r of rows){const item=document.createElement('article');item.className='card';item.style.cssText='margin:10px 0;padding:12px';item.innerHTML='<b>'+safe(r.brand||r.name||'攤商')+'</b><p>'+safe([r.name,r.category,r.products,r.status].filter(Boolean).join('｜'))+'</p>';board.append(item);
    const button=(label,action,body,ask)=>{const b=document.createElement('button');b.className='btn small';b.textContent=label;b.onclick=async()=>{if(ask&&!confirm(ask))return;b.disabled=true;try{await apiPost({action,sessionId:session.id,regId:r.id,...body});await renderSessionCoordinator(session.id);}catch(e){toast(e.message,6000);b.disabled=false;}};item.append(b);};
-   detailsAvailable.then(supported=>{if(!supported||!item.isConnected)return;const details=document.createElement('button');details.type='button';details.className='btn secondary small';details.textContent='查看完整報名';details.dataset.coordinatorDetail=String(r.id);details.onclick=()=>openCoordinatorRegistrationDetail(session,r,details);item.insertBefore(details,item.querySelector('button'));});
+   detailsAvailable.then(supported=>{if(!supported||!item.isConnected)return;const details=document.createElement('button');details.type='button';details.className='btn secondary small';details.textContent='查看完整報名';details.dataset.coordinatorDetail=String(r.id);details.onclick=()=>openCoordinatorRegistrationDetail(session,r,details);item.insertBefore(details,item.querySelector('button'));if(r.id&&session.id)item.insertBefore(vendorMailCoordinatorButton(r,session.id),details.nextSibling);});
    if(allowed.canReview&&['待審核','待審','待審核中','審核中','報名成功'].includes(r.status)){if(!r.grouped){button('錄取','sessionCoordinatorReview',{status:'已錄取'},'確認錄取並通知攤商？');button('不錄取','sessionCoordinatorReview',{status:'不錄取'},'確認不錄取並通知攤商？');}else{const text=document.createElement('p');text.textContent='合併報名由平台總管審核';item.append(text);}}
    if(session.checkinEnabled&&r.status==='已錄取')for(const day of r.days||[]){const done=day.status==='已報到';button(day.date+(done?' 取消報到':' 報到'),'sessionCoordinatorCheckin',{mode:done?'undoCheckin':'checkin',activityDate:day.date});}
   }
@@ -7081,6 +7170,7 @@ async function openCoordinatorRegistrationDetail(session,row,opener){
   const d=data.detail;
   body.innerHTML=coordinatorRegistrationDetailHtml(d,session);
   const actionBar=document.createElement('div');actionBar.className='card-actions';body.append(actionBar);
+  actionBar.append(vendorMailCoordinatorButton(row,session.id));
   const close=document.createElement('button');close.type='button';close.className='btn secondary small';close.textContent='返回本場名單';close.onclick=()=>{panelBack();if(opener.isConnected)opener.focus();};actionBar.append(close);
   if(!row.grouped&&['待審核','待審','待審核中','審核中','報名成功'].includes(d.reviewStatus)){
    const choices=[];
