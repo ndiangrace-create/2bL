@@ -71,8 +71,9 @@ export async function createCoserNativeFixture(){
   return response({});
  }
  async function inspect(){
-  const rr=await regRows();
-  return {registrations:rr.map(r=>({id:r.id,kind:r.kind,receipt:r.receipt_id,reviewStatus:r.review_status,stallCount:r.stall_count,deposit:Number(r.deposit),participantCount:rawPayload.get(r.receipt_id)?.[r.kind]?.players?.length||1})),
+  const rr=await regRows(), protectedTeam=(await q("SELECT r.id receipt,jsonb_array_length(t.private_profile->'players') n FROM public.coser_receipt r JOIN public.coser_wire_team_once t ON t.receipt_id=r.id")).map(x=>[x.receipt,Number(x.n)]);
+  const duoCounts=new Map(protectedTeam);
+  return {registrations:rr.map(r=>({id:r.id,kind:r.kind,receipt:r.receipt_id,reviewStatus:r.review_status,stallCount:r.stall_count,deposit:Number(r.deposit),participantCount:r.kind==='duo'?(duoCounts.get(r.receipt_id)||0):rawPayload.get(r.receipt_id)?.[r.kind]?.players?.length||1})),
    notificationCount:Number((await q('SELECT count(*) n FROM public.coser_native_review_outbox'))[0].n),
    paymentReports:(await q('SELECT * FROM public.payments')).map(r=>({status:r.status,amount:Number(r.amount)}))};
  }
