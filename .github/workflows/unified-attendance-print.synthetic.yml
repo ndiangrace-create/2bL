@@ -14,3 +14,4 @@ jobs:
           node-version: 22
       - run: npm install --no-save --package-lock=false playwright@1.57.0
       - run: node tests/unified-attendance-print.synthetic.mjs
+      - run: node tests/coser-dated-arrival.synthetic.mjs
