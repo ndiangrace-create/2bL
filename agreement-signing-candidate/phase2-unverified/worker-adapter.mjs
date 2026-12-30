@@ -121,7 +121,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
       }
       out={ok:true,challengeId:c};
     }else {
-      if(await rpc('challenge_verify',args)!==true)return cors(fail('verification-required'),403);
+      if(await (production?rpc('challenge_verify_queued',{...args,p_tenant:p.tenant}):rpc('challenge_verify',args))!==true)return cors(fail('verification-required'),403);
       out={ok:true,verificationId:c};
     }
    }
