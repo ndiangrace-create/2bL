@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f25acaffa8343bcaac37f4288e14050f5a9aa705
+          ref: a69f4c9866eb6a93a81bbd22d1d706d5dce51c06
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -35,7 +35,7 @@ jobs:
           base=qa/coser-date-active
           test "$(git hash-object "$base/date-active-probe.mjs")" = 09e8de2fc84e314bc07ed87c5585b8607d01cb29
           test "$(git hash-object "$base/date-baseline-mock.mjs")" = faed359e3a78340d3b6914799f59f9f30f449d41
-          test "$(git hash-object "$base/date-worker-overlay.mjs")" = 3429ddac3802a8902f3ba9c8a359f26b2bcf504e
+          test "$(git hash-object "$base/date-worker-overlay.mjs")" = ff000fa98d8a9595bd979d94c9071789c8cddcf9
           test "$(git hash-object "$base/date-worker-mock.mjs")" = fefe1d9f50555b3ea1f675e3dbe83ec803636690
           test "$(git hash-object "$base/date-release-composer.mjs")" = f732f514ca38712ae6ea80c12044c1e02629687f
           exp=export-audit-reference/qa/coser-date-export
