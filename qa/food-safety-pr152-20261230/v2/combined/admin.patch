@@ -1,0 +1,53 @@
+--- a/admin.html
++++ b/admin.html
+@@ -4918,6 +4918,7 @@
+   return '<div class="report-card"><div class="report-title">報名表設定</div>'
+     +'<label class="tight-check"><input type="checkbox" id="set_form_enabled" '+(active?'checked':'')+' onchange="toggleRegistrationFormSettings()"> 依本場欄位開關填寫</label>'
+     +registrationStallCategorySettingsHtml(session)
++    +foodSafetySettingsRow(session)
+     +'<label for="set_stall_photo">攤位陳列照</label><select id="set_stall_photo" onchange="refreshStallCategoryRuleRows()">'
+     +[['off','不收照片'],['optional','選填'],['required','所有攤商必填'],['review_categories','文創品牌、攤車及餐飲必填'],...(activeTenant()==='tuibile'?[['category_rules','依攤位類別設定']]:[])].map(([key,label])=>'<option value="'+key+'" '+((sessionModules(session).stallDisplayPhoto||'off')===key?'selected':'')+'>'+safe(label)+'</option>').join('')
+     +'</select><div class="sub">只影響本場。可上傳一張照片或貼照片／相簿連結。</div>'
+@@ -4939,9 +4940,26 @@
+   for(const field of REGISTRATION_FORM_FIELDS) fields[field.key]=!!$('set_form_'+field.key)?.checked;
+   return {enabled:!!$('set_form_enabled')?.checked,fields,onsiteCheckin:!!$('set_form_onsite')?.checked};
+ }
++
++function foodSafetySettingsRow(s){
++ if(activeTenant()!=='tuibile'||!["SES_5c1f464a6844423b9bc3","SES_2a3b25f33d1c4419a8c9","SES_283ad4d2f6054181845a","SES_bf847a1e79114d31a87d"].includes(sessionId(s)))return '';
++ return '<label><input id="set_food_safety_proof" type="checkbox" '+(sessionModules(s).foodSafetyProof===true?'checked':'')+'> 食品安全證明（只要求供應食品、飲料的攤位）</label>';
++}
++function foodSafetyProofAnswer(f){return f?.key==='registrationFoodSafetyProof'&&f.kind==='private_food_safety_proof_v1';}
++function foodSafetyReviewButton(id,sessionId){return '<button type="button" class="btn secondary small" data-id="'+attr(id)+'" data-sid="'+attr(sessionId)+'" onclick="openFoodSafetyProof(this)">查看食品安全證明</button><span role="status"></span>';}
++async function openFoodSafetyProof(btn){
++ btn.disabled=true;const out=btn.nextElementSibling;out.textContent='讀取中…';
++ try{
++  const data=await apiPost({action:'getFoodSafetyProof',regId:btn.dataset.id,sessionId:btn.dataset.sid});
++  const url=new URL(data.fileUrl);if(url.protocol!=='https:'||url.username||url.password)throw Error();
++  const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent='下載證明';out.replaceChildren(a);
++ }catch{out.textContent='無法讀取證明，請重試或確認審核權限';}finally{btn.disabled=false;}
++}
++
+ function registrationAnswersHtml(reg) {
+   const answers=registrationAnswers(reg);
+   return answers.length?'<div class="reg-custom-fields" style="line-height:1.7;margin:8px 0">'+answers.map(f=>{
++    if(foodSafetyProofAnswer(f))return '<div><b>食品安全證明：</b>'+foodSafetyReviewButton(reg.id||reg.regId,'')+'</div>';
+     if(f.key==='registrationProductPhoto'&&f.kind==='registration_product_photo_v1'){
+       let link='';try{const u=new URL(String(f.value||''));if(u.protocol==='https:'&&!u.username&&!u.password)link=u.href;}catch(e){}
+       return '<div><b>商品照片：</b>'+(link?'<a href="'+attr(link)+'" target="_blank" rel="noopener noreferrer">查看商品照片／相簿</a>':'連結無效')+'</div>';
+@@ -5059,6 +5077,7 @@
+     if($('set_form_enabled'))modules.registrationForm=collectRegistrationFormSettings();
+     if($('set_stall_category_on')){const cfg=collectRegistrationStallCategorySettings();if(cfg.enabled||Object.hasOwn(modules,'registrationStallCategory'))modules.registrationStallCategory=cfg;}
+     if($('set_stall_photo')) modules.stallDisplayPhoto=$('set_stall_photo').value;
++    if($('set_food_safety_proof'))modules.foodSafetyProof=$('set_food_safety_proof').checked;
+     if(modules.stallDisplayPhoto==='category_rules'&&!modules.registrationStallCategory?.enabled)throw Error('請先啟用攤位類別，再依攤位類別設定陳列照');
+     if(activeTenant()==='tuibile'&&$('set_registration_products')) modules.registrationProducts=$('set_registration_products').checked?'text_or_photo':'off';
+     if($('set_fengle_organizer_tent'))modules.registrationFenglePrices=collectFengleRates();
+@@ -7101,6 +7120,7 @@
+  const line=(k,v,link=false)=>String(v??'').trim()?'<div class="k">'+safe(k)+'</div><div style="overflow-wrap:anywhere;white-space:pre-wrap">'+(link?coordinatorDetailLink(v):safe(v))+'</div>':'';
+  const card=(title,content)=>content?'<div class="report-card"><div class="report-title">'+safe(title)+'</div><div class="kv">'+content+'</div></div>':'';
+  const fields=registrationAnswers(d).map(f=>{
++  if(foodSafetyProofAnswer(f))return '<div class="k">食品安全證明</div><div>'+foodSafetyReviewButton(d.id,session.id)+'</div>';
+   if(f.key==='registrationProductPhoto'&&f.kind==='registration_product_photo_v1')return '<div class="k">商品照片</div><div>'+coordinatorDetailLink(f.value,'查看商品照片／相簿')+'</div>';
+   if(f.key==='stallDisplayPhoto'&&f.kind==='stall_display_photo_v1')return '<div class="k">'+safe(f.label)+'</div><div><button type="button" class="btn secondary small" data-coordinator-photo>查看照片</button><div data-coordinator-preview role="status"></div></div>';
+   return line(f.label,f.value);

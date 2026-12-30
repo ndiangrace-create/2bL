@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import os from 'node:os';
+import path from 'node:path';
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 
@@ -167,6 +169,38 @@ if (process.env.OVERLAY_PRIVATE_DIR || process.env.AUDIT_VERSION_FROM_TRAFFIC ==
   ({ sourceBytes, sourceContentType, entrypoint, parts: deployedParts } = await decodeWorkerContent(contentBytes, contentType));
 }
 const deployedSha256 = crypto.createHash("sha256").update(sourceBytes).digest("hex");
+if(process.env.GITHUB_REPOSITORY==='ndiangrace-create/2bL' && process.env.GITHUB_EVENT_NAME==='pull_request' && process.env.GITHUB_HEAD_REF==='work/fengle-food-safety-proof'){
+  if(!auditedActiveVersion?.id)throw new Error('Food safety verification requires active production version');
+  const {patchWorker,patchFront,patchAdmin}=await import('./fengle-food-safety-overlay.mjs');
+  const loadHtml=async url=>{const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error('Unable to read public page baseline');return response.text();};
+  const [front,admin]=await Promise.all([loadHtml('https://2b-love.com/'),loadHtml('https://2b-love.com/admin.html?tenant=tuibile')]);
+  const worker=patchWorker(sourceBytes.toString('utf8'));
+  const check=code=>{ if(spawnSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']}).status!==0)throw new Error('Food safety syntax check failed'); };
+  check(worker);
+  for(const html of [patchFront(front),patchAdmin(admin)])for(const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))if(match[1].trim())check(match[1]);
+  const fixtures=fs.mkdtempSync(path.join(os.tmpdir(),'fengle-food-verify-'));
+  try{
+    const inputs=[sourceBytes,front,admin].map((value,index)=>{
+      const file=path.join(fixtures,'test-'+index);
+      fs.writeFileSync(file,value,{mode:0o600,flag:'wx'});
+      return file;
+    });
+    const fixture=spawnSync(process.execPath,['scripts/test-fengle-food-safety.mjs',...inputs],{encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']});
+    if(fixture.status!==0){
+      const at=fixture.stderr?.match(/test-fengle-food-safety\.mjs:\d+:\d+/g)?.[0]||'unknown';
+      const kind=fixture.stderr?.match(/(?:Assertion|Reference|Syntax|Type|Range)Error/)?.[0]||'unknown';
+      const sym=fixture.stderr?.match(/ReferenceError: ([A-Za-z0-9_$]+) is not defined/)?.[1]||'';
+      throw new Error('Food safety active-source isolated fixture failed: '+kind+' '+at+' '+sym);
+    }
+    console.log('Food safety active-source isolated fixture passed');
+  }finally{fs.rmSync(fixtures,{recursive:true,force:true});}
+  const seen=await cf(`/accounts/${ACCOUNT_ID}/workers/scripts/${TARGET_WORKER}/deployments`);
+  if(seen.deployments?.[0]?.id!==currentDeployment?.id)throw new Error('Worker changed during audit');
+  const pages=await cf(`/accounts/${ACCOUNT_ID}/pages/projects?per_page=100`,{optional:true});
+  const exact=(Array.isArray(pages)?pages:[]).filter(p=>Array.isArray(p?.domains)&&p.domains.some(d=>d==='2b-love.com'));
+  const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
+  console.log(JSON.stringify({foodSafety:'current-worker and public HTML patches parse',activeVersion:auditedActiveVersion.id,sourceSha256:deployedSha256,candidateSha256:hash(worker),frontSha256:hash(front),adminSha256:hash(admin),pagesAccessible:!pages?.unavailable,pagesDomainMatches:exact.length,pagesGitLinked:exact.length===1?Boolean(exact[0].source):null,writes:0}));
+}
 let coordinatorDetailCandidateSha;
 if (process.env.VERIFY_COORDINATOR_DETAIL_OVERLAY === "true") {
   if (!auditedActiveVersion?.id) throw new Error("明細檢查必須使用目前正式流量的唯讀版本");

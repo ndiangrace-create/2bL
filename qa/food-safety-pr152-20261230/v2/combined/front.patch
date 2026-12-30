@@ -1,0 +1,116 @@
+--- a/index.html
++++ b/index.html
+@@ -4997,10 +4997,11 @@
+   host.hidden=fields.length===0;
+   host.innerHTML=fields.map((f,i)=>'<div class="form-card-new"><label class="form-card-title-new" for="stallCategory_'+i+'"><span class="form-card-num" style="background:var(--c-blue)">+</span>攤位類別（必選）'+(String(f.id)===String(session.id)?'':'｜'+escHtml(f.name))+'</label><select id="stallCategory_'+i+'" required style="display:block;width:100%;max-width:100%;font-size:16px"><option value="">請選擇</option>'+f.options.map(v=>'<option value="'+escHtml(v)+'" '+(draft[f.id]===v?'selected':'')+'>'+escHtml(v)+'</option>').join('')+'</select><div id="stallRules_'+i+'"></div></div>').join('');
+   fields.forEach((f,i)=>{
+-    $('stallCategory_'+i).onchange=e=>{draft[f.id]=e.target.value;renderStallRuleFields(session,f,i);syncStallCategoryRequirements(session);updateFee();};
++    $('stallCategory_'+i).onchange=e=>{draft[f.id]=e.target.value;renderStallRuleFields(session,f,i);syncStallCategoryRequirements(session);syncFoodSafetyField();updateFee();};
+     renderStallRuleFields(session,f,i);
+   });
+   syncStallCategoryRequirements(session);
++  syncFoodSafetyField();
+   const photoLabel=$('stallPhotoTypeWrap')?.querySelector('label');
+   if(photoLabel)photoLabel.textContent=fields.length?'陳列照適用類型（必選）':'攤位類型（必選）';
+ }
+@@ -5029,6 +5030,44 @@
+   return {choices,details};
+ }
+ const STALL_PHOTO_TYPES = [['design','文創品牌'],['cart','攤車'],['food','餐飲'],['other','一般家庭二手／其他']];
++
++function foodSafetyEnabled(s){return ["SES_5c1f464a6844423b9bc3","SES_2a3b25f33d1c4419a8c9","SES_283ad4d2f6054181845a","SES_bf847a1e79114d31a87d"].includes(String(s?.id))&&registrationFormJson(s?.modules??s?.modules_json,{})?.foodSafetyProof===true;}
++function foodSafetyFieldHtml(s){
++ if(!foodSafetyEnabled(s))return '';
++ return '<section class="form-card-new" aria-label="食品安全證明"><label for="foodSafetyChoice">這次會販售或提供食品、飲料嗎？（含餐車）</label><select id="foodSafetyChoice" onchange="syncFoodSafetyField()" aria-describedby="foodSafetyError"><option value="">請選擇</option><option value="yes">有</option><option value="no">沒有</option></select><div id="foodSafetyUpload" hidden><label for="foodSafetyFile">食品安全證明（必填）</label><input id="foodSafetyFile" type="file" accept="image/jpeg,image/png,application/pdf" aria-describedby="foodSafetyHint foodSafetyError"><p id="foodSafetyHint">例如「非登不可」的查詢截圖，請保留店家名稱與登錄字號，不用上傳身分證。限 JPG、PNG 或 PDF，2 MB 以內。</p></div><p id="foodSafetyError" role="alert"></p></section>';
++}
++function syncFoodSafetyField(){
++ const select=$('foodSafetyChoice'),wrap=$('foodSafetyUpload');if(!select||!wrap)return;
++ const forced=Array.from(document.querySelectorAll('#stallCategoryFields select[id^="stallCategory_"]')).some(el=>/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(el.value));
++ if(forced)select.value='yes'; select.disabled=forced;
++ wrap.hidden=select.value!=='yes';
++ if(wrap.hidden&&$('foodSafetyFile'))$('foodSafetyFile').value='';
++ $('foodSafetyError').textContent='';
++}
++function foodSafetyInputError(s){
++ if(!foodSafetyEnabled(s))return '';
++ const choice=$('foodSafetyChoice')?.value;
++ if(!choice)return '請選擇是否販售或提供食品、飲料';
++ if(choice==='no')return '';
++ const file=$('foodSafetyFile')?.files?.[0];
++ if(!file||!['image/jpeg','image/png','application/pdf'].includes(file.type)||!file.size||file.size>2097152)return '請上傳食品安全證明（JPG、PNG 或 PDF，2 MB 以內）';
++ return '';
++}
++function foodSafetyGuestFile(s){
++ if(!foodSafetyEnabled(s))return null;
++ const declared=$('foodSafetyChoice')?.value;
++ return {declared,file:declared==='yes'?($('foodSafetyFile')?.files?.[0]||null):null};
++}
++function restoreFoodSafetyGuestFile(s,old){
++ if(!foodSafetyEnabled(s)||!old||!$('foodSafetyChoice')||!$('foodSafetyFile'))return;
++ if(['yes','no'].includes(old.declared)&&!$('foodSafetyChoice').disabled)$('foodSafetyChoice').value=old.declared;
++ syncFoodSafetyField();
++ if($('foodSafetyChoice').value==='yes'&&old.declared==='yes'&&old.file){
++  const dt=new DataTransfer();dt.items.add(old.file);$('foodSafetyFile').files=dt.files;
++ }
++}
++function foodSafetyRead(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=reject;reader.readAsDataURL(file);});}
++
+ let stallPhotoDraft = {};
+ function stallPhotoMode(session) {
+   const mode=registrationFormJson(session?.modules ?? session?.modules_json,{})?.stallDisplayPhoto;
+@@ -5707,7 +5746,7 @@
+     dates:(s.dates||[]).filter((_,i)=>$('dp_'+i)?.checked).map(frontSessionDateSelectionKey),
+     stallCount:ST.stallCount,equip:{...ST.equipQty},addons:{...ST.addonQty},seat:ST.seatChoiceIntent,
+     categories:{...cat.choices},categoryDetails:JSON.parse(JSON.stringify(cat.details)),
+-    photo:{type:photo.type,link:photo.link,file:photo.file},products:{text:products.text,photoLink:products.photoLink},
++    foodSafety:foodSafetyGuestFile(s),photo:{type:photo.type,link:photo.link,file:photo.file},products:{text:products.text,photoLink:products.photoLink},
+     note:String(h?.querySelector('#f_note')?.value||''),custom:standardGuestExactText(s),
+     terms:ST._agreementViewed&&ST._agreementAccepted&&terms?.version&&terms?.content
+       ?{version:String(terms.version),content:String(terms.content)}:null
+@@ -5755,6 +5794,7 @@
+       if($('stallPhotoFileStatus'))$('stallPhotoFileStatus').textContent=photo.file?.name||'';
+       if($('stallPhotoRemove'))$('stallPhotoRemove').hidden=!photo.file;
+     }
++    restoreFoodSafetyGuestFile(s,d.foodSafety);
+     if($('f_productText')&&$('f_productPhotoLink')){
+       Object.assign(registrationProductsDraftFor(s),d.products);
+       $('f_productText').value=d.products.text;$('f_productPhotoLink').value=d.products.photoLink;
+@@ -5788,7 +5828,7 @@
+   const error=$('standardGuestError');
+   const hasDate=(s.dates||[]).length<=1||(s.dates||[]).some((_,i)=>$('dp_'+i)?.checked);
+   const message=!hasDate?'請至少選一個參加日期或整檔區段。'
+-    :collectStallCategoryChoices(s).error||registrationProductsInputError(s)||stallPhotoFormError(s)
++    :collectStallCategoryChoices(s).error||registrationProductsInputError(s)||stallPhotoFormError(s)||foodSafetyInputError(s)
+     ||(registrationCustomFields(s).find((f,i)=>f.required&&!registrationCustomFieldValue(f,i).trim())?.label||'');
+   if(message){if(error)error.textContent=message.startsWith('請')?message:'請填寫'+message;return false;}
+   if(error)error.textContent='';
+@@ -5861,6 +5901,7 @@
+   if(s.earlyBirdSupported)html+='<div id="earlyBirdHint" class="form-card-new" role="status" style="display:none"></div>';
+   // 類別若有開放，先選才知道要填哪些資料、選哪些場次與設備。
+   html+='<div id="stallCategoryFields" hidden></div>';
++  html+=foodSafetyFieldHtml(s);
+   // ── 多日選擇（如有）──
+   if(dates.length>1){
+     html+=`<div class="form-card-new"><div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-blue)">+</span>${hasRangeDates?'選擇參加日期／整檔區段':'選擇參加日期'}</div>`;
+@@ -7644,6 +7685,8 @@
+       restoreBtn(); return false;
+     }
+     const stallChoices=collectStallCategoryChoices(s);
++    const foodError=foodSafetyInputError(s);
++    if(foodError){const n=$('foodSafetyError');if(n)n.textContent=foodError; const el=$('foodSafetyUpload')?.hidden?$('foodSafetyChoice'):$('foodSafetyFile');el?.focus();el?.scrollIntoView({block:'center'});restoreBtn();return false;}
+     if(stallChoices.error){
+       showFormError(escHtml(stallChoices.error));
+       if($('stallCategoryFields')){
+@@ -7755,6 +7798,12 @@
+       try {body.stallDisplayPhoto={category:d.type,link:d.link.trim(),image:d.file?await stallPhotoEncode(d.file):''};}
+       catch(e){showFormError(e.message||'無法讀取照片，請重新選擇');restoreBtn();return false;}
+     }
++    
++    if(foodSafetyEnabled(s)){
++      const choice=$('foodSafetyChoice').value,file=$('foodSafetyFile')?.files?.[0];
++      try{body.foodSafetyProof={declared:choice,data:choice==='yes'&&file?await foodSafetyRead(file):''};}
++      catch{showFormError('無法讀取食品安全證明，請重新選檔');restoreBtn();return false;}
++    }
+     let res=await apiPost(body);
+     if(!res){ toast('❌ 後端沒有回傳資料',8000); showFormError('後端沒有回傳資料，請稍後到我的紀錄確認是否已建立報名。'); restoreBtn(); return false; }
+     if(res.code==='STALL_PRICE_CHANGED'&&ST.currentSession?.id===s.id){
