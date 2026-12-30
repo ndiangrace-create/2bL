@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {SourceTextModule,createContext} from 'node:vm';
+import {webcrypto} from 'node:crypto';
+const [, , file]=process.argv;
+const source=readFileSync(file,'utf8');
+assert.ok(source.includes('sendCoserNativeReviewNotice'));
+const S='SES_46f5567c897d42a181d6',R='11111111-1111-4111-8111-111111111111',I='22222222-2222-4222-8222-222222222222',rev='33333333-3333-4333-8333-333333333333';
+const DB='https://douhmxipedgpfbvfynbq.supabase.co', T='tuibile';
+const env={JWT_SECRET:'fixture-only-secret',AUTH_SECRET:'fixture-only-secret',SUPABASE_URL:DB,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',RESEND_KEY:'fixture-only',COSER_CONTEST_RELEASE_READY:'true',COSER_CONTEST_PAYMENT_READY:'true',COSER_SOLO_READY:'true',COSER_PRICING_READY:'true',COSER_NATIVE_REGISTRATION_READY:'true',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_PROFILE_KEY_HEX:'3'.repeat(64),COSER_PROFILE_KEY_ID:'fixture',COSER_PRIVATE_UNTIL:'2099-01-01T00:00:00Z'};
+let phase='module',kind='duo',decision='accepted',review='待審核',noticeState='pending',provider=0,reportState='unreported',mode='accepted',active=true,role='organizer_owner',calls=[];
+const rid=()=> 'REG-COSER-'+R.replace(/-/g,'')+'-'+kind;
+const fee=()=>kind==='solo'?150:kind==='duo'?300:0;
+const member={tenant_id:T,member_id:'MEM_fixture',email:'vendor@example.test',phone:'0912345678'};
+const resp=(x,status=200)=>Response.json(x,{status});
+process.on('uncaughtException',e=>{const safe=x=>typeof x==='number'||typeof x==='boolean'?String(x):'redacted';console.log('PASS diagnostic stop '+phase+' expected='+safe(e?.expected)+' actual='+safe(e?.actual));process.exit(1)});
+async function fakeFetch(raw,opts={}){
+ const u=new URL(typeof raw==='string'?raw:raw.url),path=u.pathname.split('/').filter(Boolean), t=path.at(-1),q=u.searchParams,method=opts.method||'GET';
+ if(u.origin==='https://api.resend.com'){
+  provider++;const body=JSON.parse(opts.body);assert.deepEqual(body.to,['vendor@example.test']);assert.match(body.subject,/2027 幻日祭/);
+  assert.match(opts.headers['Idempotency-Key'],/^vendor-registration\/[a-f0-9-]{36}$/);
+  if(decision==='accepted'&&fee()>0)assert.match(body.html,/應繳報名費/);else assert.doesNotMatch(body.html,/應繳報名費/);
+  if(mode==='unknown')throw Error('fixture transport failure');return resp({id:'fixture-provider-id'});
+ }
+ if(u.origin!==DB)throw Error('network denied');
+ assert.equal(opts.headers.apikey,'fixture-only');
+ if(path.at(-2)==='rpc'){
+  calls.push(t);
+  const b=JSON.parse(opts.body||'{}');
+  if(t==='coser_native_review'){
+   assert.equal(b.p_t,T);assert.equal(b.p_s,S);assert.equal(b.p_r,R);assert.equal(b.p_k,kind);
+   if(!active)return resp({ok:false,code:'scope'});
+   if(decision==='accepted'&&fee()>0){assert.equal(b.p_profile_id,'P1');assert.equal(b.p_snapshot?.allowed_methods?.bank,true);}
+   if(decision==='accepted'&&fee()===0)assert.equal(b.p_profile_id,null);
+   review={accepted:'已錄取',rejected:'不錄取',supplement:'待補件'}[decision];return resp({ok:true,registrationId:rid(),notificationId:I});
+  }
+  if(t==='coser_read_owned_contest_fee')return resp({receiptId:R,kind,memberId:member.member_id,status:'accepted',feeTwd:fee(),priceRevision:rev});
+  if(t==='coser_native_read_charge'||t==='coser_read_native_charge')return resp({id:rid(),tenant:T,sessionId:S,receiptId:R,kind,memberId:member.member_id,amountTwd:fee(),settledTwd:0,paymentProfileId:'P1',revision:'fixture',reportStatus:reportState,paymentLineCardText:'fixture native payment card'});
+  if(t==='coser_native_report_transfer'){assert.equal(b.p_r,R);assert.equal(b.p_m,member.member_id);assert.equal(b.p_last5,'12345');reportState='pending';return resp({ok:true,status:'reported',paymentLineCardText:'fixture native payment card'});}
+  if(t==='coser_confirm_native_transfer')return resp({ok:true});
+  if(t==='coser_pricing_read_public'||t==='coser_wire_public_settings')return resp({competitionPricing:{active:true,revision:rev,solo:150,duo:300}});
+  if(t==='coser_wire_read_mine')return resp({entries:[]});
+  return resp({ok:true});
+ }
+ if(t==='staff')return resp(active?[{id:'staff1',email:'staff@example.test',role,normalized_role:role,scope_type:'all',is_active:true}]:[]);
+ if(t==='platform_staff')return resp(active?[{id:'staff1',email:'staff@example.test',is_active:true}]:[]);
+ if(t==='staff_session_permissions')return resp([{session_id:S}]);
+ if(t==='sessions')return resp([{id:S,tenant_id:T,event_id:'fixture-event',name:'Fixture',payment_profile_id:'P1'}]);
+ if(t==='payment_profiles')return resp([{id:'P1',tenant_id:T,name:'Fixture',is_default:true,is_enabled:true,allowed_methods:{bank:true},bank_name:'Fixture bank',bank_account:'00000000',account_name:'Fixture'}]);
+ if(t==='registrations')return resp([{id:rid(),tenant_id:T,session_id:S,email:member.email,phone:member.phone,total_amount:fee(),review_status:review,payment_status:'付款待確認'}]);
+ if(t==='members')return resp([member]);
+ if(t==='coser_entry')return resp([{tenant_id:T,session_id:S,receipt_id:R,kind,member_id:member.member_id,status:'pending'}]);
+ if(t==='coser_receipt')return resp([{tenant_id:T,session_id:S,id:R,member_id:member.member_id}]);
+ if(t==='coser_native_core_receipts')return resp([{receipt_id:R,member_id:member.member_id}]);
+ if(t==='coser_native_review_outbox'){
+  if(method==='PATCH'){const p=JSON.parse(opts.body);if(q.get('state')!=='eq.'+noticeState)return resp([]);noticeState=p.state;return resp([{id:I,state:noticeState}]);}
+  return resp([{id:I,tenant_id:T,session_id:S,receipt_id:R,kind,registration_id:rid(),actor_id:'staff1',decision,state:noticeState}]);
+ }
+ if(t==='tenants')return resp([{id:T,name:'Fixture',email_from:'Fixture <owner@example.test>',email_reply_to:'reply@example.test'}]);
+ if(t==='payments')return resp([{id:'fixture-payment',tenant_id:T,session_id:S,registration_id:rid(),amount:fee(),status:'待確認'}]);
+ if(t==='events')return resp([{id:'fixture-event',tenant_id:T}]);
+ return resp([]);
+}
+const ctx=createContext({URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,atob,btoa,crypto:webcrypto,fetch:fakeFetch,AbortSignal,setTimeout,clearTimeout,console:{log(){},warn(){},error(){}}});
+const m=new SourceTextModule(source+'\nexport {signAdminJwt,memberIdentitySignature};',{context:ctx});
+await m.link(()=>{throw Error('imports denied')});await m.evaluate();
+const w=m.namespace.default,token=await m.namespace.signAdminJwt({tenant_id:T,email:'staff@example.test',role,expires_at:Date.now()+60000},env);
+const args={tenant:T,sessionId:S,email:'staff@example.test',token};
+async function post(act,b){
+ const req=new Request('https://2b-love.com/api?action='+act,{method:'POST',headers:{'Content-Type':'application/json','Origin':'https://2b-love.com'},body:JSON.stringify({...args,...b})});
+ const r=await w.fetch(req,env,{waitUntil(){}});return {status:r.status,body:await r.json().catch(()=>null)};
+}
+for(kind of ['solo','duo','talent','debut','photographer']){
+ for(decision of ['accepted','rejected','supplement']){
+   phase='review-'+kind+'-'+decision;noticeState='pending';review='待審核';const oldCount=provider;
+   const r=await post('coserReview',{receipt:R,kind,expectedStatus:'pending',status:decision,note:'fixture'});
+   assert.equal(r.status,200);assert.equal(r.body?.ok,true);assert.equal(r.body?.notification?.status,'accepted');assert.equal(provider,oldCount+1);
+ }
+}
+console.log('PASS actual Worker five roles, 15 review transitions, automatic receipt-scoped notice and no fee on free acceptance');
+phase='unknown-provider';kind='solo';decision='accepted';mode='unknown';noticeState='pending';review='待審核';
+const uncertain=await post('coserReview',{receipt:R,kind,expectedStatus:'pending',status:decision,note:'fixture'});
+assert.equal(uncertain.body?.ok,true);assert.equal(uncertain.body?.notification?.status,'unknown');
+console.log('PASS review committed while uncertain provider result is reported separately');
+phase='generic-review';kind='duo';mode='accepted';noticeState='pending';review='待審核';
+const generic=await post('approveReg',{regId:rid(),status:'已錄取',approved:true});assert.equal(generic.body?.success,true);assert.equal(generic.body?.notification?.status,'accepted');
+console.log('PASS original native approval uses same canonical transaction and notice');
+phase='finance-confirm';const confirm=await post('confirmPayment',{regId:rid(),method:'匯款'});assert.equal(confirm.body?.success,true);assert.ok(calls.includes('coser_confirm_native_transfer'));
+console.log('PASS original native finance confirmation retains exact transfer RPC');
+phase='member-signed';
+const memberToken=await m.namespace.signAdminJwt({iss:'2BL-V8',type:'member',tenant_id:T,member_id:member.member_id,email:member.email,identity_sig:await m.namespace.memberIdentitySignature(member,T,env),expires_at:Date.now()+60000},env);
+phase='payment-read';const read=await post('coserPaymentRead',{receiptId:R,kind,memberToken});assert.equal(read.body?.ok,true);
+phase='payment-report';const report=await post('coserPaymentReport',{receiptId:R,kind,memberToken,requestId:'44444444-4444-4444-8444-444444444444',reference:'12345',method:'bank-transfer'});assert.equal(report.body?.ok,true);assert.equal(report.body?.paymentLineCardText,'fixture native payment card');
+phase='payment-read-card';const reported=await post('coserPaymentRead',{receiptId:R,kind,memberToken});assert.equal(reported.body?.paymentLineCardText,'fixture native payment card');
+console.log('PASS native receipt owner payment report/read card and original confirmation');
