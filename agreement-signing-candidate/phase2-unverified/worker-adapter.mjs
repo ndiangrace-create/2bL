@@ -1,5 +1,5 @@
 import {productionAttested,signingAddressAllowed} from './production-signing-policy.mjs';
-import {createAgreementSigningService} from './service.mjs';
+import {createAgreementSigningService,capacityConfirmed} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const ROLE=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
@@ -105,6 +105,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     const auth=await member(p);if(!auth||p.revision!==auth.scope.agreement.revision)return cors(fail('unavailable'),403);
     const {scope,actor}=auth;
     if(scope.electronicAllowed===false||scope.paperRequiredReason)return cors(fail('paper-required'),403);
+    if(!capacityConfirmed(p))return cors(fail('capacity-declaration-required'),403);
     const c=action==='agreementSigningChallengeStart'?crypto.randomUUID():p.challengeId;
     const code=action==='agreementSigningChallengeStart'?otp():p.code;
     if(!UUID.test(c??'')||typeof code!=='string'||!/^\d{6}$/.test(code))return cors(fail('invalid-request'),400);
