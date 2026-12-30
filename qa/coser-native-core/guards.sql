@@ -46,8 +46,8 @@ BEGIN
  WHERE (c.tenant_id,c.session_id,c.receipt_id,c.member_id)=(e.tenant_id,e.session_id,e.receipt_id,e.member_id)) INTO mapped;
  IF NOT mapped THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'canonical Coser history retained' USING ERRCODE='23514'; END IF;
- IF (NEW.id,NEW.tenant_id,NEW.session_id,NEW.email,NEW.member_id,NEW.amount,NEW.total_amount,NEW.deposit,NEW.stall_count,NEW.transfer_status,NEW.refund_amount,NEW.deposit_refunded,NEW.payment_group_id,NEW.bundle_group_id,NEW.seat_choice_intent,NEW.seat_choice_status,NEW.equipment_json)
- IS DISTINCT FROM (OLD.id,OLD.tenant_id,OLD.session_id,OLD.email,OLD.member_id,OLD.amount,OLD.total_amount,OLD.deposit,OLD.stall_count,OLD.transfer_status,OLD.refund_amount,OLD.deposit_refunded,OLD.payment_group_id,OLD.bundle_group_id,OLD.seat_choice_intent,OLD.seat_choice_status,OLD.equipment_json)
+ IF (NEW.id,NEW.tenant_id,NEW.session_id,NEW.email,NEW.member_id,NEW.amount,NEW.total_amount,NEW.deposit,NEW.stall_count,NEW.transfer_status,NEW.refund_amount,NEW.deposit_refunded,NEW.payment_group_id,NEW.bundle_group_id,NEW.seat_choice_intent,NEW.seat_choice_status,NEW.equipment_json,NEW.coser_native_core_receipt_id,NEW.coser_native_core_kind)
+ IS DISTINCT FROM (OLD.id,OLD.tenant_id,OLD.session_id,OLD.email,OLD.member_id,OLD.amount,OLD.total_amount,OLD.deposit,OLD.stall_count,OLD.transfer_status,OLD.refund_amount,OLD.deposit_refunded,OLD.payment_group_id,OLD.bundle_group_id,OLD.seat_choice_intent,OLD.seat_choice_status,OLD.equipment_json,OLD.coser_native_core_receipt_id,OLD.coser_native_core_kind)
  THEN RAISE EXCEPTION 'canonical Coser identity and fee immutable' USING ERRCODE='23514'; END IF;
  oldstate:=CASE OLD.review_status WHEN '待審核' THEN 'pending' WHEN '待補件' THEN 'supplement' WHEN '已錄取' THEN 'accepted' WHEN '不錄取' THEN 'rejected' WHEN '已取消' THEN 'cancelled' END;
  newstate:=CASE NEW.review_status WHEN '待審核' THEN 'pending' WHEN '待補件' THEN 'supplement' WHEN '已錄取' THEN 'accepted' WHEN '不錄取' THEN 'rejected' WHEN '已取消' THEN 'cancelled' END;
