@@ -1,0 +1,63 @@
+// Authorized, minimal onsite roster. Source is persisted registration + proof/check-in state only.
+const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const req=(v,n)=>{if(typeof v!=='string'||!v.trim()||v.length>200)throw Error('缺少'+n);return v;};
+const roleNames={solo:'單人組',duo1:'選手1',duo2:'選手2',participant:'參與者',member:'本人',guardian:'法定代理人'};
+export const rosterCSS=`
+@page{size:A4 portrait;margin:12mm}
+*{box-sizing:border-box}
+html{font-family:"Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif;color:#17202c}
+body{font-size:10.5pt;line-height:1.25;margin:0}
+.sheet{break-before:page;page-break-before:always}
+.sheet:first-child{break-before:auto;page-break-before:auto}
+h1{font-size:17pt;margin:0 0 2mm;text-align:center}
+.intro{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2mm;margin:0 0 2mm}
+.note{font-size:9pt;margin:1.5mm 0 3mm}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th,td{border:1px solid #475569;text-align:left;padding:1.8mm;overflow-wrap:anywhere}
+th{background:#edf1f5;font-weight:700;text-align:center}
+td{height:12.8mm;vertical-align:middle}
+td.tick{text-align:center;font-size:19pt;line-height:1}
+td.index{text-align:center}
+td small{font-size:8pt;color:#354556;display:block}
+td.sign{padding:0}
+.check{display:inline-block;width:5mm;height:5mm;border:1px solid #111;text-align:center;line-height:4.3mm;font-size:15pt;color:#111}
+.footer{font-size:9pt;margin-top:3mm;display:flex;justify-content:space-between;gap:3mm}
+@media screen{body{background:#fff;max-width:210mm;margin:5mm auto;padding:12mm}.sheet{margin-bottom:15mm}}
+`;
+const mark=(yes,label)=>'<span class="check" aria-label="'+h(label)+(yes?'已完成':'未完成')+'">'+(yes?'✓':'')+'</span>';
+const dateKey=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)throw Error('請選擇有效活動日期');return v;};
+export function buildOnsiteRosterHtml(records,{sessionId,sessionName,activityDate,printedAt}){
+ req(sessionId,'場次');req(sessionName,'場次名稱');dateKey(activityDate);
+ if(!Array.isArray(records)||records.length>10000)throw Error('簽到名單格式錯誤或筆數過多');
+ if(!records.length)throw Error('本場尚無可列印報名資料');
+ const ids=new Set();
+ const data=records.map((r,i)=>{
+  if(r.sessionId!==sessionId||r.activityDate!==activityDate||typeof r.checkedIn!=='boolean'||!['signed','unsigned','paper'].includes(r.agreementState))throw Error('資料並非同一場次或狀態無效');
+  const rawId=req(r.registrationId,'編號'),reg=typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?req(r.registrationNumber,'報名編號'):rawId,role=req(r.role,'角色'),name=req(r.signer?.label,'報名人姓名');
+  const key=rawId+'\0'+role;if(ids.has(key))throw Error('報名人重複');ids.add(key);
+  return {i:i+1,reg,role:roleNames[role]||'參與者',name,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper'};
+ });
+ // exactly 15 sign lines per A4 page for consistent writing room.
+ const perPage=15;
+ const count=Math.ceil(data.length/perPage);
+ const at=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'}).format(new Date(printedAt??Date.now()));
+ let sheets=[];
+ for(let n=0;n<count;n++){
+  const rows=data.slice(n*perPage,(n+1)*perPage);
+  const body=rows.map(r=>'<tr><td class="index">'+r.i+'</td><td>'+h(r.reg)+'</td><td>'+h(r.name)+'<small>'+h(r.role)+'</small></td><td class="tick">'+mark(r.checkedIn,'報到')+'</td><td class="tick">'+mark(r.signed,'合約')+(r.paper?'<small>紙本待核</small>':'')+'</td><td class="sign"></td></tr>').join('');
+  sheets.push('<section class="sheet"><h1>活動報到簽到表</h1><div class="intro"><strong>'+h(sessionName)+'</strong><span>共 '+data.length+' 人</span></div><div class="intro"><span>報到日期：'+h(activityDate)+'</span><span>列印時間：'+h(at)+'</span></div><p class="note">已記錄完成之報到／合約由系統預先勾選；空白須依現場實際核對後勾選。本人親簽僅供到場及核對佐證。</p><table><colgroup><col style="width:7%"><col style="width:24%"><col style="width:22%"><col style="width:12%"><col style="width:13%"><col style="width:22%"></colgroup><thead><tr><th>序</th><th>報名編號</th><th>姓名</th><th>已報到</th><th>已簽合約</th><th>本人親簽</th></tr></thead><tbody>'+body+'</tbody></table><div class="footer"><span>現場核對人員：_________________</span><span>第 '+(n+1)+'／'+count+' 頁</span></div></section>');
+ }
+ return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>活動報到簽到表</title><style>'+rosterCSS+'</style></head><body>'+sheets.join('')+'</body></html>';
+}
+export async function loadOnsiteRoster(api,{tenant,sessionId,sessionName,activityDate}){
+ req(tenant,'主辦');req(sessionId,'場次');dateKey(activityDate);let cursor=null;const seen=new Set(),rows=[];
+ do{
+  const r=await api('agreementSigningOnsiteRoster',{tenant,sessionId,activityDate,cursor,limit:100});
+  if(r?.ok!==true||!Array.isArray(r.records)||r.records.length>100)throw Error('未能完整取得本場簽到名單');
+  rows.push(...r.records);
+  cursor=r.nextCursor??null;
+  if(cursor!==null){if(typeof cursor!=='string'||!cursor||seen.has(cursor))throw Error('名單分頁異常');seen.add(cursor);}
+  if(rows.length>10000||seen.size>10000)throw Error('簽到名單過多，請分場次');
+ }while(cursor!==null);
+ return buildOnsiteRosterHtml(rows,{sessionId,sessionName,activityDate});
+}
