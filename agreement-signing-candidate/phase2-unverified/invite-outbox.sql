@@ -4,7 +4,7 @@ create table bl_agreement_private.signing_invite_outbox (
  invite_id uuid primary key references bl_agreement_private.signing_invites(id),
  scope_id uuid not null unique references bl_agreement_private.signing_scopes(id),
  tenant text not null, session_id text not null, signer_id uuid not null,
- role text not null check(role in ('duo-1','duo-2')),
+ role text not null check(role in ('duo-1','duo-2','talent','debut','photographer')),
  revision text not null check(revision ~ '^[a-f0-9]{64}$'),
  envelope jsonb check(envelope is null or (jsonb_typeof(envelope)='object' and envelope?&array['keyId','iv','cipher'] and
   (envelope-array['keyId','iv','cipher'])='{}'::jsonb and length(envelope::text)<12000)),
@@ -30,7 +30,7 @@ begin
  select * into sc from bl_agreement_private.signing_scopes x where x.id=(d->>'scopeId')::uuid and x.enabled for update;
  if not found or sc.tenant is distinct from d->>'tenant' or sc.session_id is distinct from d->>'sessionId'
    or sc.signer_id is distinct from (d->>'signerId')::uuid or sc.role is distinct from d->>'role'
-   or sc.role not in ('duo-1','duo-2') or sc.document->>'revision' is distinct from d->>'revision'
+   or sc.role not in ('duo-1','duo-2','talent','debut','photographer') or sc.paper_required_reason is not null or sc.document->>'revision' is distinct from d->>'revision'
    or jsonb_typeof(d->'envelope') is distinct from 'object' then return false;end if;
  if not public.bl_agreement_candidate_issue_invite(sc.id,sc.signer_id,(d->>'inviteId')::uuid,d->>'tokenHmac') then return false;end if;
  insert into bl_agreement_private.signing_invite_outbox(invite_id,scope_id,tenant,session_id,signer_id,role,revision,envelope)
