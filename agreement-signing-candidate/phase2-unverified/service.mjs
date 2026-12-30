@@ -28,7 +28,7 @@ async function evidenceDigest(proof) {
   return digest([Object.hasOwn(proof,'capacityDeclaration')?CAPACITY_DIGEST_VERSION:DIGEST_VERSION,proof.id,proof.scopeId,proof.tenant,proof.sessionId,proof.registrationId,
     proof.role,proof.signerId,proof.signer.label,proof.agreement.title,proof.agreement.content,proof.agreement.version,
     proof.agreement.revision,proof.agreement.privacyDisclosure.title,proof.agreement.privacyDisclosure.content,
-    proof.agreement.privacyDisclosure.version,proof.createdAt,proof.mode,proof.consentElectronic,proof.consentText,proof.signature,proof.verificationId,...(Object.hasOwn(proof,'capacityDeclaration')?[proof.capacityDeclaration]:[])]);
+    proof.agreement.privacyDisclosure.version,proof.createdAt,proof.mode,proof.consentElectronic,proof.consentText,Object.hasOwn(proof,'capacityDeclaration')&&proof.signature?[proof.signature.width,proof.signature.height,proof.signature.strokes]:proof.signature,proof.verificationId,...(Object.hasOwn(proof,'capacityDeclaration')?[proof.capacityDeclaration?[proof.capacityDeclaration.version,proof.capacityDeclaration.text,proof.capacityDeclaration.declaredAt,proof.capacityDeclaration.basis]:null]:[])]);
 }
 export function validateSignature(signature) {
   if(!signature || signature.width!==600 || signature.height!==200 ||
