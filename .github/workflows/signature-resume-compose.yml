@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0e30934c86c0cbb3dede26c1778a840041a0bb4c
+          ref: 347fef4f7a34ea491a4b965a2b133d040db1461a
           persist-credentials: false
       - name: Pin exact isolated source modules
         run: |
@@ -25,12 +25,14 @@ jobs:
           base=agreement-signing-candidate/phase2-unverified
           test "$(git hash-object "$base/active-provenance.mjs")" = c12f913794ebf51cf4b6ae1a4b1a71496655eb51
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = f93aad4dbdc06f15cb1f1146dddb7cf6347dacd8
-          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = d62052015dccfd6fcb5ddce01a054506f8840a90
+          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 3e6095f6f867c7d284b44f0b7efae85619a035fd
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 6d229d87175c75c3cee27e9b3d45d56fbee97fb1
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = f949370e8f79f0e9e6d58fc3d52f1f37011cfdf5
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = 54d7dc27f000ed8eed619aaea164d23d76ab011f
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = b3ebbf053362252db8926dea1e933229e9866d64
+          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 76130d1a7da46e8df8354cc0962f52a98d2425a6
+          test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -78,9 +80,24 @@ jobs:
           const c=await import(pathToFileURL(t+'/coser-date-signing-overlay.mjs')),n=await import(pathToFileURL(t+'/signature-resume-composer.mjs'));const opts=JSON.parse(fs.readFileSync(t+'/inspect-options-native.unreviewed.json','utf8'));
           let failed=false;function report(label,e){const msg=String(e?.message??'');console.log(label+' BLOCKED '+(/^SIG_COSER_[A-Z_a-z0-9]+$|^SIGNING_[A-Z_a-z0-9]+$|^Retained anchor missing\/ambiguous: [A-Za-z0-9_-]+$|^Anchor not unique in required owner: [A-Za-z0-9_() -]+$/.test(msg)?msg:'bounded-unclassified'));failed=true}
           try {const a=c.canonicalCoserDateSigningEdits(source);console.log('COSER_SIGNATURE_INSPECT '+JSON.stringify(a.report))}catch(e){report('COSER_SIGNATURE_INSPECT',e)}
-          try {const a=n.composeSigningResume(source,opts);console.log('SIGNING_RESUME_UNION '+JSON.stringify(a.report))}catch(e){report('SIGNING_RESUME_UNION',e)}
+          try {const a=n.composeSigningResume(source,opts);fs.writeFileSync(d+'/candidate.mjs',a.candidate,{mode:0o600});console.log('SIGNING_RESUME_UNION '+JSON.stringify(a.report))}catch(e){report('SIGNING_RESUME_UNION',e)}
           if(failed)process.exit(2)
           JS
+      - name: Actual canonical synthetic registration runtime
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/signing-active-private"
+          tools="$RUNNER_TEMP/signing-tools/recipe"
+          sha="$(sha256sum "$dir/candidate.mjs"|cut -d' ' -f1)"
+          set +e
+          env -i PATH="$PATH" node --experimental-vm-modules "$tools/current-coser-signing-vm-smoke.mjs" "$dir/candidate.mjs" "$sha" date >"$dir/mock.json" 2>"$dir/mock.err"
+          rc=$?
+          set -e
+          node --input-type=module - "$dir" "$rc" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/mock.json','utf8'))}catch{}
+          console.log('COSER_SIGNATURE_VM '+JSON.stringify({status:+process.argv[3],passed:x.passed,stage:x.stage,stats:x.stats,authProbe:x.authProbe,last:x.last,receipts:x.receipts,errorType:x.errorType}));
+          JS
+          test "$rc" -eq 0
       - name: Remove ephemeral inputs
         if: always()
         run: |
