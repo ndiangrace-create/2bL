@@ -40,6 +40,8 @@ CREATE TRIGGER coser_core_entry_guard BEFORE UPDATE OR DELETE ON public.coser_en
 CREATE FUNCTION public.coser_core_registration_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE e public.coser_entry%rowtype; mapped boolean; oldstate text; newstate text; review_ok boolean; report_ok boolean; confirm_ok boolean;
 BEGIN
+ IF TG_OP='UPDATE' AND OLD.coser_native_core_receipt_id IS NULL AND NEW.coser_native_core_receipt_id IS NOT NULL THEN
+   RAISE EXCEPTION 'canonical mapping is insertion-only' USING ERRCODE='23514'; END IF;
  SELECT * INTO e FROM public.coser_entry WHERE (tenant_id,session_id,contest_native_reg_id)=(OLD.tenant_id,OLD.session_id,OLD.id);
  IF NOT FOUND THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
  SELECT EXISTS(SELECT 1 FROM public.coser_native_core_receipts c
@@ -109,4 +111,16 @@ BEGIN
 END $$;
 CREATE TRIGGER coser_core_receipt_delete_guard BEFORE DELETE ON public.coser_receipt FOR EACH ROW EXECUTE FUNCTION public.coser_core_receipt_delete_guard();
 REVOKE ALL ON FUNCTION public.coser_core_receipt_delete_guard() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION public.coser_core_registration_insert_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r public.coser_receipt%rowtype;
+BEGIN
+ IF NEW.coser_native_core_receipt_id IS NULL THEN RETURN NEW; END IF;
+ SELECT * INTO r FROM public.coser_receipt WHERE (tenant_id,session_id,id)=(NEW.tenant_id,NEW.session_id,NEW.coser_native_core_receipt_id);
+ IF NOT FOUND OR current_setting('bl.coser_core_intake',true) IS DISTINCT FROM jsonb_build_array(r.tenant_id,r.session_id,r.member_id,r.request_id,r.hmac)::text
+ THEN RAISE EXCEPTION 'canonical native registration requires exact intake transaction' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER coser_core_registration_insert_guard BEFORE INSERT ON public.registrations FOR EACH ROW EXECUTE FUNCTION public.coser_core_registration_insert_guard();
+REVOKE ALL ON FUNCTION public.coser_core_registration_insert_guard() FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
