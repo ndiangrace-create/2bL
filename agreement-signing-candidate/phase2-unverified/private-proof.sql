@@ -25,6 +25,7 @@ create table bl_agreement_private.signing_scopes (
     and char_length(document->'privacyDisclosure'->>'version') between 1 and 180),
   enabled boolean not null default false,
   paper_required_reason text check (paper_required_reason in ('guardian','identity-unverified','shared-contact')),
+  adult_eligible_on date check (adult_eligible_on is null or paper_required_reason='guardian'),
   source_rule_version text check (source_rule_version is null or char_length(source_rule_version) between 1 and 180),
   source_registration_created_at timestamptz not null,
   created_at timestamptz not null default clock_timestamp(),
@@ -104,7 +105,8 @@ begin
      or p->>'proofDigest' is null then
     return jsonb_build_object('status','stale');
   end if;
-  if requested_mode='electronic' and s.paper_required_reason is not null then return jsonb_build_object('status','paper-required'); end if;
+  if requested_mode='electronic' and bl_agreement_private.effective_paper_reason(s) is not null then return jsonb_build_object('status','paper-required'); end if;
+  if requested_mode='electronic' and (jsonb_typeof(p->'capacityDeclaration') is distinct from 'object' or p->'capacityDeclaration'->>'version' is distinct from 'capacity-v1-20261231' or p->'capacityDeclaration'->>'text' is distinct from '本人已滿18歲，或具有合法代表／簽署權限，並由本人完成本次簽署。' or p->'capacityDeclaration'->>'basis' is distinct from 'self-declaration' or p->'capacityDeclaration'->>'declaredAt' is distinct from p->>'createdAt') then return jsonb_build_object('status','capacity-declaration-required');end if;
   if requested_mode='electronic' and p->'consentElectronic'='true'::jsonb and
      jsonb_typeof(p->'signature')='object' and char_length(p->>'consentText') between 1 and 600 then
     update bl_agreement_private.verified_challenges
@@ -115,7 +117,7 @@ begin
       returning id into consumed_id;
     if not found then return jsonb_build_object('status','verification-required'); end if;
   elsif requested_mode='paper' and p->'consentElectronic'='false'::jsonb and
-     p->'signature'='null'::jsonb and p->'verificationId'='null'::jsonb then
+     p->'signature'='null'::jsonb and p->'verificationId'='null'::jsonb and p->'capacityDeclaration'='null'::jsonb then
     consumed_id := null;
   else
     return jsonb_build_object('status','verification-required');
