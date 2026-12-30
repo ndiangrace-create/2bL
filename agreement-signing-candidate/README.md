@@ -61,3 +61,27 @@ scope, and atomically consumes verification. It does not create scopes, verify e
 The export function is only callable by service-role and writes an audit row per requested page. The Worker
 is still responsible for authorizing staff before calling it. Use a separately audited data-retention service for deletion;
 absence of update/delete grants prevents edits through this feature, not changes by database superusers.
+
+## 2026-12-30 resumed isolated verification
+
+The repository's protected Coser overlay is `coser-protected-candidate/2bl-coser-native-release/worker-entry.mjs`, not the native worker alone. Baseline receipt `.automation/cloudflare-baseline.json` recorded active version bfa85f5b-480f-4255-801b-1242a9a43c04 in 2026-12-29 audit run 52573385951. No current production verification or deployment is claimed. Live special-group rule snapshots must derive from the **actual persisted group rule/version**, not generic getSessionAgreement fallback. The current overlay deliberately retires previous duo confirmation/mailbox/proof routes.
+
+- `adapter.sql`, `worker-adapter.mjs`: isolated Worker wrapper handles POST only, origin allowlist and exact staging database guard, no-store, purpose-bound HMAC OTP with short TTL/attempt limit and atomic proof consumption, stable pseudonymous signer ID derived with dedicated secret from verified account. Worker test injects only synthetic OTP delivery and actual isolated PostgreSQL RPC. Do not install wrapper in active release until adapter gates below are satisfied.
+- `native-link.sql`, `native-link.mjs`: candidate stage before existing new native registration INSERT; trigger attaches immutable scope **in same transaction**. No legacy/bundle-merge updates or fabricated signatures. Explicit `signing-preparation-failed` blocks enabled preparation failure; existing feature-off behavior unchanged. Caller must integrate in existing register/registerBundle just after successful prepare and before claims; on commit only expose scoped descriptor. Existing scopes must be read with authenticated member token (never legacy lookup alone).
+- `coser-link.mjs`: prepares distinct scopes using server-compiled Coser participant emails, matching active group version, same team receipt identity. Partner link callback only after actual committed receipt and verified scope. Shared email/minor lacking confirmed guardian verification routes to paper; no duplicate registration or payment. Actual receive RPC transaction, partner opaque-link resolver/outbox, approval checks and production mail adapter are NOT implemented yet.
+- `roster.sql`, `roster.mjs`: minimal exact-date roster join with signer state and existing registration number if present. Both duo persons share receipt/registration ID and number, distinct duo-1/duo-2 roles and check-in status. Pages do not split team. No raw signature, contract, phone/email or proof export. Real native/Coser eligible-day reader must reuse established scope and checkin logic; mock is not equivalent to live source.
+
+### Local test reproducibility
+
+Node 24.24.0 and PGlite @electric-sql/pglite 0.6.4, memory-only synthetic schema. Run from this directory with package available (no production credentials):
+
+```bash
+node --test service.test.mjs
+node postgres.test.mjs
+node worker.test.mjs
+node native-link.test.mjs
+node coser-link.test.mjs
+node roster.test.mjs
+```
+
+All six tests passed in the isolated environment: actual PostgreSQL migration compile, permissions (anon/authenticated denied, service_role direct writes denied), scope/OTP transaction, one-write replay, export audit, exact disclosure, cross-tenant, native INSERT atomic capture, legacy denied, Coser distinct signer plan, exact date grouped roster. No production DB, client accounts, real mail, or live route tested. No merge. Remaining release gates: actual active Worker and protected receipt SQL revision; real registration/snapshot hooks and exact read-back; direct scope from actual roster and dedicated authorization; test protected partner link challenge with rate limits; data retention approval; staging environment, full frontend integration, authorization and deployment rollback. Do not treat this branch as a production-ready bundle.
