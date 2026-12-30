@@ -2863,14 +2863,30 @@ const vendorMailTemplates=[
   ['請提供補件資料','請補充市集報名資料','您好，收到您的市集報名了！請回覆這封信，提供以下資料，方便我們繼續審核：\n\n謝謝您！'],
   ['請更正為餐飲類別','請確認市集報名類別','您好，我們看到您的販售內容包含食品或飲品。若確定會販售，請將報名類別改為餐飲攤；如無法自行修改，請回覆這封信，我們會協助您。謝謝！'],
 ];
-async function vendorMailConfirm(payload){
-  const response=await fetch(API+'?_t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/json;charset=utf-8'},cache:'no-store',body:JSON.stringify({...payload,action:'sendVendorRegistrationEmail',tenant:activeTenant(),email:AdminState.email,token:AdminState.token})});
+async function vendorMailConfirm(payload,action='sendVendorRegistrationEmail'){
+  const response=await fetch(API+'?_t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/json;charset=utf-8'},cache:'no-store',body:JSON.stringify({...payload,action,tenant:activeTenant(),email:AdminState.email,token:AdminState.token})});
   const parsed=await response.json();
   return {responseOK:response.ok,http:response.status,...unwrap(parsed)};
 }
-function openVendorRegistrationMail(opener,coordinator=false){
+function coserMailTarget(receipt,kind){
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(receipt)&&['solo','duo','debut','talent','photographer'].includes(kind);
+}
+async function openCoserRegistrationMail(opener,receipt,kind){
+  if(!coserMailTarget(receipt,kind))return;
+  const m=await import('./coser-staff-ui.mjs');
+  if(!opener.isConnected||!m.authForMode({...coserAdminSession(),mode:'admin'}))return;
+  openVendorRegistrationMail(opener,false,{receipt,kind,sessionId:coserOpsSid});
+}
+function coserMailTodoButton(r){
+  if(!ownerCanReadCoserQueue(coserAdminSession())||!coserMailTarget(r.receipt,r.coserKind))return '';
+  return '<button type="button" class="btn secondary small" data-receipt="'+attr(r.receipt)+'" data-kind="'+attr(r.coserKind)+'" onclick="openCoserRegistrationMail(this,this.dataset.receipt,this.dataset.kind)">寄信／補件</button>';
+}
+function openVendorRegistrationMail(opener,coordinator=false,coserTarget=null){
   const {regId,sessionId}=opener.dataset;
-  if(!regId||!sessionId||(!coordinator&&!vendorMailDirectAllowed(sessionId)))return;
+  if(!coserTarget&&(!regId||!sessionId||(!coordinator&&!vendorMailDirectAllowed(sessionId))))return;
+  const mailTarget=coserTarget||{regId,sessionId};
+  const previewAction=coserTarget?'previewCoserRegistrationEmail':'previewVendorRegistrationEmail';
+  const sendAction=coserTarget?'sendCoserRegistrationEmail':'sendVendorRegistrationEmail';
   if(document.getElementById('vendorMailDialog'))return;
   const d=document.createElement('dialog');
   d.id='vendorMailDialog';d.setAttribute('aria-labelledby','vendorMailTitle');
@@ -2883,8 +2899,13 @@ function openVendorRegistrationMail(opener,coordinator=false){
   const display=(el,show)=>{el.hidden=!show;el.style.display=show?'':'none';};
   const showEdit=()=>{key='';display(form,true);display(preview,false);display(edit,false);display(send,false);display(next,true);notice.textContent='';subject.focus();};
   let busy=false,key='',expiry=0;
-  for(const [i,entry] of vendorMailTemplates.entries())tmpl.add(new Option(entry[0],String(i)));
-  const applyTemplate=()=>{const entry=vendorMailTemplates[Number(tmpl.value)];subject.value=entry[1];body.value=entry[2];};
+  const templates=coserTarget?[
+  ['一般溝通','關於您的幻日祭報名','您好，想跟您確認這次幻日祭報名的相關資料：\n\n謝謝您！'],
+  ['請提供補件資料','請補充幻日祭報名資料','您好，收到您的幻日祭報名了！請回覆這封信，提供以下資料，方便我們繼續審核：\n\n謝謝您！']
+  ]:vendorMailTemplates;
+  if(coserTarget){d.querySelector('h2').textContent='寄信／補件｜寄給報名聯絡人（雙人組代表）';form.querySelector('small').textContent='寄給該筆報名的聯絡人；雙人組由報名代表收信。不會更改審核狀態或費用。';}
+  for(const [i,entry] of templates.entries())tmpl.add(new Option(entry[0],String(i)));
+  const applyTemplate=()=>{const entry=templates[Number(tmpl.value)];subject.value=entry[1];body.value=entry[2];};
   tmpl.onchange=applyTemplate;applyTemplate();
   cancel.onclick=()=>d.close();
   d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
@@ -2896,7 +2917,7 @@ function openVendorRegistrationMail(opener,coordinator=false){
     if(!subject.value.trim()||!body.value.trim()){notice.textContent='請填寫主旨和內容。';return;}
     freeze(true);notice.textContent='正在準備信件預覽…';
     try{
-      const out=await apiPost({action:'previewVendorRegistrationEmail',regId,sessionId,subject:subject.value,body:body.value},{noLoginRedirect:true});
+      const out=await apiPost({action:previewAction,...mailTarget,subject:subject.value,body:body.value},{noLoginRedirect:true});
       if(!out||typeof out.to!=='string'||!out.to||typeof out.subject!=='string'||typeof out.body!=='string'||!out.previewKey)throw Error('未能確認收件人與預覽，請稍後再試。');
       key=out.previewKey;expiry=Date.parse(out.expiresAt);
       for(const k of ['to','subject','body'])preview.querySelector('[data-value="'+k+'"]').textContent=out[k];
@@ -2911,7 +2932,7 @@ function openVendorRegistrationMail(opener,coordinator=false){
     if(Number.isFinite(expiry)&&Date.now()>=expiry){showEdit();notice.textContent='預覽已逾時，請重新預覽。';return;}
     const previewKey=key;key='';freeze(true);notice.textContent='正在寄送，請不要重複操作…';
     try{
-      const out=await vendorMailConfirm({regId,sessionId,previewKey});
+      const out=await vendorMailConfirm({...mailTarget,previewKey},sendAction);
       if(out.responseOK&&out.status==='accepted'&&out.success===true)notice.textContent='信件已送交寄信服務，不代表已送達。';
       else if(out.status==='rejected')notice.textContent='寄信服務未接受這封信。';
       else if(out.status==='pending')notice.textContent='寄送處理中，請勿重寄。';
@@ -5445,7 +5466,7 @@ function renderCoserTodoRow(r){
     +'<div class="coser-todo-attachment" aria-live="polite" style="margin:.5rem 0"></div>'
     +'</details>'
     +'<textarea class="form-input" rows="2" maxlength="300" aria-label="審核備註" placeholder="審核備註（選填）"></textarea>'
-    +'<div class="todo-action-row">'+action('accepted','錄取')+action('rejected','不錄取')+action('supplement','待補件')+'</div>'
+    +'<div class="todo-action-row">'+action('accepted','錄取')+action('rejected','不錄取')+action('supplement','待補件')+coserMailTodoButton(r)+'</div>'
     +'</article>';
 }
 function hasTodoRegId(r){ return !!(r && (r.id||r.regId||r.registrationId||r.registration_id)); }
@@ -8455,7 +8476,7 @@ async function openCoserOps(mode,session){
   coserOpsDialog.showModal();
   const target=coserOpsDialog.querySelector('[data-coser-staff-root]');
   target.textContent='載入中…';
-  const mounted=await m.mountStaffWorkspace({root:target,mode,endpoint:API,session});
+  const mounted=await m.mountStaffWorkspace({root:target,mode,endpoint:API,session,onRegistrationMail:mode==='admin'?openCoserRegistrationMail:undefined});
   if(coserOpsDialog.open)coserOpsDialog.addEventListener('close',()=>mounted.close(),{once:true});else mounted.close();
 }
 function makeCoserOpsButton(label,fn){
