@@ -1,0 +1,59 @@
+--- a/index.html
++++ b/index.html
+@@ -5023,6 +5023,7 @@
+   for(const f of stallCategorySelections(session)){
+     if(!f.options.includes(draft.choices[f.id]))return {error:'請選擇「'+f.name+'」的攤位類別'};
+     choices[f.id]=draft.choices[f.id];
++    if(String(f.id)===LITTLE_BOSS_FOOD_CATEGORY_SID&&littleBossFoodCategoryState(session,$('foodSafetyChoice')?.value).wrong)return {error:LITTLE_BOSS_FOOD_CATEGORY_ERROR};
+     const rule=selectedStallCategoryRule(session,f.id),input=draft.details[f.id],out={};
+     if(rule?.childAge===true){
+       const age=String(input?.childAge||'').trim();
+@@ -5053,15 +5054,37 @@
+ const STALL_PHOTO_TYPES = [['design','文創品牌'],['cart','攤車'],['food','餐飲'],['other','一般家庭二手／其他']];
+ 
+ function foodSafetyEnabled(s){return ["SES_5c1f464a6844423b9bc3","SES_2a3b25f33d1c4419a8c9","SES_283ad4d2f6054181845a","SES_bf847a1e79114d31a87d"].includes(String(s?.id))&&registrationFormJson(s?.modules??s?.modules_json,{})?.foodSafetyProof===true;}
++const LITTLE_BOSS_FOOD_CATEGORY_SID="SES_5c1f464a6844423b9bc3";
++const LITTLE_BOSS_NONFOOD_CATEGORIES=new Set(["小老闆","二手攤","文創攤"]);
++const LITTLE_BOSS_FOOD_CATEGORIES=new Set(["餐飲桌攤","餐車"]);
++const LITTLE_BOSS_FOOD_CATEGORY_ERROR="販售或提供食品、飲料（含自製食品及飲品），請改選「餐飲桌攤」或「餐車」；小老闆、二手攤及文創攤為非食品類。";
++function littleBossFoodCategoryState(s,declared){
++ if(TENANT_ID!=='tuibile'||String(s?.id)!==LITTLE_BOSS_FOOD_CATEGORY_SID||!foodSafetyEnabled(s))return {scoped:false,wrong:false};
++ const cat=stallCategoryDraftFor(s).choices[s.id];
++ return {scoped:true,wrong:declared==='yes'&&LITTLE_BOSS_NONFOOD_CATEGORIES.has(cat),cat};
++}
++function chooseLittleBossFoodCategory(value){
++ const s=ST.currentSession;
++ if(!littleBossFoodCategoryState(s,'yes').scoped||!LITTLE_BOSS_FOOD_CATEGORIES.has(value))return;
++ const rows=stallCategorySelections(s);
++ const index=rows.findIndex(x=>String(x.id)===LITTLE_BOSS_FOOD_CATEGORY_SID);
++ const el=$('stallCategory_'+index);
++ if(!el||!Array.from(el.options).some(x=>x.value===value))return;
++ el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
++ el.focus();el.scrollIntoView({block:'center'});
++}
+ function foodSafetyFieldHtml(s){
+  if(!foodSafetyEnabled(s))return '';
+- return '<section class="form-card-new" aria-label="食品安全證明"><label for="foodSafetyChoice">這次會販售或提供食品、飲料嗎？（含餐車）</label><select id="foodSafetyChoice" onchange="syncFoodSafetyField()" aria-describedby="foodSafetyError"><option value="">請選擇</option><option value="yes">有</option><option value="no">沒有</option></select><div id="foodSafetyUpload" hidden><label for="foodSafetyFile">食品安全證明（必填）</label><input id="foodSafetyFile" type="file" accept="image/jpeg,image/png,application/pdf" aria-describedby="foodSafetyHint foodSafetyError"><p id="foodSafetyHint">例如「非登不可」的查詢截圖，請保留店家名稱與登錄字號，不用上傳身分證。限 JPG、PNG 或 PDF，2 MB 以內。</p></div><p id="foodSafetyError" role="alert"></p></section>';
++ return '<section class="form-card-new" aria-label="食品安全證明"><label for="foodSafetyChoice">這次會販售或提供食品、飲料嗎？（含餐車）</label><select id="foodSafetyChoice" onchange="syncFoodSafetyField()" aria-describedby="foodSafetyError"><option value="">請選擇</option><option value="yes">有</option><option value="no">沒有</option></select><div id="foodSafetyUpload" hidden><label for="foodSafetyFile">食品安全證明（必填）</label><input id="foodSafetyFile" type="file" accept="image/jpeg,image/png,application/pdf" aria-describedby="foodSafetyHint foodSafetyError"><p id="foodSafetyHint">例如「非登不可」的查詢截圖，請保留店家名稱與登錄字號，不用上傳身分證。限 JPG、PNG 或 PDF，2 MB 以內。</p></div><div id="littleBossFoodRedirect" role="status" hidden style="padding:10px;border:1px solid #d8c488;background:#fff8df"><p>販售或提供食品、飲料（含自製食品及飲品），請改選符合實際營業內容的攤位類別。</p><button type="button" class="btn" onclick="chooseLittleBossFoodCategory(&quot;餐飲桌攤&quot;)">改選餐飲桌攤</button><button type="button" class="btn" onclick="chooseLittleBossFoodCategory(&quot;餐車&quot;)">改選餐車</button></div><p id="foodSafetyError" role="alert"></p></section>';
+ }
+ function syncFoodSafetyField(){
+  const select=$('foodSafetyChoice'),wrap=$('foodSafetyUpload');if(!select||!wrap)return;
+- const forced=Array.from(document.querySelectorAll('#stallCategoryFields select[id^="stallCategory_"]')).some(el=>/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(el.value));
++ const categoryState=littleBossFoodCategoryState(ST.currentSession,select.value);
++ const forced=categoryState.scoped?LITTLE_BOSS_FOOD_CATEGORIES.has(categoryState.cat):Array.from(document.querySelectorAll('#stallCategoryFields select[id^="stallCategory_"]')).some(el=>/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(el.value));
+  if(forced)select.value='yes'; select.disabled=forced;
+- wrap.hidden=select.value!=='yes';
++ const wrong=littleBossFoodCategoryState(ST.currentSession,select.value).wrong;
++ const redirect=$('littleBossFoodRedirect');if(redirect)redirect.hidden=!wrong;
++ wrap.hidden=select.value!=='yes'||wrong;
+  if(wrap.hidden&&$('foodSafetyFile'))$('foodSafetyFile').value='';
+  $('foodSafetyError').textContent='';
+ }
+@@ -5069,6 +5092,7 @@
+  if(!foodSafetyEnabled(s))return '';
+  const choice=$('foodSafetyChoice')?.value;
+  if(!choice)return '請選擇是否販售或提供食品、飲料';
++ if(littleBossFoodCategoryState(s,choice).wrong)return LITTLE_BOSS_FOOD_CATEGORY_ERROR;
+  if(choice==='no')return '';
+  const file=$('foodSafetyFile')?.files?.[0];
+  if(!file||!['image/jpeg','image/png','application/pdf'].includes(file.type)||!file.size||file.size>2097152)return '請上傳食品安全證明（JPG、PNG 或 PDF，2 MB 以內）';
