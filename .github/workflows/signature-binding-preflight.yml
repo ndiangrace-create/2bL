@@ -1,0 +1,40 @@
+name: Read-only formal signature binding metadata preflight
+on:
+  push:
+    branches: [qa/signature-production-capable-20261231]
+    paths: [.github/workflows/signature-binding-preflight.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  read:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signature-production-capable-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Existing binding names/types and counts only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const proposedPlain=['AGREEMENT_SIGNING_PRODUCTION_READY','AGREEMENT_SIGNING_MODE','AGREEMENT_SIGNING_SCHEMA_REVISION','AGREEMENT_SIGNING_OUTBOX_SCHEDULER_READY','AGREEMENT_SIGNING_OUTBOX_CRON','AGREEMENT_SIGNING_MAIL_MODE','AGREEMENT_SIGNING_FRONTEND_URL','AGREEMENT_SIGNING_MAIL_FROM','AGREEMENT_SIGNING_MAIL_REPLY_TO','AGREEMENT_SIGNING_MAIL_KEY_ID','AGREEMENT_SIGNING_OTP_OUTBOX_KEY_ID','AGREEMENT_SIGNING_COSER_READY','AGREEMENT_SIGNING_ROSTER_LABELS_READY','AGREEMENT_TEMPLATE_V2_ENABLED','COSER_NATIVE_ATTENDANCE_READY'];
+          const proposedSecrets=['AGREEMENT_SIGNING_IDENTITY_KEY','AGREEMENT_SIGNING_OTP_KEY','AGREEMENT_SIGNING_INVITE_KEY','AGREEMENT_SIGNING_MAIL_KEY','AGREEMENT_SIGNING_OTP_OUTBOX_KEY'];
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('GET HTTP');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{
+           if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('invalid protection');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep?.id!=='8f262608-4cea-400e-8bf5-24fc020112a8'||dep.versions?.length!==1||dep.versions[0].version_id!=='e2293602-1619-4474-aca5-f400b784f615'||Number(dep.versions[0].percentage)!==100)throw Error('active version differs');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(worker.id))throw Error('worker mismatch');
+           const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/e2293602-1619-4474-aca5-f400b784f615');if(v.id!=='e2293602-1619-4474-aca5-f400b784f615'||!Array.isArray(v.bindings))throw Error('binding shape unavailable');
+           const list=v.bindings.map(x=>({name:x.name,type:x.type}));if(list.some(x=>typeof x.name!=='string'||typeof x.type!=='string')||new Set(list.map(x=>x.name)).size!==list.length)throw Error('binding list invalid');
+           const hit=[...proposedPlain,...proposedSecrets].filter(n=>list.some(x=>x.name===n));
+           const required=['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','RESEND_KEY','COSER_NATIVE_REGISTRATION_READY','COSER_NATIVE_DATE_READY','COSER_FULL_EXPORT_READY'].map(n=>({name:n,present:list.some(x=>x.name===n)}));
+           const canon=list.sort((a,b)=>a.name.localeCompare(b.name));
+           console.log('BINDING_PREFLIGHT '+JSON.stringify({existingCount:list.length,proposedAdditionCount:proposedPlain.length+proposedSecrets.length,proposedAlreadyPresent:hit,expectedFinalCount:list.length+proposedPlain.length+proposedSecrets.length-hit.length,requiredExisting:required,stageOnlyFieldsPresent:['AGREEMENT_SIGNING_TEST_ONLY','AGREEMENT_SIGNING_STAGING_DB'].filter(n=>list.some(x=>x.name===n)),nameTypeFingerprint:createHash('sha256').update(JSON.stringify(canon)).digest('hex')}));
+          }catch{console.error('BINDING_PREFLIGHT_BLOCKED');process.exit(1)}
+          JS
