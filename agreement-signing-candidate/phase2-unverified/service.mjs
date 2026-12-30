@@ -177,6 +177,9 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     if(page.rows.some(r=>!r||r.tenant!==auth.tenant||r.sessionId!==auth.sessionId||r.activityDate!==auth.activityDate||!isId(r.registrationId)||(r.registrationNumber!=null&&!text(r.registrationNumber,160))||
        !safeRole(r.role)||!text(r.signer?.label,160)||typeof r.checkedIn!=='boolean'||
        !['signed','unsigned','paper'].includes(r.agreementState)))return err('temporarily-unavailable');
+    // A revoked or reassigned staff account must not finish an in-flight roster read.
+    const still=await resolveRosterScope(p);
+    if(!still||still.tenant!==auth.tenant||still.sessionId!==auth.sessionId||still.activityDate!==auth.activityDate||still.actorId!==auth.actorId||still.canPrintOnsiteRoster!==true)return err('unavailable');
     return {ok:true,rows:page.rows.map(r=>({tenant:r.tenant,registrationId:r.registrationId,sessionId:r.sessionId,role:r.role,
       signer:{label:r.signer.label},activityDate:r.activityDate,registrationNumber:r.registrationNumber??null,checkedIn:r.checkedIn,agreementState:r.agreementState,requiresGuardian:r.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null})),nextCursor:page.nextCursor??null,dateUnconfirmedCount:page.dateUnconfirmedCount,nameUnconfirmedPersonCount:page.nameUnconfirmedPersonCount,complete:page.complete};
   }
