@@ -6,7 +6,7 @@ CREATE TABLE public.coser_native_review_outbox(
  registration_id text NOT NULL REFERENCES public.registrations(id), actor_id text NOT NULL,
  decision text NOT NULL CHECK(decision IN ('accepted','rejected','supplement','paid')),
  state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','claimed','accepted','rejected','unknown')),
- provider_id text, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
+ provider_id text, claimed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
  FOREIGN KEY(tenant_id,session_id,receipt_id,kind) REFERENCES public.coser_entry(tenant_id,session_id,receipt_id,kind),
  CHECK((state='accepted')=(provider_id IS NOT NULL))
 );
@@ -50,7 +50,9 @@ BEGIN
    RETURN jsonb_build_object('ok',false,'code','stale'); END IF;
  IF coalesce(reg.paid_amount,0)<>0 OR reg.payment_status IN ('已繳費','付款待確認') OR e.contest_transfer_request IS NOT NULL THEN
    RETURN jsonb_build_object('ok',false,'code','finance-review-required'); END IF;
- new_payment:=CASE WHEN fee=0 OR p_next IN ('rejected','cancelled') THEN '免收' ELSE '未繳費' END;
+ new_payment:=CASE WHEN fee=0 THEN '免費' WHEN p_next IN ('rejected','cancelled') THEN '免收' ELSE '未繳費' END;
+ IF EXISTS(SELECT 1 FROM public.coser_native_review_outbox WHERE registration_id=reg.id AND state='claimed' AND claimed_at>now()-interval '2 minutes') THEN RETURN jsonb_build_object('ok',false,'code','notification-in-progress'); END IF;
+ UPDATE public.coser_native_review_outbox SET state='unknown',finished_at=now() WHERE registration_id=reg.id AND state='claimed';
  IF p_next='accepted' AND fee>0 THEN
    IF p_profile_id IS NULL OR jsonb_typeof(p_snapshot) IS DISTINCT FROM 'object'
     OR p_snapshot->>'payment_profile_id' IS DISTINCT FROM p_profile_id
@@ -61,15 +63,16 @@ BEGIN
       RETURN jsonb_build_object('ok',false,'code','profile-changed'); END IF;
    SELECT * INTO profile FROM public.payment_profiles WHERE tenant_id=p_t AND id=p_profile_id AND is_enabled
     AND (nullif(current_profile,'') IS NOT NULL OR is_default) FOR SHARE;
-   IF NOT FOUND OR profile.allowed_methods::jsonb->>'bank' IS DISTINCT FROM 'true' THEN
+   IF NOT FOUND OR profile.allowed_methods::jsonb->>'bank' IS DISTINCT FROM 'true' OR p_snapshot->'bank_account'->>'bankName' IS DISTINCT FROM coalesce(profile.bank_name,'') OR p_snapshot->'bank_account'->>'branchName' IS DISTINCT FROM coalesce(profile.bank_branch,'') OR p_snapshot->'bank_account'->>'accountName' IS DISTINCT FROM coalesce(profile.account_name,'') OR p_snapshot->'bank_account'->>'accountNumber' IS DISTINCT FROM coalesce(profile.bank_account,'') THEN
       RETURN jsonb_build_object('ok',false,'code','profile-unavailable'); END IF;
  END IF;
  -- Existing rule engine owns capacity and stage constraints, but cannot commit separately from native review status.
+ PERFORM set_config('bl.coser_core_review',jsonb_build_array(p_t,p_s,p_r,p_k,p_expected,p_next)::text,true);
  res:=public.coser_review(p_t,p_s,p_r,p_k,p_expected,p_next,p_actor,p_note);
  IF res->>'ok' IS DISTINCT FROM 'true' THEN RETURN res; END IF;
  UPDATE public.registrations SET review_status=next_native,payment_status=new_payment,
    payment_profile_id=CASE WHEN p_next='accepted' AND fee>0 THEN p_profile_id ELSE payment_profile_id END,
-   payment_profile_snapshot=CASE WHEN p_next='accepted' AND fee>0 THEN p_snapshot ELSE payment_profile_snapshot END,
+   payment_profile_snapshot=CASE WHEN p_next='accepted' AND fee>0 THEN p_snapshot||jsonb_build_object('allowed_methods',jsonb_build_object('bank',true,'linepay',false,'card',false),'linepay','{}'::jsonb,'card','{}'::jsonb) ELSE payment_profile_snapshot END,
    payment_methods_allowed=CASE WHEN p_next='accepted' AND fee>0 THEN '{"bank":true}'::jsonb ELSE payment_methods_allowed END,
    payment_snapshot_created_at=CASE WHEN p_next='accepted' AND fee>0 THEN clock_timestamp() ELSE payment_snapshot_created_at END
  WHERE (tenant_id,session_id,id)=(p_t,p_s,reg.id);
