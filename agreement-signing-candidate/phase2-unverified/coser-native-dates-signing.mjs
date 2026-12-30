@@ -2,6 +2,7 @@
 import {agreementSignerId} from './worker-adapter.mjs';
 import {agreementRevision} from './service.mjs';
 import {nativeSigningStageEnabled} from './native-integration.mjs';
+import {productionAttemptFailed,signingAddressAllowed,signingMailMode} from './production-signing-policy.mjs';
 import {prepareDurablePartnerInvitation} from './invite-outbox.mjs';
 import {signingDisclosure} from './privacy-canonical.mjs';
 const kinds=['solo','duo','talent','debut','photographer'];
@@ -33,14 +34,15 @@ function canonicalRegistrationId(receipt,kind){return typeof receipt==='string'&
 const roleSet=k=>k==='duo'?['duo-1','duo-2']:[k];
 const invalid=code=>({ok:false,code});
 export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSessionToken,readPublicSettings}){
+ if(env.AGREEMENT_SIGNING_COSER_READY==='true'&&productionAttemptFailed(env))return async()=>invalid('signing-preparation-failed');
  if(!nativeSigningStageEnabled(env)||env.AGREEMENT_SIGNING_COSER_READY!=='true')return undefined;
- if(env.AGREEMENT_SIGNING_MAIL_MODE!=='synthetic-idempotent')return async()=>invalid('signing-invitation-unavailable');
+ if(env.AGREEMENT_SIGNING_MAIL_MODE!==signingMailMode(env))return async()=>invalid('signing-invitation-unavailable');
  if(typeof dbRpc!=='function'||typeof verifyMemberSessionToken!=='function'||typeof readPublicSettings!=='function')throw Error('Verified Coser signing dependencies missing');
  return async ({binding,reviewed,memberToken})=>{
   try{
    if(binding?.tenant!=='tuibile'||binding?.sessionId!=='SES_46f5567c897d42a181d6'||!binding.nativeRegistration||!binding.nativeDateAvailability||!binding.entries||!reviewed)return invalid('signing-source-mismatch');
    const auth=await verifyMemberSessionToken(env,binding.tenant,memberToken),who=email(auth?.email);
-   if(!auth?.member||auth.payload?.member_id!==binding.memberId||!valid(who)||!who.endsWith('.invalid'))return invalid('signing-identity-mismatch');
+   if(!auth?.member||auth.payload?.member_id!==binding.memberId||!valid(who)||!signingAddressAllowed(env,who))return invalid('signing-identity-mismatch');
    const cfg=await readPublicSettings({tenant:binding.tenant,sessionId:binding.sessionId}),formal=canonicalCoserFormalAgreement(cfg);
    if(!formal)return invalid('signing-agreement-unavailable');
    const agreement={title:formal.title,content:formal.content,version:formal.version,privacyDisclosure:signingDisclosure};agreement.revision=await agreementRevision(agreement);
@@ -66,7 +68,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
      const isRepresentative=canMapActor&&address===who,scopeId=crypto.randomUUID(),plan={kind,role,scopeId,signerId,signerLabel:realLabel(person.name),agreement,sourceRuleVersion:entry.rule_version,paperRequiredReason:reason,isRepresentative};
      plans.push(plan);
      if(!reason&&!isRepresentative){
-      if(!address.endsWith('.invalid'))return invalid('signing-identity-unconfirmed');
+      if(!signingAddressAllowed(env,address))return invalid('signing-identity-unconfirmed');
       deliveries.push(await prepareDurablePartnerInvitation(env,{tenant:binding.tenant,sessionId:binding.sessionId,scopeId,signerId,role,revision:agreement.revision,email:address}));
      }
     }
@@ -93,7 +95,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
 
 export async function enrichCoserSigningMine(env,p,body,{verifyMemberSessionToken,dbRpc}){
  if(!nativeSigningStageEnabled(env)||env.AGREEMENT_SIGNING_COSER_READY!=='true'||p?.tenant!=='tuibile'||p?.sessionId!=='SES_46f5567c897d42a181d6'||!Array.isArray(body?.entries))return body;
- try{const auth=await verifyMemberSessionToken(env,p.tenant,p.memberToken),e=email(auth?.email);if(!auth?.member||!valid(e)||!e.endsWith('.invalid'))return body;
+ try{const auth=await verifyMemberSessionToken(env,p.tenant,p.memberToken),e=email(auth?.email);if(!auth?.member||!valid(e)||!signingAddressAllowed(env,e))return body;
  const actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,p.tenant,e),mine=await dbRpc(env,'bl_agreement_candidate_mine',{t:p.tenant,s:p.sessionId,a:actor});
  if(!mine?.complete||!Array.isArray(mine.records)||mine.records.length>100)return body;
  return {...body,entries:body.entries.map(x=>{
