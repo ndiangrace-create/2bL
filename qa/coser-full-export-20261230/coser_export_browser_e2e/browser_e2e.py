@@ -5,7 +5,7 @@ from urllib.request import build_opener,ProxyHandler,Request
 from urllib.error import HTTPError
 import json,openpyxl,os
 out=Path('coser_export_browser_e2e');root=Path('coser_signing_combined_candidate')
-html=(root/'admin.html').read_text(); sid='SES_46f5567c897d42a181d6'
+html=Path(os.environ.get('ADMIN_CANDIDATE',str(root/'admin.html'))).read_text(); sid='SES_46f5567c897d42a181d6'
 host='http://127.0.0.1:'+ (out/'port.txt').read_text().strip()
 opener=build_opener(ProxyHandler({}))
 fixture_url='https://2b-love.com/admin.html?tenant=tuibile'
