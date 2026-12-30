@@ -8,7 +8,7 @@ assert.ok(source.includes('sendCoserNativeReviewNotice'));
 const S='SES_46f5567c897d42a181d6',R='11111111-1111-4111-8111-111111111111',I='22222222-2222-4222-8222-222222222222',rev='33333333-3333-4333-8333-333333333333';
 const DB='https://douhmxipedgpfbvfynbq.supabase.co', T='tuibile';
 const env={JWT_SECRET:'fixture-only-secret',AUTH_SECRET:'fixture-only-secret',SUPABASE_URL:DB,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',RESEND_KEY:'fixture-only',COSER_CONTEST_RELEASE_READY:'true',COSER_CONTEST_PAYMENT_READY:'true',COSER_SOLO_READY:'true',COSER_PRICING_READY:'true',COSER_NATIVE_REGISTRATION_READY:'true',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_PROFILE_KEY_HEX:'3'.repeat(64),COSER_PROFILE_KEY_ID:'fixture',COSER_PRIVATE_UNTIL:'2099-01-01T00:00:00Z'};
-let phase='module',kind='duo',decision='accepted',review='待審核',noticeState='pending',paidState=false,provider=0,reportState='unreported',mode='accepted',active=true,role='organizer_owner',calls=[];
+let fixtureList='',phase='module',kind='duo',decision='accepted',review='待審核',noticeState='pending',paidState=false,provider=0,reportState='unreported',mode='accepted',active=true,role='organizer_owner',calls=[];
 const rid=()=> 'REG-COSER-'+R.replace(/-/g,'')+'-'+kind;
 const fee=()=>kind==='solo'?200:kind==='duo'?400:0;
 const member={tenant_id:T,member_id:'MEM_fixture',email:'vendor@example.test',phone:'0912345678'};
@@ -49,9 +49,15 @@ async function fakeFetch(raw,opts={}){
  if(t==='staff')return resp(active?[{id:'staff1',email:'staff@example.test',role,normalized_role:role,scope_type:'all',is_active:true}]:[]);
  if(t==='platform_staff')return resp(active?[{id:'staff1',email:'staff@example.test',is_active:true}]:[]);
  if(t==='staff_session_permissions')return resp([{session_id:S}]);
- if(t==='sessions')return resp([{id:S,tenant_id:T,event_id:'fixture-event',name:'Fixture',payment_profile_id:'P1'}]);
+ if(t==='sessions')return resp([{id:S,tenant_id:T,event_id:'fixture-event',name:'Fixture',payment_profile_id:'P1',deposit:500,dates_json:[{date:'2027-03-13'}]}]);
  if(t==='payment_profiles')return resp([{id:'P1',tenant_id:T,name:'Fixture',is_default:true,is_enabled:true,allowed_methods:{bank:true},bank_name:'Fixture bank',bank_account:'00000000',account_name:'Fixture'}]);
- if(t==='registrations')return resp([{id:rid(),tenant_id:T,session_id:S,email:member.email,phone:member.phone,total_amount:fee(),review_status:review,payment_status:paidState?'已繳費':'付款待確認',paid_amount:paidState?fee():0}]);
+ if(t==='registrations'){
+  const make=(k)=>{const r='11111111-1111-4111-8111-'+({solo:'111111111111',duo:'222222222222',talent:'333333333333',debut:'444444444444',photographer:'555555555555'})[k],amount=k==='solo'?200:k==='duo'?400:0;
+   return {id:'REG-COSER-'+r.replace(/-/g,'')+'-'+k,tenant_id:T,session_id:S,coser_native_core_receipt_id:r,coser_native_core_kind:k,brand_name:k,email:member.email,phone:member.phone,name:'Fixture',total_amount:amount,amount,deposit:0,stall_count:0,review_status:'已錄取',payment_status:amount===0?'免費':fixtureList==='native-paid'||k==='solo'?'已繳費':'付款待確認',paid_amount:amount===0?0:fixtureList==='native-paid'||k==='solo'?amount:0,selected_dates_json:[],checkin_status:k==='photographer'?'已報到':'未報到'};};
+  if(fixtureList==='native'||fixtureList==='native-paid')return resp(['solo','duo','talent','debut','photographer'].map(make));
+  if(fixtureList==='market')return resp([{id:'REG-market-fixture',tenant_id:T,session_id:S,email:member.email,phone:member.phone,total_amount:1500,amount:1500,deposit:500,stall_count:2,review_status:'已錄取',payment_status:'已繳費',paid_amount:1500,selected_dates_json:['2027-03-13']}]);
+  return resp([{id:rid(),tenant_id:T,session_id:S,coser_native_core_receipt_id:R,coser_native_core_kind:kind,email:member.email,phone:member.phone,total_amount:fee(),review_status:review,payment_status:paidState?'已繳費':'付款待確認',paid_amount:paidState?fee():0}]);
+ }
  if(t==='members'){calls.push('members-read');return resp([member]);}
  if(t==='coser_entry')return resp([{tenant_id:T,session_id:S,receipt_id:R,kind,member_id:member.member_id,status:'pending'}]);
  if(t==='coser_receipt')return resp([{tenant_id:T,session_id:S,id:R,member_id:member.member_id}]);
@@ -99,3 +105,21 @@ phase='payment-read';const read=await post('coserPaymentRead',{receiptId:R,kind,
 phase='payment-report';const report=await post('coserPaymentReport',{receiptId:R,kind,memberToken,requestId:'44444444-4444-4444-8444-444444444444',reference:'12345',method:'bank-transfer'});assert.equal(report.body?.ok,true);console.log('PASS diagnostic payment report card='+Boolean(report.body?.paymentLineCardText)+' nativeReportRPC='+calls.includes('coser_native_report_transfer'));assert.equal(report.body?.paymentLineCardText==='fixture native payment card',true);
 phase='payment-read-card';const reported=await post('coserPaymentRead',{receiptId:R,kind,memberToken});console.log('PASS diagnostic payment read card='+Boolean(reported.body?.paymentLineCardText)+' nativeReadRPC='+calls.includes('coser_native_read_charge'));assert.equal(reported.body?.paymentLineCardText==='fixture native payment card',true);
 console.log('PASS native receipt owner payment report/read card and original confirmation');
+
+async function get(action,params={}){
+ const u=new URL('https://2b-love.com/api');u.searchParams.set('action',action);
+ for(const [k,v] of Object.entries({...args,...params}))u.searchParams.set(k,v);
+ const r=await w.fetch(new Request(u),env,{waitUntil(){}});return {status:r.status,body:await r.json().catch(()=>null)};
+}
+phase='native-dashboard';fixtureList='native';
+const todo=await get('getTodos');assert.ok(Array.isArray(todo.body)&&todo.body.some(x=>x.kind==='paymentPending'&&/duo$/.test(x.id)&&x.stallCount===0&&x.deposit===0));
+const downloaded=await get('downloadSession');assert.equal(downloaded.body?.registrations?.rows?.length,5);
+assert.deepEqual(downloaded.body.registrations.rows.map(r=>[r[7],r[8],r[9]]),[[0,200,0],[0,400,0],[0,0,0],[0,0,0],[0,0,0]]);
+const fin=new Map(downloaded.body.finance.rows);assert.equal(fin.get('應收總額（含押金）'),600);assert.equal(fin.get('已收總額（含押金）'),200);assert.equal(fin.get('已收押金'),0);
+console.log('PASS original native payment todo without invented date, common download all five, native total 600 and zero stalls/deposits');
+phase='native-roster';fixtureList='native-paid';
+const onsite=await get('onsiteRegs',{activityDate:'2027-03-13'});assert.equal(onsite.body?.length,5);assert.ok(onsite.body.every(x=>x.stallCount===0&&x.deposit===0&&x.activityDate===''));assert.ok(onsite.body.some(x=>x.coserNativeKind==='photographer'&&x.checkin==='已報到'));
+console.log('PASS original native onsite roster five kinds including photographer, protected global check-in, no invented date');
+phase='ordinary-market';fixtureList='market';
+const market=await get('downloadSession');assert.equal(market.body?.registrations?.rows?.length,1);assert.deepEqual(market.body.registrations.rows[0].slice(7,10),[2,1500,500]);
+console.log('PASS ordinary market native download still uses original stalls and deposit');
