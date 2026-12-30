@@ -43,8 +43,8 @@ async function run(source,reviewDir){
    }
    if(['coser_wire_read_mine','coser_native_read_mine','coser_wire_staff_roster','coser_native_staff_roster'].includes(fn)){
     const mine=fn.includes('read_mine'),native=fn.startsWith('coser_native_');
-    if(mine){assert.ok(members.some(m=>m.member_id===p.p_m));if(native)stats.memberMappingRead++;}else if(native)stats.staffMappingRead++;
-    const list=[...mappedRows.values()].filter(x=>(!mappingReceipts.size||mappingReceipts.has(x.receipt))&&(!mine||x.ownerMemberId===p.p_m)).map(r=>({receipt:r.receipt,kind:r.kind,status:'accepted',summary:'合成摘要',displayName:'合成名稱',registeredAt:'2027-01-01T00:00:00.000Z',...(native?{registrationId:r.id}:{}),email:r.email,phone:'0900000000',privateSentinel:'fixture-must-not-leak'}));return response({entries:list});
+    if(mine){assert.deepEqual(Object.keys(p).sort(),['m','s','t']);assert.ok(members.some(m=>m.member_id===p.m));if(native)stats.memberMappingRead++;}else{assert.deepEqual(Object.keys(p).sort(),['p_onsite','p_s','p_t']);if(native)stats.staffMappingRead++;}
+    const list=[...mappedRows.values()].filter(x=>(!mappingReceipts.size||mappingReceipts.has(x.receipt))&&(!mine||x.ownerMemberId===p.m)).map(r=>({receipt:r.receipt,kind:r.kind,status:'accepted',summary:'合成摘要',displayName:'合成名稱',registeredAt:'2027-01-01T00:00:00.000Z',...(native?{registrationId:r.id}:{}),email:r.email,phone:'0900000000',privateSentinel:'fixture-must-not-leak'}));return response({entries:list});
    }
   }
   stats.unknownFixtureEndpoint++;throw Error('unknown fixture endpoint');
