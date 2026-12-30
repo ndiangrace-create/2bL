@@ -513,7 +513,7 @@
    }catch(e){
      console.warn('[memberEmailPhoneLogin failed]', e);
      if(err){err.style.display='block';err.textContent='查詢失敗：'+((e&&e.message)?e.message:'請檢查網路後再試一次');}
-@@ -5379,7 +5828,81 @@
+@@ -5379,7 +5828,82 @@
  
  window.checkMemberStep=checkMemberStep;
  window.saveMemberProfileToDb=saveMemberProfileToDb;
@@ -521,6 +521,7 @@
 +/* Signature-enabled bundles: every added event presents its own authoritative agreement. */
 +let bundleAgreementView=null;
 +function bundleSigningEnabled(){return window.RB_AGREEMENT_SIGNING_NATIVE_BUNDLE_ENABLED===true;}
++function nativeSigningEnabled(){return window.RB_AGREEMENT_SIGNING_NATIVE_ENABLED===true;}
 +function bundleAgreementLegs(session){
 + const b=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon||''));
 + if(!b||!session?.id||!Array.isArray(b.sessions)||b.sessions.length<2||b.sessions.length>30)return null;
@@ -596,7 +597,7 @@
  function renumberRegistrationCards(){
    let step=2;
    for(const badge of $('dynForm')?.querySelectorAll('.form-card-num')||[]){
-@@ -5405,6 +5928,7 @@
+@@ -5405,6 +5929,7 @@
    const h=$('dynForm'), photo=stallPhotoDraftFor(s), products=registrationProductsDraftFor(s), cat=stallCategoryDraftFor(s), terms=ST._agreementData;
    flow.standardDraft={
      sessionId:String(s.id), shape:standardGuestFormShape(s), bundleId:String(ST.bundleAddon||''),
@@ -604,7 +605,7 @@
      dates:(s.dates||[]).filter((_,i)=>$('dp_'+i)?.checked).map(frontSessionDateSelectionKey),
      stallCount:ST.stallCount,equip:{...ST.equipQty},addons:{...ST.addonQty},seat:ST.seatChoiceIntent,
      categories:{...cat.choices},categoryDetails:JSON.parse(JSON.stringify(cat.details)),
-@@ -5424,7 +5948,7 @@
+@@ -5424,7 +5949,7 @@
    }else{
      const bundles=Array.from(host?.querySelectorAll('.bundleAddonChk')||[]);
      const bundle=bundles.find(x=>x.value===d.bundleId&&!x.disabled);
@@ -613,15 +614,15 @@
      for(const [i,row] of (s.dates||[]).entries()){
        const cb=$('dp_'+i);
        if(cb&&!cb.disabled)cb.checked=d.dates.includes(frontSessionDateSelectionKey(row));
-@@ -5477,6 +6001,7 @@
+@@ -5477,6 +6002,7 @@
    const a=ST._agreementData;
    if(!ST._agreementRequired||String(a?.version)!==d.terms.version||String(a?.content)!==d.terms.content)return;
    ST._agreementViewed=true;ST._agreementAccepted=true;
-+  if(bundleSigningEnabled())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);
++  if(bundleSigningEnabled()||nativeSigningEnabled())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);
    if($('contractDoneBadge'))$('contractDoneBadge').style.display='inline-block';
  }
  function previewStandardRegistration(s,flow){
-@@ -5490,7 +6015,7 @@
+@@ -5490,7 +6016,7 @@
    const error=$('standardGuestError');
    const hasDate=(s.dates||[]).length<=1||(s.dates||[]).some((_,i)=>$('dp_'+i)?.checked);
    const message=!hasDate?'請至少選一個參加日期或整檔區段。'
@@ -630,7 +631,7 @@
      ||(registrationCustomFields(s).find((f,i)=>f.required&&!registrationCustomFieldValue(f,i).trim())?.label||'');
    if(message){if(error)error.textContent=message.startsWith('請')?message:'請填寫'+message;return false;}
    if(error)error.textContent='';
-@@ -6292,6 +6817,7 @@
+@@ -6292,6 +6818,7 @@
        +'<button onclick="var m=document.getElementById(\'regSuccessModal\');if(m)m.remove();document.body.style.overflow=\'\';" style="width:100%;font-size:17px;font-weight:800;padding:13px;border:0;border-radius:14px;background:#eee;cursor:pointer">關閉</button>'
        +'</div>';
      document.body.appendChild(d);
@@ -638,32 +639,49 @@
      document.body.style.overflow='hidden';
    }catch(e){ console.warn('[showRegisterSuccess]',e); }
  }
-@@ -7186,6 +7712,7 @@
+@@ -7186,6 +7713,7 @@
  
  // 在 renderDynFormFull 完成後由外部呼叫，初始化合約區
  async function initAgreementArea(session) {
-+  if(bundleSigningEnabled())ST._bundlePrimaryRead=null;
++  if(bundleSigningEnabled()||nativeSigningEnabled())ST._bundlePrimaryRead=null;
    // 合約 UI 只保留 dynForm 內的 contractCard；此函式保留為相容入口，不再產生第二個合約區。
    const submitBtn = $('submitBtn');
    const badge = $('contractDoneBadge');
-@@ -7284,6 +7811,7 @@
+@@ -7284,6 +7812,7 @@
    closeAgreementModal();
    ST._agreementViewed = true;
    ST._agreementAccepted = true;
-+  if(bundleSigningEnabled()){const a=ST._agreementData;if(a&&txt===String(a.content||'').trim())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);else ST._bundlePrimaryRead=null;}
++  if(bundleSigningEnabled()||nativeSigningEnabled()){const a=ST._agreementData;if(a&&txt===String(a.content||'').trim())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);else ST._bundlePrimaryRead=null;}
    const badge = $('contractDoneBadge');
    if (badge) badge.style.display = 'inline-block';
    const card = $('contractCard');
-@@ -7406,6 +7934,8 @@
+@@ -7406,6 +7935,15 @@
          restoreBtn(); return false;
        }
      }
 +    let bundleSigningVersions=null;
 +    try{bundleSigningVersions=bundleAgreementVersions(s);}catch(e){showFormError(e.message);$('rbBundleAgreementTerms')?.scrollIntoView({block:'center'});restoreBtn();return false;}
++    const nativeSigningScope=nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
++    const nativeSigningToken=nativeSigningScope?memberSafeToken():'';
++    if(nativeSigningScope&&!nativeSigningToken){showFormError('請先以本人會員帳號完成登入，再送出報名及合約資料。');restoreBtn();return false;}
++    if(nativeSigningScope&&ST._agreementRequired!==false){
++      const a=ST._agreementData;
++      if(!a?.version||!a?.content||ST._bundlePrimaryRead!==JSON.stringify([a.title,a.version,a.content])){showFormError('請重新查看本場完整合約，核對版本並勾選同意。');restoreBtn();return false;}
++    }
      ST.__submitting=true;
      if(btn){ btn.disabled=true; btn.textContent='送出中…'; }
      showSubmitOverlay('報名送出中…');
-@@ -7433,7 +7963,7 @@
+@@ -7418,7 +7956,8 @@
+       agreementViewed:   ST._agreementViewed   !== false,
+       agreementAccepted: ST._agreementAccepted !== false,
+       agreementTitle: ST._agreementData?.title || '',
+-      agreementVersion: ST._agreementData?.version || '',
++      agreementVersion: nativeSigningScope&&ST._agreementRequired===false?'':ST._agreementData?.version || '',
++      ...(nativeSigningToken?{memberToken:nativeSigningToken}:{}),
+     };
+     if(fieldSwitches) {
+       body.collabUrl=String($('f_web')?.value||'').trim();
+@@ -7433,7 +7972,7 @@
        body.productText=String($('f_productText')?.value||'').trim();
        body.productPhotoLink=String($('f_productPhotoLink')?.value||'').trim();
      }
@@ -672,7 +690,7 @@
      else if(ST.earlyBirdShownFee?.id===s.id)body.earlyBirdShownFee=ST.earlyBirdShownFee.fee;
      // 送出前最後防線：同一場次已有有效報名就擋下，避免卡住兩個名額
      try{
-@@ -7536,6 +8066,7 @@
+@@ -7536,6 +8075,7 @@
  
  // ── 會員登出 ──
  function memberLogout(){
@@ -680,7 +698,7 @@
    window.clearCoserGuestDraft?.();
    ST._memberAuthGeneration=(ST._memberAuthGeneration||0)+1;
    ST._verifiedMemberPhone='';
-@@ -8099,7 +8630,7 @@
+@@ -8099,7 +8639,7 @@
    const helper=$('memberRecordHelper');
    if(!el) return;
    if(!ST.regs.length){
@@ -689,7 +707,7 @@
      if(helper) helper.classList.add('show');
      handlePendingPayLink(ST.regs);
      return;
-@@ -8138,7 +8669,7 @@
+@@ -8138,7 +8678,7 @@
        return `<article class="my-reg-card" style="margin:0 16px 12px;padding:16px;background:#fff;border:1px solid #dfead8;border-radius:14px">
         <h3>幻日祭｜${group}</h3>
         <p>${escHtml(review)}${accepted?(contest?'｜'+escHtml(pill.text):'｜無參賽費'):''}${amount>0?'｜待繳 NT$ '+amount.toLocaleString('zh-TW'):''}</p>
@@ -698,7 +716,7 @@
      }
      const legs=u.bundle?u.legs:[r];
      const pill=mReviewPill(r);
-@@ -8164,7 +8695,7 @@
+@@ -8164,7 +8704,7 @@
                ? `<div class="m-record-alert warn">已回報，等待主辦確認<div style="margin-top:8px"><button type="button" onclick="undoPaymentReport('${r.id}')" style="font-size:16px;font-weight:800;padding:10px 14px;border:0;border-radius:12px;background:#FAE1DD;cursor:pointer">付款失敗？撤回重新付款</button></div></div>`
                : '')));
  
@@ -707,7 +725,7 @@
      if(canPay){
        actions+= u.bundle
          ? `<button class="m-action-btn" onclick="startBundlePay('${r.id}')" style="background:var(--g);color:#fff;border:none">前往繳費</button>`
-@@ -9484,6 +10015,7 @@
+@@ -9484,6 +10024,7 @@
   if(TENANT_ID==='tuibile'){sharedPrivacy.setAttribute('data-coser-privacy-notice','');rbCloneNotice(sharedPrivacy);}
  
   if(authenticated&&pricing)void appendContestPayments(root,api,existing);
@@ -715,7 +733,7 @@
   const el=n=>form.elements.namedItem(n), val=n=>el(n)?.value??'', marked=n=>!!el(n)?.checked;
   if(draft){
    for(const [n,data] of Object.entries(draft.fields)){
-@@ -9602,7 +10134,7 @@
+@@ -9602,7 +10143,7 @@
     if(r?.code==='price-changed'){
      keepContestDraft(agreements,'報名費已更新，請核對新金額後再送出。');await mountPublic(root,api);return;
     }
@@ -724,7 +742,7 @@
     else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留，可調整勾選後再送。';}
    }catch{status.textContent='沒有收到確認。資料仍在本頁；如要重試請保留原選項。';}
    finally{busy=false;refresh();}
-@@ -9716,6 +10248,8 @@
+@@ -9716,6 +10257,8 @@
     const st=document.createElement('p');st.textContent='報名狀態：'+statuses[row.status];card.append(st);
     const receipt=document.createElement('small');receipt.textContent='收件編號：'+row.receipt;card.append(receipt);
     for(const line of coserRecordDateLabels(row)){const p=document.createElement('p');p.setAttribute('data-coser-member-date','');p.textContent=line;card.append(p);}

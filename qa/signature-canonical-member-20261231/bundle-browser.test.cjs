@@ -35,7 +35,7 @@ const bundle={id:'QA-BUNDLE',name:'合成組合',bundlePrice:250,sessions};
  // Primary accepted snapshot restored only if identical; if not, require explicit review.
  if(!await page.evaluate(()=>ST._agreementAccepted)){await page.locator('#contractCard button').click();await page.getByRole('button',{name:/我同意合約/}).click();}
  await page.locator('#submitBtn').click();await page.locator('#regSuccessModal').waitFor();
- assert.equal(writes.length,1);assert.equal(writes[0].bundleId,'QA-BUNDLE');assert.deepEqual(writes[0].agreementVersions,{'QA-LEG-2':'SECOND-3','QA-LEG-3':'','QA-LEG-1':'PRIMARY-1'});assert.equal(writes[0].agreementVersion,'PRIMARY-1');assert.equal(await page.locator('#regSuccessModal [data-2bl-signing-role="registrant"]').count(),2);
+ assert.equal(writes.length,1);assert.equal(writes[0].bundleId,'QA-BUNDLE');assert.equal(writes[0].memberToken,'fixture-token');assert.deepEqual(writes[0].agreementVersions,{'QA-LEG-2':'SECOND-3','QA-LEG-3':'','QA-LEG-1':'PRIMARY-1'});assert.equal(writes[0].agreementVersion,'PRIMARY-1');assert.equal(await page.locator('#regSuccessModal [data-2bl-signing-role="registrant"]').count(),2);
  assert.deepEqual(errors,[]);console.log('PASS',width,'full per-leg agreements before login, second version changed resets consent, primary exact snapshot, no contract leg empty, one bundle submit with version map, distinct continuation buttons');
  }finally{await B.close().catch(()=>{})}
  }

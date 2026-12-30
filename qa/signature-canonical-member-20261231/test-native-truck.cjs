@@ -3,7 +3,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const binary=require(process.env.CHROMIUM_MODULE||'@sparticuz/chromium');
 const baseline=fs.readFileSync(process.env.BASELINE_INDEX||path.join(__dirname,'baseline-index.html'),'utf8'),candidate=fs.readFileSync(process.env.FRONTEND_INDEX||path.join(__dirname,'index.html'),'utf8');
 const blob=x=>createHash('sha1').update('blob '+Buffer.byteLength(x)+'\0').update(x).digest('hex');
-assert.equal(blob(baseline),'cb361bb6e5f748b2311294c0f29bf9fbc4e31313');assert.equal(blob(candidate),'3ed6d0cbdef5f7629090a659a84afcac2734c237');
+assert.equal(blob(baseline),'cb361bb6e5f748b2311294c0f29bf9fbc4e31313');assert.equal(blob(candidate),'9929b2789761b29016586d2f076e45d8d1f76252');
 const member={email:'synthetic@example.invalid',phone:'0900000000',name:'合成人員',brand:'合成品牌',source:'members',profileComplete:true,fb:'https://example.invalid/synthetic',sellCat:'文創',invoiceEmail:'synthetic@example.invalid'};
 const fixture={id:'SES_5c1f464a6844423b9bc3',type:'市集場次',name:'合成普通市集',venue:'測試地點',description:'僅合成資料',status:'報名中',registrationOpen:true,modules:{foodSafetyProof:true,registrationStallCategory:{enabled:true,options:['文創攤','餐飲桌攤','餐車'],rules:[{option:'文創攤'},{option:'餐飲桌攤',kind:'food'},{option:'餐車',kind:'truck'}]}},dates:[{date:'2099-01-16',label:'六',start:'14:00',end:'20:00',fee:750},{date:'2099-01-17',label:'日',start:'14:00',end:'20:00',fee:750}],fee:750,deposit:500};
 async function run(html,width,duplicate=false){

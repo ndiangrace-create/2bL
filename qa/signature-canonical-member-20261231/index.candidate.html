@@ -5831,6 +5831,7 @@ window.saveMemberProfileToDb=saveMemberProfileToDb;
 /* Signature-enabled bundles: every added event presents its own authoritative agreement. */
 let bundleAgreementView=null;
 function bundleSigningEnabled(){return window.RB_AGREEMENT_SIGNING_NATIVE_BUNDLE_ENABLED===true;}
+function nativeSigningEnabled(){return window.RB_AGREEMENT_SIGNING_NATIVE_ENABLED===true;}
 function bundleAgreementLegs(session){
  const b=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon||''));
  if(!b||!session?.id||!Array.isArray(b.sessions)||b.sessions.length<2||b.sessions.length>30)return null;
@@ -6001,7 +6002,7 @@ function restoreGuestAgreement(d,s,flow){
   const a=ST._agreementData;
   if(!ST._agreementRequired||String(a?.version)!==d.terms.version||String(a?.content)!==d.terms.content)return;
   ST._agreementViewed=true;ST._agreementAccepted=true;
-  if(bundleSigningEnabled())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);
+  if(bundleSigningEnabled()||nativeSigningEnabled())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);
   if($('contractDoneBadge'))$('contractDoneBadge').style.display='inline-block';
 }
 function previewStandardRegistration(s,flow){
@@ -7712,7 +7713,7 @@ function updateFee(){
 
 // 在 renderDynFormFull 完成後由外部呼叫，初始化合約區
 async function initAgreementArea(session) {
-  if(bundleSigningEnabled())ST._bundlePrimaryRead=null;
+  if(bundleSigningEnabled()||nativeSigningEnabled())ST._bundlePrimaryRead=null;
   // 合約 UI 只保留 dynForm 內的 contractCard；此函式保留為相容入口，不再產生第二個合約區。
   const submitBtn = $('submitBtn');
   const badge = $('contractDoneBadge');
@@ -7811,7 +7812,7 @@ function onAgreementRead() {
   closeAgreementModal();
   ST._agreementViewed = true;
   ST._agreementAccepted = true;
-  if(bundleSigningEnabled()){const a=ST._agreementData;if(a&&txt===String(a.content||'').trim())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);else ST._bundlePrimaryRead=null;}
+  if(bundleSigningEnabled()||nativeSigningEnabled()){const a=ST._agreementData;if(a&&txt===String(a.content||'').trim())ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);else ST._bundlePrimaryRead=null;}
   const badge = $('contractDoneBadge');
   if (badge) badge.style.display = 'inline-block';
   const card = $('contractCard');
@@ -7936,6 +7937,13 @@ async function submitReg(ev){
     }
     let bundleSigningVersions=null;
     try{bundleSigningVersions=bundleAgreementVersions(s);}catch(e){showFormError(e.message);$('rbBundleAgreementTerms')?.scrollIntoView({block:'center'});restoreBtn();return false;}
+    const nativeSigningScope=nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
+    const nativeSigningToken=nativeSigningScope?memberSafeToken():'';
+    if(nativeSigningScope&&!nativeSigningToken){showFormError('請先以本人會員帳號完成登入，再送出報名及合約資料。');restoreBtn();return false;}
+    if(nativeSigningScope&&ST._agreementRequired!==false){
+      const a=ST._agreementData;
+      if(!a?.version||!a?.content||ST._bundlePrimaryRead!==JSON.stringify([a.title,a.version,a.content])){showFormError('請重新查看本場完整合約，核對版本並勾選同意。');restoreBtn();return false;}
+    }
     ST.__submitting=true;
     if(btn){ btn.disabled=true; btn.textContent='送出中…'; }
     showSubmitOverlay('報名送出中…');
@@ -7948,7 +7956,8 @@ async function submitReg(ev){
       agreementViewed:   ST._agreementViewed   !== false,
       agreementAccepted: ST._agreementAccepted !== false,
       agreementTitle: ST._agreementData?.title || '',
-      agreementVersion: ST._agreementData?.version || '',
+      agreementVersion: nativeSigningScope&&ST._agreementRequired===false?'':ST._agreementData?.version || '',
+      ...(nativeSigningToken?{memberToken:nativeSigningToken}:{}),
     };
     if(fieldSwitches) {
       body.collabUrl=String($('f_web')?.value||'').trim();
