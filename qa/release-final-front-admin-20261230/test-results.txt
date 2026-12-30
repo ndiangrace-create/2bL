@@ -1,0 +1,32 @@
+Exact final index 13c41932fe9ff70605078dcc2c9e61a707be1441 / admin 2fa7c23c8952fa14972bda1b12984757931771c1.
+PASS safe duplicate member cleanup + list render unchanged; SHA256 d061b873d7efabde02b448d1dc597f2fd46772fb0d66ae595968bfe8e36ef395
+PASS ordinary admin manual registration unchanged; SHA256 1e91e5e48ef251cd88afe93cf82585f539d622f9d1037d4692d31467ec45b26a
+PASS thumbnail CSS unchanged; SHA256 d049fb4279225060dbef7543cbd66a0029751999e302ef46403496a09e05933a
+PASS gallery markup, scroll, error fallback unchanged; SHA256 b3d97fe32477370b29139503758303ff340a62c026ccc31aa85825dc8697c914
+PASS full gallery hero including date/info unchanged; SHA256 8331bcb02c47cb6e55040a7f70bab16d37fec82bdb8cc34205854ff96fb70034
+PASS native registration payload, bundle, duplicate precheck, product/equipment/photo unchanged; SHA256 3107df5dfabf1728f6fa752d19c470c98b6ad0a86b9d427c3abcbe27f8ea44c7
+PASS 390 original member navigation + same/normalized phone, filtered list, protected history blocked, changed keep clears preview, cancel sends no delete, stale response preserves all data, final synthetic delete removes only chosen blank and keeps original records
+PASS 390 organizer_owner tuibile no cleanup access
+PASS 390 platform_super_admin otherfixture no cleanup access
+PASS 1280 original member navigation + same/normalized phone, filtered list, protected history blocked, changed keep clears preview, cancel sends no delete, stale response preserves all data, final synthetic delete removes only chosen blank and keeps original records
+PASS 1280 organizer_owner tuibile no cleanup access
+PASS 1280 platform_super_admin otherfixture no cleanup access
+PASS 320 760 Coser + market, 9/4 slides, click/arrow/swipe/keyboard sync, last thumbnail scroll, image-error fallback, square unchanged, zero/single unchanged; no mutation
+PASS 390 844 Coser + market, 9/4 slides, click/arrow/swipe/keyboard sync, last thumbnail scroll, image-error fallback, square unchanged, zero/single unchanged; no mutation
+PASS 1280 900 Coser + market, 9/4 slides, click/arrow/swipe/keyboard sync, last thumbnail scroll, image-error fallback, square unchanged, zero/single unchanged; no mutation
+PASS 1000 650 Coser + market, 9/4 slides, click/arrow/swipe/keyboard sync, last thumbnail scroll, image-error fallback, square unchanged, zero/single unchanged; no mutation
+PASS 390 ordinary outside-four-scopes actual native guest login + successful fixture submit payload byte-equivalent to main, one registration, no added food proof
+PASS 1280 ordinary outside-four-scopes actual native guest login + successful fixture submit payload byte-equivalent to main, one registration, no added food proof
+Original combined workspace regressions exact same hashes:
+PASS full frontend: disabled by default, authenticated record + registration continuation, canonical privacy, logout cleanup, no proxy duo record, no submit
+PASS 390 four scoped forms, truck/food forced, non-food no upload, mixed food manual yes, synthetic PDF accepted, no submission, no browser error
+PASS 1280 four scoped forms, truck/food forced, non-food no upload, mixed food manual yes, synthetic PDF accepted, no submission, no browser error
+PASS 390 guest missing proof blocked before login; actual login UI synthetic identity; exact PDF content restored, not stored in localStorage; non-food clears file
+PASS 1280 guest missing proof blocked before login; actual login UI synthetic identity; exact PDF content restored, not stored in localStorage; non-food clears file
+PASS 390 matching/mismatch/missing/closed; member privacy isolation; no registration POSTs
+PASS 1280 matching/mismatch/missing/closed; member privacy isolation; no registration POSTs
+PASS 390 three cooperation paths -> synthetic submission -> admin labels; original consent version and prior records preserved
+PASS 1280 three cooperation paths -> synthetic submission -> admin labels; original consent version and prior records preserved
+PASS 390 duo+photographer one receipt, distinct agreements and roles, no second-party proxy, fail closed verification, one synthetic registration
+PASS 1280 duo+photographer one receipt, distinct agreements and roles, no second-party proxy, fail closed verification, one synthetic registration
+All final runs exit 0. Native main baseline may show its earlier stopLogoHold preboot race; final candidate does not. All cleanup, gallery and registration transport intercepted; no production data, email, registrations, deletion or deployment.

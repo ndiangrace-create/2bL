@@ -1,0 +1,63 @@
+{
+  "status": "isolated-not-deployable",
+  "production_changed": false,
+  "production_account_data_read": false,
+  "github_main_baseline": {
+    "commit": "d1bda070b5035cb09460448d3f091a771975f204",
+    "index.html": "ab1b11267558c1582177becd2a99b4078e685d7b",
+    "admin.html": "e89e5f40a673c6e09b522987969c29d68d148e16"
+  },
+  "archive_files": {
+    "index.html": {
+      "git_blob": "13c41932fe9ff70605078dcc2c9e61a707be1441",
+      "sha256": "76f36b11a6d789c6da5fe7de6d66ee7feb573c1a065e713a4e49f9207df70e99",
+      "bytes": 612490
+    },
+    "admin.html": {
+      "git_blob": "2fa7c23c8952fa14972bda1b12984757931771c1",
+      "sha256": "96f47b901ea099f7b515cc3f6e81bbe421765e6e97997a44a9c14a57be5ac195",
+      "bytes": 814054
+    },
+    "coser-staff-ui.mjs": {
+      "git_blob": "8c77113ec87ab2a017df4e86c55aad6d60431aa5",
+      "sha256": "936ef7b1c563f104945c37e6ea375a2aa8ad13d92f8f4864c3a82b4321de4ef4",
+      "source_commit": "657e6ece4df53236a9612e95e36ee2e8d24f8cb2"
+    },
+    "coser-export.mjs": {
+      "git_blob": "04b2bbc7129d5567203857a7e7822714b12886f0",
+      "sha256": "157ed11f5728eef0e6c5a7917a690ecdec3c45a65505fd2fd79f987e9512aa84",
+      "source_commit": "657e6ece4df53236a9612e95e36ee2e8d24f8cb2"
+    }
+  },
+  "candidate_lineage": {
+    "signature_invite_frontend": "d71a3691e2adf58a830e8736c9ca88a245f26bdf",
+    "signature_invite_frontend_blob": "418842d446d6e0ac7b38b246ca7d7dc9c971816c",
+    "dynamic_template_roster_export_admin_blob": "b69845291172e7c3bea8608160380cfc4d48078f",
+    "dynamic_template_candidate": "5346e4ffce19845a721423450a5196eb3b3b3c0b",
+    "combined_food_overlay": "d2d91697395dc1b70e223c8829d6214210edcb6a",
+    "front_overlay_patch_sha256": "8cb2694f3e0c85bd6b7220ef7c474807df3a5924a909c5968f0c96639008e5ef",
+    "admin_overlay_patch_sha256": "fc8d115b81a05f2046547c30103dea7f71deb0ba0c55a8d68c5fa2abbb266238"
+  },
+  "preserved_main_code": {
+    "safe_cleanup_and_member_list_sha256": "d061b873d7efabde02b448d1dc597f2fd46772fb0d66ae595968bfe8e36ef395",
+    "admin_manual_registration_sha256": "1e91e5e48ef251cd88afe93cf82585f539d622f9d1037d4692d31467ec45b26a",
+    "thumbnail_css_sha256": "d049fb4279225060dbef7543cbd66a0029751999e302ef46403496a09e05933a",
+    "gallery_markup_binding_sha256": "b3d97fe32477370b29139503758303ff340a62c026ccc31aa85825dc8697c914",
+    "gallery_hero_sha256": "8331bcb02c47cb6e55040a7f70bab16d37fec82bdb8cc34205854ff96fb70034",
+    "native_register_payload_without_guarded_food_addition_sha256": "3107df5dfabf1728f6fa752d19c470c98b6ad0a86b9d427c3abcbe27f8ea44c7"
+  },
+  "feature_controls": {
+    "RB_AGREEMENT_SIGNING_MINE_ENABLED": "default off; requires verified worker release",
+    "RB_AGREEMENT_SIGNING_ADMIN_ENABLED": "default off; requires verified worker release",
+    "foodSafetyProof": "four approved session IDs only; modules flag must be true",
+    "dynamic_template_and_complete_export": "require their own approved compatible worker routes and SQL; no production enable here"
+  },
+  "release_gate": {
+    "active_worker_metadata_reported_by_parent": "bfa85f5b-480f-4255-801b-1242a9a43c04",
+    "active_worker_source_overlay_verified": false,
+    "production_migrations_applied": false,
+    "production_mail_verified": false,
+    "production_storage_postgrest_food_flow_verified": false,
+    "note": "Do not overwrite active Worker from old GitHub main. Exact source and full integration/rollback/authorization required. This archive is evidence, not a release."
+  }
+}
