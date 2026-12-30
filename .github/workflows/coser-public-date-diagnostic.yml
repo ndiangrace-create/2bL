@@ -1,0 +1,24 @@
+name: Public date readiness shape diagnostic, no private fields
+on:
+  push:
+    branches: [qa/coser-date-active-audit-20261231]
+    paths: [.github/workflows/coser-public-date-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  read:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-date-active-audit-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: GET public settings with cache bypass and return bounded metadata
+        run: |
+          node --input-type=module <<'JS'
+          const u=new URL('https://2bl-v7.ndiangrace.workers.dev');u.searchParams.set('action','coserSettings');u.searchParams.set('tenant','tuibile');u.searchParams.set('sessionId','SES_46f5567c897d42a181d6');u.searchParams.set('_t',String(Date.now()));
+          try{const r=await fetch(u,{method:'GET',redirect:'error',headers:{'Cache-Control':'no-cache','Origin':'https://2b-love.com'},signal:AbortSignal.timeout(15000)});
+           if(!r.ok){console.log(JSON.stringify({status:r.status}));process.exit(1);}
+           const q=await r.json(), kinds=['solo','duo','talent','debut','photographer'];
+           const opts=Object.fromEntries(kinds.map(k=>[k,{present:Object.hasOwn(q,k),object:q[k]!==null&&typeof q[k]==='object'&&!Array.isArray(q[k]),availableDatesPresent:Object.hasOwn(q[k]??{},'availableDates'),dateList:Array.isArray(q?.[k]?.availableDates)?q[k].availableDates.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)):[],open:q?.[k]?.open===true}]));
+           console.log(JSON.stringify({status:r.status,dateFlagPresent:Object.hasOwn(q?.readiness??{},'dateAvailability'),dateFlagValue:q?.readiness?.dateAvailability===true,native:q?.readiness?.nativeRegistration===true,optionShapes:opts,cache:r.headers.get('cf-cache-status')?.match(/^[A-Z_]{3,30}$/)?.[0]??null,age:r.headers.get('age')?.match(/^\d{1,10}$/)?.[0]??null}));
+          }catch{console.log('PUBLIC_DATE_SETTINGS_DIAGNOSTIC_UNAVAILABLE');process.exitCode=1;}
+          JS
