@@ -1,0 +1,11 @@
+PGlite 0.6.4 / Node v24.24.0 / synthetic-only
+All candidate .mjs node --check pass.
+phase2.integration.test.mjs EXIT 0
+roster.http.integration.test.mjs EXIT 0
+invite-outbox.integration.test.mjs EXIT 0
+PASS durable encrypted partner invitation: same receipt transaction rollback, one invite, wrong tenant blocked, response-loss retry deduplicated stable provider key, ciphertext purged, no plaintext in DB or browser response
+PASS two distinct OTP/signature proofs, shared receipt, exact group version, role/tenant blocked, no auto-signing partner
+five-kind.integration.test.mjs EXIT 0
+PASS SYNTHETIC five-kind extension: one receipt five entries six actual scope/proof records; exact five canonical revisions; representative four and partner two owner-only descriptors; partner invite and independent OTP signatures
+native-handler.http.integration.test.mjs EXIT 0
+PASS tracked native register/bundle handler HTTP excerpt, flag off baseline, capacity compensation, stale version and identity denied, atomic bundle rollback, legacy merge unchanged, owner readback and OTP proof

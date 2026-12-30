@@ -2,7 +2,7 @@ import {createAgreementSigningService} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const ROLE=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
-const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim']);
+const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine']);
 const fail=code=>({ok:false,code});
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -82,7 +82,16 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     out={ok:true,agreementSigningAdminExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function'};
    }else if(action==='agreementSigningAdminExport')out=await service.adminExport(p);
    else if(action==='agreementSigningOnsiteRoster')out=await service.onsiteRoster(p);
-   else if(action==='agreementSigningInviteClaim'){
+   else if(action==='agreementSigningMine'){
+    if(typeof p.memberToken!=='string'||!p.memberToken||!ID.test(p.sessionId??'')||typeof assertSession!=='function'||!await assertSession(env,p.tenant,p.sessionId))return cors(fail('unavailable'),403);
+    const auth=await verifyMemberSessionToken(env,p.tenant,p.memberToken);
+    if(!auth?.member||typeof auth.email!=='string'||!auth.email)return cors(fail('unavailable'),403);
+    const actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,p.tenant,auth.email);
+    const mine=await rpc('mine',{t:p.tenant,s:p.sessionId,a:actor});
+    if(!mine||typeof mine.complete!=='boolean'||!Array.isArray(mine.records)||mine.records.length>100||
+      mine.records.some(r=>!ID.test(r.registrationId??'')||r.agreementSigningAvailable!==true||!ROLE.has(r.agreementSigningRole)||!['signed','paper','unsigned'].includes(r.agreementSigningState)))return cors(fail('temporarily-unavailable'),503);
+    out={ok:true,complete:mine.complete,records:mine.records.map(r=>({registrationId:r.registrationId,agreementSigningAvailable:true,agreementSigningRole:r.agreementSigningRole,agreementSigningState:r.agreementSigningState}))};
+   }else if(action==='agreementSigningInviteClaim'){
     if(typeof claimPartnerInvite!=='function')return cors(fail('unavailable'),503);
     const d=await claimPartnerInvite(env,p,{verifyMemberSessionToken,dbRpc});
     if(!d||d.agreementSigningAvailable!==true||!ID.test(d.registrationId??'')||!['duo-1','duo-2'].includes(d.agreementSigningRole))return cors(fail('unavailable'),403);

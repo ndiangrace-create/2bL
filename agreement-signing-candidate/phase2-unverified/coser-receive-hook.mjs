@@ -2,6 +2,8 @@
 // No raw browser entry/contract content is used to construct the canonical snapshot.
 import {planCoserSigning,committedCoserDescriptors} from './coser-link.mjs';
 import {nativeSigningStageEnabled} from './native-integration.mjs';
+import {prepareDurablePartnerInvitation} from './invite-outbox.mjs';
+import {agreementSignerId} from './worker-adapter.mjs';
 const ageAtEvent=b=>typeof b==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b)?b>'2009-03-13':true;
 export async function receiveCoserSigningHook(env,{binding,reviewed,memberToken,readPublicSettings,verifyMemberSessionToken,dbRpc,
  disclosure,sourceReceiptVerified,issueOpaqueLink,queuePartnerDelivery}){
@@ -33,16 +35,37 @@ export async function receiveCoserSigningHook(env,{binding,reviewed,memberToken,
  }
  const fields={t:binding.tenant,s:binding.sessionId,m:binding.memberId,req:binding.requestId,h:binding.hmac,entries:binding.entries,
  plans:plans.flatMap(p=>p.signers.map(s=>({kind:p.kind,role:s.role,scopeId:s.scopeId,signerId:s.signerId,signerLabel:s.signerLabel,agreement:p.agreement})))};
- const saved=await dbRpc(env,'bl_agreement_candidate_coser_receive',fields);
+ const durableMail=env.AGREEMENT_SIGNING_MAIL_MODE==='synthetic-idempotent';
+ if(durableMail){
+   const deliveries=[];
+   for(const plan of plans.filter(x=>x.kind==='duo')){
+     for(const signer of plan.signers.filter(x=>!x.isRepresentative)){
+       const person=duo[signer.role==='duo-1'?0:1];
+       deliveries.push(await prepareDurablePartnerInvitation(env,{tenant:plan.tenant,sessionId:plan.sessionId,scopeId:signer.scopeId,
+         signerId:signer.signerId,role:signer.role,revision:plan.agreement.revision,email:person.email}));
+     }
+   }
+   fields.deliveries=deliveries;
+ }
+ const saved=await dbRpc(env,durableMail?'bl_agreement_candidate_coser_receive_with_mail':'bl_agreement_candidate_coser_receive',fields);
  if(!saved?.ok)return saved;
  // No retrospective backfill: on replay only return prior committed role for actor, if present.
  // Fresh scopes only verify exact new scope IDs. Retry recovery through authenticated mine.
- if(saved.replayed)return saved;
+ if(saved.replayed){
+   const actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,verified.email);
+   const roles=Object.keys(binding.entries).flatMap(k=>k==='duo'?['duo-1','duo-2']:[k]);
+   const own=[];
+   for(const role of roles){
+     const sc=await dbRpc(env,'bl_agreement_candidate_scope',{t:binding.tenant,r:saved.receipt,k:role,a:actor});
+     if(sc?.enabled&&sc.sessionId===binding.sessionId&&sc.signerId===actor)own.push({registrationId:saved.receipt,agreementSigningAvailable:true,agreementSigningRole:role});
+   }
+   return {...saved,agreementSigning:own};
+ }
  const descriptors=[];
  for(const plan of plans){
   const d=await committedCoserDescriptors({plan,receiptId:saved.receipt,
    resolveCommitted:async x=>dbRpc(env,'bl_agreement_candidate_scope',{t:x.tenant,r:x.registrationId,k:x.role,a:x.signerId}),
-   issueOpaqueLink:plan.kind==='duo'?issueOpaqueLink:undefined,queuePartnerDelivery:plan.kind==='duo'?queuePartnerDelivery:undefined});
+   issueOpaqueLink:!durableMail&&plan.kind==='duo'?issueOpaqueLink:undefined,queuePartnerDelivery:!durableMail&&plan.kind==='duo'?queuePartnerDelivery:undefined});
   if(d)descriptors.push(...d);
  }
  return {...saved,agreementSigning:descriptors,agreementSigningState:descriptors.length?'unsigned':'paper-or-unavailable'};
