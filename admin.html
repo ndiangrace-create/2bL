@@ -5214,14 +5214,9 @@ async function createSession(btn){ const old=btn.textContent; btn.disabled=true;
 
 async function downloadSessionExcel(sid){
   try{
-    if(activeTenant()==='tuibile'&&sid==='SES_46f5567c897d42a181d6'){
-      const m=await import('./coser-staff-ui.mjs');
-      await m.downloadCoserStaffWorkbook({mode:'admin',endpoint:API,session:coserAdminSession});
-      toast('已下載幻日祭 Excel｜總覽與四項分頁',8000);
-      return;
-    }
+    const nativeCoser=activeTenant()==='tuibile'&&sid===coserOpsSid;
     const data=await api({action:'downloadSession',sessionId:sid});
-    const base=((data.session&&data.session.name)||sessionName(sessionById(sid))||sid)+'_全場完整資料';
+    const base=((data.session&&data.session.name)||sessionName(sessionById(sid))||sid)+(nativeCoser?'_原系統報名與帳務紀錄':'_全場完整資料');
     const cell=v=>{v=(v==null?'':String(v));return /[",\n]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v;};
     const rows=(h,rs)=>{let o=(h||[]).map(cell).join(',')+'\n';(rs||[]).forEach(r=>o+=(r||[]).map(cell).join(',')+'\n');return o;};
     let csv='\uFEFF';
@@ -5234,7 +5229,7 @@ async function downloadSessionExcel(sid){
     csv+='\n【口徑】\n'+cell(data.basis||'')+'\n';
     const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=base+'.csv';a.click();URL.revokeObjectURL(a.href);
-    toast(`已下載完整資料｜報名 ${data.counts?.registrations||0}｜取消/退款 ${data.counts?.cancelled||0}｜付款 ${data.counts?.payments||0}｜支出 ${data.counts?.expenses||0}`,9000);
+    toast(`${nativeCoser?'已下載原系統報名及帳務紀錄（不含受保護參賽細節）':'已下載完整資料'}｜報名 ${data.counts?.registrations||0}｜取消/退款 ${data.counts?.cancelled||0}｜付款 ${data.counts?.payments||0}｜支出 ${data.counts?.expenses||0}`,9000);
   }catch(e){toast('下載失敗：'+e.message,8000);}
 }
 
