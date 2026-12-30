@@ -48,8 +48,8 @@ function verifyRetained(a,edits){
  const nativeNames=["__blNativeCoserEnabled","__blNativeCoserDateEnabled","__blNativeCoserReadDates","__blNativeCoserDateProjection","__blNativeCoserAssign","nativeCoserMapping","hNativeCoserGenericReview","hNativeCoserOnsite","sendCoserNativeReviewNotice","__coserSecureFullExportWorker","projectFullSnapshot","wireCoserStaffStaging2","candidateRpcBindings2","bindContestFinance","nativeContestFinance","safeRows2","ownMine2","hApproveReg","hUpdateRegStatus","hAdminCancelReg","hBatchUpdateStatus","hOnsiteMark","hCheckin","_formatAdminRegistration","_regDeposit","_regFinanceAmounts","_equipmentMapFromRegs","_buildAdminSessionRow","hGetSessionEquipmentDetails","hDownloadSession","_effectiveEquipmentMapForReg","hOnsiteRegs","formatOnsiteReg"];
  for(const name of nativeNames)add(functionRef(a,name).n,name);
  // Preserve each feature gate and exact RPC callsite as well; the default export wrapper itself is protected above.
- const gates=['COSER_NATIVE_REGISTRATION_READY','COSER_NATIVE_AVAILABILITY_READY','COSER_FULL_EXPORT_READY'];
- for(const name of gates){const matches=all(a,n=>n.type==='MemberExpression'&&(n.property?.name===name||n.property?.value===name));if(name!=='COSER_NATIVE_AVAILABILITY_READY')assert.ok(matches.length>0);for(const {n} of matches)add(n,name);}
+ const gates=['COSER_NATIVE_REGISTRATION_READY','COSER_NATIVE_DATE_READY','COSER_FULL_EXPORT_READY'];
+ for(const name of gates){const matches=all(a,n=>n.type==='MemberExpression'&&(n.property?.name===name||n.property?.value===name));assert.ok(matches.length>0);for(const {n} of matches)add(n,name);}
  for(const {n} of all(a,n=>n.type==='CallExpression'&&nativeNames.includes(n.callee?.name)))add(n,'native coser call');
  at('RETAINED_RANGE_OVERLAP');
  assert.ok(protectedRanges.length>=90);
