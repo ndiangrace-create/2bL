@@ -14,8 +14,8 @@ export function makeDateRoster({readEligibleDay,readState}){
  return async function load(env,o){
   const source=await readEligibleDay(env,o);
   const all=Array.isArray(source)?source:source?.records;
-  const pending=Array.isArray(source)?null:source?.dateUnconfirmedCount;
-  if(!Array.isArray(all)||(pending!=null&&(!Number.isInteger(pending)||pending<0))||!id.test(o.actorId??'')||(o.cursor!=null&&!validCursor(o.cursor)))return null;
+  const pending=Array.isArray(source)?0:(source?.dateUnconfirmedCount??0),unknown=Array.isArray(source)?0:(source?.nameUnconfirmedPersonCount??0);
+  if(!Array.isArray(all)||(!Number.isInteger(pending)||pending<0||!Number.isInteger(unknown)||unknown<0)||!id.test(o.actorId??'')||(o.cursor!=null&&!validCursor(o.cursor)))return null;
   const roleSet=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
   if(all.some(x=>!x||x.tenant!==o.tenant||x.sessionId!==o.sessionId||x.activityDate!==o.activityDate||
     !id.test(x.registrationId??'')||!roleSet.has(x.role)||typeof x.signer?.label!=='string'||!x.signer.label.trim()||x.signer.label.length>160||typeof x.checkedIn!=='boolean'||(x.registrationNumber!=null&&(typeof x.registrationNumber!=='string'||!x.registrationNumber.trim()||x.registrationNumber.length>160))))return null;
@@ -47,10 +47,10 @@ export function makeDateRoster({readEligibleDay,readState}){
   const page=rows.slice(start,end);
   const states=page.length?await readState(env,{tenant:o.tenant,sessionId:o.sessionId,ids:[...new Set(page.map(x=>x.registrationId))]}):[];
   if(!Array.isArray(states)||states.some(x=>!x||!page.some(y=>y.registrationId===x.registrationId)||!roleSet.has(x.role)||!['signed','paper','unsigned'].includes(x.agreementState))||new Set(states.map(key)).size!==states.length)return null;
-  const status=new Map(states.map(x=>[key(x),x.agreementState]));
+  const status=new Map(states.map(x=>[key(x),x]));
   return {rows:page.map(x=>({tenant:x.tenant,sessionId:x.sessionId,activityDate:x.activityDate,
     registrationId:x.registrationId,registrationNumber:x.registrationNumber??null,role:x.role,
-    signer:{label:x.signer.label},checkedIn:x.checkedIn,agreementState:status.get(key(x))??'unsigned'})),
-    nextCursor:start+page.length<rows.length?await cursorFor(o,page.at(-1)):null,...(pending!=null?{dateUnconfirmedCount:pending,complete:pending===0}:{})};
+    signer:{label:x.signer.label},checkedIn:x.checkedIn,agreementState:status.get(key(x))?.agreementState??'unsigned',requiresGuardian:status.get(key(x))?.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(status.get(key(x))?.paperRequiredReason)?status.get(key(x)).paperRequiredReason:null})),
+    nextCursor:start+page.length<rows.length?await cursorFor(o,page.at(-1)):null,dateUnconfirmedCount:pending,nameUnconfirmedPersonCount:unknown,complete:pending===0&&unknown===0};
  }
 }
