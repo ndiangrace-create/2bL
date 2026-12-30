@@ -1,4 +1,4 @@
-import {downloadCoserWorkbook,httpsPhotoLink} from './coser-export.mjs';
+import {downloadCoserWorkbook,downloadCoserFullWorkbook,httpsPhotoLink} from './coser-export.mjs';
 export const COSER_WORKSPACE='SES_46f5567c897d42a181d6';
 const names={solo:'幻日祭 Coser 全國賽｜單人組',duo:'幻日祭 Coser 全國賽｜雙人組',talent:'幻日祭達人秀',debut:'幻日祭亮相秀',photographer:'幻日祭官方攝影師'};
 const statuses={pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
@@ -87,6 +87,19 @@ export async function downloadCoserStaffWorkbook({mode='admin',endpoint,session,
  const x=await r.json().catch(()=>null);
  if(!r.ok||x?.ok!==true||!Array.isArray(x.entries))throw Error(x?.error||'無法確認名單，不下載舊資料。');
  return downloadCoserWorkbook(x.entries,{kind,onsite});
+}
+export function authForCoserFullExport(auth){
+ return authForMode({...auth,mode:'admin'})&&['platform_super_admin','organizer_owner'].includes(auth.nativeRole);
+}
+export async function downloadCoserFullStaffWorkbook({endpoint,session,kind='all'}){
+ const auth=session();
+ if(!authForCoserFullExport(auth))throw Error('完整個資名單限本場授權主辦或總管理員');
+ const u=new URL(endpoint);u.searchParams.set('action','coserFullExport');
+ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,kind}),cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
+ const x=await r.json().catch(()=>null);
+ const current=session();
+ if(!r.ok||x?.ok!==true||x.complete!==true||!authForCoserFullExport(current)||current.token!==auth.token||current.email!==auth.email)throw Error('無法核實完整報名資料或權限已變更，未下載。');
+ return downloadCoserFullWorkbook(x,{kind});
 }
 export async function readCoserOrganizerSettings({endpoint,session}){
  const x=session();
@@ -226,7 +239,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   await downloadCoserStaffWorkbook({mode,endpoint,session,kind});
   notice(kind==='all'?'已下載含總覽與各項分頁的 Excel。':'已產出此項目 Excel。');
  });}
- header.append(refresh,button('下載完整 Excel',()=>download('all')),button('下載所選項目 Excel',()=>{
+ async function downloadFull(){await task(async()=>{
+  await downloadCoserFullStaffWorkbook({endpoint,session,kind:'all'});
+  notice('完整報名資料已下載（含雙人資料與各項分頁）。');
+ });}
+ header.append(refresh,button(onsite?'下載錄取報到 Excel':'下載審核名單 Excel',()=>download('all')));
+ if(!onsite&&authForCoserFullExport(session()))header.append(button('下載完整報名資料 Excel',downloadFull));
+ header.append(button('下載所選項目 Excel',()=>{
   if(kinds.value==='all'){notice('先選一個項目再下載。',true);return;}
   return download(kinds.value);
  }));
