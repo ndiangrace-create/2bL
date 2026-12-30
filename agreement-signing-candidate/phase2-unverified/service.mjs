@@ -129,6 +129,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     if(stored?.status==='stale')return err('agreement-changed');
     if(stored?.status==='verification-required')return err('verification-required');
     if(stored?.status==='paper-required')return err('paper-required');
+    if(stored?.status==='capacity-declaration-required')return err('capacity-declaration-required');
     if(stored?.status==='conflict')return err('already-recorded');
     if(!['inserted','same'].includes(stored?.status)||!stored.proof||stored.proof.scopeId!==s.id||
        stored.proof.requestId!==p.requestId||stored.proof.fingerprint!==fingerprint)return err('temporarily-unavailable');
@@ -154,6 +155,7 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     const records=[];
     for(const row of page.rows){
       const agreement=row.agreement;
+      if(row.capacityDeclaration&&(row.capacityDeclaration.version!==CAPACITY_DECLARATION.version||row.capacityDeclaration.text!==CAPACITY_DECLARATION.text||row.capacityDeclaration.basis!=='self-declaration'||row.capacityDeclaration.declaredAt!==row.createdAt))return err('temporarily-unavailable');
       if(!agreement||!isUuid(row.scopeId)||!isUuid(row.signerId)||!isUuid(row.verificationId)||
          await agreementRevision(agreement)!==agreement.revision||await evidenceDigest(row)!==row.proofDigest)
         return err('temporarily-unavailable');
