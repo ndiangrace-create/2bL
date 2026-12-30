@@ -1,0 +1,188 @@
+name: Canonical Coser approved exact staged activation
+on:
+  push:
+    branches: [release/coser-native-worker-activate-20261231]
+    paths: [.github/workflows/coser-native-worker-activate.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/release/coser-native-worker-activate-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b29a5d2c92cd01a9e2abeda5be18aab193c2910d
+          persist-credentials: false
+      - name: Verify exact staged binary and config, activate only approved version once, verify traffic
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: c11daa62-773f-4667-8745-d2a81ce744fd
+          EXPECTED_COMMIT: b29a5d2c92cd01a9e2abeda5be18aab193c2910d
+        run: |
+          set -euo pipefail
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/coser-native-activate-private"
+          mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
+          cat >"$OVERLAY_PRIVATE_DIR/activate.mjs" <<'JS'
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          import {spawnSync} from 'node:child_process';
+          import {fileURLToPath} from 'node:url';
+          
+          const worker='2bl-v7', repo='ndiangrace-create/2bL';
+          const api='https://api.cloudflare.com/client/v4';
+          const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+          const sha=/^[0-9a-f]{40}$/;
+          const file=name=>fileURLToPath(new URL(name,import.meta.url));
+          const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
+          const cleanSource=bytes=>bytes.toString('utf8').replace(/\n$/,'');
+          const reviewedBaseSha='13677d487a91abad168d4e181a621c8acb4e85607420d6c5aadeb788c06b962b';
+          const immutableConfigKeys=['bindings','cache_options','compatibility_date','compatibility_flags','containers','exports','limits','main_module','package_dependencies','placement','usage_model'];
+          const ignoredVersionKeys=new Set(['id','number','author_id','author_email','annotations','env','modules','created_on','modified_on','metadata','source','startup_time_ms','urls','assets','migrations','migration_tag','deploy','status','exports_reconciliation']);
+          const settingsFields=['logpush','observability','tail_consumers','has_assets','placement','limits','compatibility_date','compatibility_flags','usage_model'];
+          const sortObj=value=>Array.isArray(value)?value.map(sortObj):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,sortObj(value[key])])):value;
+          const stable=value=>JSON.stringify(sortObj(value));
+          const hasContent=value=>value!=null&&(typeof value!=='object'||Object.keys(value).length>0);
+          const semantics=(x,k)=>x[k]??(['compatibility_flags','bindings','containers','package_dependencies'].includes(k)?[]:undefined);
+          let phase='INITIAL';
+          const readyNames=['COSER_NATIVE_REGISTRATION_READY','COSER_FULL_EXPORT_READY'];
+          function intendedBindings(current){
+           if(!Array.isArray(current)||current.length===0||new Set(current.map(x=>x.name)).size!==current.length)throw Error('Invalid baseline binding inventory.');
+           const out=current.map(x=>({...x}));
+           for(const name of readyNames){const i=out.findIndex(x=>x.name===name);
+            if(i===-1){out.push({name,type:'plain_text',text:'true'});continue;}
+            const b=out[i];if(b.type!=='plain_text'||typeof b.text!=='string'||!['true','false'].includes(b.text))throw Error('Readiness binding not exact plain text boolean.');
+            out[i]={...b,text:'true'};
+           }return out;
+          }
+          function metadataEqual(a,b){
+           for(const k of immutableConfigKeys){
+            const aa=k==='bindings'?intendedBindings(semantics(a,k)):semantics(a,k),bb=semantics(b,k);
+            // Cloudflare can return additional masked metadata for a binding; all non-secret fields must be exact.
+            const normalized=x=>k==='bindings'?x.map(binding=>binding.type==='secret_text'||binding.type==='secret_key'?{name:binding.name,type:binding.type}:binding).sort((m,n)=>m.name.localeCompare(n.name)):k==='compatibility_flags'?[...x].sort():x;
+            if(stable(normalized(aa))!==stable(normalized(bb))) throw Error('Staged Worker configuration differs: '+k);
+           }
+          }
+          function moduleBytes(module){
+           if(typeof module?.content_base64!=='string'||!module.content_base64.length)throw Error('Worker module is not readable.');
+           return Buffer.from(module.content_base64,'base64');
+          }
+          function inspectVersion(v){
+           if(!v||!Array.isArray(v.modules)||!v.modules.length||typeof v.main_module!=='string')throw Error('Missing explicit executable Worker module.');
+           const names=v.modules.map(m=>m.name);
+           if(names.some(n=>typeof n!=='string'||!n)||new Set(names).size!==names.length)throw Error('Ambiguous Worker module inventory.');
+           const code=v.modules.filter(m=>/javascript|ecmascript/i.test(m.content_type||'')||/\.(?:mjs|cjs|js)$/i.test(m.name));
+           if(code.length!==1||code[0].name!==v.main_module||code[0].content_type!=='application/javascript+module')throw Error('Unexpected Worker executable module type or count.');
+           if(v.modules.some(m=>/(?:source.?map|\.map$)/i.test(m.name||'')&&m.name!==v.main_module))throw Error('Original version contains a source map; prepare a matching map before deployment.');
+           if(hasContent(v.assets)||hasContent(v.migrations)||hasContent(v.migration_tag)||hasContent(v.containers))throw Error('Assets or migrations require a separately reviewed preservation method.');
+           const unknown=Object.keys(v).filter(k=>!immutableConfigKeys.includes(k)&&!ignoredVersionKeys.has(k)&&hasContent(v[k]));
+           if(unknown.length)throw Error('Unexpected Worker version field(s): '+unknown.sort().join(', '));
+           return code[0];
+          }
+          
+          function confirmId(result){
+           const id=result?.id;
+           if(typeof id!=='string'||!uuid.test(id))throw Error('Cloudflare did not return a full version UUID.');
+           return id;
+          }
+          function activeVersion(data){
+           const ds=data?.deployments;
+           if(!Array.isArray(ds)||!ds.length||!ds[0].id||!Array.isArray(ds[0].versions)||ds[0].versions.length!==1||Number(ds[0].versions[0].percentage)!==100)throw Error('No verifiable single version serves 100% of traffic.');
+           const current=ds[0].versions[0].version_id;
+           if(typeof current!=='string'||!uuid.test(current))throw Error('Missing full active version UUID.');
+           return {id:ds[0].id,current};
+          }
+          
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          async function main(){
+           const mode=process.argv[2];
+           if(mode!=='activate')throw Error('Reviewed exact activation only.');
+           const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+           const expected=process.env.EXPECTED_CLOUDFLARE_VERSION_ID||'',commit=process.env.EXPECTED_COMMIT||'';
+           const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
+           const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
+           if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
+           if((!uuid.test(expected)||expected!=='c11daa62-773f-4667-8745-d2a81ce744fd'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+           if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/release/coser-native-worker-activate-20261231'||process.env.GITHUB_EVENT_NAME!=='push')throw Error('Protected dedicated release branch only.');
+           const scripts='/accounts/'+account+'/workers/scripts/'+worker;
+           const json=async(route,method='GET',body)=>{
+             let response;
+             try{response=await fetch(api+route,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});}
+             catch{throw Error('Cloudflare '+method+' response unavailable; inspect active version before retrying.');}
+             const payload=await response.json().catch(()=>null);
+             if(!response.ok||payload?.success!==true||payload.result==null)throw Error('Cloudflare '+method+' rejected the operation (HTTP '+response.status+').');
+             return payload.result;
+           };
+           phase='IDENTITY';const info=await json('/accounts/'+account+'/workers/workers/'+worker);
+           if(info.name!==worker||typeof info.id!=='string'||!/^[a-zA-Z0-9_-]{1,90}$/.test(info.id))throw Error('Cloudflare worker identification differed.');
+           if(info.has_assets)throw Error('Existing Worker assets require separate reviewed preservation.');
+           const versions='/accounts/'+account+'/workers/workers/'+encodeURIComponent(info.id)+'/versions';
+           const readVersion=id=>json(versions+'/'+id+'?include=modules,sourcemaps');
+           const deployed=()=>json(scripts+'/deployments').then(activeVersion);
+           const snapshot=async()=>{
+            const [triggers,subdomain,settings,workerData]=await Promise.all([json(scripts+'/schedules'),json(scripts+'/subdomain'),json(scripts+'/settings'),json('/accounts/'+account+'/workers/workers/'+worker)]);
+            // Full data in RAM only; compare digest, never store readable values or log request bodies.
+            const schedules=triggers?.schedules||triggers;
+            if(!Array.isArray(schedules)||schedules.some(x=>typeof x?.cron!=='string'))throw Error('Cloudflare Cron settings could not be verified.');
+            const domains=await json('/accounts/'+account+'/workers/domains');
+            const zones=await json('/zones?account.id='+account+'&per_page=50');
+            if(!Array.isArray(domains)||!Array.isArray(zones)||zones.length>=50)throw Error('Route or domain inventory could not be verified on a single page.');
+            const zoneRoutes=await Promise.all(zones.map(zone=>json('/zones/'+encodeURIComponent(zone.id)+'/workers/routes').then(routes=>{
+             if(!Array.isArray(routes))throw Error('One zone route inventory is missing.');
+             return routes.filter(route=>route.script===worker).map(route=>({id:route.id,pattern:route.pattern,zone:zone.name}));
+            })));
+            if(typeof subdomain.enabled!=='boolean'||typeof subdomain.previews_enabled!=='boolean')throw Error('Cloudflare dev/preview settings could not be verified.');
+            return digest(stable({triggers:schedules.map(x=>x.cron).sort(),subdomain:Object.fromEntries(['enabled','previews_enabled'].map(k=>[k,subdomain[k]])),settings:Object.fromEntries(settingsFields.map(k=>[k,settings[k]??workerData[k]])),domains:domains.filter(x=>String(x.service||x.script||'')===worker).map(x=>x.id).sort(),routes:zoneRoutes.flat().sort((a,b)=>a.id.localeCompare(b.id))}));
+           };
+           phase='ACTIVE_DEPLOYMENT';const last=await deployed();
+           if(last.id!=='3e4c1fd8-1b0e-45da-a0dc-470702ee30eb')throw Error('Active deployment ID not reviewed.');
+           if(last.current!==expected)throw Error('Active deployment does not match reviewed full UUID.');
+           const current=await readVersion(expected);
+           if(confirmId(current)!==expected)throw Error('Wrong baseline response version UUID.');
+           const main=inspectVersion(current);
+           const base=moduleBytes(main);
+           if(digest(base)!==reviewedBaseSha)throw Error('Live Worker source changed; no candidate or upload attempted.');
+           phase='CONFIG';const config=await snapshot();
+          
+           if(config!=='9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d')throw Error('Active configuration changed from reviewed digest.');
+           phase='STAGED_READ';const candidateId='64729421-3f4c-4458-ac8a-930a9dd34ed0';
+           const staged=await readVersion(candidateId);
+           if(confirmId(staged)!==candidateId||candidateId===expected)throw Error('Unexpected staged version identity.');
+           phase='STAGED_CONFIG';metadataEqual(current,staged);
+           if(!readyNames.every(n=>staged.bindings.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Staged readiness flags differ.');
+           const stagedMain=inspectVersion(staged),patched=moduleBytes(stagedMain),digestCandidate=digest(patched);
+           if(digestCandidate!=='2ee898e6bce6a5adc07b757c3b6c019e95eb0f0ede92eebe1d6305d5271499b0'||staged.modules.length!==current.modules.length)throw Error('Staged exact code differs.');
+           const syntax=spawnSync(process.execPath,['--check','--input-type=module'],{input:patched,stdio:['pipe','ignore','ignore']});
+           if(syntax.status!==0)throw Error('Staged exact code syntax differs.');
+           for(const mod of current.modules.filter(x=>x.name!==main.name)){const copy=staged.modules.find(x=>x.name===mod.name);if(!copy||copy.content_type!==mod.content_type||!moduleBytes(copy).equals(moduleBytes(mod)))throw Error('Supplemental module differs.');}
+           phase='PRE_ACTIVATION';const still=await deployed();
+           if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Active Worker state drifted; no activation.');
+           console.log(JSON.stringify({stage:'verified before traffic',stagedVersion:candidateId,rollbackVersion:expected,previousDeployment:last.id,sourceSha256:digestCandidate,configDigest:config,previousBindingCount:current.bindings.length,newBindingCount:staged.bindings.length,readyNames}));
+           phase='ACTIVATE_ONCE';const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved canonical Coser native + protected export '+commit.slice(0,12)}});
+           if(!uuid.test(dep?.id||''))throw Error('Activation response missing deployment UUID.');
+           phase='VERIFY_ACTIVE';let verified=false;
+           for(let i=0;i<6;i++){const after=await deployed();if(after.current===candidateId&&after.id===dep.id){verified=true;break;}if(after.current!==expected)break;await sleep(2000);}
+           if(!verified||await snapshot()!==config)throw Error('Activation verification mismatch; use exact rollback under separate authorization.');
+           const finalVersion=await readVersion(candidateId);if(confirmId(finalVersion)!==candidateId)throw Error('Active final identity differs.');
+           metadataEqual(current,finalVersion);if(digest(moduleBytes(inspectVersion(finalVersion)))!==digestCandidate)throw Error('Active final source differs.');
+           if(!readyNames.every(n=>finalVersion.bindings.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Active final readiness differs.');
+           console.log(JSON.stringify({stage:'traffic verified',activeVersion:candidateId,activeDeployment:dep.id,activePercentage:100,sourceSha256:digestCandidate,rollbackVersion:expected,configDigest:config,readyNames,verifiedAt:new Date().toISOString()}));
+          }
+          main().catch(e=>{console.error('ACTIVATION_STOPPED_VERIFY_CURRENT_BEFORE_RETRY '+phase);process.exitCode=1;});
+          
+          
+          JS
+          node "$OVERLAY_PRIVATE_DIR/activate.mjs" activate
+      - name: Remove ephemeral helper
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/coser-native-activate-private"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
