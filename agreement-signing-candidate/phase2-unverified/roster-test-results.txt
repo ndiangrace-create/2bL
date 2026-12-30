@@ -1,0 +1,10 @@
+PGlite 0.6.4 / Node 24.24.0 / synthetic test only
+Both test commands exit 0:
+phase2.integration.test.mjs
+PASS native scope, exact snapshot, version change, authenticated mine, legacy denied, two-leg rollback and retry
+PASS exact tracked Coser receive: invalid role rollback, one team receipt/entry, two scopes, own descriptor only, idempotent receipt retry
+PASS two distinct OTP/signature proofs, shared receipt, exact group version, role/tenant blocked, no auto-signing partner
+roster.http.integration.test.mjs
+PASS native scope, exact snapshot, version change, authenticated mine, legacy denied, two-leg rollback and retry
+PASS exact tracked Coser receive: invalid role rollback, one team receipt/entry, two scopes, own descriptor only, idempotent receipt retry
+PASS actual Worker HTTP and Postgres roster: exact date eligibility, shared team pages, independent checkin/signed, paper/legacy unsigned, private staff, cursor max-length/scope/role, no signature leakage
