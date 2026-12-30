@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 027ee5702a3d95115656d3143450f06a595b859e
+          ref: aba2caaafbed15bc616692b0d390c71e35e47017
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -64,7 +64,7 @@ jobs:
           dir="$RUNNER_TEMP/fengle-active-private"
           base="qa/fengle-truck-food-narrow-20261230"
           test "$(git hash-object "$base/fengle-food-safety-overlay.mjs")" = c6924d234ca5b9ab5730c1ae9c566feca6b4f179
-          test "$(git hash-object "$base/truck-overlay.mjs")" = aa50a6bba88ef0cfea2a948ee7913f455f514588
+          test "$(git hash-object "$base/truck-overlay.mjs")" = 577167bd9d49fcdaf7068d7eadd29469a304ed6f
           if ! node "$base/fengle-food-safety-overlay.mjs" worker "$dir/base.mjs" "$dir/food.mjs" 2>"$dir/food.err"; then
             echo 'FOOD overlay anchor mismatch. No change to active source.'
             exit 1
