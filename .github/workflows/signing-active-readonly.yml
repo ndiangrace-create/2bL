@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5f6f4a3863e24599fa6b622f5948561700857350
+          ref: 7ee57a43a7b2daeceab9b8d22c5a09666d17267b
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -42,7 +42,7 @@ jobs:
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 9a5b687878c13c3594e1613bdabc9673dc56785f
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 9c4e2881394d89248158e527b31ec5efec6ab97a
           test "$(git hash-object "$base/food-id-compiled-fix.mjs")" = c98b50f8fa817d0d89e77d7dce192e8a59ff884f
-          test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = c82383df6a1df9d4e398700488edb2d323862880
+          test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = b3bdcf51df3439a01f4def55020345aedde73a56
           test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = 7930dbac11c8013d8e13243a38d9dbbcc73931cd
           test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = e048280cf05883fe3352d10af34526425438955a
           test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = f78332455118f7ca2e518b81012d66bf9687fcde
@@ -55,6 +55,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/signing-tools/review"
           cp review-audit-reference/qa/coser-native-core/{review-overlay.mjs,notice-handlers.js,generic-review-handlers.js} "$RUNNER_TEMP/signing-tools/review/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+          node "$RUNNER_TEMP/signing-tools/recipe/canonical-coser-submit-overlay.test.mjs"
       - name: Read active version only, verify fingerprint in ephemeral runner
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
