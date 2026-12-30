@@ -17,14 +17,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d24dfb38d767cab2d64c5d12624c25e4c22d0629
+          ref: 30c8b4dc1c6bab9e90b24ce73ec6f493f227bd46
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 87d136112841ac44feff71028d5d4ec06e6d29b2
+          path: coser-qa
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = dfeee0fef06b1e0fca39f1df23be4fb9b8856931
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = e62f86c1cc6607f243e198ff280574dab447b3c6
           test "$(git hash-object "$qa/test-active-overlay.mjs")" = 8a7b53c0d957eabc8d324be664f7b61fc7bf489f
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
@@ -70,7 +75,7 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = dfeee0fef06b1e0fca39f1df23be4fb9b8856931
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = e62f86c1cc6607f243e198ff280574dab447b3c6
           env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; grep -E "^ACTIVE_OVERLAY_REJECTED:[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; grep -E "^(TEMPLATE_TENANT_DIAGNOSTIC|SESSION_WRITE_DIAGNOSTIC):" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
           cat "$dir/result.json"
@@ -82,6 +87,45 @@ jobs:
           test "$(git hash-object "$qa/test-exact-active-smoke.mjs")" = 5867e64c3c4d9a0b0ad6d2b8dd2118b5618f8603
           candidate_sha=$(node -e 'const r=require(process.argv[1]); if(r.reversible!==true||!/^[a-f0-9]{64}$/.test(r.outputHash))process.exit(1); console.log(r.outputHash)' "$dir/result.json")
           env -i PATH="$PATH" node --experimental-vm-modules "$qa/test-exact-active-smoke.mjs" "$dir/base.mjs" "$dir/active-candidate.mjs" "$candidate_sha"
+      - name: Compose two independent exact candidates and prove both inverses
+        run: |
+          set -euo pipefail
+          qa="qa/dynamic-agreement-templates"
+          coser="coser-qa/qa/vendor-registration-email"
+          dir="$RUNNER_TEMP/agreement-template-active-private"
+          test "$(git hash-object "$qa/compose-coser-mail.mjs")" = f4a9e9193aade2eac37256516e3a80a32cd2c89a
+          test "$(git hash-object "$qa/run-coser-combined-smoke.mjs")" = 5a40c231a44bb67e04871d50b1840a2444bd22a3
+          env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/compose-coser-mail.mjs" "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$coser/coser-mail-overlay.mjs" "$coser/coser-mail-handlers.js" "$dir/combined.mjs" >"$dir/combined.json" 2>"$dir/combined-error.log" || { grep -E '^COMBINED_REJECTED:[A-Z0-9_]+
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP/agreement-template-active-private" "$RUNNER_TEMP/agreement-fixture"; do
+            if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          done
+ "$dir/combined-error.log" | head -n1 || true; exit 1; }
+          cat "$dir/combined.json"
+          combined_sha=$(node -e 'const r=require(process.argv[1]); if(r.reversible!==true||r.independentInverses!==true||r.disjoint!==true||!/^[a-f0-9]{64}$/.test(r.combinedHash))process.exit(1); console.log(r.combinedHash)' "$dir/combined.json")
+          env -i PATH="$PATH" node --experimental-vm-modules "$qa/test-exact-active-smoke.mjs" "$dir/base.mjs" "$dir/combined.mjs" "$combined_sha" >"$dir/combined-dynamic.log" 2>&1 || { grep -E '^(PASS [A-Z0-9_]+|EXACT_SMOKE_REJECTED:[A-Z0-9_]+)
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP/agreement-template-active-private" "$RUNNER_TEMP/agreement-fixture"; do
+            if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          done
+ "$dir/combined-dynamic.log" || true; exit 1; }
+          grep -E '^PASS [A-Z0-9_]+
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP/agreement-template-active-private" "$RUNNER_TEMP/agreement-fixture"; do
+            if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          done
+ "$dir/combined-dynamic.log"
+          env -i PATH="$PATH" node --experimental-vm-modules "$qa/run-coser-combined-smoke.mjs" "$coser/coser-exact-active-smoke.mjs" "$dir/base.mjs" "$dir/combined.mjs" "$combined_sha" >"$dir/combined-coser.log" 2>&1 || { grep -E '^COMBINED_COSER_SMOKE_REJECTED:[A-Z0-9_]+$|^PASS diagnostic stop [a-zA-Z0-9_ -]+ expected=[a-zA-Z0-9_-]+ actual=[a-zA-Z0-9_-]+
+        if: always()
+        run: |
+          for dir in "$RUNNER_TEMP/agreement-template-active-private" "$RUNNER_TEMP/agreement-fixture"; do
+            if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
+          done
+ "$dir/combined-coser.log" | head -n5 || true; exit 1; }
+          grep -E '^PASS (real |source inverse:|combined Coser fixture)' "$dir/combined-coser.log"
       - name: Remove ephemeral files
         if: always()
         run: |
