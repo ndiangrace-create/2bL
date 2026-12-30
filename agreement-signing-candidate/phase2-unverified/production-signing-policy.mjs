@@ -1,6 +1,6 @@
 // Server-internal, fail-closed production readiness. No credentials are generated here.
 const FORMAL_DB='https://douhmxipedgpfbvfynbq.supabase.co',TENANT='tuibile',REVISION='2bl-signing-production-v1-20261231';
-const attested=new WeakSet(),HEX=/^[a-f0-9]{64}$/i;
+const attested=new WeakSet(),failed=new WeakSet(),HEX=/^[a-f0-9]{64}$/i;
 const keys=['AGREEMENT_SIGNING_IDENTITY_KEY','AGREEMENT_SIGNING_OTP_KEY','AGREEMENT_SIGNING_INVITE_KEY','AGREEMENT_SIGNING_MAIL_KEY','AGREEMENT_SIGNING_OTP_OUTBOX_KEY'];
 const validMail=x=>typeof x==='string'&&x.length<=254&&/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(x)&&!x.toLowerCase().endsWith('.invalid');
 const configuredSender=x=>typeof x==='string'&&x.length<=320&&!/[\r\n]/.test(x)&&(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(x)||/^[^<>]+ <[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>$/.test(x));
@@ -15,6 +15,8 @@ export function validProductionConfig(env){
  return true;
 }
 export function productionAttested(env){return !!env&&attested.has(env)&&validProductionConfig(env);}
+export function failedProductionRequestEnv(env){const copy={...env};failed.add(copy);return copy;}
+export const productionAttemptFailed=env=>!!env&&failed.has(env);
 export const signingRuntimeEnabled=env=>isSigningFixture(env)||productionAttested(env);
 export const signingAddressAllowed=(env,address)=>productionAttested(env)?validMail(address):isSigningFixture(env)&&fixtureAddress(address);
 export const signingMailMode=env=>productionAttested(env)?'provider-idempotent':isSigningFixture(env)?'synthetic-idempotent':null;
