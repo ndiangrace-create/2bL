@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a4ec9ec7b52f227a8f644129eb14b61b1aab5ffe
+          ref: 8489f32dbfb3ff3b305a0afe0fb8964a79ef3ac3
           persist-credentials: false
       - name: Pin exact isolated source modules
         run: |
