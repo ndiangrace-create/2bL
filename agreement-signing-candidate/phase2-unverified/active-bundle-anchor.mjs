@@ -107,7 +107,14 @@ function pattern(index,a){
 function ownerPin(index,owner){
  if(typeof owner!=='string'||!owner)throw Error('Protected owner name required');
  const found=index.ownerNodes.filter(n=>n.names.includes(owner));
- if(found.length!==1)throw Error('Protected owner absent or ambiguous: '+owner);
+ if(found.length!==1){
+  // Exact observed duplicate consists of primary top-level authorization and the existing owner-export
+  // IIFE's wrapper. Preserve BOTH byte hashes; no ambiguous owner relaxation for any other name.
+  const reviewed=['c1eb5267d77c0b6571da16fc9efa91362525f1ba4e49ab40f42c2d629fbb05f0','a9b241dfa495da56023cdcaed45f38f6b4c8d3f5127aeaa2afb3cc498a1da6cf'].sort();
+  const hashes=found.map(n=>sha256(index.source.slice(n.protectedStart,n.protectedEnd))).sort();
+  if(owner!=='loadFreshAdminAuthorization'||found.length!==2||hashes.join(',')!==reviewed.join(','))throw Error('Protected owner absent or ambiguous: '+owner);
+  return {owner,shape:'exact-two-reviewed',sha256:sha256(hashes.join(',')),reviewedHashes:hashes};
+ }
  return {owner,shape:found[0].shape,sha256:sha256(index.source.slice(found[0].protectedStart,found[0].protectedEnd))};
 }
 function manifest(index,{anchors=[],preserveOwners=[]}){
