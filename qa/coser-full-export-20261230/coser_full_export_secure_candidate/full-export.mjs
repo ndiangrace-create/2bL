@@ -68,7 +68,7 @@ export async function projectFullSnapshot(snapshot,{readKey,readContact=async()=
   }
   if(!c.name||!c.phone||!c.email){
    // Contact adapter must resolve exactly one scoped member. Do not guess from receipt ID or public output.
-   const trusted=await readContact({tenant:T,sessionId:S,memberId:row.memberId,receipt:row.receipt,kind:row.kind});
+   const trusted=row.payloadAvailable===true?(row.memberContact??await readContact({tenant:T,sessionId:S,memberId:row.memberId,receipt:row.receipt,kind:row.kind})):null;
    if(trusted?.tenant===T&&trusted.memberId===row.memberId&&trusted.verified===true){c=cleanContact(trusted.contact);contactSource=trusted.historical===true?'報名時保存聯絡資料':'現行會員資料（非報名時快照）';if(trusted.historical!==true)missing.push('聯絡資料為目前會員狀態，非舊件快照');}
    if(!c.name||!c.phone||!c.email)missing.push('聯絡資料未核實');
   }
