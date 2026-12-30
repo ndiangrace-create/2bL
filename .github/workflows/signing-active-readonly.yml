@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3455709eaa43c46088e30cacd6582483f35bb034
+          ref: d6656bbd83ccf335ce4c36e1e61f18b7add4e83f
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 060ba5669756d88562d699e84bcf34c1c23e5851
+          ref: 78b9115dd29428eb5508764f51847ae0d8a6fbf8
           path: review-audit-reference
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
@@ -44,10 +44,10 @@ jobs:
           test "$(git hash-object "$base/food-id-compiled-fix.mjs")" = c98b50f8fa817d0d89e77d7dce192e8a59ff884f
           test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = 5e5edc361f75580f3034a117bc30b1c0f524ebb5
           test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = e5ca9f6f668abd15faa949ca47901a9b5d64c897
-          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = e048280cf05883fe3352d10af34526425438955a
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = f78332455118f7ca2e518b81012d66bf9687fcde
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = cf2e3a2b5d4cd580a476262e5f5e5518a1c52f3f
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 27a3ff17844106d03afbb92ef0e100427db08dac
+          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = 26d72e43e974bdc5d9a3cb9e0bbbb92e7d4d37d1
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = 585bf867364e7e704e5db9e4ba4a449c72ad1ae7
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = cbb4e452cb21b4450b6c863e905d5ff96abc74f2
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 5155410f66f4448a59808db71ef4c4e62b7d0e54
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
@@ -103,9 +103,14 @@ jobs:
           canonical_status=$?
           env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-review-rpcs "$dir/base.mjs" >"$dir/review-shapes.json" 2>"$dir/review-shapes.err"
           review_status=$?
-          env -i PATH="$PATH" node --experimental-vm-modules "$base/canonical-coser-active-mock.mjs" "$dir/base.mjs" >"$dir/canonical-mock.json" 2>"$dir/canonical-mock.err"
+          env -i PATH="$PATH" node "$base/canonical-native-pair-composer.mjs" inspect "$dir/base.mjs" "$RUNNER_TEMP/signing-tools/review" >"$dir/pair.json" 2>"$dir/pair.err"
+          pair_status=$?
+          env -i PATH="$PATH" node --experimental-vm-modules "$base/canonical-coser-active-mock.mjs" "$dir/base.mjs" "$RUNNER_TEMP/signing-tools/review" >"$dir/canonical-mock.json" 2>"$dir/canonical-mock.err"
           canonical_mock_status=$?
           set -e
+          node --input-type=module - "$dir" "$pair_status" <<'JS'
+          import fs from 'node:fs';const p=JSON.parse(fs.readFileSync(process.argv[2]+'/pair.json','utf8'));console.log('PAIR_RESULT '+JSON.stringify({status:+process.argv[3],beforeSha:p.beforeSha,afterSha:p.afterSha,exactInverse:p.exactInverse===true,standaloneInverse:p.standaloneInverse===true,editCount:p.editCount,groups:p.groups,diagnostic:p.diagnostic}));
+          JS
           env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$canonical_status" "$review_status" "$canonical_mock_status" <<'JS'
           import fs from 'node:fs';import path from 'node:path';
           const [dir,inverseStatus,canonicalStatus,reviewStatus,canonicalMockStatus]=process.argv.slice(2);
