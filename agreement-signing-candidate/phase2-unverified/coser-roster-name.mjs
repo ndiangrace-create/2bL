@@ -1,5 +1,5 @@
 // Internal name-only projection for exactly authorized dated roster, no public raw ciphertext route.
-import {nativeSigningStageEnabled} from './active-native-compat.mjs';
+import {nativeSigningStageEnabled} from './native-integration.mjs';
 const T='tuibile',S='SES_46f5567c897d42a181d6',uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v),label=v=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=160&&!/[\x00-\x1f\x7f]/.test(v)?v.trim():null;
 const hex=v=>Uint8Array.from(v.match(/../g),x=>parseInt(x,16)),utf8=x=>new TextEncoder().encode(JSON.stringify(x));
 export async function projectDatedRosterName(snapshot,o,{readKey,clock=Date.now}){
