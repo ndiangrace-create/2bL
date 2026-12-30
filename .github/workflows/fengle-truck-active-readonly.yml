@@ -17,7 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f98b7b89d54d3d552c7937eff91e686da62e2335
+          ref: a148af6b741e900f08bc1a69cf2d6d33fef791b4
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d6c212b6b57ce32f8c56cc44984c20d35a0771e3
+          path: category-reviewed
           persist-credentials: false
       - name: Read active version only, verify fingerprint in ephemeral runner
         env:
@@ -59,7 +64,7 @@ jobs:
           dir="$RUNNER_TEMP/fengle-active-private"
           base="qa/fengle-truck-food-narrow-20261230"
           test "$(git hash-object "$base/fengle-food-safety-overlay.mjs")" = c6924d234ca5b9ab5730c1ae9c566feca6b4f179
-          test "$(git hash-object "$base/truck-overlay.mjs")" = 98cbffbe0002d955fe8610eaf23abdc675cabde8
+          test "$(git hash-object "$base/truck-overlay.mjs")" = f882797533f126e54611a75f915bfc92141ef799
           if ! node "$base/fengle-food-safety-overlay.mjs" worker "$dir/base.mjs" "$dir/food.mjs" 2>"$dir/food.err"; then
             echo 'FOOD overlay anchor mismatch. No change to active source.'
             exit 1
@@ -72,6 +77,16 @@ jobs:
           node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo 'Syntax failed.'; exit 1; }
           echo 'PASS exact-active overlay syntax, candidate fingerprint:'
           sha256sum "$dir/candidate.mjs" | cut -d ' ' -f1
+          catfile="category-reviewed/qa/fengle-little-boss-category-20261230/category-overlay.mjs"
+          test "$(git hash-object "$catfile")" = d80fc81a0907e2b4a49c9ed9eb90e2a312773720
+          if ! node "$catfile" worker "$dir/candidate.mjs" "$dir/category.mjs" 2>"$dir/category.err"; then
+            echo "CATEGORY overlay anchor mismatch; no change to active source."
+            grep -E '^Error: (Missing/repeated anchor:|Incompatible source anchor:|Missing section)' "$dir/category.err" | head -n1 || true
+            exit 1
+          fi
+          node --check "$dir/category.mjs" >/dev/null 2>&1 || { echo "Category syntax failed."; exit 1; }
+          echo "PASS category exact-active overlay syntax, candidate fingerprint:"
+          sha256sum "$dir/category.mjs" | cut -d ' ' -f1
       - name: Remove ephemeral inputs
         if: always()
         run: |
