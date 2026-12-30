@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3e858954948fd3aa0e0fb03c744716cf16cd4180
+          ref: 9abd4bf74d8cebc0d0c25a2d913d23e1854ccb2d
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -29,12 +29,12 @@ jobs:
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
           test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 3cb62de5eb53333e5d6e3a5844d1d852edb35e3e
-          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 2ba8627b61c22b5af8a9a619e5f17fd97c61fce4
+          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 1f584560a96dac2fef645860e75389c03a53bf30
           test "$(git hash-object "$base/verify-vendor-email-delta.mjs")" = da01a39e1200d2f0b1365f631c4ca8fc8bed5fab
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = ec3565d5f846ca6df26cd5f8dc367f4752a883fa
           test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = 20689e104b9671b4d54e3ed080c040daaba56677
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 21196dfd9580b725f9a6c07b274f136d68d38f25
-          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 7e47e33ec30af5ca21af075d44d48494b809527a
+          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = a4b72f0f4d86c2d04ad2bb4e2247e028ab409e00
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
