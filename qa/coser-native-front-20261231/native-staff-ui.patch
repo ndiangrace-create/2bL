@@ -1,0 +1,15 @@
+--- a/coser-staff-ui.mjs
++++ b/coser-staff-ui.mjs
+@@ -327,8 +327,10 @@
+     const edit=select('更新此項審核狀態',Object.entries(statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
+     edit.value=row.status;note.maxLength=300;note.placeholder='審核備註（勿填個資）';note.setAttribute('aria-label','審核備註');
+     controls.append(edit,button('儲存此項審核',()=>task(async()=>{
+-      await call('coserReview',{...target,expectedStatus:row.status,status:edit.value,note:note.value.trim()});revokePhotos();rows=[];
+-      try{await load();notice('此項審核已更新。');}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
++      const review=await call('coserReview',{...target,expectedStatus:row.status,status:edit.value,note:note.value.trim()});revokePhotos();rows=[];
++      const delivery=review?.notification?.status;
++      const msg=delivery==='accepted'?'通知已交由寄送服務。':delivery==='pending'?'通知待寄送。':delivery==='rejected'?'通知寄送未成功，請查看通知紀錄。':delivery==='not-applicable'?'':'通知狀態尚未確認。';
++      try{await load();notice('此項審核已更新。'+msg);}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
+     })));
+     card.append(controls,note);
+     if(row.kind!=='photographer'&&row.status==='accepted'){
