@@ -46,7 +46,7 @@ const candidateImports=`
 import {planAtomicNativeSigning as __blPlan,commitAtomicNativeSigning as __blCommit,atomicSigningDescriptors as __blDescriptors} from './active-native-compat.mjs';
 import {nativeMineHook as __blMine} from './native-integration.mjs';
 import {signingDisclosure as __blDisclosure} from './privacy-canonical.mjs';
-import {makeReviewedActiveRuntime as __blRuntime,makeReviewedCoserReceive as __blMakeCoserReceive,BL_PRIVATE_ROSTER as __blRosterSymbol} from './reviewed-active-runtime.mjs';
+import {makeReviewedActiveRuntime as __blRuntime,BL_PRIVATE_ROSTER as __blRosterSymbol} from './reviewed-active-runtime.mjs';
 import {BL_REVIEWED_BUILD as __blBuild} from './reviewed-build.mjs';
 `;
 function defaultBinding(source){
