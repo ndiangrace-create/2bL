@@ -42,4 +42,23 @@ REVOKE ALL ON FUNCTION public.coser_native_report_transfer(text,text,uuid,text,t
 REVOKE ALL ON FUNCTION public.coser_native_read_charge(text,text,uuid,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.coser_native_report_transfer(text,text,uuid,text,text,uuid,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.coser_native_read_charge(text,text,uuid,text,text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.coser_native_confirm_transfer(p_t text,p_s text,p_reg text,p_actor text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE e public.coser_entry%rowtype; result jsonb; notice uuid;
+BEGIN
+ IF p_t IS DISTINCT FROM 'tuibile' OR p_s IS DISTINCT FROM 'SES_46f5567c897d42a181d6' OR nullif(trim(p_actor),'') IS NULL
+ THEN RETURN jsonb_build_object('ok',false,'code','scope'); END IF;
+ SELECT * INTO e FROM public.coser_entry WHERE (tenant_id,session_id,contest_native_reg_id)=(p_t,p_s,p_reg) FOR UPDATE;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.coser_native_core_receipts WHERE
+ (tenant_id,session_id,receipt_id,member_id)=(p_t,p_s,e.receipt_id,e.member_id))
+ THEN RETURN jsonb_build_object('ok',false,'code','legacy_receipt'); END IF;
+ result:=public.coser_confirm_native_transfer(p_t,p_s,p_reg);
+ IF result->>'ok' IS DISTINCT FROM 'true' OR result->>'replayed'='true' THEN RETURN result; END IF;
+ INSERT INTO public.coser_native_review_outbox(tenant_id,session_id,receipt_id,kind,registration_id,actor_id,decision)
+ VALUES(p_t,p_s,e.receipt_id,e.kind,p_reg,p_actor,'paid') RETURNING id INTO notice;
+ RETURN result||jsonb_build_object('notificationId',notice,'receipt',e.receipt_id,'kind',e.kind);
+END $;
+REVOKE ALL ON FUNCTION public.coser_native_confirm_transfer(text,text,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.coser_native_confirm_transfer(text,text,text,text) TO service_role;
 COMMIT;
