@@ -1,0 +1,49 @@
+// Candidate adapter for the verified Coser receive boundary. Explicitly staging-only.
+// No raw browser entry/contract content is used to construct the canonical snapshot.
+import {planCoserSigning,committedCoserDescriptors} from './coser-link.mjs';
+import {nativeSigningStageEnabled} from './native-integration.mjs';
+const ageAtEvent=b=>typeof b==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b)?b>'2009-03-13':true;
+export async function receiveCoserSigningHook(env,{binding,reviewed,memberToken,readPublicSettings,verifyMemberSessionToken,dbRpc,
+ disclosure,sourceReceiptVerified,issueOpaqueLink,queuePartnerDelivery}){
+ if(!nativeSigningStageEnabled(env)||await sourceReceiptVerified(env)!==true)throw Error('Coser candidate not enabled for verified source');
+ const verified=await verifyMemberSessionToken(env,binding.tenant,memberToken);
+ if(!verified?.email||!verified.member||verified.payload?.member_id!==binding.memberId)throw Error('Coser signer source unavailable');
+ const cfg=await readPublicSettings({tenant:binding.tenant,sessionId:binding.sessionId});
+ const plans=[];
+ const duo=reviewed.duo?.players;
+ for(const [kind,entry] of Object.entries(binding.entries)){
+  const current=cfg[kind];
+  if(!current||current.version!==entry.rule_version||typeof current.rule!=='string'||!current.rule.trim())
+   throw Error('Coser group rule changed');
+  const selected=reviewed[kind];
+  let people;
+  if(kind==='duo')people=duo?.map(p=>({name:p.name,email:p.email,minor:ageAtEvent(p.birth)}));
+  else if(selected?.performer==='partner'&&duo?.length===2)people=[{name:duo[1].name,email:duo[1].email,minor:ageAtEvent(duo[1].birth)}];
+  else people=[{name:verified.member.name,email:verified.email,minor:ageAtEvent(verified.member.birth??verified.member.birth_date)}];
+  // Native member records do not always contain DOB: paper path is deliberate.
+  // Do not manufacture age, identity or partner authorization.
+  if(!people?.length||people.some(p=>!p.name))continue;
+  const representative=kind==='duo'?verified.email:people[0].email;
+  const plan=await planCoserSigning({tenant:binding.tenant,sessionId:binding.sessionId,kind,
+    acceptedVersion:entry.rule_version,compiledPlayers:people,verifiedRepresentativeEmail:representative,key:env.AGREEMENT_SIGNING_IDENTITY_KEY,
+    readGroupAgreement:async()=>({title:current.displayName||kind,content:current.rule,version:current.version,privacyDisclosure:disclosure})});
+  if(!plan.available)continue;
+  if(kind!=='duo')plan.signers[0].isRepresentative=String(people[0].email).trim().toLowerCase()===String(verified.email).trim().toLowerCase();
+  plans.push(plan);
+ }
+ const fields={t:binding.tenant,s:binding.sessionId,m:binding.memberId,req:binding.requestId,h:binding.hmac,entries:binding.entries,
+ plans:plans.flatMap(p=>p.signers.map(s=>({kind:p.kind,role:s.role,scopeId:s.scopeId,signerId:s.signerId,signerLabel:s.signerLabel,agreement:p.agreement})))};
+ const saved=await dbRpc(env,'bl_agreement_candidate_coser_receive',fields);
+ if(!saved?.ok)return saved;
+ // No retrospective backfill: on replay only return prior committed role for actor, if present.
+ // Fresh scopes only verify exact new scope IDs. Retry recovery through authenticated mine.
+ if(saved.replayed)return saved;
+ const descriptors=[];
+ for(const plan of plans){
+  const d=await committedCoserDescriptors({plan,receiptId:saved.receipt,
+   resolveCommitted:async x=>dbRpc(env,'bl_agreement_candidate_scope',{t:x.tenant,r:x.registrationId,k:x.role,a:x.signerId}),
+   issueOpaqueLink:plan.kind==='duo'?issueOpaqueLink:undefined,queuePartnerDelivery:plan.kind==='duo'?queuePartnerDelivery:undefined});
+  if(d)descriptors.push(...d);
+ }
+ return {...saved,agreementSigning:descriptors,agreementSigningState:descriptors.length?'unsigned':'paper-or-unavailable'};
+}
