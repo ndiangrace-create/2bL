@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0fd01dfa60dc0f556cff424804cd879d790170cc
+          ref: fc5a349958d32eabe1e528947d2a9833ccdf7da0
           persist-credentials: false
       - name: Prepare local AST parser before reading protected source
         run: npm install --prefix qa/coser-native-core --no-save --ignore-scripts acorn@8.15.0
@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/coser-native-review-active-private"
-          env -i PATH="$PATH" node qa/coser-native-core/review-overlay.mjs worker "$dir/base.mjs" "$dir/candidate.mjs" >"$dir/safe.log" 2>"$dir/error.log" || { echo "EXACT_REVIEW_OVERLAY_BLOCKED"; grep -E "^Error: COSER_[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; exit 1; }
+          env -i PATH="$PATH" node qa/coser-native-core/review-overlay.mjs worker "$dir/base.mjs" "$dir/candidate.mjs" >"$dir/safe.log" 2>"$dir/error.log" || { echo "EXACT_REVIEW_OVERLAY_BLOCKED"; grep -E "^Error: COSER_[A-Za-z0-9_]+$" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo "Exact candidate syntax failure"; exit 1; }
           grep '^PASS canonical review candidate [0-9a-f]\{64\} edits=[0-9]*$' "$dir/safe.log"
       - name: Actual patched Worker mock-only native review/payment
