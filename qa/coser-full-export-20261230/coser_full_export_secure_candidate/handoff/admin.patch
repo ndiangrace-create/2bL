@@ -1,0 +1,279 @@
+--- admin.html
++++ admin.html
+@@ -2675,6 +2675,7 @@
+           +'<button type="button" class="btn small" onclick="openAdminManualRegistrationForSession(\''+attr(sid)+'\')">＋ 代報名</button>'
+           +'<button type="button" class="btn secondary small" onclick="openFinancePanel(\''+attr(sid)+'\')">本場財報</button>'
+           +'<button type="button" class="btn small download-btn" onclick="downloadSessionExcel(\''+attr(sid)+'\')">下載</button>'
++          +(window.RB_AGREEMENT_SIGNING_ADMIN_ENABLED===true?'<button type="button" class="btn secondary small" data-rb-roster="'+attr(sid)+'">列印簽到表</button><button type="button" class="btn secondary small" data-rb-signed="'+attr(sid)+'">列印／下載已簽合約</button>':'')
+           +'<button type="button" class="btn small" onclick="copySessionAction(\''+attr(sid)+'\')">複製場次</button>'
+           +'<button type="button" class="btn small" onclick="openShortLink(\''+attr(sid)+'\',this)">複製短網址</button>'
+           +'<button type="button" class="btn small" style="background:#FAE1DD;border:1.5px solid #d98c8c;color:#8b1c1c" onclick="openForceCancelPanel(\''+attr(sid)+'\')">颱風／不可抗力</button>'
+@@ -5091,8 +5092,13 @@
+   try{
+     if(activeTenant()==='tuibile'&&sid==='SES_46f5567c897d42a181d6'){
+       const m=await import('./coser-staff-ui.mjs');
+-      await m.downloadCoserStaffWorkbook({mode:'admin',endpoint:API,session:coserAdminSession});
+-      toast('已下載幻日祭 Excel｜總覽與四項分頁',8000);
++      if(m.authForCoserFullExport(coserAdminSession())){
++        await m.downloadCoserFullStaffWorkbook({endpoint:API,session:coserAdminSession,kind:'all'});
++        toast('已下載幻日祭完整報名資料 Excel｜完整總表與各項分頁',8000);
++      }else{
++        await m.downloadCoserStaffWorkbook({mode:'admin',endpoint:API,session:coserAdminSession});
++        toast('已下載幻日祭審核名單 Excel｜總覽與各項分頁',8000);
++      }
+       return;
+     }
+     const data=await api({action:'downloadSession',sessionId:sid});
+@@ -8407,6 +8413,252 @@
+ }
+ 
+ </script>
++<script id="rbAgreementAdminCandidate">
++(function(){
++  // Feature stays disabled by default. Backend must explicitly authorize readiness per request.
++  const roster=(()=>{// Authorized, minimal onsite roster. Source is persisted registration + proof/check-in state only.
++const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
++const req=(v,n)=>{if(typeof v!=='string'||!v.trim()||v.length>200)throw Error('缺少'+n);return v;};
++const roleNames={solo:'單人組',duo1:'選手1',duo2:'選手2','duo-1':'選手1','duo-2':'選手2',participant:'參與者',member:'本人',guardian:'法定代理人'};
++const rosterCSS=`
++@page{size:A4 portrait;margin:12mm}
++*{box-sizing:border-box}
++html{font-family:"Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif;color:#17202c}
++body{font-size:10.5pt;line-height:1.25;margin:0}
++.sheet{break-before:page;page-break-before:always}
++.sheet:first-child{break-before:auto;page-break-before:auto}
++h1{font-size:17pt;margin:0 0 2mm;text-align:center}
++.intro{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2mm;margin:0 0 2mm}
++.note{font-size:9pt;margin:1.5mm 0 3mm}
++table{border-collapse:collapse;width:100%;table-layout:fixed}
++th,td{border:1px solid #475569;text-align:left;padding:1.8mm;overflow-wrap:anywhere}
++th{background:#edf1f5;font-weight:700;text-align:center}
++td{height:12.8mm;vertical-align:middle}
++td.tick{text-align:center;font-size:19pt;line-height:1}
++td.index{text-align:center}
++td.group-id{font-weight:700;background:#f7f8fa}
++tr.group-start:not(:first-child)>td{border-top:1.5px solid #475569}
++td small{font-size:8pt;color:#354556;display:block}
++td.sign{padding:0}
++.check{display:inline-block;width:5mm;height:5mm;border:1px solid #111;text-align:center;line-height:4.3mm;font-size:15pt;color:#111}
++.footer{font-size:9pt;margin-top:3mm;display:flex;justify-content:space-between;gap:3mm}
++@media screen{body{background:#fff;max-width:210mm;margin:5mm auto;padding:12mm}.sheet{margin-bottom:15mm}}
++`;
++const mark=(yes,label)=>'<span class="check" aria-label="'+h(label)+(yes?'已完成':'未完成')+'">'+(yes?'✓':'')+'</span>';
++const dateKey=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)throw Error('請選擇有效活動日期');return v;};
++function buildOnsiteRosterHtml(records,{sessionId,sessionName,activityDate,printedAt}){
++ req(sessionId,'場次');req(sessionName,'場次名稱');dateKey(activityDate);
++ if(!Array.isArray(records)||records.length>10000)throw Error('簽到名單格式錯誤或筆數過多');
++ if(!records.length)throw Error('本場尚無可列印報名資料');
++ const ids=new Set();
++ const data=records.map((r,i)=>{
++  if(r.sessionId!==sessionId||r.activityDate!==activityDate||typeof r.checkedIn!=='boolean'||!['signed','unsigned','paper'].includes(r.agreementState))throw Error('資料並非同一場次或狀態無效');
++  const rawId=req(r.registrationId,'編號'),reg=typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?req(r.registrationNumber,'報名編號'):rawId,role=req(r.role,'角色'),name=req(r.signer?.label,'報名人姓名');
++  const key=rawId+'\0'+role;if(ids.has(key))throw Error('報名人重複');ids.add(key);
++  return {rawId,providedNo:typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?reg:null,reg,roleKey:role,role:roleNames[role]||'參與者',name,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper'};
++ });
++ // Preserve one team/registration block. Never split a team across pages.
++ const grouped=new Map();
++ for(const r of data){let g=grouped.get(r.rawId);if(!g){g={index:grouped.size+1,id:r.rawId,number:null,people:[]};grouped.set(r.rawId,g);}
++  if(r.providedNo){if(g.number&&g.number!==r.providedNo)throw Error('同一筆報名出現不同編號');g.number=r.providedNo;}
++  g.people.push(r);
++ }
++ const chunks=[];let current=[],rowsInPage=0;
++ for(const g of grouped.values()){
++  if(g.people.length>15)throw Error('單筆報名人數超過單頁上限，請核對人員');
++  if(rowsInPage+g.people.length>15){chunks.push(current);current=[];rowsInPage=0;}
++  current.push(g);rowsInPage+=g.people.length;
++ }
++ if(current.length)chunks.push(current);
++ const count=chunks.length;
++ const at=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'}).format(new Date(printedAt??Date.now()));
++ let sheets=[];
++ for(let n=0;n<count;n++){
++  const body=chunks[n].map(g=>g.people.map((r,i)=>'<tr'+(i===0?' class="group-start"':'')+'>'+(
++   i===0?'<td class="index" rowspan="'+g.people.length+'">'+g.index+'</td><td class="group-id" rowspan="'+g.people.length+'">'+h(g.number||g.id)+(g.people.length>1?'<small>同組 '+g.people.length+' 人</small>':'')+'</td>':''
++  )+'<td>'+h(r.name)+'<small>'+h(r.role)+'</small></td><td class="tick">'+mark(r.checkedIn,'報到')+'</td><td class="tick">'+mark(r.signed,'合約')+(r.paper?'<small>紙本待核</small>':'')+'</td><td class="sign"></td></tr>').join('')).join('');
++  sheets.push('<section class="sheet"><h1>活動報到簽到表</h1><div class="intro"><strong>'+h(sessionName)+'</strong><span>共 '+grouped.size+' 筆／'+data.length+' 人</span></div><div class="intro"><span>報到日期：'+h(activityDate)+'</span><span>列印時間：'+h(at)+'</span></div><p class="note">已記錄完成之報到／合約由系統預先勾選；空白須依現場實際核對後勾選。本人親簽僅供到場及核對佐證。</p><table><colgroup><col style="width:7%"><col style="width:24%"><col style="width:22%"><col style="width:12%"><col style="width:13%"><col style="width:22%"></colgroup><thead><tr><th>序</th><th>報名編號</th><th>姓名</th><th>已報到</th><th>已簽合約</th><th>本人親簽</th></tr></thead><tbody>'+body+'</tbody></table><div class="footer"><span>現場核對人員：_________________</span><span>第 '+(n+1)+'／'+count+' 頁</span></div></section>');
++ }
++ return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>活動報到簽到表</title><style>'+rosterCSS+'</style></head><body>'+sheets.join('')+'</body></html>';
++}
++async function loadOnsiteRoster(api,{tenant,sessionId,sessionName,activityDate}){
++ req(tenant,'主辦');req(sessionId,'場次');dateKey(activityDate);let cursor=null;const seen=new Set(),rows=[];
++ do{
++  const r=await api('agreementSigningOnsiteRoster',{tenant,sessionId,activityDate,cursor,limit:100});
++  if(r?.ok!==true||!Array.isArray(r.records)||r.records.length>100)throw Error('未能完整取得本場簽到名單');
++  rows.push(...r.records);
++  cursor=r.nextCursor??null;
++  if(cursor!==null){if(typeof cursor!=='string'||!cursor||seen.has(cursor))throw Error('名單分頁異常');seen.add(cursor);}
++  if(rows.length>10000||seen.size>10000)throw Error('簽到名單過多，請分場次');
++ }while(cursor!==null);
++ return buildOnsiteRosterHtml(rows,{sessionId,sessionName,activityDate});
++}
++return {loadOnsiteRoster};})();
++  const signed=(()=>{// Client side, no reliance on third-party script, no public URLs or external fonts.
++// Input is the authorized immutable server response from agreementSigningAdminExport.
++const html = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
++const roleLabel = Object.freeze({solo:'單人組',duo1:'雙人組選手 1',duo2:'雙人組選手 2','duo-1':'雙人組選手 1','duo-2':'雙人組選手 2',member:'報名本人',guardian:'法定代理人',participant:'參與者'});
++const required=(v,n,max=200000)=>{if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('簽署證明缺少有效欄位：'+n);return v;};
++const printCSS=`
++@page{size:A4 portrait;margin:12mm 14mm 12mm}
++*{box-sizing:border-box}
++html{font-family:"Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif;color:#1d2023}
++body{margin:0;font-size:10.5pt;line-height:1.3}
++section.contract{break-before:page;page-break-before:always}
++section.contract:first-child{break-before:auto;page-break-before:auto}
++h1{margin:0 0 3mm;font-size:16pt;line-height:1.25;text-align:center;text-wrap:balance}
++.meta{display:grid;grid-template-columns:1fr 1fr;gap:1mm 4mm;border-top:1px solid #495463;border-bottom:1px solid #495463;padding:2mm 0;margin:0 0 3mm}
++.meta span{overflow-wrap:anywhere}
++.clause{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 1.9mm;widows:2;orphans:2;break-inside:auto}
++.clauseTitle{font-weight:700;break-after:avoid;page-break-after:avoid}
++.signatures{break-inside:avoid;page-break-inside:avoid;border:1px solid #596576;padding:3mm;margin-top:3mm}
++.signatures h2{font-size:12pt;margin:0 0 2mm}
++.signgrid{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
++.signbox{min-height:33mm;border:1px solid #a5aeb5;padding:2mm;overflow:hidden}
++.signbox svg{display:block;width:100%;height:25mm}
++.signbox .onsite{height:25mm;border-bottom:1px solid #888}
++.verify{font:8pt/1.25 "Noto Sans CJK TC","Microsoft JhengHei",sans-serif;overflow-wrap:anywhere;margin:2mm 0 0}
++@media screen{body{max-width:210mm;margin:4mm auto;padding:10mm;background:white}.contract{margin-bottom:10mm;border-bottom:2px dashed #888;padding-bottom:8mm}}
++@media print{header{display:none}.contract{margin:0;padding:0}}
++`;
++function signatureSVG(s){
++ if(s?.width!==600||s?.height!==200||!Array.isArray(s.strokes)||!s.strokes.length||s.strokes.length>100)throw Error('電子簽名無效');
++ let pointCount=0;
++ const paths=s.strokes.map(stroke=>{
++  if(!Array.isArray(stroke)||!stroke.length)throw Error('電子簽名筆畫無效');
++  pointCount+=stroke.length;if(pointCount>10000)throw Error('電子簽名太大');
++  const coords=stroke.map(p=>{
++   if(!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||p[0]<0||p[0]>600||p[1]<0||p[1]>200)throw Error('電子簽名座標無效');
++   return p.map(x=>Number(x.toFixed(2))).join(' ');
++  });
++  const d=coords.length===1?'M '+coords[0]+' l .05 0':'M '+coords.join(' L ');
++  return '<path d="'+d+'"/>';
++ });
++ return '<svg role="img" aria-label="已保存之電子手寫簽名" viewBox="0 0 600 200" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#1d2023" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+paths.join('')+'</svg>';
++}
++function safeContract(r,sessionId){
++ if(r?.sessionId!==sessionId||r?.mode!=='electronic'||r?.consentElectronic!==true)throw Error('資料不是該場已簽署電子合約');
++ const id=required(r.id,'證明編號',180), registration=required(r.registrationId,'報名編號',180), signer=required(r.signer?.label,'簽署人',180);
++ const title=required(r.agreement?.title,'合約名稱',500),content=required(r.agreement?.content,'合約全文'),version=required(r.agreement?.version,'合約版本',250);
++ const revision=required(r.agreement?.revision,'合約修訂',250);
++ const proof=required(r.proofDigest,'證明摘要',250);if(!/^[a-f0-9]{64}$/i.test(proof))throw Error('證明摘要格式無效');
++ const time=Date.parse(required(r.createdAt,'簽署時間',80));if(!Number.isFinite(time))throw Error('簽署日期無效');
++ const signed=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Taipei'}).format(new Date(time));
++ const consent=required(r.consentText,'同意聲明',10000);
++ const noticeTitle=required(r.agreement?.privacyDisclosure?.title,'個資告知名稱',500);
++ const noticeContent=required(r.agreement?.privacyDisclosure?.content,'當時個資告知全文');
++ const noticeVersion=required(r.agreement?.privacyDisclosure?.version,'個資告知版本',250);
++ const role=roleLabel[r.role]||'參與者';
++ // Preserve every character and paragraph break of the signed version, no assembling from latest template.
++ let clauses=content.split(/(?:\r?\n){2,}/).filter(s=>s!==''&&!/^\r?\n$/.test(s)).map(p=>{const one=/^(?:[一二三四五六七八九十]+[、．.]|[0-9]{1,2}[｜.、])[^\n]{1,60}$/.test(p);return '<p class="clause'+(one?' clauseTitle':'')+'">'+html(p)+'</p>';}).join('');
++ return '<section class="contract"><h1>'+html(title)+'</h1><div class="meta"><span>簽署人：'+html(signer)+'</span><span>身分：'+html(role)+'</span><span>報名編號：'+html(registration)+'</span><span>場次：'+html(sessionId)+'</span><span>合約版本：'+html(version)+'</span><span>簽署時間：'+html(signed)+'（台灣）</span></div>'+clauses+'<h2 class="clauseTitle">'+html(noticeTitle)+'（'+html(noticeVersion)+'）</h2><p class="clause privacy-notice">'+html(noticeContent)+'</p><div class="signatures"><h2>電子簽署紀錄</h2><p class="clause">已確認：'+html(consent)+'</p><div class="signgrid"><div class="signbox">電子手寫簽名（已簽署）'+signatureSVG(r.signature)+'</div><div class="signbox">簽署人已完成電子簽署。<br>現場到場核對及親簽另見活動簽到表。</div></div><p class="verify">紀錄編號：'+html(id)+'；版本修訂：'+html(revision)+'<br>簽署證明摘要（SHA-256）：'+html(proof)+'</p></div></section>';
++}
++function buildCompactPrintHtml(records,sessionId){
++ required(sessionId,'場次',180);
++ if(!Array.isArray(records)||!records.length)throw Error('本場沒有已完成電子簽署的合約');
++ if(records.length>1000)throw Error('一次最多列印1000份；請分批篩選。');
++ const ids=new Set();const body=records.map(r=>{
++ if(ids.has(r.id))throw Error('證明重複，未產出列印檔');ids.add(r.id);
++ return safeContract(r,sessionId);
++ }).join('');
++ return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>已簽署合約列印</title><style>'+printCSS+'</style></head><body>'+body+'</body></html>';
++}
++// Fetch paginated records via already-authorized staff API. Never return partial batches.
++async function loadSignedBatch(api,tenant,sessionId,proofIds){
++ required(tenant,'主辦',180);required(sessionId,'場次',180);
++ const records=[],seen=new Set(),cursors=new Set();let cursor=null;
++ do{
++  let response=await api('agreementSigningAdminExport',{tenant,sessionId,cursor,limit:25,...(proofIds?{proofIds}:{})});
++  if(response?.ok!==true||!Array.isArray(response.records)||response.records.length>25)throw Error('無法完整取得已簽署合約');
++  for(const r of response.records){if(r.sessionId!==sessionId||r.mode!=='electronic'||r.consentElectronic!==true||seen.has(r.id))throw Error('簽署紀錄範圍或內容不一致');seen.add(r.id);records.push(r);}
++  cursor=response.nextCursor??null;
++  if(cursor!==null){if(typeof cursor!=='string'||!cursor||cursors.has(cursor))throw Error('分頁回傳異常');cursors.add(cursor);}
++  if(records.length>1000||cursors.size>1000)throw Error('批次資料過多；請縮小範圍');
++ }while(cursor!==null);
++ if(proofIds&&new Set(proofIds).size!==records.length)throw Error('所選合約未全部取得或尚未完成簽署');
++ return buildCompactPrintHtml(records,sessionId);
++}
++return {loadSignedBatch};})();
++  const tools=(()=>{const {loadOnsiteRoster}=roster;const {loadSignedBatch}=signed;
++const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
++const date=(x)=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x);
++function createAdminAgreementActions({api,getTenant,getSession,getDays,getDefaultDay,openPanel,notify,openWindow=()=>window.open('','_blank')}){
++ const currentContext=(id)=>{
++  const session=getSession(id),tenant=getTenant();
++  if(!session||!tenant)throw Error('找不到目前場次');
++  const sessionName=String(session.name||session.title||'').trim();
++  const days=[...new Set(getDays(session).filter(date))].sort();
++  if(!sessionName)throw Error('缺少活動名稱');
++  return {sessionId:String(id),tenant,sessionName,days};
++ };
++ const begin=()=>{const w=openWindow();if(!w)throw Error('請允許此網站開啟列印視窗');w.opener=null;w.document.open();w.document.write('<!doctype html><meta charset="utf-8"><title>正在準備列印</title><p>正在讀取本場已驗證資料，請稍候…</p>');w.document.close();return w;};
++ const render=(win,html)=>{if(win.closed)throw Error('列印視窗已關閉');win.document.open();win.document.write(html);win.document.close();return win;};
++ let busy=new Set();
++ async function exportRoster(id,activityDate){
++  let win;const k='roster:'+id+':'+activityDate;
++  if(busy.has(k))return;
++  busy.add(k);
++  try{
++   const c=currentContext(id);
++   if(!date(activityDate)||!c.days.includes(activityDate))throw Error('請選擇本場有效活動日期');
++   win=begin();
++   const a=await api('agreementSigningAdminAvailability',{tenant:c.tenant,sessionId:c.sessionId,activityDate});
++   if(a?.ok!==true||a.agreementSigningRosterAvailable!==true)throw Error('此場簽到表尚未開放，或你沒有此場列印權限');
++   const body=await loadOnsiteRoster(api,{...c,activityDate});
++   if(getTenant()!==c.tenant)throw Error('主辦已切換，請重新列印本場名單');
++   render(win,body);win.focus();win.print();
++  }catch(e){
++   if(win&&!win.closed)win.close();
++   notify(e instanceof Error?e.message:'無法完成簽到表列印');
++  }finally{busy.delete(k);}
++ }
++ function openRoster(id){
++  try{
++   const c=currentContext(id);
++   if(!c.days.length)throw Error('本場沒有已設定活動日期');
++   if(c.days.length===1){void exportRoster(id,c.days[0]);return;}
++   const defaultDay=getDefaultDay(getSession(id));
++   const options=c.days.map(x=>'<option value="'+esc(x)+'"'+(x===defaultDay?' selected':'')+'>'+esc(x)+'</option>').join('');
++   openPanel({title:'列印簽到表',sub:c.sessionName,html:'<label>活動日期 <select id="rbRosterDate">'+options+'</select></label><p>由系統帶入此日應報到名單與已完成合約狀態。</p>',onPrint:()=>exportRoster(id,document.getElementById('rbRosterDate')?.value||'')});
++  }catch(e){notify(e.message);}
++ }
++ async function printSigned(id,proofIds){
++  let win;const k='signed:'+id;
++  if(busy.has(k))return;busy.add(k);
++  try{
++   const c=currentContext(id);win=begin();
++   const a=await api('agreementSigningAdminAvailability',{tenant:c.tenant,sessionId:c.sessionId});
++   if(a?.ok!==true||a.agreementSigningAdminExportAvailable!==true)throw Error('此場未開放已簽合約下載，或你沒有完整合約權限');
++   const body=await loadSignedBatch(api,c.tenant,c.sessionId,proofIds);
++   if(getTenant()!==c.tenant)throw Error('主辦已切換，請重新下載本場合約');
++   render(win,body);win.focus();win.print();
++  }catch(e){if(win&&!win.closed)win.close();notify(e.message);}
++  finally{busy.delete(k);}
++ }
++ return {openRoster,exportRoster,printSigned};
++}
++return {createAdminAgreementActions};})();
++  let actions;
++  function getActions(){
++    if(!actions)actions=tools.createAdminAgreementActions({
++      api:(action,payload)=>apiPost({action,...payload}),
++      getTenant:()=>activeTenant(),
++      getSession:id=>{const s=sessionById(id);return s?{...s,name:sessionName(s)}:null},
++      getDays:s=>adminSessionDays(s),getDefaultDay:s=>adminDefaultOpsDay(s),
++      notify:t=>toast(String(t||'無法列印')),
++      openPanel:o=>{openPanel(o.title,o.sub,o.html+'<button id="rbRosterPrint" type="button" class="btn">列印簽到表</button>');const b=document.getElementById('rbRosterPrint');if(b)b.addEventListener('click',()=>o.onPrint());}
++    });
++    return actions;
++  }
++  document.addEventListener('click',event=>{
++    const button=event.target.closest('[data-rb-roster],[data-rb-signed]');
++    if(!button||window.RB_AGREEMENT_SIGNING_ADMIN_ENABLED!==true)return;
++    event.preventDefault();event.stopPropagation();
++    if(button.dataset.rbRoster)getActions().openRoster(button.dataset.rbRoster);
++    else if(button.dataset.rbSigned)void getActions().printSigned(button.dataset.rbSigned);
++  });
++})();
++</script>
+ </body>
+ </html>
+ 
