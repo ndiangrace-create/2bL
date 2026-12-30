@@ -70,6 +70,32 @@ begin
 end $f$;
 revoke all on function public.bl_agreement_candidate_production_readiness(text,text),public.bl_agreement_candidate_challenge_start_queued(uuid,uuid,text,uuid,text,text,text,jsonb),public.bl_agreement_candidate_otp_mail_lease(text,uuid),public.bl_agreement_candidate_otp_mail_finish(text,uuid,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.bl_agreement_candidate_production_readiness(text,text),public.bl_agreement_candidate_challenge_start_queued(uuid,uuid,text,uuid,text,text,text,jsonb),public.bl_agreement_candidate_otp_mail_lease(text,uuid),public.bl_agreement_candidate_otp_mail_finish(text,uuid,uuid,text) to service_role;
+-- Lock readiness inside actual scope/proof insert transaction; stale Worker attestation cannot persist a proof after emergency disable.
+create function bl_agreement_private.require_production_ready() returns trigger
+language plpgsql security definer set search_path='' as $f$
+declare t text;
+begin
+ if tg_table_name='signing_scopes' then t:=new.tenant;
+ elsif tg_table_name='signed_proofs' then select s.tenant into t from bl_agreement_private.signing_scopes s where s.id=new.scope_id;
+ else raise exception 'invalid readiness guard';end if;
+ perform 1 from bl_agreement_private.production_readiness r where r.tenant=t and r.enabled for share;
+ if not found then raise exception 'signature rollout not ready' using errcode='42501';end if;
+ return new;
+end $f$;
+create trigger production_scope_ready before insert on bl_agreement_private.signing_scopes for each row execute function bl_agreement_private.require_production_ready();
+create trigger production_proof_ready before insert on bl_agreement_private.signed_proofs for each row execute function bl_agreement_private.require_production_ready();
+revoke all on function bl_agreement_private.require_production_ready() from public,anon,authenticated,service_role;
+-- Production verify cannot use a challenge created outside the durable queue.
+create function public.bl_agreement_candidate_challenge_verify_queued(s uuid,a uuid,r text,c uuid,h text,p_tenant text) returns boolean
+language plpgsql security definer set search_path='' as $f$
+begin
+ perform 1 from bl_agreement_private.production_readiness z where z.tenant=p_tenant and z.enabled for share;
+ if not found or not exists(select 1 from bl_agreement_private.otp_delivery_outbox o where o.challenge_id=c and o.scope_id=s and o.actor_id=a and o.tenant=p_tenant and o.revision=r) then return false;end if;
+ return public.bl_agreement_candidate_challenge_verify(s,a,r,c,h);
+end $f$;
+revoke all on function public.bl_agreement_candidate_challenge_verify_queued(uuid,uuid,text,uuid,text,text) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_challenge_verify_queued(uuid,uuid,text,uuid,text,text) to service_role;
+revoke all on function public.bl_agreement_candidate_challenge_verify(uuid,uuid,text,uuid,text) from service_role;
 -- Release only after confirmed production route uses durable queue.
 revoke all on function public.bl_agreement_candidate_challenge_start(uuid,uuid,text,uuid,text) from service_role;
 commit;
