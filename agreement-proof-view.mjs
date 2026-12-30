@@ -109,8 +109,8 @@ export async function openIndividualAgreementProof({win,endpoint,getAuth,session
  win.document.getElementById('download-proof').onclick=()=>{
   if(!guard())return;
   const portable=body.replace(/<header class="proof-tools">[\s\S]*?<\/header>/,'');
-  const blob=new Blob([portable],{type:'text/html;charset=utf-8'}),u=URL.createObjectURL(blob),a=win.document.createElement('a');
-  a.href=u;a.download='已簽合約_'+registrationId.replace(/[^a-zA-Z0-9_-]/g,'_')+'_'+role+'.html';win.document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+  const blob=new win.Blob([portable],{type:'text/html;charset=utf-8'}),u=win.URL.createObjectURL(blob),a=win.document.createElement('a');
+  a.href=u;a.download='已簽合約_'+registrationId.replace(/[^a-zA-Z0-9_-]/g,'_')+'_'+role+'.html';win.document.body.append(a);a.click();a.remove();setTimeout(()=>win.URL.revokeObjectURL(u),1000);
  };
  win.focus();
 }
