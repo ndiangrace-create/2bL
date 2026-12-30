@@ -2,7 +2,7 @@ import {createAgreementSigningService} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const ROLE=new Set(['registrant','solo','duo-1','duo-2','guardian']);
-const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningOnsiteRoster']);
+const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim']);
 const fail=code=>({ok:false,code});
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -28,7 +28,7 @@ async function boundedJson(req){
  * The production allowlist is deliberately absent; removal of staging guard needs review.
  */
 export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,
-  assertStagingDatabase,assertSession,allowDocumentExport,allowOnsiteRoster,loadDateRoster,deliverCode,allowedOrigin}){
+  assertStagingDatabase,assertSession,allowDocumentExport,allowOnsiteRoster,loadDateRoster,deliverCode,allowedOrigin,claimPartnerInvite}){
  return {...base,async fetch(req,env,ctx){
   const action=new URL(req.url).searchParams.get('action');
   if(!A.has(action))return base.fetch(req,env,ctx);
@@ -82,6 +82,12 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     out={ok:true,agreementSigningAdminExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function'};
    }else if(action==='agreementSigningAdminExport')out=await service.adminExport(p);
    else if(action==='agreementSigningOnsiteRoster')out=await service.onsiteRoster(p);
+   else if(action==='agreementSigningInviteClaim'){
+    if(typeof claimPartnerInvite!=='function')return cors(fail('unavailable'),503);
+    const d=await claimPartnerInvite(env,p,{verifyMemberSessionToken,dbRpc});
+    if(!d||d.agreementSigningAvailable!==true||!ID.test(d.registrationId??'')||!['duo-1','duo-2'].includes(d.agreementSigningRole))return cors(fail('unavailable'),403);
+    out={ok:true,registrationId:d.registrationId,agreementSigningAvailable:true,agreementSigningRole:d.agreementSigningRole};
+   }
    else {
     if(!canVerify)return cors(fail('unavailable'),503);
     const auth=await member(p);if(!auth||p.revision!==auth.scope.agreement.revision)return cors(fail('unavailable'),403);
