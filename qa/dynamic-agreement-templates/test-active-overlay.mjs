@@ -17,6 +17,13 @@ const originalHeader='async function hGetAgreementTemplate(env, p) {\n  const TE
 const preGuard="\n  if (!await verifyStaff(env,p.email,p.token,TENANT,'review')) return jsonErr('existing fixture protection');";
 const guarded=flat.replace(originalHeader,originalHeader+preGuard);assert.notEqual(guarded,flat);const guardedOut=plan(guarded,reference,candidate);assert.ok(guardedOut.out.includes(preGuard));console.log('PASS reviewed tail expansion preserves existing permission guard bytes');
 const varSource=flat.replace(originalHeader,originalHeader.replace('const TENANT','var TENANT'));assert.notEqual(varSource,flat);assert(plan(varSource,reference,candidate).reversible);console.log('PASS proven direct const-to-var local binding');
+const i=flat.indexOf(originalHeader),j=flat.indexOf('// saveAgreementTemplate（儲存指定 slot 的範本）',i);assert.ok(i>=0&&j>i);
+const oldTail=flat.slice(i,j), renamed=oldTail.replace(/\bTENANT\b/g,'TENANT2').replace(/\brows\b/g,'rows2');
+const suffixed=flat.slice(0,i)+renamed+flat.slice(j);
+const patchedSuffix=plan(suffixed,reference,candidate);assert.ok(patchedSuffix.reversible);assert.ok(patchedSuffix.out.includes("p.token,TENANT2,'sessions'"));assert.ok(patchedSuffix.out.includes('for(const r of rows2)'));console.log('PASS Numeric-suffixed tenant and rows local references, canonical initializer unchanged');
+const badInit=suffixed.replace('const TENANT2 = (p && p._tenantId);','const TENANT2 = p.tenant;');assert.notEqual(badInit,suffixed);assert.throws(()=>plan(badInit,reference,candidate));
+const shadow=suffixed.replace('const TENANT2 = (p && p._tenantId);','const TENANT2 = (p && p._tenantId); const clash = (TENANT2)=>TENANT2;');assert.notEqual(shadow,suffixed);assert.throws(()=>plan(shadow,reference,candidate));
+console.log('PASS numeric suffix wrong initializer and shadowed parameter rejected');
 assert.throws(()=>plan(flat,reference,candidate,{live:true}));
 assert.throws(()=>plan(flat.replace("'saveAgreementTemplate', 'saveAgreementTemplates'","'saveAgreementTemplates'"),reference,candidate));
 assert.throws(()=>plan(flat.replace(/(async function hGetAgreementTemplate\(env, p\) \{\s*)const TENANT/, '$1let TENANT'),reference,candidate));
