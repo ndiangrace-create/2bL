@@ -6,7 +6,7 @@ import vm from 'node:vm';
 let step='INPUT';
 const at=x=>{step=x;};
 const hash=s=>createHash('sha256').update(s).digest('hex');
-const [livePath,candidatePath]=process.argv.slice(2);
+const [livePath,candidatePath,expectedCandidateHash]=process.argv.slice(2);
 const tenant='template-qa',sid='SES_TEMPLATE_QA',host='https://template-qa.invalid', dbOrigin='https://db-template-qa.invalid';
 const owner={id:'QA_OWNER',tenant_id:tenant,email:'owner@example.invalid',role:'organizer_owner',scope_type:'all',is_active:true};
 const low={id:'QA_LOW',tenant_id:tenant,email:'low@example.invalid',role:'onsite_staff',scope_type:'session',limit_sessions:sid,is_active:true};
@@ -30,7 +30,7 @@ function fixture(){
    const b=await r.json();
    if(b.p_tenant!==tenant||tables.tenant_agreement_templates.some(x=>x.tenant_id===tenant&&x.version===b.p_version))return json({code:'fixture_conflict'},409);
    const rows=tables.tenant_agreement_templates.filter(x=>x.tenant_id===tenant),slot_no=Math.max(3,...rows.map(x=>x.slot_no))+1;
-   rows.push({});tables.tenant_agreement_templates.push({id:b.p_id,tenant_id:tenant,slot_no,label:b.p_label,title:b.p_title,version:b.p_version,content:b.p_content});
+   tables.tenant_agreement_templates.push({id:b.p_id,tenant_id:tenant,slot_no,label:b.p_label,title:b.p_title,version:b.p_version,content:b.p_content});
    return json({ok:true,slot_no});
   }
   if(!Object.hasOwn(tables,table)){deniedIO++;throw Error('FIXTURE_UNKNOWN_TABLE');}
@@ -63,7 +63,7 @@ async function load(source,f){
 function pass(x){console.log('PASS '+x);}
 try{
  at('PIN');assert.ok(livePath&&candidatePath);const live=await readFile(livePath,'utf8'),candidate=await readFile(candidatePath,'utf8');
- assert.equal(hash(live),'2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627');assert.equal(hash(candidate),'261b9315d0b2e3d00b97f62cc1817581e65dd009c7cefa12e02bce62766b4227');pass(step);
+ assert.equal(hash(live),'0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e');assert.match(expectedCandidateHash||'',/^[a-f0-9]{64}$/);assert.equal(hash(candidate),expectedCandidateHash);pass(step);
  at('ISOLATED_IMPORT');const f=fixture(),baseline=fixture(),a=await load(candidate,f),old=await load(live,baseline);pass(step);
  at('OWNER_LIST_1_TO_3');const initial=await a.call('getAgreementTemplate',{},'GET');assert.equal(initial.body.length,3);same(initial.body.map(x=>x.version),['V1','V2','V3']);pass(step);
  at('FRESH_ROLE_DENIAL');const denied=await a.call('createAgreementTemplate',{...fields,...a.low});assert.ok(denied.body.error);
@@ -84,7 +84,7 @@ try{
  assert.equal((await a.call('getSessionAgreement',{id:sid},'GET')).body.version,'SUP2');pass(step);
  at('DRAFT_FALLBACK');f.tables.sessions[0].agreement_content='';f.tables.sessions[0].agreement_version='';for(const r of f.tables.tenant_agreement_templates)if(r.tenant_id===tenant&&r.slot_no<=3)r.content='';
  assert.equal((await a.call('getSessionAgreement',{id:sid},'GET')).body.content,'');pass(step);
- at('RETAINED_ROUTES');for(const [action,method] of [['getFoodSafetyProof','GET'],['getStallDisplayPhoto','GET'],['adminPreviewSafeMemberCleanup','POST'],['adminRemoveSafeDuplicateMember','POST'],['confirmPayment','POST'],['sendPaymentReminder','POST'],['undoPaymentReport','POST']]){
+ at('RETAINED_ROUTES');for(const [action,method] of [['getFoodSafetyProof','GET'],['getStallDisplayPhoto','GET'],['adminPreviewSafeMemberCleanup','POST'],['adminRemoveSafeDuplicateMember','POST'],['confirmPayment','POST'],['sendPaymentReminder','POST'],['undoPaymentReport','POST'],['previewVendorRegistrationEmail','POST'],['sendVendorRegistrationEmail','POST']]){
   const invalid={email:'',token:'',regId:'QA_NONEXISTENT',sessionId:sid,id:'QA_NONEXISTENT'};
   const before=baseline.traces.length,after=f.traces.length;
   const x=await old.call(action,invalid,method),y=await a.call(action,invalid,method);same(x,y);same(baseline.traces.slice(before),f.traces.slice(after));assert.ok(x.body.error||x.status>=400);
