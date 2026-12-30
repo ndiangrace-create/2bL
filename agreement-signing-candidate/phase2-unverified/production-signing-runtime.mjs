@@ -1,0 +1,45 @@
+// Production-capable wrapper. Exact-reviewed build and database readiness required; no live credentials or deployment here.
+import {wrapAgreementSigning} from './worker-adapter.mjs';
+import {createStrictActiveCandidate} from './strict-active-overlay.mjs';
+import {prepareProductionSigningEnv,failedProductionRequestEnv,productionRequested,productionAttested,productionOrigin,isSigningFixture,PRODUCTION_SIGNING_REVISION,PRODUCTION_SIGNING_TENANT as T,signingAddressAllowed} from './production-signing-policy.mjs';
+import {prepareDurableOtp,makeExistingSigningProvider,deliverNextOtp} from './production-signing-mail.mjs';
+import {deliverNextPartnerInvitation} from './invite-outbox.mjs';
+const COSER='SES_46f5567c897d42a181d6',CRON='* * * * *';
+export function createProductionSigningCandidate(base,deps,build,{vendorEmailSendProvider,getTenantCtx}){
+ if(build?.reviewedProduction!==true||build.productionSchemaRevision!==PRODUCTION_SIGNING_REVISION||typeof vendorEmailSendProvider!=='function'||typeof getTenantCtx!=='function')throw Error('Reviewed production signing dependencies unavailable');
+ const fixture=createStrictActiveCandidate(base,deps,build),dbRpc=deps.dbRpc;
+ const attest=env=>prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx});
+ const drain=async(env,{otp=1,invite=0}={})=>{
+  if(!productionAttested(env))return;
+  const provider=makeExistingSigningProvider(env,{vendorEmailSendProvider});if(!provider)return;
+  // Each lease is independently guarded by SQL SKIP LOCKED and provider idempotency. No logging recipient, URL or code.
+  await Promise.allSettled([...Array.from({length:otp},()=>deliverNextOtp(env,{dbRpc,provider})),...Array.from({length:invite},()=>deliverNextPartnerInvitation(env,{dbRpc,provider,tenant:T,sessionId:COSER}))]);
+ };
+ const launch=(env,ctx,options)=>{try{if(typeof ctx?.waitUntil==='function')ctx.waitUntil(drain(env,options).catch(()=>{}));}catch{/* durable recovery is scheduled */}};
+ const core=wrapAgreementSigning(base,{...deps,
+  allowedOrigin:(o,e)=>productionRequested(e)?productionOrigin(o):deps.allowedOrigin(o,e),
+  verifyMemberSessionToken:async(env,...args)=>{const x=await deps.verifyMemberSessionToken(env,...args);return signingAddressAllowed(env,x?.email)?x:null},
+  loadFreshAdminAuthorization:async(env,...args)=>{const x=await deps.loadFreshAdminAuthorization(env,...args);return signingAddressAllowed(env,x?.email)?x:null},
+  queueChallenge:async(env,{scope,actor,challengeId,code,address,args})=>{
+   const d=await prepareDurableOtp(env,{scope,actor,challengeId,code,address});
+   return dbRpc(env,'bl_agreement_candidate_challenge_start_queued',{...args,p_tenant:d.tenant,p_session:d.sessionId,p_envelope:d.envelope});
+  },
+  afterQueue:(env,ctx)=>launch(env,ctx,{otp:1})
+ });
+ return {...base,async fetch(req,env,ctx){
+  if(isSigningFixture(env))return fixture.fetch(req,env,ctx);
+  if(!productionRequested(env))return core.fetch(req,env,ctx);
+  const scoped=await attest(env);
+  if(!scoped)return core.fetch(req,failedProductionRequestEnv(env),ctx);
+  const res=await core.fetch(req,scoped,ctx);
+  // Canonical invite is queued atomically by receipt transaction; recovery also covers browser disconnect.
+  const action=new URL(req.url).searchParams.get('action');
+  if(action==='registerCoserEvent'&&res?.ok)launch(scoped,ctx,{otp:0,invite:1});
+  return res;
+ },async scheduled(controller,env,ctx){
+  if(typeof base.scheduled==='function')await base.scheduled(controller,env,ctx);
+  if(!productionRequested(env)||env.AGREEMENT_SIGNING_OUTBOX_CRON!==CRON||controller?.cron!==CRON)return;
+  const scoped=await attest(env);if(!scoped)return;
+  const job=drain(scoped,{otp:5,invite:2});if(typeof ctx?.waitUntil==='function')ctx.waitUntil(job);else await job;
+ }};
+}
