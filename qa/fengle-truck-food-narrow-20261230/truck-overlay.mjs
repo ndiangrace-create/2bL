@@ -1,0 +1,89 @@
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const ids=['SES_5c1f464a6844423b9bc3','SES_2a3b25f33d1c4419a8c9','SES_283ad4d2f6054181845a','SES_bf847a1e79114d31a87d'];
+const pattern='/(?:餐車|攤車|餐飲車|food[ -]?truck)/i';
+const keys=['fengleTruckLengthCm','fengleTruckWidthCm','fengleTruckOpenSpace'];
+const scope=JSON.stringify(ids);
+function once(s,a,b){if(s.split(a).length!==2)throw Error('Missing/repeated anchor: '+a.slice(0,150));return s.replace(a,b);}
+export function front(s){
+ s=once(s,'function renderStallRuleFields(session,f,n) {',`const FENGLE_TRUCK_SCOPE=new Set(${scope});
+function needsFengleTruckDimensions(field,category){
+ return TENANT_ID==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(field?.id))&&field.options.includes(category)&&${pattern}.test(category);
+}
+function fengleTruckPhotoRequired(session){
+ return stallCategorySelections(session).some(f=>needsFengleTruckDimensions(f,stallCategoryDraftFor(session).choices[f.id]));
+}
+function truckPositiveCm(x){const v=String(x??'').trim();return /^[0-9]{1,5}$/.test(v)&&Number(v)>=1&&Number(v)<=10000;}
+function renderStallRuleFields(session,f,n) {`);
+ s=once(s,'  host.innerHTML=shelterHtml+',`  const showTruck=needsFengleTruckDimensions(f,stallCategoryDraftFor(session).choices[f.id]);
+  const truckKeys=${JSON.stringify(keys)};
+  if(!showTruck)truckKeys.forEach(k=>delete d[k]);
+  const truckHtml=showTruck?'<fieldset style="border:1px solid #ddd;border-radius:8px;padding:12px"><legend>餐車尺寸（公分）</legend><label for="stall_rule_truck_length_'+n+'">車體長度（公分，必填）</label><input id="stall_rule_truck_length_'+n+'" class="f-input" type="number" inputmode="numeric" min="1" max="10000" step="1" required value="'+escHtml(d.fengleTruckLengthCm||'')+'" placeholder="例如：500"><label for="stall_rule_truck_width_'+n+'">車體寬度（公分，必填）</label><input id="stall_rule_truck_width_'+n+'" class="f-input" type="number" inputmode="numeric" min="1" max="10000" step="1" required value="'+escHtml(d.fengleTruckWidthCm||'')+'" placeholder="例如：200"><label for="stall_rule_truck_space_'+n+'">展開後所需空間（選填）</label><textarea id="stall_rule_truck_space_'+n+'" class="f-input" rows="2" maxlength="200" placeholder="例如：車門、遮棚展開後長600 × 寬300公分">'+escHtml(d.fengleTruckOpenSpace||'')+'</textarea><small>供主辦安排車位及動線，請以實際車體尺寸填寫。</small></fieldset>':'';
+  host.innerHTML=shelterHtml+truckHtml+`);
+ s=once(s,"  if(shelter)shelter.onchange",`  ['length','width','space'].forEach((k,i)=>{const e=$('stall_rule_truck_'+k+'_'+n);if(e)e.oninput=()=>{d[truckKeys[i]]=e.value;};});
+  if(shelter)shelter.onchange`);
+ s=once(s,'    if(Object.keys(out).length)details[f.id]=out;',`    if(needsFengleTruckDimensions(f,choices[f.id])){
+      if(!truckPositiveCm(input?.fengleTruckLengthCm)||!truckPositiveCm(input?.fengleTruckWidthCm))return {error:'請填寫「'+f.name+'」餐車車體長度及寬度（整數公分）'};
+      const space=String(input?.fengleTruckOpenSpace||'').trim();
+      if(space.length>200)return {error:'餐車展開後所需空間最多 200 字'};
+      out.fengleTruckLengthCm=String(Number(input.fengleTruckLengthCm));
+      out.fengleTruckWidthCm=String(Number(input.fengleTruckWidthCm));
+      if(space)out.fengleTruckOpenSpace=space;
+    }
+    if(Object.keys(out).length)details[f.id]=out;`);
+ s=once(s,"function stallPhotoDisplayMode(session) {\n  const modes=", "function stallPhotoDisplayMode(session) {\n  if(fengleTruckPhotoRequired(session))return 'truck';\n  const modes=");
+ s=once(s,"function stallPhotoPolicyText(mode) {","function stallPhotoPolicyText(mode) {\n  if(mode==='truck')return '請上傳一張餐車實際完整照片（必填），方便主辦安排位置。不可用商品照片或網址代替。';");
+ s=once(s,"  $('stallPhotoSection').hidden=mode==='off';",`  const truck=mode==='truck', draft=stallPhotoDraftFor(session);
+  if(typeof draft.truckMode==='boolean'&&draft.truckMode!==truck){
+    draft.file=null;draft.link='';
+    if($('stallPhotoUpload'))$('stallPhotoUpload').value='';
+    if($('stallPhotoLink'))$('stallPhotoLink').value='';
+    if($('stallPhotoRemove'))$('stallPhotoRemove').hidden=true;
+    if($('stallPhotoFileStatus'))$('stallPhotoFileStatus').textContent='';
+  }
+  draft.truckMode=truck;
+  if($('stallPhotoLink')){$('stallPhotoLink').hidden=truck;$('stallPhotoLink').style.display=truck?'none':'block';}
+  const linkLabel=document.querySelector('label[for="stallPhotoLink"]');if(linkLabel){linkLabel.hidden=truck;linkLabel.style.display=truck?'none':'';}
+  if($('stallPhotoLinkHint'))$('stallPhotoLinkHint').hidden=truck;
+  if($('stallReviewFriendlyReminder'))$('stallReviewFriendlyReminder').hidden=truck;
+  $('stallPhotoSection').hidden=mode==='off';`);
+ s=once(s,"$('stallPhotoHeading').textContent=stallPhotoIsPast(mode)?", "$('stallPhotoHeading').textContent=truck?'餐車實際照片（必填）':stallPhotoIsPast(mode)?");
+ s=once(s,"  if(mode==='off'&&stallPhotoMode(session)!=='category_rules'&&!hasBundleOption) return '';",`  const possibleTruck=TENANT_ID==='tuibile'&&stallCategorySelections(session).some(f=>FENGLE_TRUCK_SCOPE.has(String(f.id)));
+  if(mode==='off'&&stallPhotoMode(session)!=='category_rules'&&!hasBundleOption&&!possibleTruck) return '';`);
+ s=once(s,'<span id="stallPhotoPolicy">${stallPhotoPolicyText(mode)}</span> 上傳一張照片，或貼可開啟的 HTTPS 照片／相簿連結。','<span id="stallPhotoPolicy">${stallPhotoPolicyText(mode)}</span> <span id="stallPhotoLinkHint">上傳一張照片，或貼可開啟的 HTTPS 照片／相簿連結。</span>'.replace('連結.','連結。')); // anchor normalized below
+ s=once(s,"  const d=stallPhotoDraftFor(session);\n  if(stallPhotoNeedsType(mode)","  const d=stallPhotoDraftFor(session);\n  if(mode==='truck')return d.file?'':'請上傳餐車實際完整照片（不可只貼網址）';\n  if(stallPhotoNeedsType(mode)");
+ s=once(s,"body.stallDisplayPhoto={category:d.type,link:d.link.trim(),image:","body.stallDisplayPhoto={category:fengleTruckPhotoRequired(s)?'cart':d.type,link:fengleTruckPhotoRequired(s)?'':d.link.trim(),image:");
+ s=once(s,"catch(e){showFormError(e.message||'無法讀取照片，請重新選擇');restoreBtn();return false;}","catch(e){showFormError(fengleTruckPhotoRequired(s)?'餐車照片無法讀取或過大，請重新上傳 JPG、PNG 或可讀取的手機相片。不可改貼網址。':e.message||'無法讀取照片，請重新選擇');restoreBtn();return false;}");
+ s=once(s,"/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(el.value)","/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(el.value)");
+ return s;
+}
+export function worker(s){
+ s=once(s,'function collectStallCategoryDetails(session,b,rule) {',`const FENGLE_TRUCK_SCOPE=new Set(${scope});
+const FENGLE_TRUCK_DETAIL_KEYS=new Set(${JSON.stringify(keys)});
+function fengleTruckScoped(session,b,tenant){
+ return tenant==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(session?.id))&&${pattern}.test(String(b?.registrationStallCategories?.[session.id]||''));
+}
+function truckCm(x){const v=typeof x==='string'?x.trim():'';return /^[0-9]{1,5}$/.test(v)&&Number(v)>=1&&Number(v)<=10000?String(Number(v)):'';}
+function collectStallCategoryDetails(session,b,rule) {`);
+ s=once(s,"  let products='';\n  if(rule?.childAge===true)",`  let products='';
+  if(fengleTruckScoped(session,b,b._tenantId)){
+    const length=truckCm(entry?.fengleTruckLengthCm),width=truckCm(entry?.fengleTruckWidthCm);
+    if(!length||!width)return {error:'請填寫餐車車體長度及寬度（整數公分）'};
+    const space=typeof entry?.fengleTruckOpenSpace==='string'?entry.fengleTruckOpenSpace.trim():'';
+    if(space.length>200)return {error:'餐車展開後所需空間最多 200 字'};
+    for(const [key,label,value] of [['fengleTruckLengthCm','餐車車體長度（公分）',length],['fengleTruckWidthCm','餐車車體寬度（公分）',width],['fengleTruckOpenSpace','餐車展開後所需空間',space]])
+      if(value)answers.push({key,kind:'fengle_truck_dimensions_v1',label,value});
+  }
+  if(rule?.childAge===true)`);
+ s=once(s,"const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY):[];\n  const mode=stallDisplayPhotoPolicy(session);","const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY&&(!(tenant==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(session?.id)))||(!FENGLE_TRUCK_DETAIL_KEYS.has(x?.key)&&x?.kind!=='fengle_truck_dimensions_v1'))):[];\n  const truck=fengleTruckScoped(session,b,tenant);\n  const mode=truck?'truck':stallDisplayPhotoPolicy(session);");
+ s=once(s,"  const input=b.stallDisplayPhoto||{};","  const input=b.stallDisplayPhoto||{};\n  if(truck&&!input.image)return {error:'請上傳餐車實際完整照片（不可只貼網址）'};");
+ s=once(s,"  const link=stallDisplayPhotoLink(input.link);\n  if(input.link&&!link)","  const link=truck?'':stallDisplayPhotoLink(input.link);\n  if(!truck&&input.link&&!link)");
+ s=once(s,"const required=mode==='required'||mode==='category_rules'||","const required=truck||mode==='required'||mode==='category_rules'||");
+ s=once(s,"label:mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'","label:truck?'餐車實際照片':mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'");
+ s=once(s,"return {answers,bytes,path};","return {answers,bytes,path,truckProof:truck};");
+ s=once(s,"const must=/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(category)","const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)");
+ s=once(s,"  if(!response.ok) throw Error('陳列照上傳失敗，請再試一次或改貼連結');","  if(!response.ok) throw Error(attachment.truckProof?'餐車照片上傳失敗，請重新上傳':'陳列照上傳失敗，請再試一次或改貼連結');\n  if(attachment.truckProof)attachment.storedByThisAttempt=true;");
+ s=once(s,"  if(!attachment?.path) return;\n  try{","  if(!attachment?.path||(attachment.truckProof&&attachment.storedByThisAttempt!==true)) return;\n  try{");
+ return s;
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)&&process.argv.length===5)fs.writeFileSync(process.argv[4],({front,worker})[process.argv[2]](fs.readFileSync(process.argv[3],'utf8')),{flag:'wx',mode:0o600});
