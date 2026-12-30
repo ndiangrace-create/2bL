@@ -11,7 +11,7 @@ const gitBlob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').up
 const parse=s=>acorn.parse(s,{ecmaVersion:'latest',sourceType:'module'});
 let liveStep='INPUT', safeTenantDiagnostic=null;
 const at=id=>{liveStep=id;};
-const activeHash='5c730128132afd4b5dc49c006f64d985ef29cba68bd3e03370f1517b0392e1f5';
+const activeHash='2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627';
 function walk(n,f,p=[]){if(!n?.type)return;f(n,p);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(x=>walk(x,f,[...p,n]));else if(v&&typeof v==='object')walk(v,f,[...p,n]);}}
 const all=(t,p)=>{const a=[];walk(t,(n,ps)=>{if(p(n,ps))a.push({n,ps});});return a;};
 function one(t,p,name){const a=all(t,p);assert.equal(a.length,1,name+': '+a.length);return a[0];}
@@ -21,6 +21,29 @@ function normal(n){if(Array.isArray(n))return n.map(normal);if(!n||typeof n!=='o
 const same=(a,b,l)=>assert.deepEqual(normal(a),normal(b),l);
 const lit=(n,v)=>n?.type==='Literal'&&n.value===v;
 const snippet=(s,n)=>s.slice(n.start,n.end);
+function verifyRetained(a,edits){
+ const protectedRanges=[];
+ function add(n,label){protectedRanges.push({n,label});}
+ const functions=['collectFoodSafetyProof','collectStallCategoryDetails','collectStallDisplayPhoto','foodSafetyType','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','hGetFoodSafetyProof','hGetStallDisplayPhoto','littleBossFoodCategoryError','fengleTruckScoped','truckCm','foodSafetyScoped','saveStallDisplayPhoto','cleanupUnlinkedStallPhoto'];
+ at('FOOD_TRUCK_CATEGORY_PRESERVATION');
+ for(const name of functions){const f=functionRef(a,name);add(f.n,name);}
+ for(const name of ['getFoodSafetyProof','getStallDisplayPhoto'])add(one(a,n=>n.type==='SwitchCase'&&lit(n.test,name),name+' route').n,name);
+ // The release gate uses foodSafetyProof at every scoped API. Protect all existing flag/property references
+ // and invocations that wire the named feature functions into wider registration/route functions.
+ const proof=all(a,n=>(n.type==='MemberExpression'&&(n.property?.name==='foodSafetyProof'||n.property?.value==='foodSafetyProof'))||(n.type==='Property'&&(n.key?.name==='foodSafetyProof'||n.key?.value==='foodSafetyProof')));
+ assert.ok(proof.length>0,'food gate absent');for(const {n} of proof)add(n,'food gate');
+ for(const {n} of all(a,n=>n.type==='CallExpression'&&functions.includes(n.callee?.name)))add(n,'food/truck/category call');
+ at('CLEANUP_PRESERVATION');
+ add(functionRef(a,'hSafeDuplicateMemberCleanup').n,'member cleanup function');
+ for(const name of ['adminPreviewSafeMemberCleanup','adminRemoveSafeDuplicateMember'])add(one(a,n=>n.type==='SwitchCase'&&lit(n.test,name),name+' route').n,name);
+ at('PAYMENT_PRESERVATION');
+ const actions={'submitPayment':'hSubmitPayment','submitPaymentBatch':'hSubmitPaymentBatch','confirmPayment':'hConfirmPayment','sendPaymentReminder':'hSendPaymentReminder','undoPaymentReport':'hUndoPaymentReport','createLinePayOrder':'hCreateLinePayOrder','createEcpayOrder':'hCreateEcpayOrder'};
+ for(const [name,handler] of Object.entries(actions)){add(functionRef(a,handler).n,handler);add(one(a,n=>n.type==='SwitchCase'&&lit(n.test,name),name+' route').n,name);}
+ at('RETAINED_RANGE_OVERLAP');
+ assert.ok(protectedRanges.length>=35);
+ for(const {n,label} of protectedRanges)assert.ok(edits.every(e=>e.end<=n.start||e.start>=n.end),'protected overlap '+label);
+ return protectedRanges.length;
+}
 function plan(source,reference,candidate,{live=false}={}){
  at('REFERENCE_PIN');assert.equal(gitBlob(reference),'8e7d23a56a3a33f51d929d5e09b7bb236ca551a3','tracked source');
  at('CANDIDATE_PIN');assert.equal(gitBlob(candidate),'0f87f149663b36ae7dd457812bfa1af316131dbe','reviewed candidate');
@@ -154,9 +177,7 @@ function plan(source,reference,candidate,{live=false}={}){
  insert(write(a).start,snippet(candidate,snap)+'\n','snapshot');
  at('PUBLIC_FALLBACK_ANCHOR');const fallback=t=>matched(fn(t,'hGetSessionAgreement'),n=>n.type==='CallExpression'&&n.callee?.property?.name==='find','public fallback');
  at('PUBLIC_FALLBACK_SEMANTICS');same(fallback(a),fallback(r),'existing public fallback');replace(fallback(a).arguments[0],snippet(candidate,fallback(c).arguments[0]),'public-fallback');
- at('CLEANUP_PRESERVATION');if(live){
- const protect=all(a,n=>((n.type==='FunctionDeclaration'||n.type==='VariableDeclarator')&&/member.*cleanup/i.test(n.id?.name||''))||(n.type==='SwitchCase'&&/member.*cleanup/i.test(n.test?.value||'')));
- assert.ok(protect.some(x=>x.n.type==='SwitchCase')&&protect.some(x=>x.n.type!=='SwitchCase'),'active cleanup function and route not proven');for(const {n} of protect)assert.ok(edits.every(e=>e.end<=n.start||e.start>=n.end),'cleanup overlap');}
+ at('CLEANUP_PRESERVATION');if(live)verifyRetained(a,edits);
  at('EDIT_ORDER');edits.sort((x,y)=>x.start-y.start||x.end-y.end);
  let out='',cursor=0;const reverse=[];
  for(const e of edits){assert.ok(e.start>=cursor,'overlap '+e.name);out+=source.slice(cursor,e.start);const x=out.length;out+=e.text;reverse.push({a:x,b:x+e.text.length,old:e.old});cursor=e.end;}
@@ -164,7 +185,7 @@ function plan(source,reference,candidate,{live=false}={}){
  at('BYTE_EXACT_REVERSE');assert.equal(restored,source,'exact reverse');at('OUTPUT_PARSE');parse(out);
  return {out,edits:edits.map(e=>e.name),inputHash:sha(source),outputHash:sha(out),reversible:true};
 }
-export {plan};
+export {plan,verifyRetained};
 const args=process.argv.slice(2);
 if(args[0]==='--live'){
  try{
