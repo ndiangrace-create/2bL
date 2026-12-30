@@ -1,0 +1,29 @@
+name: Public Coser session date shape only
+on:
+  push:
+    branches: [qa/coser-date-active-audit-20261231]
+    paths: [.github/workflows/coser-public-date-shape.yml]
+permissions:
+  contents: read
+jobs:
+  read:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-date-active-audit-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: GET public session; return only date metadata
+        run: |
+          node --input-type=module <<'JS'
+          const url='https://2bl-v7.ndiangrace.workers.dev?action=getSession&tenant=tuibile&id=SES_46f5567c897d42a181d6';
+          try {
+            const r=await fetch(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!r.ok){console.log(JSON.stringify({status:r.status}));process.exit(1);}
+            const q=await r.json(), d=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)?x:null;
+            function dateShape(value){if(Array.isArray(value))return {type:'array',items:value.slice(0,31).map(v=>typeof v==='string'?{type:'string',date:d(v)}:v&&typeof v==='object'?{type:'object',keys:Object.keys(v).filter(k=>/^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/.test(k)),dateValues:Object.values(v).map(d).filter(Boolean)}:{type:typeof v})};
+              if(value&&typeof value==='object')return {type:'object',keys:Object.keys(value).filter(k=>/^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/.test(k)||d(k)),dateValues:Object.entries(value).flatMap(([k,v])=>[d(k),d(v)]).filter(Boolean)};
+              return {type:typeof value,date:d(value)};
+            }
+            const paths=[['dates',q?.dates],['data.dates',q?.data?.dates],['session.dates',q?.session?.dates],['data.session.dates',q?.data?.session?.dates]].filter(x=>x[1]!==undefined);
+            console.log(JSON.stringify({status:r.status,dateFields:paths.map(([path,value])=>({path,...dateShape(value)}))}));
+          }catch{console.log('PUBLIC_DATE_SHAPE_UNAVAILABLE');process.exitCode=1;}
+          JS
