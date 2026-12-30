@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 007411cd3463658801a0cb0f65d7e5220635f6ce
+          ref: eaed1d2d6185cde3b23746a05bf8c18ecb884d69
           persist-credentials: false
       - name: Pin synthetic source metadata tools
         run: |
@@ -25,6 +25,7 @@ jobs:
           base=qa/coser-date-active
           test "$(git hash-object "$base/date-active-probe.mjs")" = 09e8de2fc84e314bc07ed87c5585b8607d01cb29
           test "$(git hash-object "$base/date-baseline-mock.mjs")" = faed359e3a78340d3b6914799f59f9f30f449d41
+          test "$(git hash-object "$base/date-wire-scope-probe.mjs")" = 2c32deaad7c3b570f5aac04f1124082f1b24f848
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp "$base/"*.mjs "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -62,15 +63,13 @@ jobs:
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
           }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
           JS
-      - name: Bounded metadata and synthetic actual baseline
+      - name: Bounded actual route statement metadata only
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
           base="$RUNNER_TEMP/signing-tools/recipe"
-          env -i PATH="$PATH" node "$base/date-active-probe.mjs" "$dir/base.mjs" >"$dir/date-probe.json" 2>"$dir/date-probe.err" || { echo DATE_ANCHOR_PROBE_REJECTED; exit 1; }
-          env -i PATH="$PATH" node --experimental-vm-modules "$base/date-baseline-mock.mjs" "$dir/base.mjs" >"$dir/date-baseline.json" 2>"$dir/date-baseline.err" || { echo DATE_BASELINE_MOCK_REJECTED; node -e 'const q=require(process.argv[1]);console.log(JSON.stringify({stage:q.stage,last:q.last,stats:q.stats,errorType:q.errorType}));' "$dir/date-baseline.json"; exit 1; }
-          node -e 'const q=require(process.argv[1]);console.log("DATE_ANCHORS "+JSON.stringify(q));' "$dir/date-probe.json"
-          node -e 'const q=require(process.argv[1]);console.log("DATE_BASELINE "+JSON.stringify({passed:q.passed,candidateSha:q.candidateSha,stats:q.stats,authProbe:q.authProbe,receipts:q.receipts}));' "$dir/date-baseline.json"
+          env -i PATH="$PATH" node "$base/date-wire-scope-probe.mjs" "$dir/base.mjs" >"$dir/wire-scope.json" 2>"$dir/wire-scope.err" || { echo DATE_WIRE_SCOPE_REJECTED; exit 1; }
+          node -e 'const q=require(process.argv[1]);console.log("DATE_WIRE_SCOPE "+JSON.stringify(q));' "$dir/wire-scope.json"
       - name: Remove ephemeral inputs
         if: always()
         run: |
