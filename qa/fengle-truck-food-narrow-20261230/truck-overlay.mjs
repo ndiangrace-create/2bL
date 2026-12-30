@@ -149,8 +149,37 @@ function collectStallCategoryDetails(session,b,rule) {`);
  });
  s=s.slice(0,returnStart)+patchedReturnScope+s.slice(returnEnd);
  s=onceWorker(s,"const must=/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(category)","const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)");
- s=onceWorker(s,"  if(!response.ok) throw Error('陳列照上傳失敗，請再試一次或改貼連結');","  if(!response.ok) throw Error(attachment.truckProof?'餐車照片上傳失敗，請重新上傳':'陳列照上傳失敗，請再試一次或改貼連結');\n  if(attachment.truckProof)attachment.storedByThisAttempt=true;");
- s=onceWorker(s,"  if(!attachment?.path) return;\n  try{","  if(!attachment?.path||(attachment.truckProof&&attachment.storedByThisAttempt!==true)) return;\n  try{");
+ // Exact source scopes for upload and cleanup; only adapt equivalent compiler
+ // response/attachment local names, throw style and braces, never replace other routes.
+ function patchScopedFunction(text,startName,endName,edit){
+   const startMatches=[...text.matchAll(new RegExp('\\bfunction\\s+'+startName+'\\s*\\(','g'))];
+   const endMatches=[...text.matchAll(new RegExp('\\bfunction\\s+'+endName+'\\s*\\(','g'))];
+   // Include async token when present; preserve all source around the span.
+   if(startMatches.length!==1||endMatches.length!==1||startMatches[0].index>=endMatches[0].index)throw Error('Missing/repeated worker function scope '+startName);
+   const begin=startMatches[0].index,end=endMatches[0].index;
+   return text.slice(0,begin)+edit(text.slice(begin,end))+text.slice(end);
+ }
+ s=patchScopedFunction(s,'saveStallDisplayPhoto','cleanupUnlinkedStallPhoto',scope=>{
+   const argv=scope.match(/^function\s+saveStallDisplayPhoto\s*\(\s*env\d*\s*,\s*(attachment\d*)\s*\)/);
+   if(!argv)throw Error('Unexpected saveStallDisplayPhoto signature');
+   const attachment=argv[1];
+   const original='陳列照上傳失敗，請再試一次或改貼連結';
+   const messageRe=workerAnchorPattern("'"+original+"'").source;
+   const statement=new RegExp('if\\s*\\(\\s*!\\s*(response\\d*)\\s*\\.\\s*ok\\s*\\)\\s*(?:throw\\s+(?:new\\s+)?Error\\s*\\(\\s*'+messageRe+'\\s*\\)\\s*;|\\{\\s*throw\\s+(?:new\\s+)?Error\\s*\\(\\s*'+messageRe+'\\s*\\)\\s*;\\s*\\})','g');
+   if([...scope.matchAll(statement)].length!==1)throw Error('Missing/repeated scoped upload failure guard');
+   return scope.replace(statement,matched=>{
+      const candidate=matched.replace(new RegExp(messageRe),lit=>attachment+".truckProof?'餐車照片上傳失敗，請重新上傳':"+lit);
+      return candidate+'\n  if('+attachment+'.truckProof)'+attachment+'.storedByThisAttempt=true;';
+   });
+ });
+ s=patchScopedFunction(s,'cleanupUnlinkedStallPhoto','hGetStallDisplayPhoto',scope=>{
+   const argv=scope.match(/^function\s+cleanupUnlinkedStallPhoto\s*\(\s*env\d*\s*,\s*tenant\d*\s*,\s*regId\d*\s*,\s*(attachment\d*)\s*\)/);
+   if(!argv)throw Error('Unexpected cleanupUnlinkedStallPhoto signature');
+   const attachment=argv[1];
+   const guard=new RegExp('if\\s*\\(\\s*!\\s*'+attachment+'\\s*\\?\\.\\s*path\\s*\\)\\s*(?:return\\s*;|\\{\\s*return\\s*;\\s*\\})(?=\\s*try\\s*\\{)','g');
+   if([...scope.matchAll(guard)].length!==1)throw Error('Missing/repeated scoped attachment cleanup guard');
+   return scope.replace(guard,matched=>matched.replace(new RegExp('!\\s*'+attachment+'\\s*\\?\\.\\s*path'),expr=>expr+'||('+attachment+'.truckProof&&'+attachment+'.storedByThisAttempt!==true)'));
+ });
  return s;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)&&process.argv.length===5)fs.writeFileSync(process.argv[4],({front,worker})[process.argv[2]](fs.readFileSync(process.argv[3],'utf8')),{flag:'wx',mode:0o600});
