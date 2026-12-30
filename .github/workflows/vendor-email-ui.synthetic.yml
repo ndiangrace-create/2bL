@@ -1,0 +1,16 @@
+name: Vendor email isolated browser checks
+on:
+  push:
+    branches: [qa/vendor-registration-email-front-20261230]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: node tests/vendor-email-ui.synthetic.mjs
