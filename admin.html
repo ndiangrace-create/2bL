@@ -5535,7 +5535,8 @@ function renderCoserTodoRow(r){
     +'<summary style="cursor:pointer;color:#254471;font-weight:700;padding:.55rem 0">查看報名資料與'+(r.coserKind==='photographer'?'作品集':'照片')+'</summary>'
     +'<div>報名內容：'+safe(r.brandName)+'</div>'
     +(r.registeredAt&&Number.isFinite(Date.parse(r.registeredAt))?'<div>送件時間：'+safe(new Date(r.registeredAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}))+'</div>':'')
-    +(r.coserKind==='photographer'&&r.availability?.length?'<div>可出勤：'+safe(r.availability.join('、'))+'</div>':'')
+    +'<div>可參與日期（本人勾選）：'+safe(Array.isArray(r.availability)&&r.availability.length?r.availability.join('、'):'舊件未提供／待確認')+'</div>'
+    +'<div>主辦已安排日期：'+safe(r.assignedDate||'尚未安排')+'</div>'
     +(r.coserKind==='photographer'&&r.experience?String(r.experience).startsWith('【攝影合作】')?(()=>{const [head,...rest]=String(r.experience).split('\n');return '<div style="white-space:pre-wrap">合作方式／報價：'+safe(head.slice('【攝影合作】'.length))+'</div>'+(rest.join('\n').trim()?'<div style="white-space:pre-wrap">攝影經歷：'+safe(rest.join('\n'))+'</div>':'');})():'<div style="white-space:pre-wrap">攝影經歷：'+safe(r.experience)+'</div>':'')
     +'<div class="coser-todo-attachment" aria-live="polite" style="margin:.5rem 0"></div>'
     +'</details>'
