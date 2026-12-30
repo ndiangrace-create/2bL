@@ -13,6 +13,7 @@ BEGIN
 END $cutover$;
 
 
+
 -- submit.sql
 
 ALTER TABLE public.registrations ADD COLUMN coser_native_core_receipt_id uuid,
@@ -441,8 +442,10 @@ CREATE TRIGGER coser_core_entry_guard BEFORE UPDATE OR DELETE ON public.coser_en
 CREATE FUNCTION public.coser_core_registration_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE e public.coser_entry%rowtype; mapped boolean; oldstate text; newstate text; review_ok boolean; report_ok boolean; confirm_ok boolean;
 BEGIN
- IF TG_OP='UPDATE' AND OLD.coser_native_core_receipt_id IS NULL AND NEW.coser_native_core_receipt_id IS NOT NULL THEN
-   RAISE EXCEPTION 'canonical mapping is insertion-only' USING ERRCODE='23514'; END IF;
+ IF OLD.coser_native_core_receipt_id IS NULL THEN
+   IF TG_OP='UPDATE' AND NEW.coser_native_core_receipt_id IS NOT NULL THEN RAISE EXCEPTION 'canonical mapping is insertion-only' USING ERRCODE='23514'; END IF;
+   IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+ END IF;
  SELECT * INTO e FROM public.coser_entry WHERE (tenant_id,session_id,contest_native_reg_id)=(OLD.tenant_id,OLD.session_id,OLD.id);
  IF NOT FOUND THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
  SELECT EXISTS(SELECT 1 FROM public.coser_native_core_receipts c
@@ -478,11 +481,18 @@ CREATE TRIGGER coser_core_registration_guard BEFORE UPDATE OR DELETE ON public.r
 CREATE FUNCTION public.coser_core_payment_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE target_reg text; tenant text; session text; mapped boolean; allowed text; operation text;
 BEGIN
- IF TG_OP='INSERT' THEN target_reg:=NEW.registration_id;tenant:=NEW.tenant_id;session:=NEW.session_id;
- ELSE target_reg:=OLD.registration_id;tenant:=OLD.tenant_id;session:=OLD.session_id; END IF;
- SELECT EXISTS(SELECT 1 FROM public.coser_entry e JOIN public.coser_native_core_receipts c
- ON (c.tenant_id,c.session_id,c.receipt_id,c.member_id)=(e.tenant_id,e.session_id,e.receipt_id,e.member_id)
- WHERE (e.tenant_id,e.session_id,e.contest_native_reg_id)=(tenant,session,target_reg)) INTO mapped;
+ IF TG_OP='UPDATE' AND (NEW.tenant_id,NEW.session_id,NEW.registration_id,NEW.reg_id) IS DISTINCT FROM (OLD.tenant_id,OLD.session_id,OLD.registration_id,OLD.reg_id)
+ AND NEW.tenant_id='tuibile' AND NEW.session_id='SES_46f5567c897d42a181d6'
+ AND (coalesce(NEW.registration_id,'') LIKE 'REG-COSER-%' OR coalesce(NEW.reg_id,'') LIKE 'REG-COSER-%')
+ AND EXISTS(SELECT 1 FROM public.registrations r WHERE (r.tenant_id,r.session_id)=(NEW.tenant_id,NEW.session_id)
+ AND r.id IN (NEW.registration_id,NEW.reg_id) AND r.coser_native_core_receipt_id IS NOT NULL)
+ THEN RAISE EXCEPTION 'cannot move payment onto canonical Coser record' USING ERRCODE='23514'; END IF;
+ IF TG_OP='INSERT' THEN target_reg:=coalesce(NEW.registration_id,NEW.reg_id);tenant:=NEW.tenant_id;session:=NEW.session_id;
+ ELSE target_reg:=coalesce(OLD.registration_id,OLD.reg_id);tenant:=OLD.tenant_id;session:=OLD.session_id; END IF;
+ IF tenant IS DISTINCT FROM 'tuibile' OR session IS DISTINCT FROM 'SES_46f5567c897d42a181d6' OR coalesce(target_reg,'') NOT LIKE 'REG-COSER-%'
+ THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
+ SELECT EXISTS(SELECT 1 FROM public.registrations r WHERE (r.tenant_id,r.session_id,r.id)=(tenant,session,target_reg)
+ AND r.coser_native_core_receipt_id IS NOT NULL) INTO mapped;
  IF NOT mapped THEN IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF; END IF;
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'canonical Coser payment retained' USING ERRCODE='23514'; END IF;
  IF TG_OP='INSERT' THEN
