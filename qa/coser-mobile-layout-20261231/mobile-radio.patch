@@ -1,0 +1,22 @@
+--- a/index.html
++++ b/index.html
+@@ -9096,15 +9096,17 @@
+ :is(#coser-form-dialog,[data-coser-native]) .coser-item-block details,[data-coser-native] .coser-item-block details{background:#f8f3fb;padding:.55rem;border-radius:6px;margin:.35rem 0}
+ 
+ :is(#coser-form-dialog,[data-coser-native]){border:0;border-radius:14px;width:min(660px,calc(100vw - 20px));max-height:91dvh;padding:16px;color:#272135;background:#fff;overflow:auto}
++[data-coser-native]{max-width:100%;min-width:0;box-sizing:border-box}
+ :is(#coser-form-dialog,[data-coser-native])::backdrop{background:#1b1424a8}
+ :is(#coser-form-dialog,[data-coser-native]) h2{font-size:1.35rem;margin:.75rem 0 .3rem}
+ :is(#coser-form-dialog,[data-coser-native]) button{min-height:44px;padding:.5em .8em}
+ :is(#coser-form-dialog,[data-coser-native]) fieldset{min-width:0;border:1px solid #cebedb;padding:.7rem;margin:.7rem 0;border-radius:8px}
+ :is(#coser-form-dialog,[data-coser-native]) .choice,:is(#coser-form-dialog,[data-coser-native]) .check{display:flex;gap:.55rem;align-items:start;padding:.55rem;min-height:44px}
+ :is(#coser-form-dialog,[data-coser-native]) .choice input,:is(#coser-form-dialog,[data-coser-native]) .check input{width:1.1rem;height:1.1rem;flex-shrink:0;margin-top:.22rem}
++:is(#coser-form-dialog,[data-coser-native]) .choice>span:not(.badge),:is(#coser-form-dialog,[data-coser-native]) .check>span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+ :is(#coser-form-dialog,[data-coser-native]) .choice small{display:block}
+-:is(#coser-form-dialog,[data-coser-native]) .badge{margin-left:auto;white-space:nowrap;font-size:.82rem}
+-:is(#coser-form-dialog,[data-coser-native]) input:not([type=checkbox]),:is(#coser-form-dialog,[data-coser-native]) select,:is(#coser-form-dialog,[data-coser-native]) textarea{display:block;width:100%;font:inherit;min-height:44px;margin:.25rem 0;padding:.35rem}
++:is(#coser-form-dialog,[data-coser-native]) .badge{margin-left:auto;max-width:38%;flex:0 1 auto;white-space:normal;overflow-wrap:anywhere;text-align:right;font-size:.82rem}
++:is(#coser-form-dialog,[data-coser-native]) input:not([type=checkbox]):not([type=radio]),:is(#coser-form-dialog,[data-coser-native]) select,:is(#coser-form-dialog,[data-coser-native]) textarea{display:block;width:100%;font:inherit;min-height:44px;margin:.25rem 0;padding:.35rem}
+ :is(#coser-form-dialog,[data-coser-native]) .rules{white-space:pre-line;overflow-wrap:anywhere}
+ :is(#coser-form-dialog,[data-coser-native]) [hidden]{display:none!important}
+ </style><script>(()=>{
