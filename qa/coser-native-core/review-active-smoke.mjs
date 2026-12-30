@@ -8,7 +8,7 @@ assert.ok(source.includes('sendCoserNativeReviewNotice'));
 const S='SES_46f5567c897d42a181d6',R='11111111-1111-4111-8111-111111111111',I='22222222-2222-4222-8222-222222222222',rev='33333333-3333-4333-8333-333333333333';
 const DB='https://douhmxipedgpfbvfynbq.supabase.co', T='tuibile';
 const env={JWT_SECRET:'fixture-only-secret',AUTH_SECRET:'fixture-only-secret',SUPABASE_URL:DB,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',RESEND_KEY:'fixture-only',COSER_CONTEST_RELEASE_READY:'true',COSER_CONTEST_PAYMENT_READY:'true',COSER_SOLO_READY:'true',COSER_PRICING_READY:'true',COSER_NATIVE_REGISTRATION_READY:'true',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_PROFILE_KEY_HEX:'3'.repeat(64),COSER_PROFILE_KEY_ID:'fixture',COSER_PRIVATE_UNTIL:'2099-01-01T00:00:00Z'};
-let phase='module',kind='duo',decision='accepted',review='待審核',noticeState='pending',provider=0,reportState='unreported',mode='accepted',active=true,role='organizer_owner',calls=[];
+let phase='module',kind='duo',decision='accepted',review='待審核',noticeState='pending',paidState=false,provider=0,reportState='unreported',mode='accepted',active=true,role='organizer_owner',calls=[];
 const rid=()=> 'REG-COSER-'+R.replace(/-/g,'')+'-'+kind;
 const fee=()=>kind==='solo'?150:kind==='duo'?300:0;
 const member={tenant_id:T,member_id:'MEM_fixture',email:'vendor@example.test',phone:'0912345678'};
@@ -37,6 +37,7 @@ async function fakeFetch(raw,opts={}){
   if(t==='coser_read_owned_contest_fee')return resp({receiptId:R,kind,memberId:member.member_id,status:'accepted',feeTwd:fee(),priceRevision:rev});
   if(t==='coser_native_read_charge'||t==='coser_read_native_charge')return resp({id:rid(),tenant:T,sessionId:S,receiptId:R,kind,memberId:member.member_id,amountTwd:fee(),settledTwd:0,paymentProfileId:'P1',revision:'fixture',reportStatus:reportState,paymentLineCardText:'fixture native payment card'});
   if(t==='coser_native_report_transfer'){assert.equal(b.p_r,R);assert.equal(b.p_m,member.member_id);assert.equal(b.p_last5,'12345');reportState='pending';return resp({ok:true,status:'reported',paymentLineCardText:'fixture native payment card'});}
+  if(t==='coser_native_confirm_transfer'){if(paidState)return resp({ok:true,replayed:true});paidState=true;decision='paid';review='已錄取';noticeState='pending';return resp({ok:true,notificationId:I,receipt:R,kind});}
   if(t==='coser_confirm_native_transfer')return resp({ok:true});
   if(t==='coser_pricing_read_public'||t==='coser_wire_public_settings')return resp({competitionPricing:{active:true,revision:rev,solo:150,duo:300}});
   if(t==='coser_wire_read_mine')return resp({entries:[]});
@@ -47,8 +48,8 @@ async function fakeFetch(raw,opts={}){
  if(t==='staff_session_permissions')return resp([{session_id:S}]);
  if(t==='sessions')return resp([{id:S,tenant_id:T,event_id:'fixture-event',name:'Fixture',payment_profile_id:'P1'}]);
  if(t==='payment_profiles')return resp([{id:'P1',tenant_id:T,name:'Fixture',is_default:true,is_enabled:true,allowed_methods:{bank:true},bank_name:'Fixture bank',bank_account:'00000000',account_name:'Fixture'}]);
- if(t==='registrations')return resp([{id:rid(),tenant_id:T,session_id:S,email:member.email,phone:member.phone,total_amount:fee(),review_status:review,payment_status:'付款待確認'}]);
- if(t==='members')return resp([member]);
+ if(t==='registrations')return resp([{id:rid(),tenant_id:T,session_id:S,email:member.email,phone:member.phone,total_amount:fee(),review_status:review,payment_status:paidState?'已繳費':'付款待確認',paid_amount:paidState?fee():0}]);
+ if(t==='members'){calls.push('members-read');return resp([member]);}
  if(t==='coser_entry')return resp([{tenant_id:T,session_id:S,receipt_id:R,kind,member_id:member.member_id,status:'pending'}]);
  if(t==='coser_receipt')return resp([{tenant_id:T,session_id:S,id:R,member_id:member.member_id}]);
  if(t==='coser_native_core_receipts')return resp([{receipt_id:R,member_id:member.member_id}]);
@@ -85,11 +86,11 @@ console.log('PASS review committed while uncertain provider result is reported s
 phase='generic-review';kind='duo';mode='accepted';noticeState='pending';review='待審核';
 const generic=await post('approveReg',{regId:rid(),status:'已錄取',approved:true});assert.equal(generic.body?.success,true);assert.equal(generic.body?.notification?.status,'accepted');
 console.log('PASS original native approval uses same canonical transaction and notice');
-phase='finance-confirm';const confirm=await post('confirmPayment',{regId:rid(),method:'匯款'});assert.equal(confirm.body?.success,true);assert.ok(calls.includes('coser_confirm_native_transfer'));
-console.log('PASS original native finance confirmation retains exact transfer RPC');
+phase='finance-confirm';const beforePaid=provider;const confirm=await post('confirmPayment',{regId:rid(),method:'匯款'});assert.equal(confirm.body?.success,true);assert.equal(confirm.body?.notification?.status,'accepted');assert.equal(provider,beforePaid+1);assert.ok(calls.includes('coser_native_confirm_transfer'));const replay=await post('confirmPayment',{regId:rid(),method:'匯款'});assert.equal(replay.body?.replayed,true);assert.equal(provider,beforePaid+1);
+console.log('PASS original native finance confirmation first-settlement notice, no replay');
 phase='member-signed';
 const memberToken=await m.namespace.signAdminJwt({iss:'2BL-V8',type:'member',tenant_id:T,member_id:member.member_id,email:member.email,identity_sig:await m.namespace.memberIdentitySignature(member,T,env),expires_at:Date.now()+60000},env);
-phase='payment-read';const read=await post('coserPaymentRead',{receiptId:R,kind,memberToken});assert.equal(read.body?.ok,true);
+phase='payment-read';const read=await post('coserPaymentRead',{receiptId:R,kind,memberToken});if(read.body?.ok!==true){const safe=['login-required','missing','scope','method-unavailable','unconfirmed'].includes(read.body?.code)?read.body.code:'redacted';console.log('PASS diagnostic payment status '+read.status+' code='+safe+' calls='+calls.filter(x=>/^(?:members-read|coser_[a-z_]+)$/.test(x)).slice(-12).join(','));}assert.equal(read.body?.ok,true);
 phase='payment-report';const report=await post('coserPaymentReport',{receiptId:R,kind,memberToken,requestId:'44444444-4444-4444-8444-444444444444',reference:'12345',method:'bank-transfer'});assert.equal(report.body?.ok,true);assert.equal(report.body?.paymentLineCardText,'fixture native payment card');
 phase='payment-read-card';const reported=await post('coserPaymentRead',{receiptId:R,kind,memberToken});assert.equal(reported.body?.paymentLineCardText,'fixture native payment card');
 console.log('PASS native receipt owner payment report/read card and original confirmation');
