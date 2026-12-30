@@ -44,7 +44,7 @@ GRANT EXECUTE ON FUNCTION public.coser_native_report_transfer(text,text,uuid,tex
 GRANT EXECUTE ON FUNCTION public.coser_native_read_charge(text,text,uuid,text,text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.coser_native_confirm_transfer(p_t text,p_s text,p_reg text,p_actor text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE e public.coser_entry%rowtype; result jsonb; notice uuid;
 BEGIN
  IF p_t IS DISTINCT FROM 'tuibile' OR p_s IS DISTINCT FROM 'SES_46f5567c897d42a181d6' OR nullif(trim(p_actor),'') IS NULL
@@ -58,7 +58,7 @@ BEGIN
  INSERT INTO public.coser_native_review_outbox(tenant_id,session_id,receipt_id,kind,registration_id,actor_id,decision)
  VALUES(p_t,p_s,e.receipt_id,e.kind,p_reg,p_actor,'paid') RETURNING id INTO notice;
  RETURN result||jsonb_build_object('notificationId',notice,'receipt',e.receipt_id,'kind',e.kind);
-END $;
+END $$;
 REVOKE ALL ON FUNCTION public.coser_native_confirm_transfer(text,text,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.coser_native_confirm_transfer(text,text,text,text) TO service_role;
 COMMIT;
