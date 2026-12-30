@@ -11,7 +11,7 @@ const field=(u,k)=>decodeFixture(u.searchParams.get(k)||'').replace(/^(?:eq|ilik
 const syntheticMemberQuery=(u,m)=>field(u,'email')===m.email||field(u,'member_id')===m.member_id||decodeFixture(u.search).includes(m.email);
 const clone=x=>JSON.parse(JSON.stringify(x));
 const body=(x,status=200)=>Response.json(x,{status});
-const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,memberReadMatch:0,memberReadTenantMatch:0,memberReadEmailMatch:0,registrationReads:0,foodPathProbe:[],planProbe:[],tokenVerified:false,canonicalProbe:false,challengeStart:0,challengeVerify:0,signatureProofs:0};
+const stats={blockedExternal:0,unexpected:0,unexpectedLabels:[],commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,memberReadMatch:0,memberReadTenantMatch:0,memberReadEmailMatch:0,registrationReads:0,foodPathProbe:[],planProbe:[],tokenVerified:false,canonicalProbe:false,challengeStart:0,challengeVerify:0,signatureProofs:0};
 let stage='source-pin',lastResponse=null;
 async function run(source,options,foodNarrow=false){
  assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);assert.equal(options.beforeSha,KNOWN_ACTIVE_SHA256);assert.equal(options.activeVersion,KNOWN_ACTIVE_VERSION);assert.equal(options.reviewState,'read-only-inspect-only');
@@ -51,7 +51,7 @@ async function run(source,options,foodNarrow=false){
    if(fn==='bl_agreement_candidate_challenge_verify'){stats.challengeVerify++;const old=pendingChallenges.get(p.s);if(!old||['a','r','c','h'].some(k=>old[k]!==p[k]))return body(false);
     verifications.set(p.s,{id:p.c,purpose:'agreement-signing',scopeId:p.s,actorId:p.a,revision:p.r,verifiedAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+120000).toISOString()});return body(true);}
    if(fn==='bl_agreement_candidate_commit'){const proof=p.p,check=verifications.get(proof.scopeId);assert.ok(check&&check.id===proof.verificationId);if(proofs.has(proof.scopeId))return body({status:'conflict'});proofs.set(proof.scopeId,clone(proof));stats.signatureProofs++;return body({status:'inserted',proof});}
-   stats.unexpected++;throw Error('unknown fixture rpc');
+   stats.unexpected++;stats.unexpectedLabels.push('rpc:'+(/^[A-Za-z0-9_]{1,70}$/.test(fn)?fn:'unknown'));throw Error('unknown fixture rpc');
   }
   if(u.pathname.startsWith('/rest/v1/')){
    const t=u.pathname.split('/').at(-1);
@@ -62,7 +62,7 @@ async function run(source,options,foodNarrow=false){
    // No hidden writes; finalizer writes are confined to mock only, never sent.
    if(m!=='GET'&&['members','registrations','activity_logs','email_logs','system_error_logs','notifications'].includes(t))return body([]);
   }
-  stats.unexpected++;throw Error('unknown fixture endpoint');
+  stats.unexpected++;const leaf=u.pathname.split('/').at(-1);stats.unexpectedLabels.push('endpoint:'+(/^[A-Za-z0-9_]{1,70}$/.test(leaf)?leaf:'unknown'));throw Error('unknown fixture endpoint');
  };
  const sandbox={__BL_FOOD_PATH_PROBE__:stats.foodPathProbe,__BL_PLAN_PROBE__:stats.planProbe,__BL_FIXTURE_CODES__:deliveredCodes,URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
  for(const k of ['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','performance','queueMicrotask','URLPattern'])if(globalThis[k]!==undefined)sandbox[k]=globalThis[k];
