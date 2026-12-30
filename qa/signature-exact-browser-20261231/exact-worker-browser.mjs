@@ -19,7 +19,9 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
  // Synthetic page bootstrap only. Registration, special member records, consent and signing use actual VM worker.
  const session={id:S,type:'活動報名',name:'合成幻日祭',venue:'合成活動場地',description:'合成活動說明',status:'報名中',registrationOpen:true,modules:{coserTeamOnce:true},dates:[{date:'2027-03-13',start:'14:00',end:'20:00',fee:0},{date:'2027-03-14',start:'14:00',end:'20:00',fee:0}],fee:0,deposit:0};
  const actualActions=new Set(['coserSettings','registerCoserEvent','coserMine','agreementSigningMine','agreementSigningInviteClaim','agreementSigningRead','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningSubmit']);
- const requests=[],transportErrors=[],browserErrors=[];let B,ctx,page,phase='boot';
+ const requests=[],transportErrors=[],browserErrors=[];let B,ctx,page,phase='boot',lastActual=null;
+ const classify=x=>{const v=String(x||'');return [[/登入|會員|身分|驗證/,'identity'],[/日期|出勤/,'date'],[/費用|金額|價格/,'price'],[/規範|合約|規則/,'agreement'],[/雙人|隊友|選手|角色/,'contest'],[/照片|相片|連結/,'photo'],[/攝影|拍攝/,'photographer'],[/表演|演出|秒數|時間/,'performance'],[/未開放|額滿/,'closed'],[/收件|紀錄/,'receipt'],[/資料|必填|填寫/,'input']].find(([r])=>r.test(v))?.[1]||'none-or-other';};
+ const codeSafe=x=>typeof x==='string'&&/^[a-z-]{1,48}$/.test(x)?x:null;
  const {chromium}=req(process.env.PLAYWRIGHT_MODULE||'playwright');
  async function launch(){
   if(B)await B.close().catch(()=>{});
@@ -35,8 +37,11 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
   const url=new URL(ORIGIN+'/');url.search=u.search;
   if(!url.searchParams.has('action'))url.searchParams.set('action',action);
   const origin=action.startsWith('agreementSigning')?ORIGIN:'https://2b-love.com';
+  lastActual={action,method,stage:'request'};
   const result=await worker.fetch(new Request(url,{method,headers:{origin,'content-type':'application/json;charset=utf-8'},...(method==='POST'?{body:JSON.stringify(p)}:{})}),env,{waitUntil(){}});
+  lastActual={action,method,status:result.status,stage:'response'};
   const value=await result.json();
+  lastActual={...lastActual,ok:value?.ok===true,code:codeSafe(value?.code),category:classify(value?.error||value?.message)};
   if(action==='registerCoserEvent'&&value?.ok===true)requests.push({action,token:d.memberToken,receipt:value.receipt,registrations:value.registrations,agreementSigning:value.agreementSigning,fee:value.contestTotal});
   return {status:result.status,value};
  }
@@ -75,8 +80,8 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
  }
  const read=async(t,id,role)=>(await call('agreementSigningRead',{memberToken:t,registrationId:id,role})).raw;
  async function formFor(person,kind){
-  await page.goto(ORIGIN+'/?page=session&ses='+S+'&tenant='+T);const form=page.locator('[data-coser-native] form');await form.waitFor({timeout:20000});
-  await form.locator('[name="contest_choice"][value="'+kind+'"]').check();
+  await page.goto(ORIGIN+'/?page=session&ses='+S+'&tenant='+T);const form=page.locator('[data-coser-native] form');await form.waitFor({timeout:20000});phase='registration-form-loaded';
+  await form.locator('[name="contest_choice"][value="'+kind+'"]').check();phase='registration-edit-fields';
   const fill=(name,v)=>form.locator('[name="'+name+'"]').fill(String(v)),sel=(name,v)=>form.locator('[name="'+name+'"]').selectOption(v),check=name=>form.locator('[name="'+name+'"]').check();
   const fields=async(prefix,x)=>{for(const [k,v] of Object.entries({name:x.name,alias:x.name,birth:x.birth||'2000-01-01',mobile:x.phone,email:x.email,work:'合成作品',character:'合成角色'}))await fill(prefix+k,v);await sel(prefix+'publicAs','alias');};
   if(kind==='duo'){
@@ -91,9 +96,9 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
   }else{
    await fields('solo_',person);await fill('solo_performance','合成單人演出');await fill('solo_intro','合成簡介');await fill('solo_photoUrl',ORIGIN+'/synthetic-photo');await check('solo_date_2027-03-13');assert.match(await form.locator('[data-contest-total]').innerText(),/200/);
   }
-  await check('agree_'+kind);
-  await form.getByRole('button',{name:'送出我選擇的項目'}).click();
-  await form.getByText(/已收件，待主辦審核/).waitFor({timeout:20000});
+  await check('agree_'+kind);phase='registration-fields-filled';
+  await form.getByRole('button',{name:'送出我選擇的項目'}).click();phase='registration-await-receipt';
+  await form.getByText(/已收件，待主辦審核/).waitFor({timeout:20000});phase='registration-receipt-shown';
   return form;
  }
  async function handSign(button,expectedId,expectedRole){
@@ -136,6 +141,11 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
   const teamProofs=[...proofs.values()].filter(p=>p.registrationId===teamId||[...scopes.values()].some(s=>s.id===p.scopeId&&s.registrationId===teamId));assert.equal(teamProofs.length,2);assert.equal(new Set(teamProofs.map(p=>p.signerId)).size,2);
   assert.deepEqual(transportErrors,[]);assert.deepEqual(browserErrors,[]);
   return {passed:true,width,coverage:'actual-browser-to-exact-worker-vm; synthetic REST and OTP provider only',canonicalReceipt:true,memberTokenVerified:true,adultIndependent:true,minorPaperOnly:true,existingMineReopen:true,registrationFeePreserved:true,externalEgress:false};
- }catch(e){throw Error('SIGNING_BROWSER_'+phase.replaceAll('-','_').toUpperCase(),{cause:e});}
+ }catch(e){
+  let domCategory='none-or-other',invalidControls=0;
+  try{const dom=await page.locator('[data-coser-native] form').evaluate(f=>({status:f.querySelector('.submit-row [role=status]')?.textContent||'',invalid:f.querySelectorAll(':invalid').length}));domCategory=classify(dom.status);invalidControls=Number(dom.invalid)||0;}catch{}
+  const diagnostic={stage:phase,lastActual,domCategory,invalidControls,requestCount:requests.length,registrationRequests:requests.filter(x=>x.action==='registerCoserEvent'&&!x.receipt).length,receiptCount:requests.filter(x=>x.action==='registerCoserEvent'&&x.receipt).length,transportErrors:transportErrors.length,browserErrors:browserErrors.length};
+  const err=Error('SIGNING_BROWSER_'+phase.replaceAll('-','_').toUpperCase(),{cause:e});err.safeBrowserDiagnostics=diagnostic;throw err;
+ }
  finally{if(B)await B.close().catch(()=>{});}
 }
