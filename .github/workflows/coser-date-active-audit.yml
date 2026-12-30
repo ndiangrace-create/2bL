@@ -17,7 +17,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 936ab95477176250a6781bf40cd7cab5a592126d
+          ref: f25acaffa8343bcaac37f4288e14050f5a9aa705
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1c01e64d8fc37c6cfcb6f7d7ff34c3a175cfe08b
+          path: export-audit-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3c7e202
+          path: market-review-reference
           persist-credentials: false
       - name: Pin synthetic source metadata tools
         run: |
@@ -25,8 +35,16 @@ jobs:
           base=qa/coser-date-active
           test "$(git hash-object "$base/date-active-probe.mjs")" = 09e8de2fc84e314bc07ed87c5585b8607d01cb29
           test "$(git hash-object "$base/date-baseline-mock.mjs")" = faed359e3a78340d3b6914799f59f9f30f449d41
-          test "$(git hash-object "$base/date-wire-nested-probe.mjs")" = 2cbd5017d24555e4e4d3f955809641a74983a98a
-          mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
+          test "$(git hash-object "$base/date-worker-overlay.mjs")" = 3429ddac3802a8902f3ba9c8a359f26b2bcf504e
+          test "$(git hash-object "$base/date-worker-mock.mjs")" = fefe1d9f50555b3ea1f675e3dbe83ec803636690
+          test "$(git hash-object "$base/date-release-composer.mjs")" = f732f514ca38712ae6ea80c12044c1e02629687f
+          exp=export-audit-reference/qa/coser-date-export
+          test "$(git hash-object "$exp/export-date-overlay.mjs")" = 7b7f2f33536456a209e3741b3c8729ba361fab34
+          test "$(git hash-object "$exp/export-date-smoke.mjs")" = f8619e0ba621cb698d3dc8ba1746e03323eb1834
+          test "$(git hash-object export-audit-reference/coser-export.mjs)" = 56ca6432f256d920be092d54b757570a343c8230
+          test "$(git hash-object market-review-reference/qa/coser-native-core/review-active-smoke.mjs)" = cc93cb3661b79784b2919998363b00fb579ef1af
+          mkdir -p "$RUNNER_TEMP/signing-tools/recipe" "$RUNNER_TEMP/signing-tools/export"
+          cp "$exp/export-date-overlay.mjs" "$RUNNER_TEMP/signing-tools/export/"
           cp "$base/"*.mjs "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
       - name: Read active version only, verify fingerprint in ephemeral runner
@@ -63,13 +81,31 @@ jobs:
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
           }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
           JS
-      - name: Bounded actual nested route statement metadata only
+      - name: Exact additive date and export source composition; isolated actual Worker regressions
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
           base="$RUNNER_TEMP/signing-tools/recipe"
-          env -i PATH="$PATH" node "$base/date-wire-nested-probe.mjs" "$dir/base.mjs" >"$dir/wire-scope.json" 2>"$dir/wire-scope.err" || { echo DATE_WIRE_SCOPE_REJECTED; exit 1; }
-          node -e 'const q=require(process.argv[1]);console.log("DATE_WIRE_SCOPE "+JSON.stringify(q));' "$dir/wire-scope.json"
+          exportdir="$RUNNER_TEMP/signing-tools/export"
+          env -i PATH="$PATH" node "$base/date-release-composer.mjs" "$dir/base.mjs" "$exportdir" "$dir/candidate.mjs" >"$dir/pair.json" 2>"$dir/pair.err" || { echo DATE_COMPOSE_REJECTED; cat "$dir/pair.json"; exit 1; }
+          node -e 'const q=require(process.argv[1]);console.log("DATE_PAIR "+JSON.stringify(q));' "$dir/pair.json"
+          expected="$(sha256sum "$dir/candidate.mjs" | cut -d" " -f1)"
+          set +e
+          env -i PATH="$PATH" node --experimental-vm-modules "$base/date-worker-mock.mjs" "$dir/candidate.mjs" "$expected" "off" >"$dir/off.json" 2>"$dir/off.err"
+          old_status=$?
+          env -i PATH="$PATH" node --experimental-vm-modules "$base/date-worker-mock.mjs" "$dir/candidate.mjs" "$expected" "date" >"$dir/date.json" 2>"$dir/date.err"
+          date_status=$?
+          env -i PATH="$PATH" node --experimental-vm-modules export-audit-reference/qa/coser-date-export/export-date-smoke.mjs "$dir/candidate.mjs" "$expected" >"$dir/export.log" 2>"$dir/export.err"
+          export_status=$?
+          env -i PATH="$PATH" node --experimental-vm-modules market-review-reference/qa/coser-native-core/review-active-smoke.mjs "$dir/candidate.mjs" >"$dir/market.log" 2>"$dir/market.err"
+          market_status=$?
+          set -e
+          node --input-type=module - "$dir" "$old_status" "$date_status" "$export_status" "$market_status" <<'JS'
+          import fs from 'node:fs';const [dir,o,d,e,m]=process.argv.slice(2);for(const [name,status,file] of [['OFF',o,'off.json'],['DATE',d,'date.json']]){let q={};try{q=JSON.parse(fs.readFileSync(dir+'/'+file,'utf8'))}catch{}console.log('DATE_'+name+'_RESULT '+JSON.stringify({status:+status,passed:q.passed,stage:q.stage,last:q.last,stats:q.stats,authProbe:q.authProbe,receipts:q.receipts,errorType:q.errorType}));}console.log(JSON.stringify({export_status:+e,market_status:+m}));
+          JS
+          if [ "$export_status" -ne 0 ]; then grep -E -o 'EXPORT_DATE_[A-Z_]+' "$dir/export.err" | tail -n1 || true; fi
+          if [ "$market_status" -ne 0 ]; then grep '^PASS ' "$dir/market.log" | tail -n6 || true; fi
+          if [ "$old_status" -ne 0 ] || [ "$date_status" -ne 0 ] || [ "$export_status" -ne 0 ] || [ "$market_status" -ne 0 ]; then echo DATE_AUDIT_INCOMPLETE_NO_DEPLOY; exit 1; fi
       - name: Remove ephemeral inputs
         if: always()
         run: |
