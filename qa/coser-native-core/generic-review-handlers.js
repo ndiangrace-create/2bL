@@ -30,3 +30,20 @@ async function hNativeCoserGenericReview(env,b,mode){
   return jsonOk({success:true,status:proposed,notification,registrationId:id});
  }catch{return jsonErr('無法確認本次審核，請先重新整理');}
 }
+
+async function hNativeCoserOnsite(env,b,mode){
+ try{
+  const id=b?.regId||b?.id,parts=nativeCoserRegParts(id),tenant=b?._tenantId,session=COSER_NATIVE_NOTICE_SESSION;
+  if(tenant!=='tuibile'||!parts)return jsonErr('找不到此報名');
+  if(parts.kind!=='photographer')return jsonErr('請使用幻日祭現場工作台，先完成本人核對及簽名後報到');
+  const checked=mode==='checkin'?(b.undo!==true&&b.undo!=='true'):b.mode==='checkin'?true:b.mode==='undoCheckin'?false:null;
+  if(checked===null)return jsonErr('這筆攝影師報名不適用攤位或押金操作');
+  const staff=await loadFreshAdminAuthorization(env,b.email,b.token,tenant);
+  if(!staff?.staffId||staff.tenantId!==tenant||!_authAllowsSession(staff,session))return jsonErr('沒有此場次現場權限');
+  if(staff.role==='session_coordinator'){
+   if(!Array.isArray(staff.allowedSessionIds)||!staff.allowedSessionIds.includes(session))return jsonErr('沒有此場次現場權限');
+  }else if(staff.capabilities?.canManageOnsite!==true)return jsonErr('沒有此場次現場權限');
+  const result=await dbRpc(env,'coser_native_photographer_checkin',{p_t:tenant,p_s:session,p_r:parts.receipt,p_checked:checked});
+  return result?.ok===true?jsonOk({success:true,undo:!checked}):jsonErr('報到未確認，請先重新整理');
+ }catch{return jsonErr('無法確認本次報到，請先重新整理');}
+}
