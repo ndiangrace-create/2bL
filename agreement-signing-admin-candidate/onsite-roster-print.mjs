@@ -1,7 +1,7 @@
 // Authorized, minimal onsite roster. Source is persisted registration + proof/check-in state only.
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const req=(v,n)=>{if(typeof v!=='string'||!v.trim()||v.length>200)throw Error('缺少'+n);return v;};
-const roleNames={solo:'單人組',duo1:'選手1',duo2:'選手2',participant:'參與者',member:'本人',guardian:'法定代理人'};
+const roleNames={solo:'單人組',duo1:'選手1',duo2:'選手2','duo-1':'選手1','duo-2':'選手2',participant:'參與者',member:'本人',guardian:'法定代理人'};
 export const rosterCSS=`
 @page{size:A4 portrait;margin:12mm}
 *{box-sizing:border-box}
@@ -18,6 +18,8 @@ th{background:#edf1f5;font-weight:700;text-align:center}
 td{height:12.8mm;vertical-align:middle}
 td.tick{text-align:center;font-size:19pt;line-height:1}
 td.index{text-align:center}
+td.group-id{font-weight:700;background:#f7f8fa}
+tr.group-start:not(:first-child)>td{border-top:1.5px solid #475569}
 td small{font-size:8pt;color:#354556;display:block}
 td.sign{padding:0}
 .check{display:inline-block;width:5mm;height:5mm;border:1px solid #111;text-align:center;line-height:4.3mm;font-size:15pt;color:#111}
@@ -35,17 +37,29 @@ export function buildOnsiteRosterHtml(records,{sessionId,sessionName,activityDat
   if(r.sessionId!==sessionId||r.activityDate!==activityDate||typeof r.checkedIn!=='boolean'||!['signed','unsigned','paper'].includes(r.agreementState))throw Error('資料並非同一場次或狀態無效');
   const rawId=req(r.registrationId,'編號'),reg=typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?req(r.registrationNumber,'報名編號'):rawId,role=req(r.role,'角色'),name=req(r.signer?.label,'報名人姓名');
   const key=rawId+'\0'+role;if(ids.has(key))throw Error('報名人重複');ids.add(key);
-  return {i:i+1,reg,role:roleNames[role]||'參與者',name,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper'};
+  return {rawId,providedNo:typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?reg:null,reg,roleKey:role,role:roleNames[role]||'參與者',name,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper'};
  });
- // exactly 15 sign lines per A4 page for consistent writing room.
- const perPage=15;
- const count=Math.ceil(data.length/perPage);
+ // Preserve one team/registration block. Never split a team across pages.
+ const grouped=new Map();
+ for(const r of data){let g=grouped.get(r.rawId);if(!g){g={index:grouped.size+1,id:r.rawId,number:null,people:[]};grouped.set(r.rawId,g);}
+  if(r.providedNo){if(g.number&&g.number!==r.providedNo)throw Error('同一筆報名出現不同編號');g.number=r.providedNo;}
+  g.people.push(r);
+ }
+ const chunks=[];let current=[],rowsInPage=0;
+ for(const g of grouped.values()){
+  if(g.people.length>15)throw Error('單筆報名人數超過單頁上限，請核對人員');
+  if(rowsInPage+g.people.length>15){chunks.push(current);current=[];rowsInPage=0;}
+  current.push(g);rowsInPage+=g.people.length;
+ }
+ if(current.length)chunks.push(current);
+ const count=chunks.length;
  const at=new Intl.DateTimeFormat('zh-TW',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Taipei'}).format(new Date(printedAt??Date.now()));
  let sheets=[];
  for(let n=0;n<count;n++){
-  const rows=data.slice(n*perPage,(n+1)*perPage);
-  const body=rows.map(r=>'<tr><td class="index">'+r.i+'</td><td>'+h(r.reg)+'</td><td>'+h(r.name)+'<small>'+h(r.role)+'</small></td><td class="tick">'+mark(r.checkedIn,'報到')+'</td><td class="tick">'+mark(r.signed,'合約')+(r.paper?'<small>紙本待核</small>':'')+'</td><td class="sign"></td></tr>').join('');
-  sheets.push('<section class="sheet"><h1>活動報到簽到表</h1><div class="intro"><strong>'+h(sessionName)+'</strong><span>共 '+data.length+' 人</span></div><div class="intro"><span>報到日期：'+h(activityDate)+'</span><span>列印時間：'+h(at)+'</span></div><p class="note">已記錄完成之報到／合約由系統預先勾選；空白須依現場實際核對後勾選。本人親簽僅供到場及核對佐證。</p><table><colgroup><col style="width:7%"><col style="width:24%"><col style="width:22%"><col style="width:12%"><col style="width:13%"><col style="width:22%"></colgroup><thead><tr><th>序</th><th>報名編號</th><th>姓名</th><th>已報到</th><th>已簽合約</th><th>本人親簽</th></tr></thead><tbody>'+body+'</tbody></table><div class="footer"><span>現場核對人員：_________________</span><span>第 '+(n+1)+'／'+count+' 頁</span></div></section>');
+  const body=chunks[n].map(g=>g.people.map((r,i)=>'<tr'+(i===0?' class="group-start"':'')+'>'+(
+   i===0?'<td class="index" rowspan="'+g.people.length+'">'+g.index+'</td><td class="group-id" rowspan="'+g.people.length+'">'+h(g.number||g.id)+(g.people.length>1?'<small>同組 '+g.people.length+' 人</small>':'')+'</td>':''
+  )+'<td>'+h(r.name)+'<small>'+h(r.role)+'</small></td><td class="tick">'+mark(r.checkedIn,'報到')+'</td><td class="tick">'+mark(r.signed,'合約')+(r.paper?'<small>紙本待核</small>':'')+'</td><td class="sign"></td></tr>').join('')).join('');
+  sheets.push('<section class="sheet"><h1>活動報到簽到表</h1><div class="intro"><strong>'+h(sessionName)+'</strong><span>共 '+grouped.size+' 筆／'+data.length+' 人</span></div><div class="intro"><span>報到日期：'+h(activityDate)+'</span><span>列印時間：'+h(at)+'</span></div><p class="note">已記錄完成之報到／合約由系統預先勾選；空白須依現場實際核對後勾選。本人親簽僅供到場及核對佐證。</p><table><colgroup><col style="width:7%"><col style="width:24%"><col style="width:22%"><col style="width:12%"><col style="width:13%"><col style="width:22%"></colgroup><thead><tr><th>序</th><th>報名編號</th><th>姓名</th><th>已報到</th><th>已簽合約</th><th>本人親簽</th></tr></thead><tbody>'+body+'</tbody></table><div class="footer"><span>現場核對人員：_________________</span><span>第 '+(n+1)+'／'+count+' 頁</span></div></section>');
  }
  return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>活動報到簽到表</title><style>'+rosterCSS+'</style></head><body>'+sheets.join('')+'</body></html>';
 }
