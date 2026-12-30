@@ -35,7 +35,7 @@ begin
  jsonb_typeof(p_envelope) is distinct from 'object' or (select count(*) from jsonb_object_keys(p_envelope))<>3 or
  coalesce(p_envelope->>'keyId','') !~ '^[A-Za-z0-9_-]{8,80}$' or coalesce(p_envelope->>'iv','') !~ '^[a-f0-9]{24}$' or
  length(coalesce(p_envelope->>'cipher','')) not between 24 and 8000 or coalesce(p_envelope->>'cipher','') !~ '^[A-Za-z0-9+/]+={0,2}$' then return false; end if;
- perform 1 from bl_agreement_private.signing_scopes x where x.id=s and x.tenant=p_tenant and x.session_id=p_session and x.signer_id=a and x.enabled and x.paper_required_reason is null and x.document->>'revision'=r for update;
+ perform 1 from bl_agreement_private.signing_scopes x where x.id=s and x.tenant=p_tenant and x.session_id=p_session and x.signer_id=a and x.enabled and bl_agreement_private.effective_paper_reason(x) is null and x.document->>'revision'=r for update;
  if not found then return false; end if;
  if public.bl_agreement_candidate_challenge_start(s,a,r,c,h) is not true then return false; end if;
  select expires_at into strict exp from bl_agreement_private.pending_challenges x where x.id=c and x.scope_id=s and x.actor_id=a;
@@ -52,7 +52,7 @@ begin
  update bl_agreement_private.otp_delivery_outbox o set state='dead',envelope=null,lease_id=null,lease_until=null,completed_at=at_time where o.tenant=p_tenant and o.state in ('queued','leased','retry') and (o.expires_at<=at_time or (o.attempts>=5 and (o.lease_until is null or o.lease_until<=at_time)));
  select o.* into x from bl_agreement_private.otp_delivery_outbox o
  join bl_agreement_private.pending_challenges p on p.id=o.challenge_id and p.scope_id=o.scope_id and p.actor_id=o.actor_id
- join bl_agreement_private.signing_scopes s on s.id=o.scope_id and s.tenant=o.tenant and s.session_id=o.session_id and s.signer_id=o.actor_id and s.enabled and s.paper_required_reason is null and s.document->>'revision'=o.revision
+ join bl_agreement_private.signing_scopes s on s.id=o.scope_id and s.tenant=o.tenant and s.session_id=o.session_id and s.signer_id=o.actor_id and s.enabled and bl_agreement_private.effective_paper_reason(s) is null and s.document->>'revision'=o.revision
  where o.tenant=p_tenant and o.state in ('queued','leased','retry') and (o.state<>'leased' or o.lease_until<=at_time) and o.next_attempt_at<=at_time and o.attempts<5 and o.expires_at>at_time+interval '15 seconds' and p.verified_at is null
  order by o.next_attempt_at,o.created_at for update of o skip locked limit 1;
  if not found then return null; end if;
