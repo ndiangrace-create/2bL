@@ -49,7 +49,7 @@ function verifyRetained(a,edits){
  for(const {n,label} of protectedRanges)assert.ok(edits.every(e=>e.end<=n.start||e.start>=n.end),'protected overlap '+label);
  return protectedRanges.length;
 }
-function plan(source,reference,candidate,{live=false}={}){
+function plan(source,reference,candidate,{live=false,onEdits=null}={}){
  at('REFERENCE_PIN');assert.equal(gitBlob(reference),'8e7d23a56a3a33f51d929d5e09b7bb236ca551a3','tracked source');
  at('CANDIDATE_PIN');assert.equal(gitBlob(candidate),'0f87f149663b36ae7dd457812bfa1af316131dbe','reviewed candidate');
  at('ACTIVE_SHA');if(live)assert.equal(sha(source),activeHash,'active source fingerprint');
@@ -227,6 +227,7 @@ function plan(source,reference,candidate,{live=false}={}){
  for(const e of edits){assert.ok(e.start>=cursor,'overlap '+e.name);out+=source.slice(cursor,e.start);const x=out.length;out+=e.text;reverse.push({a:x,b:x+e.text.length,old:e.old});cursor=e.end;}
  out+=source.slice(cursor);let restored=out;for(const e of [...reverse].reverse())restored=restored.slice(0,e.a)+e.old+restored.slice(e.b);
  at('BYTE_EXACT_REVERSE');assert.equal(restored,source,'exact reverse');at('OUTPUT_PARSE');parse(out);
+ if(onEdits!==null){assert.equal(typeof onEdits,'function');onEdits(edits.map(e=>({...e})));}
  return {out,edits:edits.map(e=>e.name),inputHash:sha(source),outputHash:sha(out),reversible:true};
 }
 export {plan,verifyRetained};
