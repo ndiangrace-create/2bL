@@ -157,8 +157,8 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
  const dateFilter=unique(filters,'ONSITE_NATIVE_DATE_FILTER'),row=text(dateFilter.callee.object.arguments[0]);
  add(dateFilter.start,dateFilter.end,'(nativeCoserCanonicalReg('+row+')||'+text(dateFilter)+')','native-event-level-onsite-roster');
  const onsiteFormat=decl('formatOnsiteReg'),orow=onsiteFormat.params[0]?.name;
- const projections=[];walk(onsiteFormat,n=>{if(n.type==='ObjectExpression'&&prop(n,'stallCount')&&prop(n,'checkin')&&prop(n,'activityDate'))projections.push(n)});
- const obj=unique(projections,'ONSITE_NATIVE_PROJECTION');
+ const onsiteProjections=[];walk(onsiteFormat,n=>{if(n.type==='ObjectExpression'&&prop(n,'stallCount')&&prop(n,'checkin')&&prop(n,'activityDate'))onsiteProjections.push(n)});
+ const obj=unique(onsiteProjections,'ONSITE_NATIVE_PROJECTION');
  for(const k of ['stallCount','deposit','depositEligible']){
    const v=prop(obj,k)?.value;if(!v)throw Error('COSER_ONSITE_FIELD_'+k);
    add(v.start,v.end,'(nativeCoserCanonicalReg('+orow+')?'+(k==='depositEligible'?'false':'0')+':('+text(v)+'))','native-onsite-'+k);
