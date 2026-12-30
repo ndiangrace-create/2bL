@@ -17,13 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 388123330297668289ffa5df5b6b021e2b538661
+          ref: f2ad9f08c0c1779be82451286a2ddfa4c3d385a6
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
         run: |
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
-          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = b58261e90e8865c707c140abcd0abacbca0d1044
+          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 8fe53fd9bb6703d0010879ebb6bd5872196eec25
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -69,9 +69,9 @@ jobs:
           node --input-type=module - "$dir/discovery.json" <<'JS'
           import fs from 'node:fs';
           const d=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-          const literals=d.literals.map(x=>({literal:x.literal,count:x.count,owners:x.matches.map(m=>({owner:m.owner,shape:m.shape}))}));
-          const owners=d.ownerCandidates.filter(x=>x.names.some(n=>/coser|nativeTeamOnce|safe.*duplicate|register|payment|onsite|food|truck|stall|littleboss|registrationatomic/i.test(n))).map(x=>({names:x.names,shape:x.shape,sha256:x.sha256}));
-          console.log(JSON.stringify({sha:d.beforeSha,literals,owners}));
+          const literals=d.literals.map(x=>({literal:x.literal,count:x.count,owners:x.matches.map(m=>({owner:m.owner,shape:m.shape,ownerChain:m.ownerChain}))}));
+          const owners=d.ownerCandidates.filter(x=>x.names.some(n=>/^(recv|receiveTeamOnce|handle\d*|nativeTeamOnceBindings\d*|makeCoserAdapter\d*|wireCoserStaging\d*|wireCoserStaffStaging\d*|hRegister|hRegisterBundle|registrationAtomicEntry|commitRegistrationAtomic|routePost|hSafeDuplicateMemberCleanup)$/.test(n))).map(x=>({names:x.names,shape:x.shape,ownerChain:x.ownerChain,sha256:x.sha256}));
+          console.log(JSON.stringify({sha:d.beforeSha,literals,owners,callSites:d.callSites,defaultExports:d.defaultExports}));
           JS
       - name: Remove ephemeral inputs
         if: always()
