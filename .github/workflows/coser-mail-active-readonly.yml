@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8c048f66cb77f2f10d1d11c1ed132d0cb70d1bfc
+          ref: c57d01a773679f34d5856937b0d6ad7e80a264a3
           persist-credentials: false
       - name: Check review-pinned code and run synthetic provider tests
         run: |
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/coser-mail-active-private"
-          test "$(git hash-object qa/vendor-registration-email/coser-exact-active-smoke.mjs)" = 2039771d295788a58fb02fd6f9cdc28dea8f0849
+          test "$(git hash-object qa/vendor-registration-email/coser-exact-active-smoke.mjs)" = ab03c842c8ea022d69a32bbcda6a3ae6fa16def7
           env -i PATH="$PATH" node --experimental-vm-modules qa/vendor-registration-email/coser-exact-active-smoke.mjs "$dir/base.mjs" >"$dir/smoke.log" 2>"$dir/smoke.err" || { echo "EXACT_COSER_SMOKE_BLOCKED"; grep '^PASS ' "$dir/smoke.log" || true; exit 1; }
           grep '^PASS ' "$dir/smoke.log"
       - name: Remove ephemeral inputs
