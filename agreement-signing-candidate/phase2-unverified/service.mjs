@@ -165,6 +165,25 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     }
     return {ok:true,records,nextCursor:page.nextCursor??null};
   }
+  async function adminIndividualExport(p) {
+    if(!p||!isId(p.tenant)||!isId(p.sessionId)||!isId(p.registrationId)||!['registrant','solo','duo-1','duo-2','talent','debut','photographer'].includes(p.role)||
+       p.cursor!==undefined||p.limit!==undefined||p.proofIds!==undefined||typeof store.exportOne!=='function')return err('invalid-request');
+    const auth=await resolveAdminScope(p);
+    if(!auth||auth.tenant!==p.tenant||auth.sessionId!==p.sessionId||auth.canExportSignedAgreements!==true||!isUuid(auth.actorId))return err('unavailable');
+    const row=await store.exportOne({tenant:auth.tenant,sessionId:auth.sessionId,actorId:auth.actorId,registrationId:p.registrationId,role:p.role});
+    // Recheck authorization after private RPC; revoked/stale staff never get the proof.
+    const still=await resolveAdminScope(p);
+    if(!still||still.tenant!==auth.tenant||still.sessionId!==auth.sessionId||still.actorId!==auth.actorId||still.canExportSignedAgreements!==true)return err('unavailable');
+    if(!row)return err('unavailable');
+    if(row.tenant!==auth.tenant||row.sessionId!==auth.sessionId||row.registrationId!==p.registrationId||row.role!==p.role||row.mode!=='electronic'||
+       row.consentElectronic!==true||row.consentText!==CONSENT_TEXT||!isUuid(row.id)||!text(row.signer?.label,160)||!iso(row.createdAt)||!hex(row.proofDigest)||!validateSignature(row.signature)||
+       !isUuid(row.scopeId)||!isUuid(row.signerId)||!isUuid(row.verificationId)||await agreementRevision(row.agreement??{})!==row.agreement?.revision||await evidenceDigest(row)!==row.proofDigest)
+      return err('temporarily-unavailable');
+    if(row.capacityDeclaration&&(row.capacityDeclaration.version!==CAPACITY_DECLARATION.version||row.capacityDeclaration.text!==CAPACITY_DECLARATION.text||row.capacityDeclaration.basis!=='self-declaration'||row.capacityDeclaration.declaredAt!==row.createdAt))return err('temporarily-unavailable');
+    return {ok:true,record:{id:row.id,tenant:row.tenant,registrationId:row.registrationId,sessionId:row.sessionId,role:row.role,
+      signer:{label:row.signer.label},agreement:publicAgreement(row.agreement),createdAt:row.createdAt,mode:'electronic',consentElectronic:true,consentText:row.consentText,
+      signature:row.signature,proofDigest:row.proofDigest,...(row.capacityDeclaration?{capacityDeclaration:row.capacityDeclaration}:{})}};
+  }
   async function onsiteRoster(p) {
     if(!p||!isId(p.tenant)||!isId(p.sessionId)||!/^\d{4}-\d{2}-\d{2}$/.test(p.activityDate??'')||(p.role!==undefined)||(p.cursor!=null&&(typeof p.cursor!=='string'||!/^[a-f0-9]{64}$/.test(p.cursor))))return err('invalid-request');
     const limit=p.limit??100;
@@ -188,5 +207,5 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     return {ok:true,rows:page.rows.map(r=>({tenant:r.tenant,registrationId:r.registrationId,sessionId:r.sessionId,role:r.role,
       signer:{label:r.signer.label},activityDate:r.activityDate,registrationNumber:r.registrationNumber??null,checkedIn:r.checkedIn,agreementState:r.agreementState,requiresGuardian:r.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null})),nextCursor:page.nextCursor??null,dateUnconfirmedCount:page.dateUnconfirmedCount,nameUnconfirmedPersonCount:page.nameUnconfirmedPersonCount,complete:page.complete};
   }
-  return {read,submit,adminExport,onsiteRoster};
+  return {read,submit,adminExport,adminIndividualExport,onsiteRoster};
 }
