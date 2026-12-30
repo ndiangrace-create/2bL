@@ -132,7 +132,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  const assignmentFilter=select('依主辦安排日期篩選',[['all','全部安排日期'],['unassigned','尚未安排']]);
  const search=node('input');search.type='search';search.placeholder='搜尋收件編號或演出';search.setAttribute('aria-label','搜尋收件編號或演出');
  const total=node('p');
- let rows=[],busy=false,closed=false;
+ let rows=[],busy=false,closed=false,datedReady=false,datedDays=[];
  const identityDetails=new Map();
  const photoViews=new Map();
  function revokePhotos(){for(const {blob} of photoViews.values())if(blob)URL.revokeObjectURL(blob);photoViews.clear();}
@@ -233,8 +233,93 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   const options=(filter,first,extra=[])=>{const previous=filter.value;filter.replaceChildren(...[[ 'all',first],...extra,...dates.map(d=>[d,d])].map(([v,t])=>new Option(t,v)));filter.value=Array.from(filter.options).some(o=>o.value===previous)?previous:'all';};
   options(availabilityFilter,'全部可參與日期',[['missing','舊件未提供／待確認']]);
   options(assignmentFilter,'全部安排日期',[['unassigned','尚未安排（演出項目）'],['not-applicable','不適用（攝影師）']]);
+  await refreshDatedReady();
  }
  const refresh=button('重新整理',()=>task(async()=>{identityDetails.clear();revokePhotos();await load();notice('已更新名單。');}));
+ const dateAttendancePanel=node('section');
+ const datedButton=button('實際活動日報到',()=>openDatedAttendance());
+ datedButton.style.display='none';
+ async function refreshDatedReady(){
+  datedReady=false;datedDays=[];datedButton.style.display='none';dateAttendancePanel.replaceChildren();
+  if(mode!=='admin'&&mode!=='onsite')return;
+  try{
+   const a=await call('agreementSigningAdminAvailability');
+   datedReady=a?.coserNativeAttendanceAvailable===true&&Array.isArray(a.activityDates)&&a.activityDates.length>0&&a.activityDates.every(validCoserDate);
+   if(datedReady){datedDays=Array.from(new Set(a.activityDates)).sort();datedButton.style.display='';}
+  }catch{/* Existing protected check-in works until authoritative dated mode enabled. */}
+ }
+ function isDatedRow(r,day){
+  return r?.activityDate===day&&typeof r.registrationId==='string'&&/^REG-COSER-[0-9a-f]{32}-(?:solo|duo|talent|debut|photographer)$/i.test(r.registrationId)&&receiptId.test(r.receipt)&&Object.hasOwn(names,r.kind)&&
+   (r.kind==='duo'?['duo-1','duo-2'].includes(r.role):r.role===r.kind)&&
+   r.registrationId.toLowerCase()==='reg-coser-'+r.receipt.replaceAll('-','').toLowerCase()+'-'+r.kind&&
+   typeof r.checkedIn==='boolean'&&(r.attendanceRevision===null||typeof r.attendanceRevision==='string'&&receiptId.test(r.attendanceRevision));
+ }
+ async function confirmedNamesForDay(day){
+  const namesByRow=new Map(),seen=new Set();let cursor=null;
+  do{
+   const x=await call('agreementSigningOnsiteRoster',{activityDate:day,cursor,limit:100});
+   if(!Array.isArray(x.rows)||x.rows.length>100)throw Error('無法取得實際報名姓名');
+   for(const row of x.rows){
+    if(row.tenant!=='tuibile'||row.sessionId!==COSER_WORKSPACE||row.activityDate!==day||typeof row.registrationId!=='string'||typeof row.role!=='string'||typeof row.signer?.label!=='string'||!row.signer.label.trim()||!['signed','paper','unsigned'].includes(row.agreementState))continue;
+    const key=row.registrationId+'\0'+row.role;
+    if(namesByRow.has(key))throw Error('人員名單有重複，未顯示操作');
+    namesByRow.set(key,{name:row.signer.label,state:row.agreementState});
+   }
+   cursor=x.nextCursor??null;
+   if(cursor!==null){if(typeof cursor!=='string'||!cursor||seen.has(cursor)||seen.size>100)throw Error('姓名分頁異常');seen.add(cursor);}
+  }while(cursor!==null);
+  return namesByRow;
+ }
+ function openDatedAttendance(){
+  if(!datedReady||!safe())return;
+  const initial=session(),sameOwner=()=>{const a=session();return safe()&&a.tenant===initial.tenant&&a.token===initial.token&&a.email===initial.email&&a.authorization===initial.authorization&&a.nativeRole===initial.nativeRole;};
+  dateAttendancePanel.replaceChildren(node('h3','實際活動日報到'),node('p','只顯示主辦已確認的演出／攝影工作日期；報到及電子合約獨立記錄。'));
+  const daySelect=select('實際報到日期',datedDays.map(d=>[d,d]));
+  const resultPane=node('div'),loadButton=button('讀取本日實際名單',()=>loadDay(daySelect.value));
+  dateAttendancePanel.append(daySelect,loadButton,resultPane);
+  let generation=0;
+  daySelect.onchange=()=>{generation++;resultPane.replaceChildren();};
+  async function loadDay(day){
+   if(!datedReady||!sameOwner()||!datedDays.includes(day))return;
+   const current=++generation;loadButton.disabled=true;resultPane.textContent='正在讀取本日名單…';
+   try{
+    const data=await call('coserNativeDateRoster',{activityDate:day});
+    if(!Array.isArray(data.rows)||!data.rows.every(r=>isDatedRow(r,day)))throw Error('本日實際名單格式無法確認');
+    const keys=new Set();
+    for(const r of data.rows){const k=r.registrationId+'\0'+r.role;if(keys.has(k))throw Error('本日人員有重複');keys.add(k);}
+    const namesByRow=await confirmedNamesForDay(day).catch(()=>new Map());
+    if(current!==generation||closed||!sameOwner()||daySelect.value!==day)return;
+    resultPane.replaceChildren(node('p','本日 '+Number(data.personCount||0)+' 人｜已報到 '+Number(data.checkedInCount||0)+' 人'));
+    if(Number(data.unassignedPersonCount)>0)resultPane.append(node('p','尚有 '+Number(data.unassignedPersonCount)+' 人的實際日期待主辦確認，未列入本日。'));
+    if(!data.rows.length)resultPane.append(node('p','本日沒有已確認實際日期的人員。'));
+    for(const r of data.rows){
+     const item=node('article'),label=namesByRow.get(r.registrationId+'\0'+r.role);
+     item.append(node('h4',names[r.kind]+(r.role==='duo-1'?'｜選手 1':r.role==='duo-2'?'｜選手 2':'')),node('p','報名編號 '+r.registrationId),node('p',label?.name||'姓名尚未核實'),node('p','本日：'+(r.checkedIn?'已報到':'未報到')+'｜電子合約：'+(label?.state==='signed'?'已簽署':label?.state==='paper'?'紙本待核':'尚未核實／未簽署')),node('p','整筆報到：'+(r.overallCheckedIn===true?'已完成':'尚未完成')));
+     const required=r.kind==='solo'||r.kind==='duo';
+     const idBox=node('input'),paperBox=node('input');
+     if(required&&!r.checkedIn){for(const [field,txt] of [[idBox,'已當面核對本人身分'],[paperBox,'已當面核對本人親簽']]){field.type='checkbox';const l=node('label',txt,'co-flow');l.prepend(field);item.append(l);}}
+     const mark=button(r.checkedIn?'撤銷本日報到':'確認本日報到',async()=>{
+      if(current!==generation||daySelect.value!==day||!datedReady||!sameOwner()||!label)return;
+      if(!r.checkedIn&&required&&!(idBox.checked&&paperBox.checked))return;
+      mark.disabled=true;
+      try{
+       const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked});
+       if(out.checkedIn!==!r.checkedIn)throw Error('未取得明確報到確認；請重新讀取。');
+       if(current===generation&&sameOwner())await loadDay(day);
+      }catch(e){if(current===generation)notice(e.message,true);}
+      finally{mark.disabled=false;}
+     });
+     const update=()=>mark.disabled=!label||(!r.checkedIn&&(r.feeReady!==true||required&&!(idBox.checked&&paperBox.checked)));
+     idBox.addEventListener('change',update);paperBox.addEventListener('change',update);update();
+     if(!label)item.append(node('p','缺少可核實的姓名，請主辦確認後再操作。'));
+     if(!r.checkedIn&&r.feeReady!==true)item.append(node('p','付款狀態尚未符合報到條件。'));
+     item.append(mark);resultPane.append(item);
+    }
+   }catch(e){if(current===generation)resultPane.textContent=e.message||'未能取得本日名單';}
+   finally{loadButton.disabled=false;}
+  }
+ }
+
  async function openPhoto(target){
   if(!safe())throw Error('目前登入沒有這個場次的權限');
   const auth=session(),u=new URL(endpoint);u.searchParams.set('action','coserReviewPhoto');
@@ -258,14 +343,35 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   const result=await downloadCoserFullStaffWorkbook({endpoint,session,kind:'all'});
   notice('完整可取得報名資料已下載（共 '+result.total+' 項'+(result.partialCount?'；'+result.partialCount+' 筆舊件缺漏已明確標示':'')+'）。');
  });}
- header.append(refresh,button(onsite?'下載錄取報到 Excel':'下載審核摘要 Excel',()=>download('all')));
+
+ function attendanceContext(){
+  const x=session();return {tenant:x.tenant,role:x.nativeRole,email:x.email,token:x.token,authorization:x.authorization};
+ }
+ function canPrintAttendanceHere(){
+  const x=attendanceContext(),a=x.authorization;
+  return !!x.email&&!!x.token&&a?.role===x.role&&['platform_super_admin','organizer_owner','organizer_admin','onsite_staff','session_coordinator'].includes(x.role)&&(a.capabilities?.canManageRegistrations===true||a.capabilities?.canManageOnsite===true)&&(a.allowedSessionIds===null||a.allowedSessionIds?.includes(COSER_WORKSPACE));
+ }
+ async function openCoserAttendancePicker(){
+  if(!canPrintAttendanceHere())return;
+  try{
+   const m=await import('./attendance-roster.mjs');
+   await m.chooseAttendanceDate({endpoint,getAuth:attendanceContext,sessionId:COSER_WORKSPACE,sessionName:'幻日祭',notify:(msg)=>notice(msg,true),onChoose:day=>{
+    const win=window.open('','_blank');if(!win){notice('請允許此網站開啟列印視窗',true);return;}
+    win.opener=null;win.document.write('<!doctype html><meta charset="utf-8"><title>準備簽到表</title><p>正核對日期及名單…</p>');
+    m.printAttendanceSheet({win,endpoint,getAuth:attendanceContext,sessionId:COSER_WORKSPACE,sessionName:'幻日祭',activityDate:day}).catch(e=>{if(!win.closed)win.close();notice(e.message,true);});
+   }});
+  }catch(e){notice(e.message,true);}
+ }
+
+ header.append(refresh,datedButton,button(onsite?'下載錄取報到 Excel':'下載審核摘要 Excel',()=>download('all')));
+ if(canPrintAttendanceHere())header.append(button('列印本場簽到表',openCoserAttendancePicker));
  if(mode==='admin'&&authForCoserFullExport(session()))header.append(button('下載完整報名 Excel（含舊件缺漏標示）',downloadFull));
  header.append(button('下載所選項目 Excel',()=>{
   if(kinds.value==='all'){notice('先選一個項目再下載。',true);return;}
   return download(kinds.value);
  }));
  bar.append(kinds,...(onsite?[]:[states,availabilityFilter]),assignmentFilter,search);
- pane.append(header,bar,total,msg,list);
+ pane.append(header,dateAttendancePanel,bar,total,msg,list);
  root.replaceChildren(pane);
  for(const field of [kinds,states,availabilityFilter,assignmentFilter,search])field.addEventListener(field===search?'input':'change',render);
  function render(){
@@ -288,12 +394,14 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
    const preferences=coserAvailabilityDates(row.availability),assigned=row.kind!=='photographer'&&validCoserDate(row.assignedDate)?row.assignedDate:null;
    card.append(node('p','本人可參與日期：'+(preferences?.length?preferences.join('、'):'舊件未提供／待確認')),node('p','主辦已安排日期：'+(row.kind==='photographer'?'不適用（攝影可出勤多日）':assigned||'尚未安排')));
+   if(row.kind==='photographer')card.append(node('p','主辦確認攝影工作日：'+(coserAvailabilityDates(row.workDates)?.join('、')||'尚未確認')));
    const target={receipt:row.receipt,kind:row.kind};
    const nativeLinked=typeof resolveNativeId!=='function'||(typeof row.registrationId==='string'&&!!row.registrationId&&resolveNativeId(target.receipt,target.kind)===row.registrationId);
    if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
     const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind,row.registrationId);});card.append(mail);
    }
    if(onsite){
+    if(datedReady){card.append(node('p','請由「實際活動日報到」辦理本日報到；舊整筆狀態不能當作本日報到。'));list.append(card);continue;}
     if(row.kind==='photographer'){card.append(node('p','攝影師的報到請使用原系統現場報到名單；此處僅顯示日期。'));list.append(card);continue;}
     if(row.kind==='duo'){
      card.append(node('p','請兩位選手各自出示本人證件，由工作人員核對，並由兩位本人各自親簽。勿輸入證件號碼、拍照或留存影本。未成年選手依主辦通知處理家長或法定代理人同意。'));
@@ -375,6 +483,21 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
       try{await load();notice('此項審核已更新。'+msg);}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
     })));
     card.append(controls,note);
+    if(row.kind==='photographer'&&row.status==='accepted'&&preferences?.length&&Object.hasOwn(row,'workDates')&&Object.hasOwn(row,'workRevision')){
+     const dates=coserAvailabilityDates(row.workDates),rev=row.workRevision;
+     if(Array.isArray(dates)&&(rev===null||typeof rev==='string'&&receiptId.test(rev))){
+      const group=node('fieldset');group.append(node('legend','主辦確認攝影工作日（可複選）'),node('p','實際工作日期不等於演出安排，也不影響報名費。'));
+      const choices=preferences.map(day=>{const box=node('input');box.type='checkbox';box.checked=dates.includes(day);const l=node('label',day,'co-flow');l.prepend(box);group.append(l);return {day,box};});
+      group.append(button('儲存攝影工作日',()=>task(async()=>{
+       const workDates=choices.filter(x=>x.box.checked).map(x=>x.day);
+       if(JSON.stringify(workDates)===JSON.stringify(dates)){notice('攝影工作日沒有變更。');return;}
+       const result=await call('coserNativePhotoWorkdays',{registrationId:row.registrationId,workDates,expectedRevision:rev});
+       if(!Array.isArray(result?.workDates)||JSON.stringify(result.workDates)!==JSON.stringify(workDates))throw Error('未取得工作日期的明確確認，請重新整理。');
+       rows=[];try{await load();notice('已儲存攝影工作日：'+(workDates.join('、')||'尚未安排'));}catch{throw Error('已收到更新確認，但讀回失敗；請重新整理。')}
+      })));
+      card.append(group);
+     }
+    }
     if(row.kind!=='photographer'&&row.status==='accepted'&&preferences?.length&&Object.hasOwn(row,'assignedDate')&&(row.assignedDate===null||validCoserDate(row.assignedDate))){
      const dateOptions=[['','尚未安排'],...preferences.map(d=>[d,d])];
      if(assigned&&!preferences.includes(assigned))dateOptions.push([assigned,assigned+'（原安排，待確認）']);
