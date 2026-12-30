@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "node test-template.cjs && node test-postgres.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@sparticuz/chromium": "131.0.1",
+    "playwright": "1.57.0"
+  }
+}
