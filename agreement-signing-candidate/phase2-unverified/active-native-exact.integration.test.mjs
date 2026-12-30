@@ -20,7 +20,7 @@ const dbRpc=async(_env,fn,args)=>{calls.push(fn);const keys=Object.keys(args);aw
 for(const sid of ['SES_A','SES_B','SES_C','SES_D','SES_E','SES_F'])await q("insert into sessions(id,tenant_id,status,type,current_count,limit_count,updated_at) values($1,$2,'報名中','市集場次',0,100,now())",[sid,t]);
 const canonical=id=>({title:'合約 '+id,content:'條款 '+id,version:'v-'+id});
 const deps={verifyMemberSessionToken,hGetSessionAgreement:async(_e,p)=>Response.json(canonical(p.id)),disclosure:signingDisclosure};
-const row=(id,sid)=>({id,tenant_id:t,session_id:sid,email:a,name:'合成申請人',amount:150,total_amount:650,deposit:500,paid_amount:0,stall_count:1,review_status:'待審核',payment_status:'未繳費',created_at:new Date().toISOString(),custom_fields_json:{foodSafetyProof:{reference:'synthetic-private-only'},fixture:'retained'}});
+const row=(id,sid)=>({id,tenant_id:t,session_id:sid,email:a,name:'合成申請人',amount:150,total_amount:650,deposit:500,paid_amount:0,stall_count:1,review_status:'待審核',payment_status:'未繳費',created_at:new Date().toISOString(),custom_fields_json:[{key:'registrationFoodSafetyProof',kind:'private_food_safety_proof_v1',label:'食品安全證明',value:'已上傳',ext:'pdf'},{key:'fengleTruckLengthCm',kind:'fengle_truck_dimensions_v1',label:'餐車車體長度（公分）',value:'500'},{key:'fengleTruckWidthCm',kind:'fengle_truck_dimensions_v1',label:'餐車車體寬度（公分）',value:'200'},{key:'fengleTruckOpenSpace',kind:'fengle_truck_dimensions_v1',label:'餐車展開後所需空間',value:'600 × 300'},{key:'registrationFoodDeclaration',kind:'little_boss_food_declaration_v1',label:'是否販售或提供食品、飲料',value:'有'},{key:'registrationStallDisplayPhoto',kind:'stall_display_photo_v1',label:'餐車實際照片',value:'已上傳',ext:'jpg'}]});
 const plan=(r,over={})=>planAtomicNativeSigning(env,{_tenantId:t,sessionId:r.session_id,memberToken:'p1',agreementVersion:'v-'+r.session_id,...over},{row:r},deps);
 const marketEntry=async r=>({row:r,sessionExpected:(await q('select to_jsonb(x) v from sessions x where id=$1',[r.session_id])).rows[0].v,member:{data:{tenant_id:t,email:a,member_id:'MB_FIXTURE',name:'合成申請人',phone:'0900000000'},expected:(await q('select to_jsonb(x) v from members x where tenant_id=$1 and email=$2',[t,a])).rows[0]?.v??null},
  finance:{items:[{id:crypto.randomUUID(),registration_id:r.id,item_type:'stall_fee',item_name:'合成費用',quantity:1,unit_price:150,amount:150,note:'synthetic'}],invoice:null}});
@@ -43,6 +43,7 @@ const r2=row('REG_B','SES_B'),r3=row('REG_C','SES_C'),p2=await plan(r2),p3=await
 const broken={...e3,finance:{...e3.finance,items:e3.finance.items.map(it=>({...it,registration_id:'BAD'}))}};
 const failed=await market([e2,broken],[],[p2,p3]);assert.equal(failed.ok,false);assert.deepEqual(await state(),afterFirst);
 const success=await market([e2,e3],[],[p2,p3]);assert.ok(success.ok);assert.equal((await state()).scope,3);assert.equal((await state()).finance,3);assert.equal((await state()).queue,0);
+for(const r of [r2,r3])assert.deepEqual((await q('select custom_fields_json from registrations where id=$1',[r.id])).rows[0].custom_fields_json,r.custom_fields_json);
 const r4=row('REG_LEGACY','SES_D');const old=await market([await marketEntry(r4)],[],[],{...env,AGREEMENT_SIGNING_MODE:'off'});assert.ok(old.ok);assert.equal(calls.at(-1),'commit_market_registration');
 const oldPlan=await plan(r4),oldReplay=await market([await marketEntry(r4)],[],[oldPlan]);assert.ok(oldReplay.replayed);assert.deepEqual(await atomicSigningDescriptors(env,[oldPlan],dbRpc,oldReplay),[]);assert.equal((await state()).scope,3);
 const r5=row('REG_E','SES_E'),r6=row('REG_F','SES_F'),p5=await plan(r5),p6=await plan(r6),snapshot=await state();
@@ -51,6 +52,7 @@ await assert.rejects(bundle([r5,{...r6,email:'wrong@example.invalid'}],merge,[p5
 const bs=await bundle([r5,r6],merge,[p5,p6]);assert.ok(bs.ok);assert.equal((await state()).scope,5);assert.equal((await state()).queue,0);
 assert.deepEqual((await q('select bundle_group_id,total_amount,paid_amount from registrations where id=$1',[r4.id])).rows[0],{bundle_group_id:'B',total_amount:'700',paid_amount:'0'});
 assert.equal((await atomicSigningDescriptors(env,[p5,p6],dbRpc,bs)).length,2);
+for(const r of [r1,r2,r3,r4,r5,r6])assert.deepEqual((await q('select custom_fields_json from registrations where id=$1',[r.id])).rows[0].custom_fields_json,r.custom_fields_json);
 // Explicitly preserve manual capability path with no new plans.
 const capability=await market([{manualCapability:true}],[],[]);assert.deepEqual(capability,{ok:true,manualRegistrationVersion:1});
 let code;

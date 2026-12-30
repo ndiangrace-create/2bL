@@ -1,7 +1,7 @@
 # Active Worker overlay: private read-only audit and isolated composition only
 
 ## Current attestation / hard release gate
-Protected GET-only CI observed active version `bfa85f5b-480f-4255-801b-1242a9a43c04` and SHA256 `5c730128132afd4b5dc49c006f64d985ef29cba68bd3e03370f1517b0392e1f5` for the single JS Worker bundle. Raw active bytes have **not** been available to this implementation. No exact-live reviewed full candidate SHA exists yet. This recipe is deliberately fail-closed. If unrelated food or other approved deployment changes the active version/hash, stop and independently obtain/review the new fingerprint; do not override the pin or use an older bundle.
+Protected GET-only CI observed active version `d8a5458c-9430-49fe-9882-51e57a072f6a` and SHA256 `2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627` for the single JS Worker bundle. Raw active bytes have **not** been available to this implementation. No exact-live reviewed full candidate SHA exists yet. This recipe is deliberately fail-closed. If unrelated food or other approved deployment changes the active version/hash, stop and independently obtain/review the new fingerprint; do not override the pin or use an older bundle.
 
 Use only the already authorized, existing protected read-only source path. Do not create a production workflow, deployment, live DB action, or publish raw bundle/DDL. Keep the exact bundle and all patch outputs in ephemeral private work storage; report only hashes, counts and pass/fail. If an observed hash is of a multipart envelope, verify that exact artifact first and each extracted module separately; this recipe expects the verified single JS module, not multipart bytes.
 
@@ -17,8 +17,8 @@ The discovery script verifies the known active SHA **before** parsing, then repo
 Create a private options JSON, e.g.:
 ```json
 {
-  "beforeSha":"5c730128132afd4b5dc49c006f64d985ef29cba68bd3e03370f1517b0392e1f5",
-  "activeVersion":"bfa85f5b-480f-4255-801b-1242a9a43c04",
+  "beforeSha":"2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627",
+  "activeVersion":"d8a5458c-9430-49fe-9882-51e57a072f6a",
   "protectedOwners":["REPLACE_WITH_OBSERVED_ACTUAL_SAFE_CLEANUP_OWNER"],
   "cleanupAnchors":[{"id":"actual-cleanup-dispatch","owner":"REPLACE_WITH_OBSERVED_DISPATCH_OWNER","anchor":"REPLACE_WITH_EXACT_REVIEWED_ACTION_TOKENS","expectedCount":1}],
   "coserOwners":{"handleOwner":"REPLACE_WITH_ACTUAL","nativeBindingsOwner":"REPLACE_WITH_ACTUAL","pricedOwner":"REPLACE_WITH_ACTUAL","wireOwner":"REPLACE_WITH_ACTUAL"}
@@ -63,3 +63,8 @@ Evidence already run:
  
 ## Additive migration review (not authorized to deploy)
 Candidate SQL review order: private-proof.sql, adapter.sql, native-link.sql, coser-receive.sql, invite.sql, invite-outbox.sql, mine.sql, roster.sql, active-native-compat.sql, active-coser-compat.sql, active-coser-mail.sql, coser-date-ops.sql, active-only-grants.sql. Preserve existing functions/tables/ACLs. Last script revokes six **new candidate-only** detached/legacy/pre-stage/no-mail RPC grants, retains original market/Coser paid RPCs. Final runner must be reviewed as a controlled additive migration, verify all definitions and preserve disabled feature until full end-to-end; no partial production apply or real provider/customer use. Exact live source and final actual admin date UI integration remain release gates. Food release is independent and must never be overwritten.
+
+## 23:37 food release compatibility pin
+Current verified active Worker is d8a5458c-9430-49fe-9882-51e57a072f6a / SHA256 2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627. Earlier bfa85f5b / 5c730128 fingerprint is revoked; do not compose against it. Active source bytes still not available. New mandatory protected owners retain the released food-safety, truck dimensions and photo, little-boss category checks, original prepare/atomic metadata mapping, gated staff-private proof retrieval and both cleanup routes. Discovery shows exact owner names/hashes only; inspect must match every mandatory anchor and owner before private composition. Previous older fixture remains only historical evidence. Release refs 6603da08e67f079d5094ad0890eea46b56d45979 and 71db4d41c784c777707e7622561dd3f963af8076. Do not apply old food overlay anew or alter existing four session flags. Never deploy from this recipe.
+
+Re-run latest repin: `node food-release-anchor.test.mjs`, `node strict-active-overlay.test.mjs`, `node active-bundle-anchor.test.mjs` (optional pinned esbuild binary), `ACTIVE_ONLY_GRANTS_TEST=1 node active-native-exact.integration.test.mjs`. These pass with synthetic records and locally authorized MD5-pinned RPCs. Exact active Worker validation execution/compose still unverified until source is privately available; preserving complete helper byte hashes plus reviewed gate anchors is mandatory, not a claim of observed live submission.

@@ -11,8 +11,8 @@ try{
  const source=readFileSync(input,'utf8');
  if(mode==='discover'){
   const out=discoverActiveAnchorOwners(source,{beforeSha:KNOWN_ACTIVE_SHA256,
-   literals:['commit_market_registration','create_bundle_registrations_atomic','coser_priced_receive','coser_wire_team_once_submit','confirmPayment','sendPaymentReminder','coserSubmit','coserMine'],
-   ownerWords:['duplicate','cleanup','member','register','coser','payment','onsite'],ownerWrapperCallees:['__name']});
+   literals:['commit_market_registration','create_bundle_registrations_atomic','coser_priced_receive','coser_wire_team_once_submit','confirmPayment','sendPaymentReminder','coserSubmit','coserMine','getFoodSafetyProof','getStallDisplayPhoto','adminPreviewSafeMemberCleanup','adminRemoveSafeDuplicateMember','foodSafetyProof','registrationFoodSafetyProof','fengleTruckLengthCm','fengleTruckWidthCm','little_boss_food_declaration_v1'],
+   ownerWords:['duplicate','cleanup','member','register','coser','payment','onsite','food','truck','stall','littleboss','registrationatomic'],ownerWrapperCallees:['__name']});
   process.stdout.write(JSON.stringify(out,null,2)+'\n');
  }else{
   if(!optionsPath)throw Error('Explicit private reviewed owner/cleanup options required');

@@ -6,6 +6,26 @@ import {sha256,inspectActiveBundle,patchActiveBundle} from './active-bundle-anch
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 const R=(id,owner,anchor,mode,text)=>({id,owner,anchor,edit:{mode,text}});
 const A=(id,owner,anchor)=>({id,owner,anchor,expectedCount:1});
+// Formal d8a5458c release protections, from reviewed food/truck/gate/category overlays.
+// These are required in active mode; fixture preview of older market source cannot claim them.
+export const FOOD_RELEASE_OWNERS=Object.freeze([
+ 'prepareRegistration','registrationAtomicEntry','collectFoodSafetyProof','collectStallCategoryDetails',
+ 'collectStallDisplayPhoto','foodSafetyScoped','foodSafetyType','foodSafetyFilePath',
+ 'saveFoodSafetyProof','cleanupFoodSafetyProof','hGetFoodSafetyProof','hGetStallDisplayPhoto',
+ 'saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','saveStallDisplayPhoto',
+ 'cleanupUnlinkedStallPhoto','stallDisplayStorage','littleBossFoodCategoryError','fengleTruckScoped','truckCm',
+ 'hSafeDuplicateMemberCleanup'
+]);
+export const FOOD_RELEASE_RETAINED=Object.freeze([
+ A('food-validation-gate','collectFoodSafetyProof','registrationFormJson(session.modules_json,{})?.foodSafetyProof!==true'),
+ A('truck-validation-gate','fengleTruckScoped','registrationFormJson(session?.modules_json,{})?.foodSafetyProof===true'),
+ A('little-boss-validation-gate','littleBossFoodCategoryError','registrationFormJson(session.modules_json,{})?.foodSafetyProof!==true'),
+ A('food-proof-route','routePost','case "getFoodSafetyProof": return hGetFoodSafetyProof(env,b);'),
+ A('stall-display-photo-route','routePost','case "getStallDisplayPhoto": return hGetStallDisplayPhoto(env,b);'),
+ // Only action literal required here, whole routePost is independently byte-pinned.
+ A('cleanup-preview-route','routePost','"adminPreviewSafeMemberCleanup"'),
+ A('cleanup-confirmed-route','routePost','"adminRemoveSafeDuplicateMember"'),
+]);
 const candidateImports=`
 import {planAtomicNativeSigning as __blPlan,commitAtomicNativeSigning as __blCommit,atomicSigningDescriptors as __blDescriptors} from './active-native-compat.mjs';
 import {nativeMineHook as __blMine} from './native-integration.mjs';
@@ -56,8 +76,8 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
  A('native-eligible-filter','hOnsiteRegs','rows.filter((r) => !checkinGuard(r, false) && _registrationDates(r).includes(activityDate))'),
  A('old-payment-confirm-route','routePost','case "confirmPayment": return hConfirmPayment(env, b);'),
  A('old-payment-reminder-route','routePost','case "sendPaymentReminder": return hSendPaymentReminder(env, b);'),
- ...cleanupAnchors,...additionalRetained];
- const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...protectedOwners])];
+ ...(fixturePreview?[]:FOOD_RELEASE_RETAINED),...cleanupAnchors,...additionalRetained];
+ const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...(fixturePreview?[]:FOOD_RELEASE_OWNERS),...protectedOwners])];
  return {beforeSha,replacements,retainedAnchors,preserveOwners,ownerWrapperCallees:['__name']};
 }
 /* Inspect only: returns manifest match counts, never emits active source. If any missing/ambiguous,
