@@ -46,16 +46,23 @@ const addedSettings="unrelated_feature_json:JSON.stringify(b.unrelatedFeature||{
 const additiveSession=sessionFixture.replace('const patch8 = {','const patch8 = {\n    '+addedSettings);
 assert.notEqual(additiveSession,sessionFixture);
 const additiveResult=plan(additiveSession,reference,candidate);assert.ok(additiveResult.reversible&&additiveResult.out.includes(addedSettings)&&additiveResult.out.includes(sessionWrite.trim()));
-for(const bad of [
- additiveSession.replace("agreement_title:      b.agreementTitle","agreement_title:      b.otherTitle"),
- additiveSession.replace(addedSettings,"...b.unreviewed,"),
- additiveSession.replace(addedSettings,"[b.dynamicKey]:true,"),
- additiveSession.replace(addedSettings,"agreement_title:'duplicate',"),
- additiveSession.replace(addedSettings,"tenant_id:b.tenant,"),
- additiveSession.replace(addedSettings,"id:b.id,"),
- additiveSession.replace(addedSettings,"__proto__:b.injected,"),
- additiveSession.replace(sessionWrite,"  patch8 = {};\n"+sessionWrite)
-]){assert.notEqual(bad,additiveSession);assert.throws(()=>plan(bad,reference,candidate));}
+const ai=additiveSession.indexOf('async function hUpdateSession(env, b) {'),aj=additiveSession.indexOf('// deleteSession',ai);assert.ok(ai>=0&&aj>ai);
+const activeSessionOnly=additiveSession.slice(ai,aj);
+for(const [caseId,before,after] of [
+ ['changed-agreement-title',"agreement_title:      b.agreementTitle","agreement_title:      b.otherTitle"],
+ ['spread',addedSettings,"...b.unreviewed,"],
+ ['computed',addedSettings,"[b.dynamicKey]:true,"],
+ ['duplicate',addedSettings,"agreement_title:'duplicate',"],
+ ['tenant-id',addedSettings,"tenant_id:b.tenant,"],
+ ['id',addedSettings,"id:b.id,"],
+ ['prototype',addedSettings,"__proto__:b.injected,"],
+ ['rebind',sessionWrite,"  patch8 = {};\n"+sessionWrite]
+]){
+ const modified=activeSessionOnly.replace(before,after);assert.notEqual(modified,activeSessionOnly,caseId+' fixture changed within target');
+ const bad=additiveSession.slice(0,ai)+modified+additiveSession.slice(aj);
+ assert.throws(()=>plan(bad,reference,candidate),caseId);
+ console.log('PASS session rejection '+caseId);
+}
 console.log('PASS additive unrelated static settings preserved; rejects changed agreement fields, spread/computed keys, duplicate keys, identity fields, reassignment');
 
 assert.throws(()=>plan(flat,reference,candidate,{live:true}));
