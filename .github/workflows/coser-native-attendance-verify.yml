@@ -17,15 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5aa5072f7f6fc0c071abcdfcca74d4e8434d12e8
+          ref: 0b6491ab26bfefecca7042f1700900113941e1c5
           persist-credentials: false
       - name: Pin synthetic source metadata tools
         run: |
           set -euo pipefail
           base=qa/coser-native-attendance
-          test "$(git hash-object "$base/attendance-overlay.mjs")" = f8c3aeeb102bb208d98b3d33199c1a820d430151
+          test "$(git hash-object "$base/attendance-overlay.mjs")" = 4e57a07545f8ddf6535b1bf957347f547e916b3f
           test "$(git hash-object "$base/attendance-auth-probe.mjs")" = b3131963438f38e412e2540093a1cea69bf0d641
-          test "$(git hash-object "$base/attendance-smoke.mjs")" = 48ef73f642dc9cf07a144281869b64dff26a63a0
+          test "$(git hash-object "$base/attendance-smoke.mjs")" = 207b0f0474841a8026f94082c14626c829155295
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp "$base/"*.mjs "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
