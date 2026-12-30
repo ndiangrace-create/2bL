@@ -17,15 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 370d090dc717b82e11f721d9a28661a0788c5b4a
+          ref: d24dfb38d767cab2d64c5d12624c25e4c22d0629
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 278b5253591d6c6086601e631bc6585fcfd717bf
-          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 3f07d1f48247b4454d75c7cfdc09cfe18a6c8807
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = dfeee0fef06b1e0fca39f1df23be4fb9b8856931
+          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 8a7b53c0d957eabc8d324be664f7b61fc7bf489f
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
           node "$qa/build-candidate.mjs" worker worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs"
@@ -41,7 +41,7 @@ jobs:
           import crypto from 'node:crypto';
           import path from 'node:path';
           const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
-          const expectedId='d8a5458c-9430-49fe-9882-51e57a072f6a', expectedSha='2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627';
+          const expectedId='003125cf-3dc9-418e-86c0-b61ba361652d', expectedSha='0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e';
           const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
           const root='/accounts/'+account+'/workers';
           async function get(route){
@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 278b5253591d6c6086601e631bc6585fcfd717bf
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = dfeee0fef06b1e0fca39f1df23be4fb9b8856931
           env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; grep -E "^ACTIVE_OVERLAY_REJECTED:[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; grep -E "^(TEMPLATE_TENANT_DIAGNOSTIC|SESSION_WRITE_DIAGNOSTIC):" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
           cat "$dir/result.json"
@@ -79,8 +79,9 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/test-exact-active-smoke.mjs")" = dcd84e87d1e407a6a15c73b1b544aa3ed99cea50
-          env -i PATH="$PATH" node --experimental-vm-modules "$qa/test-exact-active-smoke.mjs" "$dir/base.mjs" "$dir/active-candidate.mjs"
+          test "$(git hash-object "$qa/test-exact-active-smoke.mjs")" = 5867e64c3c4d9a0b0ad6d2b8dd2118b5618f8603
+          candidate_sha=$(node -e 'const r=require(process.argv[1]); if(r.reversible!==true||!/^[a-f0-9]{64}$/.test(r.outputHash))process.exit(1); console.log(r.outputHash)' "$dir/result.json")
+          env -i PATH="$PATH" node --experimental-vm-modules "$qa/test-exact-active-smoke.mjs" "$dir/base.mjs" "$dir/active-candidate.mjs" "$candidate_sha"
       - name: Remove ephemeral files
         if: always()
         run: |
