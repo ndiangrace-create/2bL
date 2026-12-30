@@ -42,6 +42,22 @@ assert.throws(()=>plan(sessionFixture.replace("const TENANT7 = (b && b._tenantId
 assert.throws(()=>plan(sessionFixture.replace("const patch8 = {","const shadow=(patch8)=>patch8; const patch8 = {"),reference,candidate));
 assert.throws(()=>plan(sessionFixture.replace("b.token,TENANT7,'sessions'","b.token,TENANT7,'review'"),reference,candidate));
 console.log('PASS session-local suffixes mapped, exact authorized write retained; wrong query, initializer, shadow, scope rejected');
+const addedSettings="unrelated_feature_json:JSON.stringify(b.unrelatedFeature||{}),";
+const additiveSession=sessionFixture.replace('const patch8 = {','const patch8 = {\n    '+addedSettings);
+assert.notEqual(additiveSession,sessionFixture);
+const additiveResult=plan(additiveSession,reference,candidate);assert.ok(additiveResult.reversible&&additiveResult.out.includes(addedSettings)&&additiveResult.out.includes(sessionWrite.trim()));
+for(const bad of [
+ additiveSession.replace("agreement_title:      b.agreementTitle","agreement_title:      b.otherTitle"),
+ additiveSession.replace(addedSettings,"...b.unreviewed,"),
+ additiveSession.replace(addedSettings,"[b.dynamicKey]:true,"),
+ additiveSession.replace(addedSettings,"agreement_title:'duplicate',"),
+ additiveSession.replace(addedSettings,"tenant_id:b.tenant,"),
+ additiveSession.replace(addedSettings,"id:b.id,"),
+ additiveSession.replace(addedSettings,"__proto__:b.injected,"),
+ additiveSession.replace(sessionWrite,"  patch8 = {};\n"+sessionWrite)
+]){assert.notEqual(bad,additiveSession);assert.throws(()=>plan(bad,reference,candidate));}
+console.log('PASS additive unrelated static settings preserved; rejects changed agreement fields, spread/computed keys, duplicate keys, identity fields, reassignment');
+
 assert.throws(()=>plan(flat,reference,candidate,{live:true}));
 assert.throws(()=>plan(flat.replace("'saveAgreementTemplate', 'saveAgreementTemplates'","'saveAgreementTemplates'"),reference,candidate));
 assert.throws(()=>plan(flat.replace(/(async function hGetAgreementTemplate\(env, p\) \{\s*)const TENANT/, '$1let TENANT'),reference,candidate));
