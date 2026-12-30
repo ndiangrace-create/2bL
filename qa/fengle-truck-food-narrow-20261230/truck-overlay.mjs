@@ -57,15 +57,59 @@ function renderStallRuleFields(session,f,n) {`);
  s=once(s,"/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(el.value)","/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(el.value)");
  return s;
 }
+
+// Tolerate only source formatting / equivalent quoted string literals. All original
+// semantic tokens must match, exactly one occurrence. Never match arbitrary code.
+function workerAnchorPattern(anchor){
+ const quote=x=>String(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ function stringAlternative(value){
+  const charPattern=(c,q)=>{
+   if(c===q||c==='\\')return quote('\\'+c);
+   if(c==='\n')return '\\\\n';
+   if(c==='\r')return '\\\\r';
+   if(c==='\t')return '\\\\t';
+   const cp=c.codePointAt(0);
+   if(cp>=0x80&&cp<=0xffff)return '(?:'+quote(c)+'|\\\\u'+cp.toString(16).split('').map(h=>/[a-f]/.test(h)?'['+h+h.toUpperCase()+']':h).join('')+')';
+   return quote(c);
+  };
+  return '(?:'+["'",'"'].map(q=>q+Array.from(value,c=>charPattern(c,q)).join('')+q).join('|')+')';
+ }
+ const parts=[];
+ for(let i=0;i<anchor.length;){
+   const c=anchor[i];
+   if(/\s/.test(c)){i++;continue;}
+   if(c==="'"||c==='"'){
+     let end=i+1;
+     while(end<anchor.length&&anchor[end]!==c){if(anchor[end]==='\\')end++;end++;}
+     if(end>=anchor.length)throw Error('Unterminated static anchor literal');
+     const raw=anchor.slice(i,end+1);
+     // Anchor is this file's own static literal, never input code.
+     parts.push(stringAlternative(Function('return '+raw)()));
+     i=end+1;continue;
+   }
+   const arrow=anchor.slice(i).match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*=>/);
+   if(arrow){parts.push('(?:'+quote(arrow[1])+'|'+quote('(')+'\\s*'+quote(arrow[1])+'\\s*'+quote(')')+')\\s*=>');i+=arrow[0].length;continue;}
+   const word=anchor.slice(i).match(/^[A-Za-z_$][A-Za-z0-9_$]*|^\d+/);
+   if(word){parts.push(quote(word[0]));i+=word[0].length;}
+   else{parts.push(quote(c));i++;}
+ }
+ return new RegExp(parts.join('\\s*'),'g');
+}
+function onceWorker(s,a,b){
+ if(s.split(a).length===2)return s.replace(a,()=>b);
+ const re=workerAnchorPattern(a);
+ if([...s.matchAll(re)].length!==1)throw Error('Missing/repeated semantic worker anchor: '+a.slice(0,150));
+ return s.replace(re,()=>b);
+}
 export function worker(s){
- s=once(s,'function collectStallCategoryDetails(session,b,rule) {',`const FENGLE_TRUCK_SCOPE=new Set(${scope});
+ s=onceWorker(s,'function collectStallCategoryDetails(session,b,rule) {',`const FENGLE_TRUCK_SCOPE=new Set(${scope});
 const FENGLE_TRUCK_DETAIL_KEYS=new Set(${JSON.stringify(keys)});
 function fengleTruckScoped(session,b,tenant){
  return tenant==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(session?.id))&&${pattern}.test(String(b?.registrationStallCategories?.[session.id]||''));
 }
 function truckCm(x){const v=typeof x==='string'?x.trim():'';return /^[0-9]{1,5}$/.test(v)&&Number(v)>=1&&Number(v)<=10000?String(Number(v)):'';}
 function collectStallCategoryDetails(session,b,rule) {`);
- s=once(s,"  let products='';\n  if(rule?.childAge===true)",`  let products='';
+ s=onceWorker(s,"  let products='';\n  if(rule?.childAge===true)",`  let products='';
   if(fengleTruckScoped(session,b,b._tenantId)){
     const length=truckCm(entry?.fengleTruckLengthCm),width=truckCm(entry?.fengleTruckWidthCm);
     if(!length||!width)return {error:'請填寫餐車車體長度及寬度（整數公分）'};
@@ -75,15 +119,15 @@ function collectStallCategoryDetails(session,b,rule) {`);
       if(value)answers.push({key,kind:'fengle_truck_dimensions_v1',label,value});
   }
   if(rule?.childAge===true)`);
- s=once(s,"const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY):[];\n  const mode=stallDisplayPhotoPolicy(session);","const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY&&(!(tenant==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(session?.id)))||(!FENGLE_TRUCK_DETAIL_KEYS.has(x?.key)&&x?.kind!=='fengle_truck_dimensions_v1'))):[];\n  const truck=fengleTruckScoped(session,b,tenant);\n  const mode=truck?'truck':stallDisplayPhotoPolicy(session);");
- s=once(s,"  const input=b.stallDisplayPhoto||{};","  const input=b.stallDisplayPhoto||{};\n  if(truck&&!input.image)return {error:'請上傳餐車實際完整照片（不可只貼網址）'};");
- s=once(s,"  const link=stallDisplayPhotoLink(input.link);\n  if(input.link&&!link)","  const link=truck?'':stallDisplayPhotoLink(input.link);\n  if(!truck&&input.link&&!link)");
- s=once(s,"const required=mode==='required'||mode==='category_rules'||","const required=truck||mode==='required'||mode==='category_rules'||");
- s=once(s,"label:mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'","label:truck?'餐車實際照片':mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'");
- s=once(s,"return {answers,bytes,path};","return {answers,bytes,path,truckProof:truck};");
- s=once(s,"const must=/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(category)","const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)");
- s=once(s,"  if(!response.ok) throw Error('陳列照上傳失敗，請再試一次或改貼連結');","  if(!response.ok) throw Error(attachment.truckProof?'餐車照片上傳失敗，請重新上傳':'陳列照上傳失敗，請再試一次或改貼連結');\n  if(attachment.truckProof)attachment.storedByThisAttempt=true;");
- s=once(s,"  if(!attachment?.path) return;\n  try{","  if(!attachment?.path||(attachment.truckProof&&attachment.storedByThisAttempt!==true)) return;\n  try{");
+ s=onceWorker(s,"const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY):[];\n  const mode=stallDisplayPhotoPolicy(session);","const answers=Array.isArray(base)?base.filter(x=>x?.key!==STALL_DISPLAY_PHOTO_KEY&&(!(tenant==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(session?.id)))||(!FENGLE_TRUCK_DETAIL_KEYS.has(x?.key)&&x?.kind!=='fengle_truck_dimensions_v1'))):[];\n  const truck=fengleTruckScoped(session,b,tenant);\n  const mode=truck?'truck':stallDisplayPhotoPolicy(session);");
+ s=onceWorker(s,"  const input=b.stallDisplayPhoto||{};","  const input=b.stallDisplayPhoto||{};\n  if(truck&&!input.image)return {error:'請上傳餐車實際完整照片（不可只貼網址）'};");
+ s=onceWorker(s,"  const link=stallDisplayPhotoLink(input.link);\n  if(input.link&&!link)","  const link=truck?'':stallDisplayPhotoLink(input.link);\n  if(!truck&&input.link&&!link)");
+ s=onceWorker(s,"const required=mode==='required'||mode==='category_rules'||","const required=truck||mode==='required'||mode==='category_rules'||");
+ s=onceWorker(s,"label:mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'","label:truck?'餐車實際照片':mode==='category_rules'?'過往攤位陳列照':'攤位陳列照'");
+ s=onceWorker(s,"return {answers,bytes,path};","return {answers,bytes,path,truckProof:truck};");
+ s=onceWorker(s,"const must=/餐飲|餐車|食品|飲品|飲料|美食|甜點|熟食|鹹食/.test(category)","const must=/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(category)");
+ s=onceWorker(s,"  if(!response.ok) throw Error('陳列照上傳失敗，請再試一次或改貼連結');","  if(!response.ok) throw Error(attachment.truckProof?'餐車照片上傳失敗，請重新上傳':'陳列照上傳失敗，請再試一次或改貼連結');\n  if(attachment.truckProof)attachment.storedByThisAttempt=true;");
+ s=onceWorker(s,"  if(!attachment?.path) return;\n  try{","  if(!attachment?.path||(attachment.truckProof&&attachment.storedByThisAttempt!==true)) return;\n  try{");
  return s;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)&&process.argv.length===5)fs.writeFileSync(process.argv[4],({front,worker})[process.argv[2]](fs.readFileSync(process.argv[3],'utf8')),{flag:'wx',mode:0o600});
