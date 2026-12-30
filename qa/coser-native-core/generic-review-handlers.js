@@ -67,3 +67,8 @@ async function hNativeCoserConfirmPayment(env,b,reg){
   return jsonOk({success:true,notification,replayed:result.replayed===true});
  }catch{return jsonErr('無法確認本次款項，請先重新整理');}
 }
+
+function nativeCoserMapping(entry){
+ const id=entry?.registrationId, parts=nativeCoserRegParts(id);
+ return parts&&parts.receipt===String(entry?.receipt||'').toLowerCase()&&parts.kind===entry?.kind?{registrationId:id}:{};
+}
