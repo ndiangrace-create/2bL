@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cc185c713073a1688ef953afb24ef9c76ed9796e
+          ref: 370d090dc717b82e11f721d9a28661a0788c5b4a
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
@@ -74,6 +74,13 @@ jobs:
           env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; grep -E "^ACTIVE_OVERLAY_REJECTED:[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; grep -E "^(TEMPLATE_TENANT_DIAGNOSTIC|SESSION_WRITE_DIAGNOSTIC):" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
           cat "$dir/result.json"
+      - name: Isolated VM execution with synthetic fetch and no production credentials
+        run: |
+          set -euo pipefail
+          qa="qa/dynamic-agreement-templates"
+          dir="$RUNNER_TEMP/agreement-template-active-private"
+          test "$(git hash-object "$qa/test-exact-active-smoke.mjs")" = dcd84e87d1e407a6a15c73b1b544aa3ed99cea50
+          env -i PATH="$PATH" node --experimental-vm-modules "$qa/test-exact-active-smoke.mjs" "$dir/base.mjs" "$dir/active-candidate.mjs"
       - name: Remove ephemeral files
         if: always()
         run: |
