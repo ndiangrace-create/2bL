@@ -1,0 +1,37 @@
+name: Vendor mail published admin exact verification
+on:
+  push:
+    branches: [release/vendor-mail-worker-stage-20261231]
+    paths: [.github/workflows/vendor-mail-public-verification.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/release/vendor-mail-worker-stage-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify actual public admin and unchanged index hashes
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/vendor-pages"
+          mkdir -m 700 "$dir"
+          for attempt in $(seq 1 15); do
+            if curl --fail --silent --show-error --location --compressed --max-time 15 --retry 1 --output "$dir/index.html" "https://2b-love.com/index.html?release=7a42c479-${attempt}" && curl --fail --silent --show-error --location --compressed --max-time 15 --retry 1 --output "$dir/admin.html" "https://2b-love.com/admin.html?release=7a42c479-${attempt}"; then
+              a=$(git hash-object "$dir/index.html")
+              b=$(git hash-object "$dir/admin.html")
+              if [ "$a" = 865729a055b256414083e5a36bfbbcc2d5e1dd19 ] && [ "$b" = 15d665198b91b285efcd578c6f668cf1936f0a83 ]; then
+                echo "PASS exact public admin and unchanged index fingerprints $a $b"
+                exit 0
+              fi
+              echo "Await Pages rollout; current public hashes: $a $b"
+            fi
+            sleep 7
+          done
+          echo "Public release not yet verified; no mail sent."
+          exit 1
+      - name: Remove ephemeral public files
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/vendor-pages"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
