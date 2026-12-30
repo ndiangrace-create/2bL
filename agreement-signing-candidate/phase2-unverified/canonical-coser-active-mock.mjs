@@ -12,8 +12,8 @@ function response(x,status=200){return Response.json(x,{status});}
 const decodeFixture=s=>{let x=String(s??'');for(let i=0;i<2;i++){try{x=decodeURIComponent(x);}catch{break;}}return x;};
 const field=(u,k)=>decodeFixture(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'').replace(/^\"|\"$/g,'');
 const syntheticMemberQuery=(u,m)=>field(u,'email')===m.email||field(u,'member_id')===m.member_id||decodeFixture(u.search).includes(m.email);
-async function run(source,reviewDir){
- assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);stage='canonical-compose';const built=reviewDir?await composeCanonicalPair(source,reviewDir):composeCanonicalCoser(source);assert.ok(built.report.exactInverse);
+async function run(source,reviewDir,exportDir){
+ assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);stage='canonical-compose';const built=reviewDir?await composeCanonicalPair(source,reviewDir,exportDir):composeCanonicalCoser(source);assert.ok(built.report.exactInverse);
  let badMapping=false,mappingReceipts=new Set();const stages=new Map(),mappedRows=new Map(),ledger=new Map();const staff={id:'fixture-staff',email:'staff-fixture@example.invalid',role:'organizer_owner',normalized_role:'organizer_owner',scope_type:'all',is_active:true};
  async function fakeFetch(raw,opt={}){
   const u=new URL(typeof raw==='string'?raw:raw.url),m=opt.method||'GET';
@@ -82,5 +82,5 @@ async function run(source,reviewDir){
  stage='native-generic-mail-confirm';const mail=await generic('sendVendorRegistrationEmail',{previewKey:preview.raw.previewKey});assert.equal(mail.raw.status,'accepted');assert.equal(stats.syntheticProviderCalls,1);assert.equal((await generic('sendVendorRegistrationEmail',{previewKey:preview.raw.previewKey})).raw.status,'accepted');assert.equal(stats.syntheticProviderCalls,1);
  return {passed:true,authProbe,candidateSha:built.report.afterSha,editCount:built.report.editCount,stats,receipts:rpcCalls,coverage:'actual-default-five-kind-mapped-generic-mail-mock'};
 }
-try{const r=await run(readFileSync(process.argv[2],'utf8'),process.argv[3]);console.log(JSON.stringify(r));}
+try{const r=await run(readFileSync(process.argv[2],'utf8'),process.argv[3],process.argv[4]);console.log(JSON.stringify(r));}
 catch(e){console.log(JSON.stringify({passed:false,stage,last,authProbe,stats,receipts:rpcCalls,errorType:['Error','AssertionError','ReferenceError','TypeError','SyntaxError'].includes(e?.name)?e.name:'Other'}));process.exitCode=2;}
