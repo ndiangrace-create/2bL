@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 87211dcb45ef1e3be620a28122e1dfd55c361dd0
+          ref: 940615e99a7a64748d0ee3de9a8a8a33a84a07bb
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -43,7 +43,7 @@ jobs:
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 9c4e2881394d89248158e527b31ec5efec6ab97a
           test "$(git hash-object "$base/food-id-compiled-fix.mjs")" = c98b50f8fa817d0d89e77d7dce192e8a59ff884f
           test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = 5e5edc361f75580f3034a117bc30b1c0f524ebb5
-          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = ef5ce6b00a2af62ad009f81a9caa46d491680ebc
+          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = 8ad30b748b7be995b8b0e4cf31e86ad5b8992db9
           test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = 26d72e43e974bdc5d9a3cb9e0bbbb92e7d4d37d1
           test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = 585bf867364e7e704e5db9e4ba4a449c72ad1ae7
           test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = cbb4e452cb21b4450b6c863e905d5ff96abc74f2
