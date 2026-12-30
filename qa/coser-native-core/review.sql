@@ -4,7 +4,7 @@ CREATE TABLE public.coser_native_review_outbox(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  tenant_id text NOT NULL, session_id text NOT NULL, receipt_id uuid NOT NULL, kind text NOT NULL,
  registration_id text NOT NULL REFERENCES public.registrations(id), actor_id text NOT NULL,
- decision text NOT NULL CHECK(decision IN ('accepted','rejected','supplement')),
+ decision text NOT NULL CHECK(decision IN ('accepted','rejected','supplement','paid')),
  state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','claimed','accepted','rejected','unknown')),
  provider_id text, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
  FOREIGN KEY(tenant_id,session_id,receipt_id,kind) REFERENCES public.coser_entry(tenant_id,session_id,receipt_id,kind),
