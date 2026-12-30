@@ -17,15 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d7b1a07417a14f56aed512276bc459b617603246
+          ref: 892cdc6d1821f9af25fa748333ff7b84a94ded80
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 11b0eee8c950488c75252a66cf2c07d1e2f2ec8e
-          test "$(git hash-object "$qa/test-active-overlay.mjs")" = e57f580f93ef2fffab67ea00fd3ba2736b1764d2
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 278b5253591d6c6086601e631bc6585fcfd717bf
+          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 3876702e2df9e1387b19dcda595150287c95fbc2
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
           node "$qa/build-candidate.mjs" worker worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs"
@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 11b0eee8c950488c75252a66cf2c07d1e2f2ec8e
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 278b5253591d6c6086601e631bc6585fcfd717bf
           env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; grep -E "^ACTIVE_OVERLAY_REJECTED:[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; grep -E "^(TEMPLATE_TENANT_DIAGNOSTIC|SESSION_WRITE_DIAGNOSTIC):" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
           cat "$dir/result.json"
