@@ -9,7 +9,7 @@ assert.equal(acorn.version,'8.15.0','parser version');
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const gitBlob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 const parse=s=>acorn.parse(s,{ecmaVersion:'latest',sourceType:'module'});
-let liveStep='INPUT', safeTenantDiagnostic=null;
+let liveStep='INPUT', safeTenantDiagnostic=null,safeSessionDiagnostic=null;
 const at=id=>{liveStep=id;};
 const activeHash='2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627';
 function walk(n,f,p=[]){if(!n?.type)return;f(n,p);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(x=>walk(x,f,[...p,n]));else if(v&&typeof v==='object')walk(v,f,[...p,n]);}}
@@ -88,9 +88,9 @@ function plan(source,reference,candidate,{live=false}={}){
   assert.equal(all(scope,n=>n.type==='CatchClause'&&all(n.param||{},x=>x.type==='Identifier'&&x.name===actual).length>0).length,0);
   assert.equal(all(scope,(n,ps)=>n.type==='Identifier'&&n.name===actual&&!safeIdentifier(n,ps)).length,0);
  }
- function candidateMapped(nodes){
+ function candidateMapped(nodes,names=['TENANT','rows']){
   const start=nodes[0].start,end=nodes.at(-1).end;
-  const refs=new Map([...aliases].filter(([,name])=>['TENANT','rows'].includes(name)).map(([a,b])=>[b,a]));let out=candidate.slice(start,end), edits=[];
+  const refs=new Map([...aliases].filter(([,name])=>names.includes(name)).map(([a,b])=>[b,a]));let out=candidate.slice(start,end), edits=[];
   for(const n of nodes)walk(n,(x,ps)=>{if(x.type==='Identifier'&&refs.has(x.name)){assert.ok(safeIdentifier(x,ps),'ambiguous inserted reference');edits.push({a:x.start-start,b:x.end-start,s:refs.get(x.name)});}});
   edits.sort((a,b)=>b.a-a.a);for(const e of edits)out=out.slice(0,e.a)+e.s+out.slice(e.b);return out;
  }
@@ -170,11 +170,33 @@ function plan(source,reference,candidate,{live=false}={}){
  at('LEGACY_INSERTION');const slotDecl=one(fn(a,'hSaveAgreementTemplate'),n=>n.type==='VariableDeclaration'&&n.declarations.some(x=>x.id?.name==='slot'),'slot decl').n;
  insert(slotDecl.start,snippet(candidate,enabled(c))+'\n','legacy-write-protection');
  at('SESSION_WRITE_ANCHOR');const write=t=>matched(fn(t,'hUpdateSession'),n=>n.type==='ExpressionStatement'&&n.expression?.type==='AwaitExpression'&&n.expression.argument?.callee?.name==='dbUpdate'&&lit(n.expression.argument.arguments[1],'sessions'),'session write');
- at('SESSION_WRITE_SEMANTICS');same(write(a),write(r),'session write');const snap=matched(fn(c,'hUpdateSession'),n=>n.type==='IfStatement'&&all(n.test,x=>x.type==='MemberExpression'&&x.property?.name==='AGREEMENT_TEMPLATE_V2_ENABLED').length===1,'snapshot guard');
- at('SESSION_LOCAL_BINDINGS');for(const name of ['patch','TENANT'])assert.equal(all(fn(a,'hUpdateSession'),n=>n.type==='VariableDeclarator'&&n.id?.name===name).length,1,'snapshot binding '+name);
- // New guard expects 'patch' and 'TENANT' in the existing lexical scope; verify the underlying definitions and parameter list.
- at('SESSION_LOCAL_INITIALIZERS');for(const name of ['patch','TENANT']){const pred=n=>n.type==='VariableDeclarator'&&n.id?.name===name;same(matched(fn(a,'hUpdateSession'),pred,name),matched(fn(r,'hUpdateSession'),pred,'ref '+name),name+' initializer');}
- insert(write(a).start,snippet(candidate,snap)+'\n','snapshot');
+ const sb=fn(a,'hUpdateSession'), sr=fn(r,'hUpdateSession'), aw=write(a), rw=write(r);
+ function signature(t){let f=functionRef(t,'hUpdateSession').n;f=f.type==='VariableDeclarator'?f.init:f;if(f.type==='CallExpression'&&f.callee?.name==='__name')f=f.arguments[0];return f.params;}
+ same(signature(a),signature(r),'session parameter bindings');
+ at('SESSION_LOCAL_BINDINGS');aliases.clear();
+ const sessionTenant=declIn(sb,'TENANT',true), refSessionTenant=declIn(sr,'TENANT'), sessionPatch=declIn(sb,'patch',true), refSessionPatch=declIn(sr,'patch');
+ const sessionBinding=(d)=>d.declarations[0].id.name;
+ // Safe bounded diagnostics: no source, names, values, or raw trees.
+ if(live)safeSessionDiagnostic={
+  writeTopLevel:sb.body.includes(aw), writeArgCount:Math.min(aw.expression.argument.arguments.length,10),
+  tenantSuffixed:sessionBinding(sessionTenant)!=='TENANT',patchSuffixed:sessionBinding(sessionPatch)!=='patch',
+  tenantInitEqual:JSON.stringify(normal(normalizedLocal(sessionTenant.declarations[0].init)))===JSON.stringify(normal(refSessionTenant.declarations[0].init)),
+  patchInitKind:sessionPatch.declarations[0].init?.type==='ObjectExpression'?'ObjectExpression':'other',
+  patchInitEqual:JSON.stringify(normal(normalizedLocal(sessionPatch.declarations[0].init)))===JSON.stringify(normal(refSessionPatch.declarations[0].init)),
+  writeArgMatches:rw.expression.argument.arguments.map((n,i)=>JSON.stringify(normal(normalizedLocal(aw.expression.argument.arguments[i])))===JSON.stringify(normal(n)))
+ };
+ at('SESSION_LOCAL_INITIALIZERS');
+ localKindEquivalent(sessionTenant,refSessionTenant,sb,'TENANT');localKindEquivalent(sessionPatch,refSessionPatch,sb,'patch');
+ at('SESSION_WRITE_SEMANTICS');sameLocal(aw,rw,'session write');
+ // Both bindings and authorization must precede the unique direct sessions write.
+ at('SESSION_AUTHORIZATION');assert.ok(sb.body.includes(aw)&&sessionTenant.start<sessionPatch.start&&sessionPatch.start<aw.start);
+ const authRef=sr.body[sr.body.indexOf(refSessionTenant)+1];
+ assert.equal(authRef.type,'IfStatement');
+ const authActive=sb.body[sb.body.indexOf(sessionTenant)+1];
+ sameLocal(authActive,authRef,'existing sessions authorization');
+ assert.ok(authActive.end<sessionPatch.start);
+ const snap=matched(fn(c,'hUpdateSession'),n=>n.type==='IfStatement'&&all(n.test,x=>x.type==='MemberExpression'&&x.property?.name==='AGREEMENT_TEMPLATE_V2_ENABLED').length===1,'snapshot guard');
+ at('SESSION_SNAPSHOT_INSERTION');insert(aw.start,candidateMapped([snap],['TENANT','patch'])+'\n','snapshot');
  at('PUBLIC_FALLBACK_ANCHOR');const fallback=t=>matched(fn(t,'hGetSessionAgreement'),n=>n.type==='CallExpression'&&n.callee?.property?.name==='find','public fallback');
  at('PUBLIC_FALLBACK_SEMANTICS');same(fallback(a),fallback(r),'existing public fallback');replace(fallback(a).arguments[0],snippet(candidate,fallback(c).arguments[0]),'public-fallback');
  at('CLEANUP_PRESERVATION');if(live)verifyRetained(a,edits);
@@ -193,5 +215,5 @@ if(args[0]==='--live'){
  at('SOURCE_READ');const bytes=fs.readFileSync(input);const text=bytes.toString('utf8');assert.ok(Buffer.from(text).equals(bytes));
  const {out,...meta}=plan(text,fs.readFileSync(before,'utf8'),fs.readFileSync(after,'utf8'),{live:true});
  at('OUTPUT_WRITE');fs.writeFileSync(output,out,{flag:'wx'});console.log(JSON.stringify(meta));
- }catch{console.error('ACTIVE_OVERLAY_REJECTED:'+liveStep);if(liveStep==='TEMPLATE_TENANT_BINDING'&&safeTenantDiagnostic)console.error('TEMPLATE_TENANT_DIAGNOSTIC:'+JSON.stringify(safeTenantDiagnostic));process.exitCode=1;}
+ }catch{console.error('ACTIVE_OVERLAY_REJECTED:'+liveStep);if(liveStep==='TEMPLATE_TENANT_BINDING'&&safeTenantDiagnostic)console.error('TEMPLATE_TENANT_DIAGNOSTIC:'+JSON.stringify(safeTenantDiagnostic));if(liveStep.startsWith('SESSION_')&&safeSessionDiagnostic)console.error('SESSION_WRITE_DIAGNOSTIC:'+JSON.stringify(safeSessionDiagnostic));process.exitCode=1;}
 }
