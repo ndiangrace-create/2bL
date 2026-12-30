@@ -1,0 +1,4 @@
+import {readFileSync} from 'node:fs';import {discoverActiveAnchorOwners} from './active-bundle-anchor.mjs';import {KNOWN_ACTIVE_SHA256} from './active-provenance.mjs';
+const source=readFileSync(process.argv[2],'utf8');const wanted=['loadFreshAdminAuthorization','_authAllowsSession','dbRpc','dbGet','dbInsert','dbUpdateReturning','getTenantCtx','emailWrap','corsHeaders','verifyMemberSessionToken','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder','projectFullSnapshot','wireCoserStaging2','makeCoserAdapter2','wireCoserStaffStaging2','safeRows2','ownMine2'];
+const r=discoverActiveAnchorOwners(source,{beforeSha:KNOWN_ACTIVE_SHA256,literals:[],knownIdentifiers:wanted,ownerWrapperCallees:['__name']});
+console.log(JSON.stringify({beforeSha:r.beforeSha,owners:r.ownerCandidates.filter(o=>o.names.some(x=>wanted.includes(x)))}));
