@@ -81,7 +81,8 @@ retainedFunctionNames.push(...["vendorEmailNoStore","vendorEmailError","vendorEm
 const retainedRoutes=['previewVendorRegistrationEmail','sendVendorRegistrationEmail','getFoodSafetyProof','getStallDisplayPhoto','adminPreviewSafeMemberCleanup','adminRemoveSafeDuplicateMember','submitPayment','submitPaymentBatch','confirmPayment','sendPaymentReminder','undoPaymentReport','createLinePayOrder','createEcpayOrder'];
 const retainedFixture='const VENDOR_EMAIL_LEDGER=1;const VENDOR_EMAIL_PREVIEW_TTL_MS=1;const VENDOR_EMAIL_UTF8=1;\n'+retainedFunctionNames.map(n=>'function '+n+'(){ return true; }').join('\n')+'\nfunction isolatedRetainedRoute(a,c){if(c.foodSafetyProof===true){collectFoodSafetyProof();collectStallCategoryDetails();}switch(a){'+retainedRoutes.map(n=>'case "'+n+'": return true;').join('')+'}}';
 const retainedTree=tree(retainedFixture);assert.ok(verifyRetained(retainedTree,[])>=55);
-assert.throws(()=>verifyRetained(retainedTree,[{start:1,end:3}]));
+const protectedOffset=retainedFixture.indexOf('VENDOR_EMAIL_LEDGER');assert.ok(protectedOffset>=0);
+assert.throws(()=>verifyRetained(retainedTree,[{start:protectedOffset,end:protectedOffset+1}]));
 assert.throws(()=>verifyRetained(tree(retainedFixture.replace('case "adminRemoveSafeDuplicateMember": return true;','')),[]));
 assert.throws(()=>verifyRetained(tree(retainedFixture.replace('c.foodSafetyProof','c.otherFlag')),[]));
 assert.throws(()=>verifyRetained(tree(retainedFixture.replace('case "sendVendorRegistrationEmail": return true;','')),[]));
