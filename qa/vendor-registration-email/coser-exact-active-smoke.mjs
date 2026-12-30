@@ -4,6 +4,8 @@ import {SourceTextModule,createContext} from 'node:vm';
 import {webcrypto} from 'node:crypto';
 import {overlayCoserEmail,COSER_MAIL_ACTIVE_SHA as ACTIVE_SHA} from './coser-mail-overlay.mjs';
 import {createHash} from 'node:crypto';
+let phase='pin';
+process.on('uncaughtException',e=>{const safe=x=>typeof x==='number'||typeof x==='boolean'?String(x):'redacted';console.log('PASS diagnostic stop '+phase+' expected='+safe(e?.expected)+' actual='+safe(e?.actual));process.exit(1)});
 const [,,activePath]=process.argv;
 const original=readFileSync(activePath,'utf8');
 const fixtureHash=createHash('sha256').update(original).digest('hex');
@@ -45,6 +47,7 @@ async function fakeFetch(raw,opts={}){
  throw Error('unsupported fixture endpoint');
 }
 const context=createContext({URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,atob,btoa,crypto:webcrypto,fetch:fakeFetch,AbortSignal,setTimeout,clearTimeout,console:{log(){},warn(){},error(){}}});
+phase='module';
 const m=new SourceTextModule(patched+'\nexport {routePost, signAdminJwt, verifyStaff};',{context});
 await m.link(()=>{throw Error('Unexpected external import; use exact bundled source only');});await m.evaluate();
 const {routePost,signAdminJwt,verifyStaff}=m.namespace;
@@ -55,12 +58,12 @@ const post=(act,b)=>routePost(env,act,{...b},{waitUntil(){}},new Request('https:
 const preview=async(a)=>post('previewCoserRegistrationEmail',{...a,subject:'補件',body:'<script>\n內容',to:'bad@example.test'});
 const send=(a,key)=>post('sendCoserRegistrationEmail',{...a,previewKey:key,subject:'arbitrary',body:'changed',to:'bad@example.test'});
 for(role of ['organizer_owner','organizer_admin','session_admin']){
- const a=await args();assert.equal(await verifyStaff(env,a.email,a.token,'tuibile','review',S),true);
- assert.equal((await preview(a)).status,200);
- if(role!=='organizer_owner')assert.equal((await preview(await args('s2'))).status,403);
+ phase='authorization-'+role; const a=await args();assert.equal(await verifyStaff(env,a.email,a.token,'tuibile','review',S),true);
+ phase='preview-'+role; assert.equal((await preview(a)).status,200);
+ phase='out-of-scope-'+role; if(role!=='organizer_owner')assert.equal((await preview(await args('s2'))).status,403);
 }
 for(role of ['finance_admin','onsite_staff','readonly']){
- assert.equal((await preview(await args())).status,403);
+ phase='denied-'+role; assert.equal((await preview(await args())).status,403);
 }
 console.log('PASS Coser authorization and route: owner, scoped organizer, scoped session reviewer; denied finance, onsite, read-only, out-of-scope');
 role='organizer_owner';const a=await args();
