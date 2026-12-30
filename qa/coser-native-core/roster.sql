@@ -22,7 +22,7 @@ BEGIN
  RETURN result||jsonb_build_object('entries',output);
 END $$;
 CREATE OR REPLACE FUNCTION public.coser_native_read_mine(t text,s text,m text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE p_t ALIAS FOR $1; p_s ALIAS FOR $2; p_m ALIAS FOR $3; result jsonb; item jsonb; mapped text; output jsonb:='[]'::jsonb;
 BEGIN
  IF p_t IS DISTINCT FROM 'tuibile' OR p_s IS DISTINCT FROM 'SES_46f5567c897d42a181d6' OR nullif(trim(p_m),'') IS NULL THEN
