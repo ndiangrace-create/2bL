@@ -49,7 +49,7 @@ async function __blNativeAttendanceRoute(action,req,env){
   const coordinator=staff.role==='session_coordinator';
   if(coordinator&&(!Array.isArray(staff.allowedSessionIds)||!staff.allowedSessionIds.includes(b.sessionId)))return reply(403,{ok:false,error:'沒有此場次權限'});
   const canReview=coordinator?staff.coordinatorCanReview===true:staff.capabilities?.canManageRegistrations===true;
-  const canOnsite=coordinator?staff.coordinatorCanOnsite===true:staff.capabilities?.canManageOnsite===true;
+  const canOnsite=staff.capabilities?.canManageOnsite===true;
   if((roster&&!canReview&&!canOnsite)||(mark&&!canOnsite)||(photo&&!canReview))return reply(403,{ok:false,error:'沒有此項操作權限'});
   const scope={p_t:b.tenant,p_s:b.sessionId},actor=String(staff.staffId);
   if(roster){
