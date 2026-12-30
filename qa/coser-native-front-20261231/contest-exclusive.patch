@@ -1,0 +1,102 @@
+--- coser_records_audit/index.native-candidate.html	2026-12-31 00:30:11.119545275 +0800
++++ coser_records_audit/index.native-exclusive-candidate.html	2026-12-31 00:51:36.120536710 +0800
+@@ -9178,6 +9178,7 @@
+       const memberToken=readToken();
+       if(!memberToken)return {ok:false,error:'請先登入 2BL 會員'};
+       const keys=Object.keys(input.entries);
++      if(keys.includes('solo')&&keys.includes('duo'))return {ok:false,error:'全國大賽單人組與雙人組請擇一'};
+       const latest=await api('coserSettings',envelope);
+       const ready=latest?.readiness;
+       if(ready?.enabled!==true||ready?.identity!==true||ready?.photoLinks!==true||ready?.receive!==true||ready?.nativeRegistration!==true)return {ok:false,error:'統一報名系統暫未開放收件，已保留你填的資料'};
+@@ -9260,7 +9261,7 @@
+    +photoLink('solo_photoUrl','定裝照連結');
+ }
+ const ITEMS={solo:['幻日祭 Coser 全國賽｜單人組','一位選手報名，現場本人核對並親簽。'],duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，活動當天本人親簽。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。'],photographer:['幻日祭官方攝影師','提供作品集與可出勤日期，供主辦審核。']};
+-const SAVE='送出我勾選的項目';
++const SAVE='送出我選擇的項目';
+ const escape=(x)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const input=(n,l,t='text',more='required')=>`<label>${l}<input name="${n}" type="${t}" ${more}></label>`;
+ const select=(n,l,o)=>`<label>${l}<select name="${n}" required><option value="">請選擇</option>${o.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select></label>`;
+@@ -9341,13 +9342,12 @@
+ }
+ const BANNER="";
+ const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+-function settingsRow(k,s,old){
+- const available=s.open===true&&!old&&!full(s);
++function settingsRow(k,s,old,otherCompetition){
++ const available=s.open===true&&!old&&!otherCompetition&&!full(s);
+  const price=Number.isSafeInteger(s.displayFee)?'<small class="coser-fee">'+coserPriceTitle(s.displayFee)+(s.displayFee?(k==='duo'?'／組':'／人'):'')+'</small>':'';
+ 
+- if(k==='duo')return '<div class="choice duo-choice"><input type="checkbox" name="pick_duo" hidden tabindex="-1" '+(available?'':'disabled')+'><div><strong>'+escape(itemLabel(k,s))+'</strong>'+price+'<p>雙人組隊｜由一位代表填兩位選手資料、一次送出。</p><button type="button" data-team-once aria-expanded="false" '+(available?'':'disabled')+'>'+(old?'全國賽已報名':available?'填寫雙人隊伍':s.open===true&&full(s)?'已額滿':'全國賽尚不可報名')+'</button>'+(old?'<small>收件編號 '+escape(old.receipt)+'</small>':'')+'</div></div>';
+- const count=old?'已報名':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
+- return `<label class="choice"><input type="checkbox" name="pick_${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}<small>${ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
++ const count=old?'已報名':otherCompetition?'已報名另一競賽組別':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
++ return `<label class="choice"><input type="${k==='solo'||k==='duo'?'radio':'checkbox'}" name="${k==='solo'||k==='duo'?'contest_choice':'pick_'+k}" value="${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}<small>${ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
+ }
+ const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
+ const itemLabel=(k,s)=>typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
+@@ -9431,7 +9431,7 @@
+  if(draft&&owner)draft.owner=owner;
+  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
+  root.innerHTML=BANNER+`<p>${escape(api.activityLine||'')}</p><form autocomplete="off">
+- <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule))+'</div></details>').join('')}
++ <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀、達人秀及官方攝影師可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule))+'</div></details>').join('')}
+  </section>
+  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
+  <fieldset data-agreements hidden disabled><legend>確認各項規範</legend>
+@@ -9466,15 +9466,16 @@
+  if(draft){
+   for(const [n,data] of Object.entries(draft.fields)){
+    const field=el(n);if(!field)continue;
++   if(n==='contest_choice'){const radio=form.querySelector('input[name="contest_choice"][value="'+(data==='solo'||data==='duo'?data:'')+'"]');if(radio&&!radio.disabled)radio.checked=true;continue;}
+    if(n.startsWith('pick_')&&field.disabled)continue;
+    if(n.startsWith('agree_')&&draft.versions[n.slice(6)]!==config[n.slice(6)]?.version)continue;
+    if(field.type==='checkbox')field.checked=data===true;else if(typeof data==='string')field.value=data;
+   }
+   status.textContent=draft.notice||(draft.priceRevision&&pricing?.revision!==draft.priceRevision?'報名費已更新，請核對新的金額後再送出。':authenticated?'已回到報名表，請核對內容後再按一次送出。':'資料已保留，可以繼續修改。');
+  }
+- const selected=()=>keys.filter(k=>marked('pick_'+k));
++ const selected=()=>keys.filter(k=>k==='solo'||k==='duo'?val('contest_choice')===k:marked('pick_'+k));
+  function keepContestDraft(agreements,notice=''){
+-  const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&!x.matches(':disabled')).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
++  const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&!x.matches(':disabled')&&(x.type!=='radio'||x.checked)).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
+   coserGuestDraft={fields,versions:agreements,owner,priceRevision:pricing?.revision,notice};
+  }
+  const set=(t,visible)=>{if(!t)return;t.hidden=!visible;t.disabled=!visible;};
+@@ -9485,8 +9486,6 @@
+  const add=form.querySelector('[data-add]');
+  const mineBtn=form.querySelector('[data-native-mine]');
+  mineBtn?.addEventListener('click',()=>{closeRegFormModal({force:true});goMemberPage();});
+- const teamBtn=form.querySelector('[data-team-once]');
+- teamBtn?.addEventListener('click',()=>{const p=el('pick_duo');if(p.disabled||busy||sent)return;p.checked=!p.checked;teamBtn.textContent=p.checked?'取消這次的雙人隊伍':'填寫雙人隊伍';teamBtn.setAttribute('aria-expanded',String(p.checked));refresh();});
+  add.addEventListener('click',()=>mountPublic(root,api));
+  let busy=false, requestId=crypto.randomUUID(), sent=false, prior='';
+  function refresh(){
+@@ -9512,7 +9511,6 @@
+   if(authenticated&&note)note.textContent=has('duo')?'本次聯絡方式以雙人隊伍內選定的主要聯絡人為準。':'本次聯絡方式沿用已登入的 2BL 會員資料。';
+   for(const t of form.querySelectorAll('[data-performer]'))set(t,false);
+   for(const t of form.querySelectorAll('[data-self-only]'))set(t,!has('duo')&&!!existing.duo);
+-  if(teamBtn&&has('duo')){teamBtn.textContent='取消這次的雙人隊伍';teamBtn.setAttribute('aria-expanded','true');}
+   if(has('duo'))for(const i of [1,2]){const b=val('team'+i+'_birth'), note=form.querySelector('[data-minor="'+i+'"]');if(note)note.hidden=!(b&&b>'2009-03-13');}
+   const seconds=['setup','show','clear'].reduce((s,n)=>s+Number(val(n)||0),0);
+   const clockLabel=form.querySelector('[data-time]');if(clockLabel)clockLabel.textContent='合計 '+seconds+'／240 秒';
+@@ -9521,14 +9519,16 @@
+    field.setCustomValidity(field.value&&!parseCoserPhotoUrl(field.value)?'請貼上有效的 HTTPS 照片或相簿連結。':'');
+   }
+   const cost=form.querySelector('[data-contest-total]');
+-  const groups=picked.filter(k=>k==='solo'||k==='duo');
+-  cost.hidden=!pricing||!groups.length;
+-  cost.textContent=pricing&&groups.length?'本次競賽報名費合計：'+coserPriceTitle(groups.reduce((n,k)=>n+pricing[k],0)):'';
++  const competition=picked.find(k=>k==='solo'||k==='duo');
++  cost.hidden=!pricing||!competition;
++  cost.textContent=pricing&&competition?'本次全國大賽報名費：'+coserPriceTitle(pricing[competition]):'';
+   submit.hidden=!canRegister;submit.disabled=busy||sent||!picked.length;
++  for(const x of form.querySelectorAll('input[name=contest_choice]')){const kind=x.value; x.disabled=busy||sent||(kind!==''&&(!config[kind]?.open||!!existing[kind]||!!existing[kind==='solo'?'duo':'solo']||full(config[kind])));}
+  }
+  form.addEventListener('input',refresh);form.addEventListener('change',refresh);refresh();
+  form.addEventListener('submit',async ev=>{
+   ev.preventDefault();if(busy||sent||!selected().length||!form.reportValidity())return;
++  if(selected().includes('solo')&&selected().includes('duo')){status.textContent='全國大賽單人組與雙人組請擇一。';return;}
+   const entries={},agreements={};
+   for(const k of selected()){
+    if(!marked('agree_'+k)){status.textContent='請閱讀並勾選：'+itemLabel(k,config[k])+'的規範。';el('agree_'+k)?.focus();return;}
