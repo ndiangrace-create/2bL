@@ -1,7 +1,7 @@
 // Private exact-active composition + synthetic native API smoke. No live writes or external network.
 // Runtime mock is intentionally not a PostgreSQL proof; exact SQL has separate PGlite tests.
 import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import {webcrypto} from 'node:crypto';
-import {sha256} from './active-bundle-anchor.mjs';import {composeFullActiveCandidate} from './signing-overlay-recipe.mjs';import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
+import {sha256} from './active-bundle-anchor.mjs';import {parse} from 'acorn';import {composeFullActiveCandidate} from './signing-overlay-recipe.mjs';import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 const moduleFiles=new Set(['active-native-compat.mjs','native-integration.mjs','native-link.mjs','worker-adapter.mjs','service.mjs','privacy-canonical.mjs','reviewed-active-runtime.mjs','strict-active-overlay.mjs','active-provenance.mjs','active-roster-compat.mjs','invite.mjs','invite-outbox.mjs','coser-receive-hook.mjs','coser-link.mjs','roster.mjs','coser-date-ops.mjs']);
 const stageEnv={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-only',AUTH_SECRET:'fixture-auth-secret-only',JWT_SECRET:'fixture-jwt-secret-only',AGREEMENT_SIGNING_MODE:'isolated-staging',AGREEMENT_SIGNING_TEST_ONLY:true,AGREEMENT_SIGNING_STAGING_DB:'https://fixture.invalid',AGREEMENT_SIGNING_IDENTITY_KEY:'a'.repeat(64),AGREEMENT_SIGNING_OTP_KEY:'b'.repeat(64)};
 const tenant='tuibile',sid='SES_5c1f464a6844423b9bc3',member={id:'fixture-member',member_id:'fixture-member',tenant_id:tenant,email:'signature-vendor@example.invalid',phone:'0900000000',name:'合成測試',brand_name:'合成測試'};
@@ -9,7 +9,7 @@ const session={id:sid,tenant_id:tenant,status:'報名中',type:'市集場次',na
 const field=(u,k)=>String(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'');
 const clone=x=>JSON.parse(JSON.stringify(x));
 const body=(x,status=200)=>Response.json(x,{status});
-const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,registrationReads:0};
+const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,registrationReads:0,foodPathProbe:[]};
 let stage='source-pin',lastResponse=null;
 async function run(source,options){
  assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);assert.equal(options.beforeSha,KNOWN_ACTIVE_SHA256);assert.equal(options.activeVersion,KNOWN_ACTIVE_VERSION);assert.equal(options.reviewState,'read-only-inspect-only');
@@ -56,7 +56,7 @@ async function run(source,options){
   }
   stats.unexpected++;throw Error('unknown fixture endpoint');
  };
- const sandbox={URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
+ const sandbox={__BL_FOOD_PATH_PROBE__:stats.foodPathProbe,URL,URLSearchParams,Request,Response,Headers,TextEncoder,TextDecoder,AbortController,AbortSignal,Blob,FormData,crypto:webcrypto,atob,btoa,structuredClone,setTimeout,clearTimeout,console:{log(){},warn(){},error(){},debug(){}},fetch:fakeFetch};
  for(const k of ['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','performance','queueMicrotask','URLPattern'])if(globalThis[k]!==undefined)sandbox[k]=globalThis[k];
  const context=vm.createContext(sandbox,{codeGeneration:{strings:false,wasm:false}});vm.runInContext('globalThis.self=globalThis',context);
  const modules=new Map();
@@ -67,7 +67,14 @@ async function run(source,options){
   if(!specifier.startsWith('./')||!moduleFiles.has(specifier.slice(2)))throw Error('fixture module denied');
   const n=specifier.slice(2);return getModule(n,readFileSync(new URL('./'+n,import.meta.url),'utf8'));
  };
- stage='candidate-vm-link';const m=getModule('exact-private-candidate',built.candidateSource+'\nexport {issueMemberToken};');
+ stage='candidate-vm-link';
+ // The exact composition SHA is computed before fixture-only observation. No actual output file.
+ const ast=parse(built.candidateSource,{ecmaVersion:'latest',sourceType:'module'});
+ const probes=ast.body.filter(n=>n.type==='FunctionDeclaration'&&n.id?.name==='foodSafetyFilePath');
+ assert.equal(probes.length,1);const p=probes[0];assert.equal(p.params.length,4);assert.ok(p.params.every(x=>x.type==='Identifier'));const [t,sidArg,idArg,ext]=p.params.map(x=>x.name);
+ const probeText=`globalThis.__BL_FOOD_PATH_PROBE__.push({tenantMatch:${t}==='tuibile',sessionMatch:${sidArg}==='SES_5c1f464a6844423b9bc3',idType:typeof ${idArg},idValid:typeof ${idArg}==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(${idArg}),extValid:['jpg','png','pdf'].includes(${ext})});`;
+ const offset=p.body.start+1,observed=built.candidateSource.slice(0,offset)+probeText+built.candidateSource.slice(offset);
+ const m=getModule('exact-private-candidate',observed+'\nexport {issueMemberToken};');
  await m.link(linker);stage='candidate-vm-evaluate';await m.evaluate({timeout:2500});
  const {default:worker,issueMemberToken}=m.namespace;assert.equal(typeof worker.fetch,'function');assert.equal(typeof issueMemberToken,'function');
  stage='native-token';const token=await issueMemberToken(member,tenant,stageEnv);assert.ok(token);

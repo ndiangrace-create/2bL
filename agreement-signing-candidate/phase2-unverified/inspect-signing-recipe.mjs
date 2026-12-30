@@ -15,8 +15,8 @@ try{
   process.stdout.write(JSON.stringify(report,null,2)+'\n');
  }else if(mode==='discover-shapes'){
   const report=discoverScopedCallShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,
-   owners:['hRegister','hRegisterBundle','commitRegistrationAtomic','handle','handle2','nativeTeamOnceBindings2','recv','receiveTeamOnce','wireCoserStaging2','wireCoserStaging','fetch','hOnsiteRegs'],
-   callees:['commitRegistrationAtomic','registrationAtomicEntry','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','finalizeRegistrationSafely','jsonOk','dbRpc','receiveTeamOnce','receiveWithDuoProofs','receive','project','bindContestFinance','makeCoserAdapter','makeCoserAdapter2','nativeTeamOnceBindings','nativeTeamOnceBindings2','fetch'],
+   owners:['prepareRegistration','collectFoodSafetyProof','hRegister','hRegisterBundle','commitRegistrationAtomic','handle','handle2','nativeTeamOnceBindings2','recv','receiveTeamOnce','wireCoserStaging2','wireCoserStaging','fetch','hOnsiteRegs'],
+   callees:['collectFoodSafetyProof','foodSafetyFilePath','foodSafetyScoped','commitRegistrationAtomic','registrationAtomicEntry','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','finalizeRegistrationSafely','jsonOk','dbRpc','receiveTeamOnce','receiveWithDuoProofs','receive','project','bindContestFinance','makeCoserAdapter','makeCoserAdapter2','nativeTeamOnceBindings','nativeTeamOnceBindings2','fetch'],
    allowedLiterals:['coser_priced_receive','coser_wire_team_once_submit','commit_market_registration','create_bundle_registrations_atomic','solo','duo','coserSubmit','coserMine']});
   process.stdout.write(JSON.stringify(report,null,2)+'\n');
  }else if(mode==='discover-composition'){
