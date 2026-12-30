@@ -10,8 +10,9 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
       typeof row.id!=='string'||typeof row.email!=='string'||typeof row.name!=='string'||!row.name.trim())return {enabled:false,error:'signing-registration-mismatch'};
   const response=await hGetSessionAgreement(env,{_tenantId:row.tenant_id,id:row.session_id});
   const raw=await response.json();const a=raw?.data??raw;
-  if(!a?.content?.trim())return {enabled:false};
-  if(typeof a.version!=='string'||!a.version.trim()||input.agreementVersion&&input.agreementVersion!==a.version)
+  if(a?.agreementRequired===false)return {enabled:false};
+  if(a?.agreementRequired!==true||!a?.content?.trim())return {enabled:false,error:'signing-agreement-unavailable'};
+  if(typeof a.version!=='string'||!a.version.trim()||input.agreementVersion!==a.version)
     return {enabled:false,error:'signing-agreement-changed'};
   const member=await verifyMemberSessionToken(env,row.tenant_id,input.memberToken);
   if(!member?.member||member.email?.trim().toLowerCase()!==row.email.trim().toLowerCase())return {enabled:false,error:'signing-identity-mismatch'};
