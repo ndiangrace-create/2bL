@@ -45,7 +45,7 @@ begin
     or j->'agreement' is distinct from shared_document
     or jsonb_typeof(j->'isRepresentative') is distinct from 'boolean'
     or (j->>'paperRequiredReason' is not null and j->>'paperRequiredReason' not in ('guardian','identity-unverified','shared-contact'))
-    or (j->>'adultEligibleOn' is not null and (j->>'paperRequiredReason' is distinct from 'guardian' or j->>'adultEligibleOn' !~ '^\\d{4}-\\d{2}-\\d{2}
+    or (j->>'adultEligibleOn' is not null and (j->>'paperRequiredReason' is distinct from 'guardian' or j->>'adultEligibleOn' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' or (j->>'adultEligibleOn')::date<=(statement_timestamp() at time zone 'Asia/Taipei')::date))
   then raise exception 'Invalid scoped signed agreement plan' using errcode='23514';end if;
   regid:='REG-COSER-'||replace(rid::text,'-','')||'-'||k;
   if not exists(select 1 from jsonb_array_elements(saved->'registrations') x where x->>'kind'=k and x->>'registrationId'=regid) then
@@ -57,40 +57,6 @@ begin
   if not found or stamp is null then raise exception 'Missing actual canonical registration row' using errcode='23514';end if;
   insert into bl_agreement_private.signing_scopes(id,tenant,session_id,registration_id,role,signer_id,signer_label,document,enabled,source_registration_created_at,paper_required_reason,source_rule_version,adult_eligible_on)
   values((j->>'scopeId')::uuid,p_t,p_s,regid,role,(j->>'signerId')::uuid,j->>'signerLabel',shared_document,true,stamp,j->>'paperRequiredReason',source_version,(j->>'adultEligibleOn')::date);
- end loop;
- if p_entries?'duo' and (select count(distinct x.signer_id) from bl_agreement_private.signing_scopes x where x.tenant=p_t and x.session_id=p_s
- and x.registration_id='REG-COSER-'||replace(rid::text,'-','')||'-duo' and x.role in ('duo-1','duo-2'))<>2 then
-  raise exception 'Duo signer identities must be distinct' using errcode='23514';end if;
- -- Every adult non-representative has exactly one private independent invitation; minor paper-only has no electronic invite.
- select count(*) into expected_deliveries from jsonb_array_elements(p_signing_plans) v
- where v->'isRepresentative'='false'::jsonb and v->>'paperRequiredReason' is null;
- if jsonb_array_length(p_deliveries)<>expected_deliveries or
-  (select count(distinct v->>'scopeId') from jsonb_array_elements(p_deliveries) v)<>expected_deliveries then
-   raise exception 'Independent signer invitation must commit with receipt' using errcode='23514';end if;
- for d in select value from jsonb_array_elements(p_deliveries) loop
-  if d->>'tenant' is distinct from p_t or d->>'sessionId' is distinct from p_s
-   or not exists(select 1 from jsonb_array_elements(p_signing_plans) v where v->>'scopeId'=d->>'scopeId'
-     and v->>'role'=d->>'role' and v->>'signerId'=d->>'signerId' and v->'isRepresentative'='false'::jsonb and v->>'paperRequiredReason' is null)
-   or not bl_agreement_private.queue_invite(d) then
-   raise exception 'Invalid independent signer invitation' using errcode='23514';end if;
- end loop;
- return saved;
-end $f$;
-revoke all on function public.bl_agreement_candidate_coser_native_dates(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.bl_agreement_candidate_coser_native_dates(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb) to service_role;
-commit;
- or (j->>'adultEligibleOn')::date<=(statement_timestamp() at time zone 'Asia/Taipei')::date))
-  then raise exception 'Invalid scoped signed agreement plan' using errcode='23514';end if;
-  regid:='REG-COSER-'||replace(rid::text,'-','')||'-'||k;
-  if not exists(select 1 from jsonb_array_elements(saved->'registrations') x where x->>'kind'=k and x->>'registrationId'=regid) then
-   raise exception 'Missing canonical native registration mapping' using errcode='23514';end if;
-  select r.created_at into stamp from public.registrations r join public.coser_entry e
-   on (r.tenant_id,r.session_id,r.coser_native_core_receipt_id,r.coser_native_core_kind)=(e.tenant_id,e.session_id,e.receipt_id,e.kind)
-   where (r.tenant_id,r.session_id,r.id,r.coser_native_core_receipt_id,r.coser_native_core_kind)=(p_t,p_s,regid,rid,k)
-     and e.member_id=p_m and e.rule_version=source_version and e.contest_native_reg_id=r.id;
-  if not found or stamp is null then raise exception 'Missing actual canonical registration row' using errcode='23514';end if;
-  insert into bl_agreement_private.signing_scopes(id,tenant,session_id,registration_id,role,signer_id,signer_label,document,enabled,source_registration_created_at,paper_required_reason,source_rule_version)
-  values((j->>'scopeId')::uuid,p_t,p_s,regid,role,(j->>'signerId')::uuid,j->>'signerLabel',shared_document,true,stamp,j->>'paperRequiredReason',source_version);
  end loop;
  if p_entries?'duo' and (select count(distinct x.signer_id) from bl_agreement_private.signing_scopes x where x.tenant=p_t and x.session_id=p_s
  and x.registration_id='REG-COSER-'||replace(rid::text,'-','')||'-duo' and x.role in ('duo-1','duo-2'))<>2 then
