@@ -53,6 +53,7 @@ BEGIN
  new_payment:=CASE WHEN fee=0 THEN '免費' WHEN p_next IN ('rejected','cancelled') THEN '免收' ELSE '未繳費' END;
  IF EXISTS(SELECT 1 FROM public.coser_native_review_outbox WHERE registration_id=reg.id AND state='claimed' AND claimed_at>now()-interval '2 minutes') THEN RETURN jsonb_build_object('ok',false,'code','notification-in-progress'); END IF;
  UPDATE public.coser_native_review_outbox SET state='unknown',finished_at=now() WHERE registration_id=reg.id AND state='claimed';
+ UPDATE public.coser_native_review_outbox SET state='superseded',finished_at=now() WHERE registration_id=reg.id AND state='pending';
  IF p_next='accepted' AND fee>0 THEN
    IF p_profile_id IS NULL OR jsonb_typeof(p_snapshot) IS DISTINCT FROM 'object'
     OR p_snapshot->>'payment_profile_id' IS DISTINCT FROM p_profile_id
