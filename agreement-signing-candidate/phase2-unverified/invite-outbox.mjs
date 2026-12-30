@@ -54,7 +54,7 @@ async function open(env,d){
 export async function deliverNextPartnerInvitation(env,{tenant,sessionId,dbRpc,provider}){
  if(!enabled(env)||(productionAttested(env)?provider?.production!==true:provider?.synthetic!==true)||provider?.idempotent!==true||typeof provider.send!=='function')return {state:'disabled'};
  const leaseId=crypto.randomUUID();
- const d=await dbRpc(env,'bl_agreement_candidate_invite_mail_lease',{t:tenant,s:sessionId,l:leaseId});
+ const d=await dbRpc(env,productionAttested(env)?'bl_agreement_candidate_invite_mail_lease_ready':'bl_agreement_candidate_invite_mail_lease',{t:tenant,s:sessionId,l:leaseId});
  if(!d)return {state:'empty'};
  if(d.tenant!==tenant||d.sessionId!==sessionId||d.leaseId!==leaseId)return {state:'invalid-lease'};
  let p,outcome;
@@ -65,6 +65,6 @@ export async function deliverNextPartnerInvitation(env,{tenant,sessionId,dbRpc,p
    outcome=r?.accepted===true?'sent':r?.retryable===false?'dead':'retry';
   }catch{outcome='retry';}
  }
- const ok=await dbRpc(env,'bl_agreement_candidate_invite_mail_finish',{t:tenant,s:sessionId,i:d.inviteId,l:leaseId,outcome});
+ const ok=await dbRpc(env,productionAttested(env)?'bl_agreement_candidate_invite_mail_finish_ready':'bl_agreement_candidate_invite_mail_finish',{t:tenant,s:sessionId,i:d.inviteId,l:leaseId,outcome});
  return {state:ok===true?outcome:'lease-lost'};
 }
