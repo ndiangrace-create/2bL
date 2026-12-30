@@ -5,7 +5,8 @@ const html=fs.readFileSync('admin.html','utf8'),mod=fs.readFileSync('coser-staff
 const receipt='11111111-2222-3333-4444-555555555555', rows=['solo','duo','debut','talent','photographer'].map(kind=>({receipt,kind,status:'pending',summary:'測試 '+kind}));
 const orphan='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 rows.push({receipt:orphan,kind:'duo',status:'rejected',summary:'舊件無連結'});
-const native=rows.filter(x=>x.receipt!==orphan).map(x=>({id:'REG-COSER-'+x.receipt.replaceAll('-','')+'-'+x.kind,sessionId:sid,brandName:x.summary,reviewStatus:'待審核',availableActions:[]}));
+for(const x of rows)if(x.receipt!==orphan)x.registrationId='REG-COSER-'+x.receipt.replaceAll('-','')+'-'+x.kind;
+const native=rows.filter(x=>x.registrationId).map(x=>({id:x.registrationId,sessionId:sid,brandName:x.summary,reviewStatus:'待審核',availableActions:[]}));
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{for(const width of [390,1280]){
  const page=await browser.newPage({viewport:{width,height:850}});let calls=[];
