@@ -44,7 +44,7 @@ const CAPACITY_VERSION='capacity-v1-20261231';
 const CAPACITY_TEXT='本人已滿18歲，或具有合法代表／簽署權限，並由本人完成本次簽署。';
 function renderCapacity(r){
  const x=r.capacityDeclaration;
- if(x==null)return '<p class="clause">簽署資格聲明：舊版紀錄未記錄（非無效或已核實年齡之證明）。</p>';
+ if(x==null)return '<p class="clause">簽署資格聲明：舊版紀錄未記錄，無法核實當時是否完成此項聲明。</p>';
  if(x.version!==CAPACITY_VERSION||x.text!==CAPACITY_TEXT||x.basis!=='self-declaration'||typeof x.declaredAt!=='string'||!Number.isFinite(Date.parse(x.declaredAt)))throw Error('簽署資格聲明格式無法核實');
  return '<h3 class="clauseTitle">簽署資格聲明（本人自行聲明）</h3><p class="clause">'+html(x.text)+'</p><p class="verify">版本：'+html(x.version)+'；聲明時間：'+html(x.declaredAt)+'；依據：本人自行聲明，非主辦獨立驗證年齡。</p>';
 }
