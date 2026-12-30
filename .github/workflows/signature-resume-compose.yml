@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 58ee65af11fb6bedb73206082d5ed1ea4e1c3ad4
+          ref: 5bd3cba5d11ee5ca6e2dff8a26e8e64b51ad1534
           persist-credentials: false
       - name: Pin exact isolated source modules
         run: |
@@ -30,8 +30,8 @@ jobs:
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = f949370e8f79f0e9e6d58fc3d52f1f37011cfdf5
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = 54d7dc27f000ed8eed619aaea164d23d76ab011f
-          test "$(git hash-object "$base/signature-resume-composer.mjs")" = b3ebbf053362252db8926dea1e933229e9866d64
-          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = d0c24bef0156c39fb8669ab687074b98e74cf07f
+          test "$(git hash-object "$base/signature-resume-composer.mjs")" = 4bb1b72886be1cc66f5b24f29b102ab6a438bb00
+          test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 26104ed73b1245433e985b2c496f0b278484421a
           test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
           test "$(git hash-object "$base/service.mjs")" = ae9f88a12437df09d91f78262c21a603bcbf904c
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
