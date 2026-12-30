@@ -71,7 +71,7 @@ jobs:
           fi
           if ! node "$base/truck-overlay.mjs" worker "$dir/food.mjs" "$dir/candidate.mjs" 2>"$dir/truck.err"; then
             echo 'TRUCK overlay anchor mismatch. No change to active source.'
-            grep -E '^Error: Missing/repeated anchor:' "$dir/truck.err" | head -n1 || true
+            grep -E '^Error: Missing/repeated (semantic worker )?anchor:' "$dir/truck.err" | head -n1 || true
             exit 1
           fi
           node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo 'Syntax failed.'; exit 1; }
@@ -81,7 +81,7 @@ jobs:
           test "$(git hash-object "$catfile")" = d80fc81a0907e2b4a49c9ed9eb90e2a312773720
           if ! node "$catfile" worker "$dir/candidate.mjs" "$dir/category.mjs" 2>"$dir/category.err"; then
             echo "CATEGORY overlay anchor mismatch; no change to active source."
-            grep -E '^Error: (Missing/repeated anchor:|Incompatible source anchor:|Missing section)' "$dir/category.err" | head -n1 || true
+            grep -E '^Error: (Missing/repeated (semantic worker )?anchor:|Incompatible source anchor:|Missing section)' "$dir/category.err" | head -n1 || true
             exit 1
           fi
           node --check "$dir/category.mjs" >/dev/null 2>&1 || { echo "Category syntax failed."; exit 1; }
