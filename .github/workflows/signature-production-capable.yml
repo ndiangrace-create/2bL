@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 90d32f7546390833cd0075c5440514cedfb2412f
+          ref: 6ade8c9ba9bfde1608e1295e0c20e13f640d7688
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -35,7 +35,7 @@ jobs:
           base=agreement-signing-candidate/phase2-unverified
           test "$(git hash-object "$base/active-provenance.mjs")" = c12f913794ebf51cf4b6ae1a4b1a71496655eb51
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = f93aad4dbdc06f15cb1f1146dddb7cf6347dacd8
-          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = a90e64ab035f79a8003e4c10435e915049f785ad
+          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 38978bc0a6037ee3a8e0e4695e3edd1a6c6a11c0
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = afbafb85cf377ac393f2d99088e6c8ba37f05431
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = b46d68fc1e5ab4a0195e5ea16d7b12cdba037bf9
@@ -44,8 +44,8 @@ jobs:
           test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 26104ed73b1245433e985b2c496f0b278484421a
           test "$(git hash-object "$base/coser-roster-name.mjs")" = 208fa3498c3c2066e39cf11edc2e5c2933f0c626
           test "$(git hash-object "$base/service.mjs")" = ae9f88a12437df09d91f78262c21a603bcbf904c
-          test "$(git hash-object "$base/production-active-provider-vm-smoke.mjs")" = 1caeda378923a3cfd8f583a46e0590f655bc66be
-          test "$(git hash-object "$base/production-signing-policy.mjs")" = ab8e0bd2a968ede782c1b514d661dce2b4df3b68
+          test "$(git hash-object "$base/production-active-provider-vm-smoke.mjs")" = 4e097079e21e3d774b7d66f21ce6287a4c8d7a54
+          test "$(git hash-object "$base/production-signing-policy.mjs")" = d5c6aead73dd3be3d9a6f57e39ed30c549577f0f
           test "$(git hash-object "$base/production-signing-mail.mjs")" = 2e089ab04190c1a65a9c280efa3bd2ea6bbb9307
           test "$(git hash-object "$base/production-signing-runtime.mjs")" = 36d6ed19fa4a77f46ad8e39a5a8d5f7ab2bd2611
           test "$(git hash-object "$base/worker-adapter.mjs")" = 1951a22cfe1cfb58f1f49b26abbe4a87d9010ea7
