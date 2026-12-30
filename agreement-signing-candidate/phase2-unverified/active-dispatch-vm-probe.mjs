@@ -1,7 +1,7 @@
 // Read-only private diagnostic: exact active bundle + instrumented in-memory variant.
 // Never write source, never log response body, no production credentials, imports, or fetch.
 import {readFileSync} from 'node:fs';import vm from 'node:vm';import {webcrypto} from 'node:crypto';
-import {sha256,instrumentDispatchProbe} from './active-bundle-anchor.mjs';
+import {sha256,instrumentDispatchProbe,instrumentDispatchProbeByCall} from './active-bundle-anchor.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 const fixtureEnv=Object.freeze({SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-not-secret',SUPABASE_ANON_KEY:'fixture-not-secret',COSER_PRICING_READY:'true',AGREEMENT_SIGNING_MODE:'off'});
 const SAFE_GLOBALS=['Event','EventTarget','DOMException','File','ReadableStream','WritableStream','TransformStream','CompressionStream','DecompressionStream','BroadcastChannel','structuredClone','performance','queueMicrotask','MessageChannel','MessagePort','URLPattern','Buffer','process','require','self','navigator','WebSocket','WebSocketPair','crypto','TextEncoder','TextDecoder','Request','Response','fetch','Headers','Blob','FormData','atob','btoa','setTimeout','clearTimeout'];
@@ -45,16 +45,16 @@ async function execute(source,cases){
  }
  return result;
 }
-export async function runDispatchProbe(source,{beforeSha,selectors,cases}){
+export async function runDispatchProbe(source,{beforeSha,selectors,callSelectors,cases}){
  let probe,original,observed;
- try{probe=instrumentDispatchProbe(source,{beforeSha,selectors});}catch(error){throw diagnostic('trace-instrumentation-owner-or-parse',error);}
+ try{probe=callSelectors?instrumentDispatchProbeByCall(source,{beforeSha,selectors:callSelectors}):instrumentDispatchProbe(source,{beforeSha,selectors});}catch(error){const msg=String(error?.message??'');const labels=[['Private call selector not unique','trace-call-selector-not-unique'],['Dispatch receipt call SHA mismatch','trace-call-sha-mismatch'],['Dispatch receipt enclosing block unavailable','trace-enclosing-block-unavailable'],['Dispatch probe owner absent or ambiguous','trace-owner-not-unique'],['Coincident trace probes','trace-coincident-probes']];throw diagnostic(labels.find(([p])=>msg.startsWith(p))?.[1]??'trace-instrumentation-parse',error);}
  try{original=await execute(source,cases);}catch(error){const f=error instanceof ProbeFailure?error:diagnostic('original-vm-setup',error);return {beforeSha,probeSha:probe.probeSha,diagnostic:{variant:'original',label:f.label,errorType:f.errorType,missingGlobal:f.missingGlobal},results:[]};}
  try{observed=await execute(probe.source,cases);}catch(error){const f=error instanceof ProbeFailure?error:diagnostic('traced-vm-setup',error);return {beforeSha,probeSha:probe.probeSha,diagnostic:{variant:'traced',label:f.label,errorType:f.errorType,missingGlobal:f.missingGlobal},results:[]};}
  return {beforeSha,probeSha:probe.probeSha,results:original.map((o,i)=>({id:o.id,original:{status:o.status,bodySha256:o.bodySha256,failedClosed:o.failedClosed,diagnostic:o.diagnostic,errorType:o.errorType,missingGlobal:o.missingGlobal,blockedFetch:o.blockedFetch},observed:observed[i],responseMatch:o.status===observed[i].status&&o.bodySha256===observed[i].bodySha256&&o.failedClosed===observed[i].failedClosed,blockedFetchCountMatch:o.blockedFetch===observed[i].blockedFetch}))};
 }
 async function main(){
  let source;try{source=readFileSync(process.argv[2],'utf8');}catch(error){throw diagnostic('source-unavailable',error);}if(sha256(source)!==KNOWN_ACTIVE_SHA256)throw diagnostic('active-source-pin-mismatch');
- const result=await runDispatchProbe(source,{beforeSha:KNOWN_ACTIVE_SHA256,selectors:[{id:'legacy-handle',owner:'handle',parents:['makeCoserAdapter']},{id:'outer-handle',owner:'handle',parents:['makeCoserAdapter2']}],
+ const result=await runDispatchProbe(source,{beforeSha:KNOWN_ACTIVE_SHA256,callSelectors:[{id:'legacy-handle',owner:'handle',parents:['makeCoserAdapter'],callee:'receiveWithDuoProofs'},{id:'outer-handle',owner:'handle',parents:['makeCoserAdapter2'],callee:'receiveTeamOnce',callSha:'38a5f7009646a035e9c24e4d1cb5858c5501c57b58738e3226d77bcc9a02eeba'}],
   cases:[{id:'submit-public-origin',action:'coserSubmit',method:'POST',origin:'https://2b-love.com'},{id:'submit-fixture-origin',action:'coserSubmit',method:'POST',origin:'https://fixture.invalid'},{id:'mine-public-origin',action:'coserMine',method:'POST',origin:'https://2b-love.com'},{id:'mine-get',action:'coserMine',method:'GET',origin:'https://2b-love.com'},{id:'submit-public-route-shape',action:'coserSubmit',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'},{id:'mine-public-route-shape',action:'coserMine',method:'POST',origin:'https://2b-love.com',host:'public',tenant:'tuibile'}]});
  process.stdout.write(JSON.stringify({activeVersion:KNOWN_ACTIVE_VERSION,...result},null,2)+'\n');if(result.diagnostic)process.exitCode=2;
 }

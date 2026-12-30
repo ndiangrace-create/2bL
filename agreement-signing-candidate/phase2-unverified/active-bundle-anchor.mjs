@@ -332,3 +332,22 @@ export function instrumentDispatchProbe(source,{beforeSha,selectors=[],ownerWrap
  let out=source;for(const e of edits.sort((a,b)=>b.offset-a.offset))out=out.slice(0,e.offset)+e.text+out.slice(e.offset);
  parse(out,opts);return {source:out,probeSha:sha256(out),selectorIds:selectors.map(a=>a.id)};
 }
+
+/* Use a verified receipt-call anchor to identify its enclosing handle body. This avoids
+ * duplicate compiler aliases for a named function. Instrumentation is in-memory VM only. */
+export function instrumentDispatchProbeByCall(source,{beforeSha,selectors=[]}){
+ validatePin(source,beforeSha);
+ if(!Array.isArray(selectors)||!selectors.length||selectors.length>6)throw Error('Invalid private dispatch call selector list');
+ const edits=[];
+ for(const a of selectors){
+  if(typeof a.id!=='string'||!/^[-A-Za-z0-9_]{1,80}$/.test(a.id))throw Error('Invalid trace label');
+  const match=resolveScopedCall(source,{beforeSha,owner:a.owner,ownerParents:a.parents,callee:a.callee,memberCallee:true,argumentCount:1});
+  if(a.callSha&&sha256(source.slice(match.node.start,match.node.end))!==a.callSha)throw Error('Dispatch receipt call SHA mismatch: '+a.id);
+  const fn=match.ancestors.find(n=>FUN.has(n.type));
+  if(!fn||fn.body?.type!=='BlockStatement')throw Error('Dispatch receipt enclosing block unavailable: '+a.id);
+  edits.push({id:a.id,offset:fn.body.start+1,text:';globalThis.__BL_DISPATCH_TRACE__.push('+JSON.stringify(a.id)+');'});
+ }
+ if(new Set(edits.map(e=>e.offset)).size!==edits.length)throw Error('Coincident trace probes');
+ let out=source;for(const e of edits.sort((a,b)=>b.offset-a.offset))out=out.slice(0,e.offset)+e.text+out.slice(e.offset);
+ parse(out,opts);return {source:out,probeSha:sha256(out),selectorIds:selectors.map(a=>a.id)};
+}
