@@ -1,4 +1,4 @@
-import fs from 'node:fs';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {plan} from './overlay-active-agreement.mjs';
+import fs from 'node:fs';import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {plan,verifyRetained} from './overlay-active-agreement.mjs';
 const require=createRequire(import.meta.url);const acorn=require(process.env.ACORN_PATH||'acorn');
 const [baseFile,candidateFile,authFile]=process.argv.slice(2);assert.ok(baseFile&&candidateFile&&authFile);
 const reference=fs.readFileSync(baseFile,'utf8'),candidate=fs.readFileSync(candidateFile,'utf8');
@@ -33,3 +33,13 @@ if(process.env.TEST_ESBUILD==='1'){
  const compiled=await esbuild.build({stdin:{contents:reference+cleanup,resolveDir:process.cwd(),sourcefile:'worker.js',loader:'js'},bundle:true,write:false,format:'esm',platform:'neutral',keepNames:true,plugins:[{name:'fixture-auth',setup(b){b.onResolve({filter:/^\.\/lib\/admin-authorization\.js$/},()=>({path:'fixture-auth',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:authOriginal,loader:'js'}));}}]});
  const result=plan(compiled.outputFiles[0].text,reference,candidate);assert(result.reversible);console.log('PASS genuine esbuild compilation overlay');
 }
+
+// These are synthetic data-free declarations; exact release source remains protected, not copied into this fixture.
+const retainedFunctionNames=['collectFoodSafetyProof','collectStallCategoryDetails','collectStallDisplayPhoto','foodSafetyType','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','hGetFoodSafetyProof','hGetStallDisplayPhoto','littleBossFoodCategoryError','fengleTruckScoped','truckCm','foodSafetyScoped','saveStallDisplayPhoto','cleanupUnlinkedStallPhoto','hSafeDuplicateMemberCleanup','hSubmitPayment','hSubmitPaymentBatch','hConfirmPayment','hSendPaymentReminder','hUndoPaymentReport','hCreateLinePayOrder','hCreateEcpayOrder'];
+const retainedRoutes=['getFoodSafetyProof','getStallDisplayPhoto','adminPreviewSafeMemberCleanup','adminRemoveSafeDuplicateMember','submitPayment','submitPaymentBatch','confirmPayment','sendPaymentReminder','undoPaymentReport','createLinePayOrder','createEcpayOrder'];
+const retainedFixture=retainedFunctionNames.map(n=>'function '+n+'(){ return true; }').join('\n')+'\nfunction isolatedRetainedRoute(a,c){if(c.foodSafetyProof===true){collectFoodSafetyProof();collectStallCategoryDetails();}switch(a){'+retainedRoutes.map(n=>'case "'+n+'": return true;').join('')+'}}';
+const retainedTree=tree(retainedFixture);assert.ok(verifyRetained(retainedTree,[])>=35);
+assert.throws(()=>verifyRetained(retainedTree,[{start:1,end:3}]));
+assert.throws(()=>verifyRetained(tree(retainedFixture.replace('case "adminRemoveSafeDuplicateMember": return true;','')),[]));
+assert.throws(()=>verifyRetained(tree(retainedFixture.replace('c.foodSafetyProof','c.otherFlag')),[]));
+console.log('PASS release-preservation synthetic: all named functions/routes/gate, rejects overlap or absent cleanup/food gate');
