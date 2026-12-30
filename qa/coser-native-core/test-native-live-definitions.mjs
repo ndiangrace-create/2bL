@@ -14,6 +14,7 @@ await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_
 await db.exec(readFileSync(dir+'five-kind-fixture.sql','utf8'));await db.exec(readFileSync(dir+'active-coser-shape.sql','utf8'));
 await db.exec("ALTER TABLE public.coser_entry ADD COLUMN contest_native_reg_id text, ADD COLUMN contest_transfer_request uuid, ADD COLUMN solo_door_verified boolean DEFAULT false, ADD COLUMN door_a_verified boolean DEFAULT false, ADD COLUMN door_b_verified boolean DEFAULT false;");
 await db.exec(NATIVE_TABLES);
+await db.exec("ALTER TABLE public.registrations ADD COLUMN transfer_status text,ADD COLUMN refund_amount numeric,ADD COLUMN deposit_refunded text,ADD COLUMN payment_group_id text,ADD COLUMN bundle_group_id text,ADD COLUMN equipment_json jsonb;");
 await db.exec("CREATE TABLE public.payments(id text PRIMARY KEY,tenant_id text,session_id text,reg_id text,registration_id text,email text,amount numeric,method text,trade_no text,status text,payment_profile_id text,payment_profile_snapshot jsonb,created_at timestamptz,paid_at timestamptz);");
 for(const name of ['coser_receive','coser_team_once_submit_core','coser_wire_team_once_submit','coser_priced_receive','coser_review','coser_report_native_transfer','coser_confirm_native_transfer','coser_read_native_charge','coser_wire_staff_roster','coser_wire_read_mine'])await db.exec(readFileSync(actual+name+'.sql','utf8'));
 const S='SES_46f5567c897d42a181d6',V='44444444-4444-4444-8444-444444444444',H='a'.repeat(64);
