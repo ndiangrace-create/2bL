@@ -1,0 +1,53 @@
+name: Isolated exact static signing integration
+on:
+  push:
+    branches: [qa/agreement-signing-static-integration-20261231]
+    paths: [.github/workflows/signing-static-integration.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/agreement-signing-static-integration-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b9a466f50ecf7a4bc1d9d60ecf6e2006c11d0d10
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7d28bd5caa67168c2a700bd89984a0245b5ed8b0
+          path: qa-admin-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eaeae272915a13b0550214f5e8328dc0f6447d4f
+          path: qa-front-source
+          persist-credentials: false
+      - name: Verify exact six static blobs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b9a466f50ecf7a4bc1d9d60ecf6e2006c11d0d10"
+          for pair in index.html:1a212d31b48e0fbb0c23c637812cb377fc9ac74b admin.html:b331b211c3b678e8c99f559e8272a5cd96f0f794 onsite.html:429a66389aafd53f4cffb54f9043fa8dda9efed7 coser-staff-ui.mjs:d59aadeb17c33f9dd723e8206f3f5e220662866e attendance-roster.mjs:d72a7947e8a422223bd2b9616ab55a75a9fa98d1 agreement-proof-view.mjs:2bc84b200540ebc6858c6c9b092dc8605fc81437; do
+            f="${pair%%:*}"; expected="${pair#*:}"; test "$(git hash-object "$f")" = "$expected"
+          done
+          echo 'PASS all six exact static blobs'
+      - name: Install isolated browser dependency
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing-static-test"
+          npm install --prefix "$RUNNER_TEMP/signing-static-test" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          ln -s "$RUNNER_TEMP/signing-static-test/node_modules" node_modules
+      - name: Combined admin, proof, attendance, dates and mail synthetic checks
+        run: |
+          set -euo pipefail
+          mkdir -p qa-run
+          cp qa-admin-source/tests/{individual-proof-view,unified-attendance-print,coser-dated-arrival,vendor-email-ui}.synthetic.mjs qa-run/
+          for f in individual-proof-view unified-attendance-print coser-dated-arrival vendor-email-ui; do node "qa-run/$f.synthetic.mjs"; done
+      - name: Exact member capacity and Coser synthetic browser flow
+        run: |
+          set -euo pipefail
+          cp qa-front-source/qa/signature-capacity-20261231/capacity-browser.cjs qa-run/
+          sed -i "s@require('/opt/codex/cua_node/lib/node_modules/playwright')@require('playwright')@;s@executablePath:await require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').executablePath(),args:require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').args,@channel:'chrome',@" qa-run/capacity-browser.cjs
+          INDEX="$PWD/index.html" WIDTH=390 COMPETITION=solo node qa-run/capacity-browser.cjs
+          INDEX="$PWD/index.html" WIDTH=1280 COMPETITION=duo node qa-run/capacity-browser.cjs
