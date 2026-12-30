@@ -47,3 +47,10 @@ async function hNativeCoserOnsite(env,b,mode){
   return result?.ok===true?jsonOk({success:true,undo:!checked}):jsonErr('報到未確認，請先重新整理');
  }catch{return jsonErr('無法確認本次報到，請先重新整理');}
 }
+
+async function coserNativeProspective(env,ref){
+ if(ref?.tenant!=='tuibile'||ref?.sessionId!==COSER_NATIVE_NOTICE_SESSION||!coserNativeUuid(ref?.receiptId)||!ref?.memberId)return false;
+ const q='tenant_id=eq.tuibile&session_id=eq.'+COSER_NATIVE_NOTICE_SESSION+'&receipt_id=eq.'+encodeURIComponent(ref.receiptId)+'&member_id=eq.'+encodeURIComponent(ref.memberId)+'&select=receipt_id,member_id&limit=2';
+ const row=coserNativeOne(await dbGet(env,'coser_native_core_receipts',q));
+ return !!row&&row.receipt_id===String(ref.receiptId).toLowerCase()&&row.member_id===ref.memberId;
+}
