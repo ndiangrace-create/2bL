@@ -67,7 +67,7 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
   throw Error('Active source pin and observed cleanup owner/action anchors are required');
  const {node,local}=defaultBinding(source),exportText=source.slice(node.start,node.end),localName=local.name;
  const replaced=source.slice(node.start,local.start)+'__blSigningWorker'+source.slice(local.end,node.end);
- const baseDeps=`{dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,verifyStaff,hOnsiteRegs}`;
+ const baseDeps=`{dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,verifyStaff,hOnsiteRegs,vendorEmailSendProvider,getTenantCtx}`;
  const exportReplacement=candidateImports+`\nconst __blSigningWorker=__blRuntime(${localName},${baseDeps},__blBuild);\n`+replaced;
  const planDeps="{verifyMemberSessionToken,hGetSessionAgreement,disclosure:__blDisclosure}";
  const replacements=[
