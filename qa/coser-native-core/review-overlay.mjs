@@ -160,8 +160,9 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
  const onsiteProjections=[];walk(onsiteFormat,n=>{if(n.type==='ObjectExpression'&&prop(n,'stallCount')&&prop(n,'checkin')&&prop(n,'activityDate'))onsiteProjections.push(n)});
  const obj=unique(onsiteProjections,'ONSITE_NATIVE_PROJECTION');
  for(const k of ['stallCount','deposit','depositEligible']){
-   const v=prop(obj,k)?.value;if(!v)throw Error('COSER_ONSITE_FIELD_'+k);
-   add(v.start,v.end,'(nativeCoserCanonicalReg('+orow+')?'+(k==='depositEligible'?'false':'0')+':('+text(v)+'))','native-onsite-'+k);
+   const property=prop(obj,k),v=property?.value;if(!v)throw Error('COSER_ONSITE_FIELD_'+k);
+   const expr='(nativeCoserCanonicalReg('+orow+')?'+(k==='depositEligible'?'false':'0')+':('+text(v)+'))';
+   if(property.shorthand)add(property.start,property.end,k+':'+expr,'native-onsite-'+k);else add(v.start,v.end,expr,'native-onsite-'+k);
  }
  for(const [k,expr] of [['checkin',orow+'.checkin_status||"未報到"'],['checkinAt',orow+'.checkin_at||""'],['activityDate','""'],['equipmentText','""'],['depositHint','""']]){
    const v=prop(obj,k)?.value;if(!v)throw Error('COSER_ONSITE_FIELD_'+k);
