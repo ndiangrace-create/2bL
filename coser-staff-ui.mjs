@@ -258,7 +258,28 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   const result=await downloadCoserFullStaffWorkbook({endpoint,session,kind:'all'});
   notice('完整可取得報名資料已下載（共 '+result.total+' 項'+(result.partialCount?'；'+result.partialCount+' 筆舊件缺漏已明確標示':'')+'）。');
  });}
+
+ function attendanceContext(){
+  const x=session();return {tenant:x.tenant,role:x.nativeRole,email:x.email,token:x.token,authorization:x.authorization};
+ }
+ function canPrintAttendanceHere(){
+  const x=attendanceContext(),a=x.authorization;
+  return !!x.email&&!!x.token&&a?.role===x.role&&['platform_super_admin','organizer_owner','organizer_admin','onsite_staff','session_coordinator'].includes(x.role)&&(a.capabilities?.canManageRegistrations===true||a.capabilities?.canManageOnsite===true)&&(a.allowedSessionIds===null||a.allowedSessionIds?.includes(COSER_WORKSPACE));
+ }
+ async function openCoserAttendancePicker(){
+  if(!canPrintAttendanceHere())return;
+  try{
+   const m=await import('./attendance-roster.mjs');
+   await m.chooseAttendanceDate({endpoint,getAuth:attendanceContext,sessionId:COSER_WORKSPACE,sessionName:'幻日祭',notify:(msg)=>notice(msg,true),onChoose:day=>{
+    const win=window.open('','_blank');if(!win){notice('請允許此網站開啟列印視窗',true);return;}
+    win.opener=null;win.document.write('<!doctype html><meta charset="utf-8"><title>準備簽到表</title><p>正核對日期及名單…</p>');
+    m.printAttendanceSheet({win,endpoint,getAuth:attendanceContext,sessionId:COSER_WORKSPACE,sessionName:'幻日祭',activityDate:day}).catch(e=>{if(!win.closed)win.close();notice(e.message,true);});
+   }});
+  }catch(e){notice(e.message,true);}
+ }
+
  header.append(refresh,button(onsite?'下載錄取報到 Excel':'下載審核摘要 Excel',()=>download('all')));
+ if(canPrintAttendanceHere())header.append(button('列印本場簽到表',openCoserAttendancePicker));
  if(mode==='admin'&&authForCoserFullExport(session()))header.append(button('下載完整報名 Excel（含舊件缺漏標示）',downloadFull));
  header.append(button('下載所選項目 Excel',()=>{
   if(kinds.value==='all'){notice('先選一個項目再下載。',true);return;}
