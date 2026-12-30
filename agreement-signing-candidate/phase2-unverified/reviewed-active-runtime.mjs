@@ -1,5 +1,6 @@
 // Runtime bridge for private reviewed source composition. No real provider or production activation.
 import {wrapAgreementSigning} from './worker-adapter.mjs';
+import {createProductionSigningCandidate} from './production-signing-runtime.mjs';
 import {createStrictActiveCandidate,isolatedActiveEnvironment} from './strict-active-overlay.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 import {makeActiveDateRoster,makeCoserDateEligibleLoader} from './active-roster-compat.mjs';
@@ -14,7 +15,7 @@ const isCoser=(_env,o)=>o.tenant==='tuibile'&&o.sessionId==='SES_46f5567c897d42a
 function reviewed(build){return build?.beforeSha===KNOWN_ACTIVE_SHA256&&build?.activeVersion===KNOWN_ACTIVE_VERSION&&
  /^[a-f0-9]{64}$/.test(build?.candidateSha??'')&&build.candidateSha===build.reviewedCandidateSha;}
 export function makeReviewedActiveRuntime(base,original,build){
- const {dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,hOnsiteRegs}=original;
+ const {dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,hOnsiteRegs,vendorEmailSendProvider,getTenantCtx}=original;
  if([dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,hOnsiteRegs].some(x=>typeof x!=='function'))
   throw Error('Reviewed native dependencies unavailable');
  const policy=build?.policy??{};
@@ -49,6 +50,7 @@ export function makeReviewedActiveRuntime(base,original,build){
    loadFreshAdminAuthorization:async(...a)=>{const x=await loadFreshAdminAuthorization(...a);return fixtureMail(x?.email)?x:null;}});
  }
  if(!reviewed(build)||(build.reviewedCoserBridge!==true&&build.reviewedNativeOnly!==true))throw Error('Active isolated overlay reviewed route-specific artifact required');
+ if(build?.reviewedProduction===true)return createProductionSigningCandidate(base,deps,build,{vendorEmailSendProvider,getTenantCtx});
  return createStrictActiveCandidate(base,deps,build);
 }
 /* Inserted only at observed nativeTeamOnceBindings's returned dependency object.
