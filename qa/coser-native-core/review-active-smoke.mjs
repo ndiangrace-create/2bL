@@ -10,7 +10,7 @@ const DB='https://douhmxipedgpfbvfynbq.supabase.co', T='tuibile';
 const env={JWT_SECRET:'fixture-only-secret',AUTH_SECRET:'fixture-only-secret',SUPABASE_URL:DB,SUPABASE_SERVICE_ROLE_KEY:'fixture-only',RESEND_KEY:'fixture-only',COSER_CONTEST_RELEASE_READY:'true',COSER_CONTEST_PAYMENT_READY:'true',COSER_SOLO_READY:'true',COSER_PRICING_READY:'true',COSER_NATIVE_REGISTRATION_READY:'true',COSER_NATIVE_MODE:'configured',COSER_APPROVED_SESSION:S,COSER_PROFILE_KEY_HEX:'3'.repeat(64),COSER_PROFILE_KEY_ID:'fixture',COSER_PRIVATE_UNTIL:'2099-01-01T00:00:00Z'};
 let phase='module',kind='duo',decision='accepted',review='待審核',noticeState='pending',paidState=false,provider=0,reportState='unreported',mode='accepted',active=true,role='organizer_owner',calls=[];
 const rid=()=> 'REG-COSER-'+R.replace(/-/g,'')+'-'+kind;
-const fee=()=>kind==='solo'?150:kind==='duo'?300:0;
+const fee=()=>kind==='solo'?200:kind==='duo'?400:0;
 const member={tenant_id:T,member_id:'MEM_fixture',email:'vendor@example.test',phone:'0912345678'};
 const resp=(x,status=200)=>Response.json(x,{status});
 process.on('uncaughtException',e=>{const safe=x=>typeof x==='number'||typeof x==='boolean'?String(x):'redacted';console.log('PASS diagnostic stop '+phase+' expected='+safe(e?.expected)+' actual='+safe(e?.actual));process.exit(1)});
@@ -37,10 +37,11 @@ async function fakeFetch(raw,opts={}){
   if(t==='coser_read_owned_contest_fee')return resp({tenant:T,sessionId:S,receiptId:R,kind,memberId:member.member_id,status:'accepted',feeTwd:fee(),priceRevision:rev});
   if(t==='coser_native_read_charge'||t==='coser_read_native_charge')return resp({id:rid(),tenant:T,sessionId:S,receiptId:R,kind,memberId:member.member_id,amountTwd:fee(),settledTwd:0,paymentProfileId:'P1',revision:'fixture',reportStatus:reportState,paymentLineCardText:'fixture native payment card'});
   if(t==='coser_native_report_transfer'){assert.equal(b.p_r,R);assert.equal(b.p_m,member.member_id);assert.equal(b.p_last5,'12345');reportState='pending';return resp({ok:true,status:'reported',paymentLineCardText:'fixture native payment card'});}
+  if(t==='coser_native_claim_notice'){if(noticeState!=='pending')return resp({ok:false,code:'not-pending'});noticeState='claimed';return resp({ok:true});}
   if(t==='coser_native_confirm_transfer'){if(paidState)return resp({ok:true,replayed:true});paidState=true;decision='paid';review='已錄取';noticeState='pending';return resp({ok:true,notificationId:I,receipt:R,kind});}
   if(t==='coser_confirm_native_transfer')return resp({ok:true});
   if(t==='coser_photo_link_ready')return resp(true);
-  if(t==='coser_pricing_read_public'||t==='coser_wire_public_settings')return resp({competitionPricing:{active:true,revision:rev,solo:150,duo:300}});
+  if(t==='coser_pricing_read_public'||t==='coser_wire_public_settings')return resp({competitionPricing:{active:true,revision:rev,solo:200,duo:400}});
   if(t==='coser_native_staff_roster'||t==='coser_native_read_mine')return resp({entries:[{receipt:R,kind,status:'accepted',summary:'fixture',registeredAt:'2026-12-31T00:00:00Z',registrationId:rid()}]});
   if(t==='coser_wire_read_mine')return resp({entries:[]});
   return resp({ok:true});
