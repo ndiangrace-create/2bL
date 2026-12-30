@@ -1,4 +1,4 @@
-name: Existing signing Worker read-only owner discovery
+name: Existing signing Worker read-only exact vendor compatibility audit
 on:
   push:
     branches: [qa/signing-active-readonly-20261230]
@@ -17,13 +17,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5f119abb001e4caf0020f99c21a4a698ecf9c046
+          ref: 3e858954948fd3aa0e0fb03c744716cf16cd4180
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 50083c3f5450a29ace40a5942c245b6c22ee1524
+          path: vendor-audit-reference
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
         run: |
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
-          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = a0af296844d034f4f9f46a60d8f2c4c26e6c60b2
+          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 3cb62de5eb53333e5d6e3a5844d1d852edb35e3e
+          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 2ba8627b61c22b5af8a9a619e5f17fd97c61fce4
+          test "$(git hash-object "$base/verify-vendor-email-delta.mjs")" = da01a39e1200d2f0b1365f631c4ca8fc8bed5fab
+          test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = ec3565d5f846ca6df26cd5f8dc367f4752a883fa
+          test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = 20689e104b9671b4d54e3ed080c040daaba56677
+          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 21196dfd9580b725f9a6c07b274f136d68d38f25
+          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 7e47e33ec30af5ca21af075d44d48494b809527a
+          test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
+          test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
@@ -37,7 +50,7 @@ jobs:
           import crypto from 'node:crypto';
           import path from 'node:path';
           const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
-          const expectedId='d8a5458c-9430-49fe-9882-51e57a072f6a', expectedSha='2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627';
+          const expectedId='003125cf-3dc9-418e-86c0-b61ba361652d', expectedSha='0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e';
           const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
           const root='/accounts/'+account+'/workers';
           async function get(route){
@@ -59,32 +72,48 @@ jobs:
             fs.mkdirSync(dir,{mode:0o700});
             fs.writeFileSync(path.join(dir,'base.mjs'),buf,{mode:0o600,flag:'wx'});
             console.log('PASS active version and SHA256 pin; no source or credentials logged.');
-          }catch(e){console.error('READ ONLY audit blocked: '+(e instanceof Error?e.message:'unknown error'));process.exit(1);}
+          }catch(e){console.error('READ_ONLY_ACTIVE_PIN_BLOCKED');process.exit(1);}
           JS
-      - name: Inspect native anchors only and probe dispatch without network
+      - name: Exact inverse, native/full inspect, and isolated default route diagnostic
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/signing-active-private"
           base="$RUNNER_TEMP/signing-tools/recipe"
-          test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = aad9ad4da9c7f8ff4bb47122ed85efead536d5fc
-          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = d19f2b2bc73436aa0e951579138ec80ee931c403
+          handler="$GITHUB_WORKSPACE/vendor-audit-reference/qa/vendor-registration-email/handlers.js"
           set +e
+          env -i PATH="$PATH" node "$base/verify-vendor-email-delta.mjs" "$dir/base.mjs" "$handler" >"$dir/inverse.json" 2>"$dir/inverse.err"
+          inverse_status=$?
           env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect-native "$dir/base.mjs" "$base/inspect-options-native.unreviewed.json" >"$dir/native.json" 2>"$dir/native.err"
-          result=$?
+          native_status=$?
+          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" inspect "$dir/base.mjs" "$base/inspect-options-active.unreviewed.json" >"$dir/full.json" 2>"$dir/full.err"
+          full_status=$?
+          env -i PATH="$PATH" node --experimental-vm-modules "$base/active-dispatch-vm-probe.mjs" "$dir/base.mjs" >"$dir/vm.json" 2>"$dir/vm.err"
+          vm_status=$?
           set -e
-          echo "NATIVE_INSPECT status=$result"
-          if [ -s "$dir/native.json" ]; then
-            node --input-type=module - "$dir/native.json" <<'JS'
+          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" <<'JS'
           import fs from 'node:fs';
-          const d=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-          console.log('NATIVE_INSPECT '+JSON.stringify({allAnchorsUnique:d.allAnchorsUnique,anchors:d.anchors?.map(a=>({id:a.id,count:a.count})),protectedOwners:d.protectedOwners?.map(x=>({owner:x.owner,sha256:x.sha256}))}));
+          import path from 'node:path';
+          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus]=process.argv.slice(2);
+          const read=n=>{try{return fs.readFileSync(path.join(dir,n),'utf8')}catch{return ''}};
+          const json=n=>{try{return JSON.parse(read(n))}catch{return null}};
+          const hash=v=>typeof v==='string'&&/^[a-f0-9]{40,64}$/.test(v)?v:null;
+          const safeId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v)?v:null;
+          const inv=json('inverse.json');
+          console.log('VENDOR_INVERSE '+JSON.stringify({status:+inverseStatus,exactInverse:inv?.exactInverse===true,activeSha:hash(inv?.activeSha),previousSha:hash(inv?.previousSha),handlerBlob:hash(inv?.handlerBlob),diagnostic:safeId(inv?.diagnostic)}));
+          function inspect(type,status){
+            const out=json(type+'.json'),err=read(type+'.err');
+            const codes=[['Reviewed exact call hash required','native-call-hash-required'],['Reviewed call hash mismatch','native-call-hash-mismatch'],['Reviewed Coser call hash required','coser-call-hash-required'],['Reviewed Coser call hash mismatch','coser-call-hash-mismatch'],['Private call selector not unique','call-selector-not-unique'],['Existing Coser receive/project arguments not exact reviewed shape','coser-args-shape'],['Coser existing branch order/guard not exact reviewed shape','coser-branch-shape'],['Existing staged reviewed and identity bindings not visible','coser-bindings-not-visible'],['Coser native binding config/return not exact reviewed shape','coser-native-finance-shape'],['Protected owner absent or ambiguous','protected-owner-absent-or-ambiguous'],['Unexpected reviewed native result object','native-result-object-shape'],['Unexpected reviewed call tail','native-call-tail'],['Source SHA mismatch','source-sha-mismatch'],['Default active Worker export is absent','default-export-shape']];
+            const code=out?null:codes.find(([t])=>err.includes(t))?.[1]??'blocked-without-detail';
+            console.log(type.toUpperCase()+'_INSPECT '+JSON.stringify({status:+status,allAnchorsUnique:out?.allAnchorsUnique===true,diagnostic:code,anchors:out?.anchors?.map(a=>({id:safeId(a.id),count:a.count})),protectedOwnerCount:out?.preserved?.length}));
+          }
+          inspect('native',nativeStatus);inspect('full',fullStatus);
+          let vm=json('vm.json');
+          if(!vm){for(const l of read('vm.err').split('\n')){try{const p=JSON.parse(l);if(p.diagnostic){vm={diagnostic:p};break}}catch{}}}
+          function diag(d){return d&&typeof d==='object'?{variant:safeId(d.variant),label:safeId(d.label??d.diagnostic),errorType:safeId(d.errorType),missingGlobal:safeId(d.missingGlobal)}:null}
+          function response(r){return r?{status:r.status,bodySha256:hash(r.bodySha256),failedClosed:r.failedClosed===true,diagnostic:safeId(r.diagnostic),errorType:safeId(r.errorType),missingGlobal:safeId(r.missingGlobal),blockedFetch:r.blockedFetch,trace:Array.isArray(r.trace)?r.trace.filter(x=>x==='legacy-handle'||x==='outer-handle'):[]}:null}
+          console.log('DISPATCH_VM '+JSON.stringify({status:+vmStatus,diagnostic:diag(vm?.diagnostic),results:vm?.results?.map(r=>({id:safeId(r.id),original:response(r.original),observed:response(r.observed),responseMatch:r.responseMatch===true,blockedFetchCountMatch:r.blockedFetchCountMatch===true}))??[]}));
           JS
-          fi
-          env -i PATH="$PATH" node --experimental-vm-modules "$base/active-dispatch-vm-probe.mjs" "$dir/base.mjs" >"$dir/vm.json" 2>"$dir/vm.err" || { echo "VM synthetic dispatch probe blocked"; exit 0; }
-          node --input-type=module - "$dir/vm.json" <<'JS'
-          import fs from 'node:fs';
-          console.log('DISPATCH_VM '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2],'utf8'))));
-          JS
+          if [ "$inverse_status" -ne 0 ] || [ "$native_status" -ne 0 ] || [ "$full_status" -ne 0 ] || [ "$vm_status" -ne 0 ]; then echo "AUDIT_INCOMPLETE_NO_DEPLOY"; fi
       - name: Remove ephemeral inputs
         if: always()
         run: |
