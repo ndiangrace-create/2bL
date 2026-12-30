@@ -14,3 +14,35 @@ jobs:
           node-version: 22
       - run: npm install --no-save --package-lock=false playwright@1.57.0
       - run: node tests/individual-proof-view.synthetic.mjs
+  dynamic-existing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 90543aa470d4b5dc70b223f8e39ae5bca8a8e81a
+          path: exact-base
+      - uses: actions/checkout@v4
+        with:
+          ref: 231975bee154f02590eae1e683d38f5b09beb34d
+          path: exact-dynamic
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dynamic template owner actual HTTP/PGlite regression
+        run: |
+          set -euo pipefail
+          D=exact-dynamic/qa/dynamic-agreement-templates
+          test "$(git hash-object admin.html)" = b331b211c3b678e8c99f559e8272a5cd96f0f794
+          test "$(git hash-object exact-base/worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
+          test "$(git hash-object "$D/admin-authorization.template-candidate.js")" = 38c7a5ae6c3da66980abd203203d7b20e72558b7
+          test "$(git hash-object "$D/create-template-v2.sql")" = 920bb99e0eb03f7f83735597a008566b85311d5c
+          test "$(git hash-object "$D/test-http-ui.mjs")" = 3939d230953e2e5761ca487b720f3c6de1b417a3
+          node "$D/build-candidate.mjs" worker exact-base/worker.js "$D/worker.template-candidate.mjs"
+          deps="$RUNNER_TEMP/template-deps"
+          mkdir -p "$deps"
+          npm install --prefix "$deps" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.6.4 playwright@1.52.0
+          export PGLITE_PATH="$deps/node_modules/@electric-sql/pglite" PLAYWRIGHT_MODULE="$deps/node_modules/playwright"
+          export CHROMIUM_BIN=$(command -v google-chrome)
+          export ADMIN_CANDIDATE="$GITHUB_WORKSPACE/admin.html"
+          for width in 390 1280; do WIDTH=$width node --no-warnings "$D/test-http-ui.mjs"; done
