@@ -11,7 +11,7 @@ const gitBlob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').up
 const parse=s=>acorn.parse(s,{ecmaVersion:'latest',sourceType:'module'});
 let liveStep='INPUT', safeTenantDiagnostic=null,safeSessionDiagnostic=null;
 const at=id=>{liveStep=id;};
-const activeHash='0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e';
+const activeHash='792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165';
 function walk(n,f,p=[]){if(!n?.type)return;f(n,p);for(const v of Object.values(n)){if(Array.isArray(v))v.forEach(x=>walk(x,f,[...p,n]));else if(v&&typeof v==='object')walk(v,f,[...p,n]);}}
 const all=(t,p)=>{const a=[];walk(t,(n,ps)=>{if(p(n,ps))a.push({n,ps});});return a;};
 function one(t,p,name){const a=all(t,p);assert.equal(a.length,1,name+': '+a.length);return a[0];}
@@ -44,8 +44,15 @@ function verifyRetained(a,edits){
  for(const name of mailFunctions)add(functionRef(a,name).n,name);
  for(const name of ['VENDOR_EMAIL_LEDGER','VENDOR_EMAIL_PREVIEW_TTL_MS','VENDOR_EMAIL_UTF8'])add(one(a,n=>n.type==='VariableDeclarator'&&n.id?.name===name,name).n,name);
  for(const name of ['previewVendorRegistrationEmail','sendVendorRegistrationEmail'])add(one(a,n=>n.type==='SwitchCase'&&lit(n.test,name),name+' route').n,name);
+ at('NATIVE_COSER_DATES_EXPORT_PRESERVATION');
+ const nativeNames=["__blNativeCoserEnabled","__blNativeCoserDateEnabled","__blNativeCoserReadDates","__blNativeCoserDateProjection","__blNativeCoserAssign","nativeCoserMapping","hNativeCoserGenericReview","hNativeCoserOnsite","sendCoserNativeReviewNotice","__coserSecureFullExportWorker","projectFullSnapshot","wireCoserStaffStaging2","candidateRpcBindings2","bindContestFinance","nativeContestFinance","safeRows2","ownMine2","hApproveReg","hUpdateRegStatus","hAdminCancelReg","hBatchUpdateStatus","hOnsiteMark","hCheckin","_formatAdminRegistration","_regDeposit","_regFinanceAmounts","_equipmentMapFromRegs","_buildAdminSessionRow","hGetSessionEquipmentDetails","hDownloadSession","_effectiveEquipmentMapForReg","hOnsiteRegs","formatOnsiteReg"];
+ for(const name of nativeNames)add(functionRef(a,name).n,name);
+ // Preserve each feature gate and exact RPC callsite as well; the default export wrapper itself is protected above.
+ const gates=['COSER_NATIVE_REGISTRATION_READY','COSER_NATIVE_AVAILABILITY_READY','COSER_FULL_EXPORT_READY'];
+ for(const name of gates){const matches=all(a,n=>n.type==='MemberExpression'&&(n.property?.name===name||n.property?.value===name));if(name!=='COSER_NATIVE_AVAILABILITY_READY')assert.ok(matches.length>0);for(const {n} of matches)add(n,name);}
+ for(const {n} of all(a,n=>n.type==='CallExpression'&&nativeNames.includes(n.callee?.name)))add(n,'native coser call');
  at('RETAINED_RANGE_OVERLAP');
- assert.ok(protectedRanges.length>=55);
+ assert.ok(protectedRanges.length>=90);
  for(const {n,label} of protectedRanges)assert.ok(edits.every(e=>e.end<=n.start||e.start>=n.end),'protected overlap '+label);
  return protectedRanges.length;
 }
