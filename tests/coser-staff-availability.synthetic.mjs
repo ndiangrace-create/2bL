@@ -42,6 +42,7 @@ try{for(const width of [390,1280]){
  await page.evaluate(async sid=>{const role='onsite_staff';me={normalized_role:role,authorization:{role,allowedSessionIds:[sid],capabilities:{canManageOnsite:true}}};email='onsite@example.invalid';token='fixture.fixture.fixture';await openCoserOps('onsite',coserOnsiteSession);},sid);
  const door=page.locator('#coser-staff-dialog');
  await door.getByText('主辦已安排日期：'+d2).first().waitFor();assert.equal(await door.getByRole('button',{name:'儲存安排日期'}).count(),0);
+ const phot=door.locator('article').filter({hasText:'測試 photographer'});await phot.getByText('攝影師的報到請使用原系統現場報到名單；此處僅顯示日期。').waitFor();assert.equal(await phot.getByRole('button',{name:'確認報到'}).count(),0);
  await door.getByLabel('依主辦安排日期篩選').selectOption('unassigned');await door.getByText('舊件無日期').waitFor();assert.equal(await door.getByText('測試 duo',{exact:true}).count(),0);
  assert.equal(calls.length,1);await page.close();console.log(width+'px separate preference/assignment, exact duo action, legacy read-only, onsite date filter passed');
 }}finally{await browser.close();}
