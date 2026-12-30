@@ -6,24 +6,24 @@ const coserNativeKinds=new Set(['solo','duo','talent','debut','photographer']);
 const coserNativeLabels={solo:'Coser 全國大賽｜單人組',duo:'Coser 全國大賽｜雙人組',talent:'Coser 達人秀',debut:'Coser 亮相秀',photographer:'官方攝影師'};
 const coserNativeOne=a=>Array.isArray(a)&&a.length===1?a[0]:null;
 async function sendCoserNativeReviewNotice(env,input){
- const tenant=input?.tenant,session=input?.sessionId,receipt=input?.receipt,kind=input?.kind,id=input?.notificationId,actorId=String(input?.actorId||'');
+ const tenant=input?.tenant,session=input?.sessionId,receipt=String(input?.receipt||'').toLowerCase(),kind=input?.kind,id=String(input?.notificationId||'').toLowerCase(),actorId=String(input?.actorId||'');
  if(tenant!=='tuibile'||session!==COSER_NATIVE_NOTICE_SESSION||!coserNativeUuid(receipt)||!coserNativeUuid(id)||!coserNativeKinds.has(kind)||!actorId)return {status:'not-applicable'};
  const regId='REG-COSER-'+receipt.replace(/-/g,'').toLowerCase()+'-'+kind;
  const where='id=eq.'+encodeURIComponent(id)+'&tenant_id=eq.'+tenant+'&session_id=eq.'+session+'&receipt_id=eq.'+encodeURIComponent(receipt)+'&kind=eq.'+kind+'&registration_id=eq.'+regId+'&actor_id=eq.'+encodeURIComponent(actorId);
  let claimed=false;
  try{
   const out=coserNativeOne(await dbGet(env,'coser_native_review_outbox',where+'&select=id,tenant_id,session_id,receipt_id,kind,registration_id,actor_id,decision,state,provider_id&limit=2'));
-  if(!out||out.id!==id||out.registration_id!==regId||out.actor_id!==actorId||out.receipt_id!==receipt||!COSER_NATIVE_DECISIONS.has(out.decision))return {status:'unknown'};
+  if(!out||out.id!==id||out.tenant_id!==tenant||out.session_id!==session||out.kind!==kind||out.registration_id!==regId||out.actor_id!==actorId||out.receipt_id!==receipt||!COSER_NATIVE_DECISIONS.has(out.decision))return {status:'unknown'};
   if(out.state==='accepted'||out.state==='rejected'||out.state==='unknown')return {status:out.state};
   if(out.state!=='pending')return {status:'unknown'}; // never resend ambiguous/claimed work
   const reg=coserNativeOne(await dbGet(env,'registrations','tenant_id=eq.'+tenant+'&session_id=eq.'+session+'&id=eq.'+regId+'&select=id,tenant_id,session_id,email,total_amount,review_status&limit=2'));
   const entry=coserNativeOne(await dbGet(env,'coser_entry','tenant_id=eq.'+tenant+'&session_id=eq.'+session+'&receipt_id=eq.'+receipt+'&kind=eq.'+kind+'&select=tenant_id,session_id,receipt_id,kind,member_id&limit=2'));
-  if(!reg||reg.id!==regId||!entry||entry.receipt_id!==receipt||entry.kind!==kind||!entry.member_id)return {status:'pending'};
+  if(!reg||reg.id!==regId||reg.tenant_id!==tenant||reg.session_id!==session||!entry||entry.tenant_id!==tenant||entry.session_id!==session||entry.receipt_id!==receipt||entry.kind!==kind||!entry.member_id)return {status:'pending'};
   const member=coserNativeOne(await dbGet(env,'members','tenant_id=eq.'+tenant+'&member_id=eq.'+encodeURIComponent(entry.member_id)+'&select=tenant_id,member_id,email&limit=2'));
   const receiptRow=coserNativeOne(await dbGet(env,'coser_receipt','tenant_id=eq.'+tenant+'&session_id=eq.'+session+'&id=eq.'+receipt+'&member_id=eq.'+encodeURIComponent(entry.member_id)+'&select=tenant_id,session_id,id,member_id&limit=2'));
   const to=vendorEmailRecipient(reg.email);
   const expected={accepted:'已錄取',rejected:'不錄取',supplement:'待補件'}[out.decision];
-  if(!member||member.member_id!==entry.member_id||!receiptRow||receiptRow.id!==receipt||receiptRow.member_id!==entry.member_id||!to||member.email!==reg.email||reg.review_status!==expected)return {status:'pending'};
+  if(!member||member.member_id!==entry.member_id||member.tenant_id!==tenant||!receiptRow||receiptRow.tenant_id!==tenant||receiptRow.session_id!==session||receiptRow.id!==receipt||receiptRow.member_id!==entry.member_id||!to||member.email!==reg.email||reg.review_status!==expected)return {status:'pending'};
   if(!env.RESEND_KEY)return {status:'pending'};
   const fee=Number(reg.total_amount);
   if(!Number.isInteger(fee)||fee<0||fee>1000000)return {status:'pending'};
