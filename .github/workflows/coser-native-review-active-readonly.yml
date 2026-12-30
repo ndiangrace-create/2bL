@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6fb1c47ea5156fe16e5cd7b73f6ad729e9822062
+          ref: 2623c708a153d5e90bd1570e9edf41a242c51077
           persist-credentials: false
       - name: Prepare local AST parser before reading protected source
         run: npm install --prefix qa/coser-native-core --no-save --ignore-scripts acorn@8.15.0
@@ -62,6 +62,12 @@ jobs:
           env -i PATH="$PATH" node qa/coser-native-core/review-overlay.mjs worker "$dir/base.mjs" "$dir/candidate.mjs" >"$dir/safe.log" 2>"$dir/error.log" || { echo "EXACT_REVIEW_OVERLAY_BLOCKED"; grep -E "^Error: COSER_[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/candidate.mjs" >/dev/null 2>&1 || { echo "Exact candidate syntax failure"; exit 1; }
           grep '^PASS canonical review candidate [0-9a-f]\{64\} edits=[0-9]*$' "$dir/safe.log"
+      - name: Actual patched Worker mock-only native review/payment
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/coser-native-review-active-private"
+          env -i PATH="$PATH" node --experimental-vm-modules qa/coser-native-core/review-active-smoke.mjs "$dir/candidate.mjs" >"$dir/smoke.log" 2>"$dir/smoke.err" || { echo "EXACT_REVIEW_SMOKE_BLOCKED"; grep '^PASS ' "$dir/smoke.log" || true; exit 1; }
+          grep '^PASS ' "$dir/smoke.log"
       - name: Remove ephemeral inputs
         if: always()
         run: |
