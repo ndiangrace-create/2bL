@@ -1,0 +1,230 @@
+--- a/index.html
++++ b/index.html
+@@ -4563,6 +4563,14 @@
+ function needsFengleShelter(field,category){
+   return field.fengleEquipment===true&&field.options.includes(category)&&!/(?:餐車|攤車|餐飲車|food[ -]?truck)/i.test(category);
+ }
++const FENGLE_TRUCK_SCOPE=new Set(["SES_5c1f464a6844423b9bc3","SES_2a3b25f33d1c4419a8c9","SES_283ad4d2f6054181845a","SES_bf847a1e79114d31a87d"]);
++function needsFengleTruckDimensions(field,category){
++ return TENANT_ID==='tuibile'&&FENGLE_TRUCK_SCOPE.has(String(field?.id))&&field.options.includes(category)&&/(?:餐車|攤車|餐飲車|food[ -]?truck)/i.test(category);
++}
++function fengleTruckPhotoRequired(session){
++ return stallCategorySelections(session).some(f=>needsFengleTruckDimensions(f,stallCategoryDraftFor(session).choices[f.id]));
++}
++function truckPositiveCm(x){const v=String(x??'').trim();return /^[0-9]{1,5}$/.test(v)&&Number(v)>=1&&Number(v)<=10000;}
+ function renderStallRuleFields(session,f,n) {
+   const host=$('stallRules_'+n);if(!host)return;
+   const rule=selectedStallCategoryRule(session,f.id);
+@@ -4572,9 +4580,14 @@
+   const showShelter=needsFengleShelter(f,stallCategoryDraftFor(session).choices[f.id]);
+   if(!showShelter)delete d.shelter;
+   const shelterHtml=showShelter?'<label for="stall_rule_shelter_'+n+'">桌攤分區（必選）</label><select id="stall_rule_shelter_'+n+'" class="f-input" required style="width:100%;max-width:100%;font-size:16px"><option value="">請選擇</option>'+FENGLE_STALL_SHELTERS.map(([v,label])=>'<option value="'+v+'" '+(d.shelter===v?'selected':'')+'>' +escHtml(label+(session.registrationFenglePrices?.[v]?'｜原價 NT$'+session.registrationFenglePrices[v]+'／日':''))+'</option>' ).join('')+'</select>':'';
+-  host.innerHTML=shelterHtml+(rule?.childAge===true?'<label for="stall_rule_age_'+n+'">孩子年齡（歲，必填）</label><input id="stall_rule_age_'+n+'" class="f-input" type="text" inputmode="numeric" maxlength="3" required value="'+escHtml(d.childAge||'')+'" placeholder="例如：8">':'')
++  const showTruck=needsFengleTruckDimensions(f,stallCategoryDraftFor(session).choices[f.id]);
++  const truckKeys=["fengleTruckLengthCm","fengleTruckWidthCm","fengleTruckOpenSpace"];
++  if(!showTruck)truckKeys.forEach(k=>delete d[k]);
++  const truckHtml=showTruck?'<fieldset style="border:1px solid #ddd;border-radius:8px;padding:12px"><legend>餐車尺寸（公分）</legend><label for="stall_rule_truck_length_'+n+'">車體長度（公分，必填）</label><input id="stall_rule_truck_length_'+n+'" class="f-input" type="number" inputmode="numeric" min="1" max="10000" step="1" required value="'+escHtml(d.fengleTruckLengthCm||'')+'" placeholder="例如：500"><label for="stall_rule_truck_width_'+n+'">車體寬度（公分，必填）</label><input id="stall_rule_truck_width_'+n+'" class="f-input" type="number" inputmode="numeric" min="1" max="10000" step="1" required value="'+escHtml(d.fengleTruckWidthCm||'')+'" placeholder="例如：200"><label for="stall_rule_truck_space_'+n+'">展開後所需空間（選填）</label><textarea id="stall_rule_truck_space_'+n+'" class="f-input" rows="2" maxlength="200" placeholder="例如：車門、遮棚展開後長600 × 寬300公分">'+escHtml(d.fengleTruckOpenSpace||'')+'</textarea><small>供主辦安排車位及動線，請以實際車體尺寸填寫。</small></fieldset>':'';
++  host.innerHTML=shelterHtml+truckHtml+(rule?.childAge===true?'<label for="stall_rule_age_'+n+'">孩子年齡（歲，必填）</label><input id="stall_rule_age_'+n+'" class="f-input" type="text" inputmode="numeric" maxlength="3" required value="'+escHtml(d.childAge||'')+'" placeholder="例如：8">':'')
+     +(rule?.products===true?'<label for="stall_rule_goods_'+n+'">本場預計販售商品（必填）</label><textarea id="stall_rule_goods_'+n+'" class="f-input" maxlength="500" required rows="3" placeholder="請填寫這次預計販售的商品">'+escHtml(d.products||'')+'</textarea>':'');
+   const age=$('stall_rule_age_'+n),goods=$('stall_rule_goods_'+n),shelter=$('stall_rule_shelter_'+n);
++  ['length','width','space'].forEach((k,i)=>{const e=$('stall_rule_truck_'+k+'_'+n);if(e)e.oninput=()=>{d[truckKeys[i]]=e.value;};});
+   if(shelter)shelter.onchange=e=>{d.shelter=e.target.value;updateFee();};
+   if(age)age.oninput=e=>{d.childAge=e.target.value;};
+   if(goods)goods.oninput=e=>{d.products=e.target.value;};
+@@ -4591,10 +4604,11 @@
+   host.hidden=fields.length===0;
+   host.innerHTML=fields.map((f,i)=>'<div class="form-card-new"><label class="form-card-title-new" for="stallCategory_'+i+'"><span class="form-card-num" style="background:var(--c-blue)">+</span>攤位類別（必選）'+(String(f.id)===String(session.id)?'':'｜'+escHtml(f.name))+'</label><select id="stallCategory_'+i+'" required style="display:block;width:100%;max-width:100%;font-size:16px"><option value="">請選擇</option>'+f.options.map(v=>'<option value="'+escHtml(v)+'" '+(draft[f.id]===v?'selected':'')+'>'+escHtml(v)+'</option>').join('')+'</select><div id="stallRules_'+i+'"></div></div>').join('');
+   fields.forEach((f,i)=>{
+-    $('stallCategory_'+i).onchange=e=>{draft[f.id]=e.target.value;renderStallRuleFields(session,f,i);syncStallCategoryRequirements(session);updateFee();};
++    $('stallCategory_'+i).onchange=e=>{draft[f.id]=e.target.value;renderStallRuleFields(session,f,i);syncStallCategoryRequirements(session);syncFoodSafetyField();updateFee();};
+     renderStallRuleFields(session,f,i);
+   });
+   syncStallCategoryRequirements(session);
++  syncFoodSafetyField();
+   const photoLabel=$('stallPhotoTypeWrap')?.querySelector('label');
+   if(photoLabel)photoLabel.textContent=fields.length?'陳列照適用類型（必選）':'攤位類型（必選）';
+ }
+@@ -4618,11 +4632,57 @@
+       if(!FENGLE_STALL_SHELTERS.some(([key])=>key===input?.shelter))return {error:'請選擇「'+f.name+'」的桌攤分區'};
+       out.shelter=input.shelter;
+     }
++    if(needsFengleTruckDimensions(f,choices[f.id])){
++      if(!truckPositiveCm(input?.fengleTruckLengthCm)||!truckPositiveCm(input?.fengleTruckWidthCm))return {error:'請填寫「'+f.name+'」餐車車體長度及寬度（整數公分）'};
++      const space=String(input?.fengleTruckOpenSpace||'').trim();
++      if(space.length>200)return {error:'餐車展開後所需空間最多 200 字'};
++      out.fengleTruckLengthCm=String(Number(input.fengleTruckLengthCm));
++      out.fengleTruckWidthCm=String(Number(input.fengleTruckWidthCm));
++      if(space)out.fengleTruckOpenSpace=space;
++    }
+     if(Object.keys(out).length)details[f.id]=out;
+   }
+   return {choices,details};
+ }
+ const STALL_PHOTO_TYPES = [['design','文創品牌'],['cart','攤車'],['food','餐飲'],['other','一般家庭二手／其他']];
++
++function foodSafetyEnabled(s){return ["SES_5c1f464a6844423b9bc3","SES_2a3b25f33d1c4419a8c9","SES_283ad4d2f6054181845a","SES_bf847a1e79114d31a87d"].includes(String(s?.id))&&registrationFormJson(s?.modules??s?.modules_json,{})?.foodSafetyProof===true;}
++function foodSafetyFieldHtml(s){
++ if(!foodSafetyEnabled(s))return '';
++ return '<section class="form-card-new" aria-label="食品安全證明"><label for="foodSafetyChoice">這次會販售或提供食品、飲料嗎？（含餐車）</label><select id="foodSafetyChoice" onchange="syncFoodSafetyField()" aria-describedby="foodSafetyError"><option value="">請選擇</option><option value="yes">有</option><option value="no">沒有</option></select><div id="foodSafetyUpload" hidden><label for="foodSafetyFile">食品安全證明（必填）</label><input id="foodSafetyFile" type="file" accept="image/jpeg,image/png,application/pdf" aria-describedby="foodSafetyHint foodSafetyError"><p id="foodSafetyHint">例如「非登不可」的查詢截圖，請保留店家名稱與登錄字號，不用上傳身分證。限 JPG、PNG 或 PDF，2 MB 以內。</p></div><p id="foodSafetyError" role="alert"></p></section>';
++}
++function syncFoodSafetyField(){
++ const select=$('foodSafetyChoice'),wrap=$('foodSafetyUpload');if(!select||!wrap)return;
++ const forced=Array.from(document.querySelectorAll('#stallCategoryFields select[id^="stallCategory_"]')).some(el=>/餐飲|餐車|攤車|食品|飲品|飲料|美食|甜點|熟食|鹹食|food[ -]?truck/i.test(el.value));
++ if(forced)select.value='yes'; select.disabled=forced;
++ wrap.hidden=select.value!=='yes';
++ if(wrap.hidden&&$('foodSafetyFile'))$('foodSafetyFile').value='';
++ $('foodSafetyError').textContent='';
++}
++function foodSafetyInputError(s){
++ if(!foodSafetyEnabled(s))return '';
++ const choice=$('foodSafetyChoice')?.value;
++ if(!choice)return '請選擇是否販售或提供食品、飲料';
++ if(choice==='no')return '';
++ const file=$('foodSafetyFile')?.files?.[0];
++ if(!file||!['image/jpeg','image/png','application/pdf'].includes(file.type)||!file.size||file.size>2097152)return '請上傳食品安全證明（JPG、PNG 或 PDF，2 MB 以內）';
++ return '';
++}
++function foodSafetyGuestFile(s){
++ if(!foodSafetyEnabled(s))return null;
++ const declared=$('foodSafetyChoice')?.value;
++ return {declared,file:declared==='yes'?($('foodSafetyFile')?.files?.[0]||null):null};
++}
++function restoreFoodSafetyGuestFile(s,old){
++ if(!foodSafetyEnabled(s)||!old||!$('foodSafetyChoice')||!$('foodSafetyFile'))return;
++ if(['yes','no'].includes(old.declared)&&!$('foodSafetyChoice').disabled)$('foodSafetyChoice').value=old.declared;
++ syncFoodSafetyField();
++ if($('foodSafetyChoice').value==='yes'&&old.declared==='yes'&&old.file){
++  const dt=new DataTransfer();dt.items.add(old.file);$('foodSafetyFile').files=dt.files;
++ }
++}
++function foodSafetyRead(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=reject;reader.readAsDataURL(file);});}
++
+ let stallPhotoDraft = {};
+ function stallPhotoMode(session) {
+   const mode=registrationFormJson(session?.modules ?? session?.modules_json,{})?.stallDisplayPhoto;
+@@ -4635,6 +4695,7 @@
+ 
+ }
+ function stallPhotoDisplayMode(session) {
++  if(fengleTruckPhotoRequired(session))return 'truck';
+   const modes=stallPhotoModesForSubmission(session);
+   if(modes.includes('past'))return modes.includes('review_categories')?'past_review':'past';
+   if(modes.includes('required')&&modes.includes('review_categories')) return 'required_review';
+@@ -4646,6 +4707,7 @@
+ function stallPhotoNeedsType(mode){return mode==='review_categories'||mode==='required_review'||mode==='past_review';}
+ function stallPhotoIsPast(mode){return mode==='past'||mode==='past_review';}
+ function stallPhotoPolicyText(mode) {
++  if(mode==='truck')return '請上傳一張餐車實際完整照片（必填），方便主辦安排位置。不可用商品照片或網址代替。';
+   if(stallPhotoIsPast(mode))return '此類別須提供以往實際擺攤的陳列照片，請勿使用商品單品照替代。';
+   if(mode==='required_review') return '套組須提供陳列照及攤位類型。';
+   if(mode==='review_categories') return '文創品牌、攤車及餐飲必須提供。';
+@@ -4655,10 +4717,23 @@
+ function updateStallPhotoPolicy(session){
+   if(!$('stallPhotoSection'))return;
+   const mode=stallPhotoDisplayMode(session);
++  const truck=mode==='truck', draft=stallPhotoDraftFor(session);
++  if(typeof draft.truckMode==='boolean'&&draft.truckMode!==truck){
++    draft.file=null;draft.link='';
++    if($('stallPhotoUpload'))$('stallPhotoUpload').value='';
++    if($('stallPhotoLink'))$('stallPhotoLink').value='';
++    if($('stallPhotoRemove'))$('stallPhotoRemove').hidden=true;
++    if($('stallPhotoFileStatus'))$('stallPhotoFileStatus').textContent='';
++  }
++  draft.truckMode=truck;
++  if($('stallPhotoLink')){$('stallPhotoLink').hidden=truck;$('stallPhotoLink').style.display=truck?'none':'block';}
++  const linkLabel=document.querySelector('label[for="stallPhotoLink"]');if(linkLabel){linkLabel.hidden=truck;linkLabel.style.display=truck?'none':'';}
++  if($('stallPhotoLinkHint'))$('stallPhotoLinkHint').hidden=truck;
++  if($('stallReviewFriendlyReminder'))$('stallReviewFriendlyReminder').hidden=truck;
+   $('stallPhotoSection').hidden=mode==='off';
+   $('stallPhotoTypeWrap').hidden=!stallPhotoNeedsType(mode);
+   $('stallPhotoPolicy').textContent=stallPhotoPolicyText(mode);
+-  $('stallPhotoHeading').textContent=stallPhotoIsPast(mode)?'過往攤位陳列照（必填）':'攤位陳列照';
++  $('stallPhotoHeading').textContent=truck?'餐車實際照片（必填）':stallPhotoIsPast(mode)?'過往攤位陳列照（必填）':'攤位陳列照';
+ }
+ function stallPhotoDraftFor(session) {
+   const key=JSON.stringify([String(session?.id||''),String(ST.memberEmail||'').trim().toLowerCase()]);
+@@ -4668,13 +4743,14 @@
+ function stallPhotoFormHtml(session) {
+   const mode=stallPhotoDisplayMode(session);
+   const hasBundleOption=(ST.bundles||[]).some(b=>(b.sessions||[]).some(x=>String(x.id)===String(session?.id))&&(b.sessions||[]).some(x=>['optional','required','review_categories','category_rules'].includes(x.stallDisplayPhotoMode)));
+-  if(mode==='off'&&stallPhotoMode(session)!=='category_rules'&&!hasBundleOption) return '';
++  const possibleTruck=TENANT_ID==='tuibile'&&stallCategorySelections(session).some(f=>FENGLE_TRUCK_SCOPE.has(String(f.id)));
++  if(mode==='off'&&stallPhotoMode(session)!=='category_rules'&&!hasBundleOption&&!possibleTruck) return '';
+   const draft=stallPhotoDraftFor(session);
+   return `<section id="stallPhotoSection" class="form-card-new" aria-labelledby="stallPhotoHeading" ${mode==='off'?'hidden':''}>
+   <div id="stallPhotoHeading" class="form-card-title-new">攤位陳列照</div>
+   <div id="stallPhotoTypeWrap" ${stallPhotoNeedsType(mode)?'':'hidden'}><label for="stallPhotoType">攤位類型（必選）</label>
+   <select id="stallPhotoType"><option value="">請選擇</option>${STALL_PHOTO_TYPES.map(([key,label])=>`<option value="${key}" ${draft.type===key?'selected':''}>${label}</option>`).join('')}</select></div>
+-  <p><span id="stallPhotoPolicy">${stallPhotoPolicyText(mode)}</span> 上傳一張照片，或貼可開啟的 HTTPS 照片／相簿連結。</p>
++  <p><span id="stallPhotoPolicy">${stallPhotoPolicyText(mode)}</span> <span id="stallPhotoLinkHint">上傳一張照片，或貼可開啟的 HTTPS 照片／相簿連結。</span></p>
+   <p id="stallReviewFriendlyReminder" style="margin:8px 0 12px;padding:10px 12px;border-left:3px solid #d4ba67;background:#fffaf0;line-height:1.65;overflow-wrap:anywhere">
+     <strong>友善提醒｜審核需要可查看的資料</strong><br>
+     請提供攤位陳列照，或補上可公開查看攤位、商品開箱資訊的粉專、IG 或其他連結。若都未提供，或連結無法開啟且沒有其他可查閱資料，將無法通過審核。若本攤別要求陳列照，仍須上傳照片或貼出可查看陳列照的連結。
+@@ -4699,6 +4775,7 @@
+ function stallPhotoFormError(session) {
+   const mode=stallPhotoDisplayMode(session); if(mode==='off') return '';
+   const d=stallPhotoDraftFor(session);
++  if(mode==='truck')return d.file?'':'請上傳餐車實際完整照片（不可只貼網址）';
+   if(stallPhotoNeedsType(mode)&&!STALL_PHOTO_TYPES.some(([key])=>key===d.type)) return '請選擇攤位類型';
+   if(d.link.trim()){
+     try { const u=new URL(d.link.trim()); if(u.protocol!=='https:'||u.username||u.password||u.href.length>1000) throw Error(); }
+@@ -5301,7 +5378,7 @@
+     dates:(s.dates||[]).filter((_,i)=>$('dp_'+i)?.checked).map(frontSessionDateSelectionKey),
+     stallCount:ST.stallCount,equip:{...ST.equipQty},addons:{...ST.addonQty},seat:ST.seatChoiceIntent,
+     categories:{...cat.choices},categoryDetails:JSON.parse(JSON.stringify(cat.details)),
+-    photo:{type:photo.type,link:photo.link,file:photo.file},products:{text:products.text,photoLink:products.photoLink},
++    foodSafety:foodSafetyGuestFile(s),photo:{type:photo.type,link:photo.link,file:photo.file},products:{text:products.text,photoLink:products.photoLink},
+     note:String(h?.querySelector('#f_note')?.value||''),custom:standardGuestExactText(s),
+     terms:ST._agreementViewed&&ST._agreementAccepted&&terms?.version&&terms?.content
+       ?{version:String(terms.version),content:String(terms.content)}:null
+@@ -5349,6 +5426,7 @@
+       if($('stallPhotoFileStatus'))$('stallPhotoFileStatus').textContent=photo.file?.name||'';
+       if($('stallPhotoRemove'))$('stallPhotoRemove').hidden=!photo.file;
+     }
++    restoreFoodSafetyGuestFile(s,d.foodSafety);
+     if($('f_productText')&&$('f_productPhotoLink')){
+       Object.assign(registrationProductsDraftFor(s),d.products);
+       $('f_productText').value=d.products.text;$('f_productPhotoLink').value=d.products.photoLink;
+@@ -5382,7 +5460,7 @@
+   const error=$('standardGuestError');
+   const hasDate=(s.dates||[]).length<=1||(s.dates||[]).some((_,i)=>$('dp_'+i)?.checked);
+   const message=!hasDate?'請至少選一個參加日期或整檔區段。'
+-    :collectStallCategoryChoices(s).error||registrationProductsInputError(s)||stallPhotoFormError(s)
++    :collectStallCategoryChoices(s).error||registrationProductsInputError(s)||stallPhotoFormError(s)||foodSafetyInputError(s)
+     ||(registrationCustomFields(s).find((f,i)=>f.required&&!registrationCustomFieldValue(f,i).trim())?.label||'');
+   if(message){if(error)error.textContent=message.startsWith('請')?message:'請填寫'+message;return false;}
+   if(error)error.textContent='';
+@@ -5455,6 +5533,7 @@
+   if(s.earlyBirdSupported)html+='<div id="earlyBirdHint" class="form-card-new" role="status" style="display:none"></div>';
+   // 類別若有開放，先選才知道要填哪些資料、選哪些場次與設備。
+   html+='<div id="stallCategoryFields" hidden></div>';
++  html+=foodSafetyFieldHtml(s);
+   // ── 多日選擇（如有）──
+   if(dates.length>1){
+     html+=`<div class="form-card-new"><div class="form-card-title-new"><span class="form-card-num" style="background:var(--c-blue)">+</span>${hasRangeDates?'選擇參加日期／整檔區段':'選擇參加日期'}</div>`;
+@@ -7237,6 +7316,8 @@
+       restoreBtn(); return false;
+     }
+     const stallChoices=collectStallCategoryChoices(s);
++    const foodError=foodSafetyInputError(s);
++    if(foodError){const n=$('foodSafetyError');if(n)n.textContent=foodError; const el=$('foodSafetyUpload')?.hidden?$('foodSafetyChoice'):$('foodSafetyFile');el?.focus();el?.scrollIntoView({block:'center'});restoreBtn();return false;}
+     if(stallChoices.error){
+       showFormError(escHtml(stallChoices.error));
+       if($('stallCategoryFields')){
+@@ -7345,8 +7426,14 @@
+     if(Object.keys(stallChoices.details).length)body.registrationStallDetails=stallChoices.details;
+     if(stallPhotoDisplayMode(s)!=='off'){
+       const d=stallPhotoDraftFor(s);
+-      try {body.stallDisplayPhoto={category:d.type,link:d.link.trim(),image:d.file?await stallPhotoEncode(d.file):''};}
+-      catch(e){showFormError(e.message||'無法讀取照片，請重新選擇');restoreBtn();return false;}
++      try {body.stallDisplayPhoto={category:fengleTruckPhotoRequired(s)?'cart':d.type,link:fengleTruckPhotoRequired(s)?'':d.link.trim(),image:d.file?await stallPhotoEncode(d.file):''};}
++      catch(e){showFormError(fengleTruckPhotoRequired(s)?'餐車照片無法讀取或過大，請重新上傳 JPG、PNG 或可讀取的手機相片。不可改貼網址。':e.message||'無法讀取照片，請重新選擇');restoreBtn();return false;}
++    }
++    
++    if(foodSafetyEnabled(s)){
++      const choice=$('foodSafetyChoice').value,file=$('foodSafetyFile')?.files?.[0];
++      try{body.foodSafetyProof={declared:choice,data:choice==='yes'&&file?await foodSafetyRead(file):''};}
++      catch{showFormError('無法讀取食品安全證明，請重新選檔');restoreBtn();return false;}
+     }
+     let res=await apiPost(body);
+     if(!res){ toast('❌ 後端沒有回傳資料',8000); showFormError('後端沒有回傳資料，請稍後到我的紀錄確認是否已建立報名。'); restoreBtn(); return false; }
