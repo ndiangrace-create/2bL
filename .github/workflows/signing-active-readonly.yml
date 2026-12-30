@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b64e3371e6603324b39e3184d9535926dbe7acdb
+          ref: e8f06560ac3444645001743f28884f06cbec8d32
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -28,14 +28,14 @@ jobs:
         run: |
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
-          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 3cb62de5eb53333e5d6e3a5844d1d852edb35e3e
+          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 1d42b0b8b2d00652bf39c5fb32483990dc6086eb
           test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 8c50016f9981bda48a6ac2d7bd33e29df3588ec9
           test "$(git hash-object "$base/verify-vendor-email-delta.mjs")" = da01a39e1200d2f0b1365f631c4ca8fc8bed5fab
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = ec3565d5f846ca6df26cd5f8dc367f4752a883fa
           test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = 20689e104b9671b4d54e3ed080c040daaba56677
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 21196dfd9580b725f9a6c07b274f136d68d38f25
-          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = a4b72f0f4d86c2d04ad2bb4e2247e028ab409e00
-          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 6067b531ee9d4392a7de838037a99d2ed8fe166d
+          test "$(git hash-object "$base/active-bundle-anchor.mjs")" = f7f74a1cb1388ae2aec43ff304196769b1cd385f
+          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = e83a364f4d61f6860abbb0d38f99315a9f0e0c25
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
@@ -92,11 +92,13 @@ jobs:
           vm_status=$?
           env -i PATH="$PATH" node --experimental-vm-modules "$base/active-native-vm-smoke.mjs" "$dir/base.mjs" "$base/inspect-options-active.unreviewed.json" >"$dir/native-smoke.json" 2>"$dir/native-smoke.err"
           native_smoke_status=$?
+          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-default-dispatch "$dir/base.mjs" >"$dir/default.json" 2>"$dir/default.err"
+          default_status=$?
           set -e
-          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" "$native_smoke_status" <<'JS'
+          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" "$native_smoke_status" "$default_status" <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
-          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus,nativeSmokeStatus]=process.argv.slice(2);
+          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus,nativeSmokeStatus,defaultStatus]=process.argv.slice(2);
           const read=n=>{try{return fs.readFileSync(path.join(dir,n),'utf8')}catch{return ''}};
           const json=n=>{try{return JSON.parse(read(n))}catch{return null}};
           const hash=v=>typeof v==='string'&&/^[a-f0-9]{40,64}$/.test(v)?v:null;
@@ -115,6 +117,8 @@ jobs:
           function diag(d){return d&&typeof d==='object'?{variant:safeId(d.variant),label:safeId(d.label??d.diagnostic),errorType:safeId(d.errorType),missingGlobal:safeId(d.missingGlobal)}:null}
           function response(r){return r?{status:r.status,bodySha256:hash(r.bodySha256),failedClosed:r.failedClosed===true,diagnostic:safeId(r.diagnostic),errorType:safeId(r.errorType),missingGlobal:safeId(r.missingGlobal),blockedFetch:r.blockedFetch,mockedPhotoReady:r.mockedPhotoReady,trace:Array.isArray(r.trace)?r.trace.filter(x=>x==='legacy-handle'||x==='outer-handle'):[]}:null}
           console.log('DISPATCH_VM '+JSON.stringify({status:+vmStatus,diagnostic:diag(vm?.diagnostic),results:vm?.results?.map(r=>({id:safeId(r.id),original:response(r.original),observed:response(r.observed),responseMatch:r.responseMatch===true,blockedFetchCountMatch:r.blockedFetchCountMatch===true,readinessMockCountMatch:r.readinessMockCountMatch===true}))??[]}));
+          const def=json('default.json');
+          console.log('DEFAULT_DISPATCH '+JSON.stringify({status:+defaultStatus,binding:safeId(def?.binding),fetchShape:safeId(def?.fetchShape),returns:def?.returns,localBindings:def?.localBindings}));
           const sm=json('native-smoke.json');
           console.log('NATIVE_MOCK '+JSON.stringify({status:+nativeSmokeStatus,passed:sm?.passed===true,stage:safeId(sm?.stage),candidateSha:hash(sm?.candidateSha),replacementCount:sm?.replacementCount,protectedOwners:sm?.protectedOwners,retainedAnchors:sm?.retainedAnchors,stats:sm?.stats,lastResponse:sm?.lastResponse,errorType:safeId(sm?.errorType),coverage:safeId(sm?.coverage)}));
           JS
