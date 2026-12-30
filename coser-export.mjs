@@ -128,7 +128,7 @@ export function downloadCoserWorkbook(entries, options={}){
 const CONTEST_EXPORT_DATES=new Set(['2027-03-13','2027-03-14']);
 function validExportAvailability(v){return Array.isArray(v)&&v.length>0&&v.length<=CONTEST_EXPORT_DATES.size&&new Set(v).size===v.length&&v.every(d=>CONTEST_EXPORT_DATES.has(d));}
 const exportAvailability=e=>validExportAvailability(e.availability)?e.availability.join('、'):'';
-const exportAssignedDate=e=>CONTEST_EXPORT_DATES.has(e.assignedDate)?e.assignedDate:'';
+const exportAssignedDate=e=>e.kind==='photographer'?'不適用（攝影師）':CONTEST_EXPORT_DATES.has(e.assignedDate)?e.assignedDate:'';
 const detailBase=[
  ['報名編號',e=>scalar(e.receipt),34],['報名項目',e=>TYPES[e.kind],26],
  ['審核狀態',e=>STATUS[e.status],15],['報名時間（台灣）',e=>timestamp(e.registeredAt),24],
@@ -178,7 +178,7 @@ export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
  const rows=snapshot.entries.map(e=>{
   if(!e||!Object.hasOwn(TYPES,e.kind)||!Object.hasOwn(STATUS,e.status)||typeof e.receipt!=='string'||!e.receipt||!e.contact||typeof e.contact!=='object'||!e.data||typeof e.data!=='object'||!['complete','legacy_partial'].includes(e.dataState))throw Error('完整名單資料格式不符，不輸出。');
   if(e.availability!=null&&!validExportAvailability(e.availability))throw Error('可配合日期格式不符，不輸出。');
-  if(e.assignedDate!=null&&(!CONTEST_EXPORT_DATES.has(e.assignedDate)||!e.availability?.includes(e.assignedDate)))throw Error('主辦安排日期不在已核實可配合日期中，不輸出。');
+  if(e.assignedDate!=null&&(e.kind==='photographer'||!CONTEST_EXPORT_DATES.has(e.assignedDate)||!e.availability?.includes(e.assignedDate)))throw Error('主辦安排日期不在已核實可配合日期中，不輸出。');
   if(e.dataState==='complete'&&!validExportAvailability(e.availability))throw Error('可配合日期缺漏，不下載不完整名單。');
   const k=e.receipt+':'+e.kind;if(seen.has(k))throw Error('名單有重複項目，請重新整理。');seen.add(k);
   if(e.dataState==='complete'&&['solo','duo'].includes(e.kind)){
