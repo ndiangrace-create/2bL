@@ -42,6 +42,11 @@ BEGIN
    -- Never materialize, charge, or change a historical independent receipt via new submission replay.
    RETURN jsonb_build_object('ok',false,'code','legacy_receipt');
  ELSE
+   -- The same verified receipt owner may not keep two active contest divisions; terminal history is retained.
+   IF (p_entries?'solo' OR p_entries?'duo') AND EXISTS(SELECT 1 FROM public.coser_entry e
+      WHERE (e.tenant_id,e.session_id,e.member_id)=(p_t,p_s,p_m) AND e.status IN ('pending','supplement','accepted')
+      AND ((p_entries?'solo' AND e.kind='duo') OR (p_entries?'duo' AND e.kind='solo'))) THEN
+      RETURN jsonb_build_object('ok',false,'code','contest-division-conflict'); END IF;
    SELECT * INTO STRICT mem FROM public.members WHERE (tenant_id,member_id)=(p_t,p_m) FOR SHARE;
    IF nullif(trim(mem.email),'') IS NULL OR nullif(trim(mem.phone),'') IS NULL THEN
       RETURN jsonb_build_object('ok',false,'code','member-record-unverified'); END IF;
