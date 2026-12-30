@@ -13,7 +13,7 @@ begin
  select case
  when e.kind in ('solo','duo') and (team.ref is not null or st.ref is not null) then jsonb_build_object('sourceKind',e.kind,'memberId',e.member_id,'requestId',receipt.request_id,'ref',e.protected_ref,'ruleVersion',e.rule_version,'envelope',case when e.kind='duo' then team.private_profile else st.solo_private_profile end,'playerIndex',case k when 'duo-2' then 1 else 0 end)
  when e.kind in ('talent','debut') and st.ref is not null and st.payload->>'performer'='partner' and partner.ref is not null then jsonb_build_object('sourceKind','duo','memberId',e.member_id,'requestId',receipt.request_id,'ref',duo.protected_ref,'ruleVersion',duo.rule_version,'envelope',partner.private_profile,'playerIndex',1)
- when st.ref is not null and (e.kind='photographer' or e.kind in ('talent','debut') and st.payload->>'performer'='self') and member.member_id is not null then jsonb_build_object('sourceKind','verified-current-member','name',member.name)
+ when st.ref is not null and (e.kind='photographer' or e.kind in ('talent','debut') and st.payload->>'performer'='applicant') and member.member_id is not null then jsonb_build_object('sourceKind','verified-current-member','name',member.name)
  else null end into v
  from public.registrations reg
  join public.coser_receipt receipt on receipt.id=reg.coser_native_core_receipt_id and receipt.tenant_id=t and receipt.session_id=s
