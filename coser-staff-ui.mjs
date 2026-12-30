@@ -97,7 +97,7 @@ export async function readCoserOrganizerSettings({endpoint,session}){
  if(!res.ok||g?.ok!==true)throw Error(g?.error||'無法讀取四項設定');
  return g;
 }
-export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved}){
+export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved,resolveNativeId,onRegistrationMail}){
  const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
  if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
  const css=node('style',`.coser-ops,.coser-ops *{box-sizing:border-box;min-width:0}.coser-ops{max-width:980px;margin:auto;overflow-wrap:anywhere}.coser-ops button,.coser-ops input,.coser-ops select,.coser-ops textarea{max-width:100%;min-height:44px}.coser-ops .co-flow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.55rem 0}.coser-ops article{padding:.8rem;border:1px solid #d7d2de;border-radius:.5rem;margin:.55rem 0;background:#fff;color:#202538}.coser-ops h3,.coser-ops p{margin:.45rem 0}.coser-ops .co-state{font-weight:700}.coser-ops [data-error=true]{color:#a20f25}.coser-ops .co-btn{width:100%}.coser-ops .co-notes{width:100%}`);
@@ -253,6 +253,10 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(!onsite&&Array.isArray(row.availability))card.append(node('p','可出勤：'+row.availability.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、')));
    }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
    const target={receipt:row.receipt,kind:row.kind};
+   const nativeLinked=typeof resolveNativeId!=='function'||!!resolveNativeId(target.receipt,target.kind);
+   if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
+    const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind);});card.append(mail);
+   }
    if(onsite){
     if(row.kind==='duo'){
      card.append(node('p','請兩位選手各自出示本人證件，由工作人員核對，並由兩位本人各自親簽。勿輸入證件號碼、拍照或留存影本。未成年選手依主辦通知處理家長或法定代理人同意。'));
@@ -324,11 +328,14 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     })));
     if(photo?.external){const a=node('a',row.kind==='photographer'?'開啟攝影作品集連結':'開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
     if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
+    if(!nativeLinked){card.append(node('p','尚未連結原系統報名，僅供查看。'));list.append(card);continue;}
     const edit=select('更新此項審核狀態',Object.entries(statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
     edit.value=row.status;note.maxLength=300;note.placeholder='審核備註（勿填個資）';note.setAttribute('aria-label','審核備註');
     controls.append(edit,button('儲存此項審核',()=>task(async()=>{
-      await call('coserReview',{...target,expectedStatus:row.status,status:edit.value,note:note.value.trim()});revokePhotos();rows=[];
-      try{await load();notice('此項審核已更新。');}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
+      const review=await call('coserReview',{...target,expectedStatus:row.status,status:edit.value,note:note.value.trim()});revokePhotos();rows=[];
+      const delivery=review?.notification?.status;
+      const msg=delivery==='accepted'?'通知已交由寄送服務。':delivery==='pending'?'通知待寄送。':delivery==='rejected'?'通知寄送未成功，請查看通知紀錄。':delivery==='not-applicable'?'':'通知狀態尚未確認。';
+      try{await load();notice('此項審核已更新。'+msg);}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
     })));
     card.append(controls,note);
     if(row.kind!=='photographer'&&row.status==='accepted'){
