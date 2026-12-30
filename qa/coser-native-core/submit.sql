@@ -21,7 +21,7 @@ DECLARE old public.coser_receipt%rowtype; claim public.coser_native_core_receipt
 BEGIN
  IF p_t IS DISTINCT FROM 'tuibile' OR p_s IS DISTINCT FROM 'SES_46f5567c897d42a181d6'
  OR p_m IS NULL OR length(p_m) NOT BETWEEN 1 AND 160 OR p_req IS NULL OR p_h IS NULL OR p_h !~ '^[0-9a-f]{64}$'
- OR jsonb_typeof(p_entries) IS DISTINCT FROM 'object' OR p_entries='{}'::jsonb
+ OR jsonb_typeof(p_entries) IS DISTINCT FROM 'object' OR p_entries='{}'::jsonb OR (p_entries?'solo' AND p_entries?'duo')
  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_entries) k WHERE k NOT IN ('solo','duo','talent','debut','photographer'))
  THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
  -- Match the installed priced receive lock order: native settings SHARE before event config UPDATE.
@@ -48,6 +48,7 @@ BEGIN
    SELECT event_id INTO STRICT s_event FROM public.sessions WHERE (tenant_id,id)=(p_t,p_s) FOR SHARE;
    -- This existing RPC validates references, consent version, scope/capacity, and freezes authoritative contest fees.
    -- All work stays in this same transaction. Any later native insert failure rolls back receipt+entries.
+   PERFORM set_config('bl.coser_core_intake',jsonb_build_array(p_t,p_s,p_m,p_req,p_h)::text,true);
    result:=public.coser_priced_receive(p_t,p_s,p_m,p_req,p_h,p_entries,p_price_revision);
    IF result->>'ok' IS DISTINCT FROM 'true' THEN RETURN result; END IF;
    IF result->>'replayed'='true' THEN RAISE EXCEPTION 'unexpected legacy receipt replay'; END IF;
@@ -70,7 +71,7 @@ BEGIN
        (id,tenant_id,session_id,event_id,email,phone,member_id,name,brand_name,amount,total_amount,paid_amount,
         deposit,stall_count,review_status,payment_status,seat_choice_intent,seat_choice_status,created_at)
      VALUES(native_id,p_t,p_s,s_event,mem.email,mem.phone,mem.email,coalesce(nullif(trim(mem.name),''),ent.safe_summary),
-       v_label,fee,fee,0,0,0,'待審核',CASE WHEN fee>0 THEN '未繳費' ELSE '免收' END,'none','none',clock_timestamp());
+       v_label,fee,fee,0,0,0,'待審核',CASE WHEN fee>0 THEN '未繳費' ELSE '免費' END,'none','none',clock_timestamp());
      UPDATE public.coser_entry SET contest_native_reg_id=native_id
        WHERE (tenant_id,session_id,receipt_id,kind)=(p_t,p_s,r,ent.kind);
      item_count:=item_count+1;
