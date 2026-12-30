@@ -9,6 +9,7 @@ try{for(const width of [390,1280]){
  await page.route('**/*',async r=>{
  const u=new URL(r.request().url());
  if(u.pathname==='/admin.html')return r.fulfill({contentType:'text/html',body:html});
+ if(u.pathname==='/coser-export.mjs')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync('coser-export.mjs','utf8')});
  if(u.pathname==='/coser-staff-ui.mjs')return r.fulfill({contentType:'text/javascript',body:mod});
  if(u.pathname!=='/s/api')return r.abort();
  const p=r.request().method()==='POST'?r.request().postDataJSON():{},action=p.action||u.searchParams.get('action');
