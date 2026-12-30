@@ -1,0 +1,266 @@
+--- a/index.html
++++ b/index.html
+@@ -1854,6 +1854,7 @@
+     </div>
+ 
+     <div id="myRegsMode">
++      <section id="coserMyRecords" hidden aria-label="幻日祭報名紀錄" style="margin:0 16px 12px"></section>
+       <div id="myRegsList" class="m-record-list"></div>
+       <div id="memberRecordHelper" class="m-helper-record">
+         <img class="m-helper-record-ip" src="IP客服.png" loading="lazy" decoding="async" alt="客服" onerror="this.style.display='none'">
+@@ -3452,6 +3453,7 @@
+ }
+ function memberClearToken(){
+   memberSaveToken('');
++  window.clearCoserMemberRecords?.();
+ }
+ // 報名與「我的報名」使用同一個由伺服器核發的會員憑證；不保留手機作為本機登入依據。
+ async function rememberVerifiedRegistrationMember(email,phone,isCurrent){
+@@ -3731,6 +3733,8 @@
+   const token=memberSafeToken(),owner=String(email||ST.memberEmail||'').trim().toLowerCase();
+   const ph=String(phone||memberSafePhone(owner)||'').trim();
+   const current=()=>requestId===ST.__regsRequestId;
++  ST.__regsLoadedRequest=0;
++  window.clearCoserMemberRecords?.();
+   const showError=message=>{
+     if(!current())return;
+     if(el)el.innerHTML='<div style="color:#a33;font-size:16px;text-align:center;padding:20px;line-height:1.8">'+escHtml(message)+'<br><button type="button" class="btn" onclick="syncMemberRecordsFromDb(\'retry\')">重新載入紀錄</button> <button type="button" class="btn" onclick="memberShowLogin()">重新登入查詢</button></div>';
+@@ -3740,6 +3744,7 @@
+   if(ST.__regsOwner!==owner){ST.regs=[];ST.__regsOwner=owner;}
+   if(!token&&(!owner||!ph)){showError('請輸入報名時的 Email 與手機完成身分驗證。');return null;}
+   if(el)el.innerHTML='<div style="color:#777;font-size:16px;text-align:center;padding:22px">報名紀錄載入中…</div>';
++  if(token)void window.refreshCoserMemberRecords?.({requestId,token,owner});
+   try{
+     const regs=token?await apiPost({action:'getMyRegs',memberToken:token}):await api({action:'getMyRegs',email:owner,phone:ph,_t:Date.now()});
+     if(!current())return null;
+@@ -3749,6 +3754,7 @@
+     }
+     if(!Array.isArray(regs))throw new Error('回傳格式錯誤');
+     ST.regs=regs;
++    ST.__regsLoadedRequest=requestId;
+     renderMyRegs(regs);
+     // 通知與場次提示不阻擋已讀到的正式報名紀錄。
+     Promise.resolve().then(()=>loadMemberNotifications()).catch(()=>{});
+@@ -7625,10 +7631,14 @@
+ }
+ function isCoserNativePaymentRecord(reg){
+  return TENANT_ID==='tuibile'&&String(reg?.sessionId||reg?.sesId||reg?.session_id||'')==='SES_46f5567c897d42a181d6'&&
+-  /^REG-COSER-[0-9a-f]{32}-(?:solo|duo)$/i.test(String(reg?.id||''));
++  /^REG-COSER-[0-9a-f]{32}-(?:solo|duo|talent|debut|photographer)$/i.test(String(reg?.id||''));
+ }
+ function openCoserPaymentRecord(){
+- return openSession('SES_46f5567c897d42a181d6',{retry:true});
++ const token=memberSafeToken(),owner=String(getMemberEmail()||'').trim().toLowerCase();
++ if(!token){memberShowLogin();return;}
++ const target=$('coserMyRecords');
++ if(target&&!target.hidden){target.scrollIntoView({block:'start',behavior:'smooth'});return;}
++ return window.refreshCoserMemberRecords?.({requestId:ST.__regsRequestId,token,owner,focus:true});
+ }
+ function canPayReg(reg){
+   if(isCoserNativePaymentRecord(reg))return false;
+@@ -8089,7 +8099,7 @@
+   const helper=$('memberRecordHelper');
+   if(!el) return;
+   if(!ST.regs.length){
+-    el.innerHTML='<div style="background:#fff;border:1px solid #dfead8;border-radius:22px;padding:24px 18px;text-align:center;color:#777;font-size:16px;line-height:1.8;margin:0 16px">目前沒有報名紀錄。<br>若剛完成報名，請稍候幾秒後再點一次「我的紀錄」。</div>';
++    el.innerHTML=ST.__coserRecordCount>0?'':'<div style="background:#fff;border:1px solid #dfead8;border-radius:22px;padding:24px 18px;text-align:center;color:#777;font-size:16px;line-height:1.8;margin:0 16px">目前沒有一般活動或攤商報名紀錄。<br>若剛完成報名，請稍候幾秒後再點一次「我的紀錄」。</div>';
+     if(helper) helper.classList.add('show');
+     handlePendingPayLink(ST.regs);
+     return;
+@@ -8103,6 +8113,7 @@
+   const _shown = new Set();
+   const _units = [];
+   for(const r of (ST.regs||[])){
++    if(isCoserNativePaymentRecord(r)&&ST.__coserNativeKeys?.has(String(r.id).toLowerCase()))continue;
+     const g = bundleGroupOf(r);
+     if(g){
+       if(_shown.has(g)) continue;
+@@ -8117,12 +8128,16 @@
+   el.innerHTML=creditSummary+_units.map(u=>{
+     const r=u.head;
+     if(isCoserNativePaymentRecord(r)){
+-      const group=r.id.endsWith('-solo')?'單人組':'雙人組';
++      const kind=String(r.id).split('-').at(-1).toLowerCase();
++      const group={solo:'全國大賽｜單人組',duo:'全國大賽｜雙人組',talent:'Coser 達人秀',debut:'Coser 亮相秀',photographer:'官方攝影師'}[kind];
+       const pill=mReviewPill(r);
+-      const amount=regOutstandingAmount(r);
++      const accepted=String(r.status||r.reviewStatus||'')==='已錄取';
++      const contest=kind==='solo'||kind==='duo';
++      const review=String(r.status||r.reviewStatus||'待審核');
++      const amount=accepted&&contest?regOutstandingAmount(r):0;
+       return `<article class="my-reg-card" style="margin:0 16px 12px;padding:16px;background:#fff;border:1px solid #dfead8;border-radius:14px">
+-       <h3>幻日祭 Coser 全國賽｜${group}</h3>
+-       <p>${escHtml(pill.text)}${amount>0?'｜待繳 NT$ '+amount.toLocaleString('zh-TW'):''}</p>
++       <h3>幻日祭｜${group}</h3>
++       <p>${escHtml(review)}${accepted?(contest?'｜'+escHtml(pill.text):'｜無參賽費'):''}${amount>0?'｜待繳 NT$ '+amount.toLocaleString('zh-TW'):''}</p>
+        <button type="button" class="m-action-btn" onclick="openCoserPaymentRecord()">查看原報名與付款狀態</button></article>`;
+     }
+     const legs=u.bundle?u.legs:[r];
+@@ -9130,7 +9145,7 @@
+     async publicSettings(){
+       const cfg=await api('coserSettings',envelope);
+       const on=cfg?.readiness;
+-      const ready=on?.enabled===true&&on.identity===true&&on.receive===true&&on.photoLinks===true;
++      const ready=on?.enabled===true&&on.identity===true&&on.receive===true&&on.photoLinks===true&&on.nativeRegistration===true;
+       const price=coserPrice(cfg);
+       const activeKinds=kinds.filter(k=>k!=='solo'||price);
+       const opts=Object.fromEntries(activeKinds.map(k=>{
+@@ -9165,7 +9180,7 @@
+       const keys=Object.keys(input.entries);
+       const latest=await api('coserSettings',envelope);
+       const ready=latest?.readiness;
+-      if(ready?.enabled!==true||ready?.identity!==true||ready?.photoLinks!==true||ready?.receive!==true)return {ok:false,error:'報名暫未開放，已保留你填的資料'};
++      if(ready?.enabled!==true||ready?.identity!==true||ready?.photoLinks!==true||ready?.receive!==true||ready?.nativeRegistration!==true)return {ok:false,error:'統一報名系統暫未開放收件，已保留你填的資料'};
+       if(keys.some(k=>k==='solo'||k==='duo')&&(input.priceRevision||latest?.competitionPricing?.active===true)){
+         const currentPrice=coserPrice(latest);
+         if(!currentPrice||input.priceRevision!==currentPrice.revision)
+@@ -9191,7 +9206,17 @@
+         if(!photoUrl)return {ok:false,error:'請貼上有效的 HTTPS 照片或相簿連結'};
+         entries[k].photoUrl=photoUrl;
+       }
+-      return api('coserSubmit',{...envelope,memberToken,...input,entries});
++      // New receipt creation uses only the common native-registration action.
++      // Never fall back to the retired independent submit route.
++      const result=await api('registerCoserEvent',{...envelope,memberToken,...input,entries});
++      if(result?.ok===true){
++       const records=result.registrations;
++       const prefix='reg-coser-'+String(result.receipt||'').replaceAll('-','').toLowerCase()+'-';
++       const valid=uuid(result.receipt)&&Array.isArray(records)&&records.length===keys.length&&
++        new Set(records.map(r=>r?.kind)).size===keys.length&&records.every(r=>keys.includes(r?.kind)&&String(r.registrationId||'').toLowerCase()===prefix+r.kind);
++       if(!valid)return {ok:false,code:'commit-uncertain',error:'收件狀態暫時無法確認，請先到我的紀錄查看；請勿重複填表或更改內容送出'};
++      }
++      return result;
+     }
+   };
+ }
+@@ -9312,6 +9337,7 @@
+   return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(copy?'<details><summary>'+ (presentation.descriptions?'查看報名說明':'查看本項規範')+'</summary><div class="rules">'+formatCoserRule(k,copy)+'</div></details>':'')+'</section>';
+  }).join('')+'</section>';
+  root.querySelector('[data-coser-native]').coserAgreementPresentation=presentation;
++ const recordButton=document.createElement('button');recordButton.type='button';recordButton.className='btn';recordButton.textContent='已報名？前往我的紀錄及繳費';recordButton.addEventListener('click',()=>{closeRegFormModal({force:true});goMemberPage();});root.querySelector('[data-coser-native]').append(recordButton);
+ }
+ const BANNER="";
+ const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+@@ -9351,7 +9377,15 @@
+     if(x.state==='historical-free'||x.state==='free'){line('這筆報名免費，不用付款。');return;}
+     if(x.state==='supplement'){line('請先完成補件，錄取後再繳費。');return;}
+     if(x.state==='paid'){line('主辦已確認入帳。');return;}
+-    if(x.state==='reported'){line('已回報付款，等主辦核對入帳，請勿重複匯款。');return;}
++    if(x.state==='reported'){
++      line('已回報付款，等主辦核對入帳，請勿重複匯款。');
++      const nativeId='reg-coser-'+ref.receiptId.replaceAll('-','').toLowerCase()+'-'+ref.kind;
++      const native=(ST.regs||[]).find(r=>String(r.id||'').toLowerCase()===nativeId);
++      const card=String(x.paymentLineCardText||native?.paymentLineCardText||'').trim();
++      if(card){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='複製付款卡片';b.addEventListener('click',()=>copyPaymentCard(card,b));content.append(b);line('請將付款卡片與轉帳截圖一起傳到官方 LINE，供主辦對帳。');}
++      else line('若需複製付款卡片，請重新載入我的紀錄確認。');
++      return;
++    }
+     if(x.state!=='due'||!x.canReport||!x.bank?.accountNumber||!x.bank?.bankName||
+       !Number.isSafeInteger(x.dueTwd)||x.dueTwd<=0){line('目前沒有可繳費的紀錄。');return;}
+     line('應繳 '+coserPriceTitle(x.dueTwd)+'。轉帳後，請回報轉出帳號末五碼。');
+@@ -9404,7 +9438,7 @@
+  ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${escape(itemLabel(k,config[k]))}</legend><p class="rules">${escape(config[k].rule)}</p>${check('agree_'+k,'我已閱讀並同意這一項的規範。')}</fieldset>`).join('')}
+  </fieldset>
+  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
+- <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'沒有報名雙人賽時，聯絡方式會沿用目前會員資料。':'填好再按送出，屆時才需要登入。登入後會回到本表確認，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button></div>
++ <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'沒有報名雙人賽時，聯絡方式會沿用目前會員資料。':'填好再按送出，屆時才需要登入。登入後會回到本表確認，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button><button type="button" data-native-mine hidden>前往我的紀錄</button></div>
+  </form>`;
+  const headings=root.querySelector('form > section');
+  const out=root.querySelector('form');
+@@ -9449,6 +9483,8 @@
+   if(rules){rules.open=true;rules.querySelector('summary')?.focus();}
+  });
+  const add=form.querySelector('[data-add]');
++ const mineBtn=form.querySelector('[data-native-mine]');
++ mineBtn?.addEventListener('click',()=>{closeRegFormModal({force:true});goMemberPage();});
+  const teamBtn=form.querySelector('[data-team-once]');
+  teamBtn?.addEventListener('click',()=>{const p=el('pick_duo');if(p.disabled||busy||sent)return;p.checked=!p.checked;teamBtn.textContent=p.checked?'取消這次的雙人隊伍':'填寫雙人隊伍';teamBtn.setAttribute('aria-expanded',String(p.checked));refresh();});
+  add.addEventListener('click',()=>mountPublic(root,api));
+@@ -9537,7 +9573,7 @@
+    if(r?.code==='price-changed'){
+     keepContestDraft(agreements,'報名費已更新，請核對新金額後再送出。');await mountPublic(root,api);return;
+    }
+-   if(r?.ok&&r.receipt){clearCoserGuestDraft();sent=true;add.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k==='talent'||k==='debut').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
++   if(r?.ok&&r.receipt){clearCoserGuestDraft();sent=true;add.hidden=false;mineBtn.hidden=false;status.textContent='已收件，待主辦審核｜收件編號 '+r.receipt+'。'+selected().filter(k=>k==='talent'||k==='debut').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');}
+    else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留，可調整勾選後再送。';}
+   }catch{status.textContent='沒有收到確認。資料仍在本頁；如要重試請保留原選項。';}
+   finally{busy=false;refresh();}
+@@ -9600,6 +9636,69 @@
+   const back=document.createElement('button');back.type='button';back.textContent='先不登入，返回報名表';
+   back.addEventListener('click',returnToCoserDraft);guide.append(note,back);login.prepend(guide);
+  }
++ // The private member-record projection is independent of public registration gates.
++ // Never add these special receipts to ST.regs: ordinary stalls/pay-cart stay unchanged.
++ let coserMemberReadGeneration=0;
++ window.clearCoserMemberRecords=function(){
++  coserMemberReadGeneration++;
++  ST.__coserNativeKeys=new Set();ST.__coserRecordCount=0;
++  const host=document.getElementById('coserMyRecords');if(host){host.replaceChildren();host.hidden=true;}
++ };
++ window.refreshCoserMemberRecords=async function({requestId,token,owner,focus=false}={}){
++  const host=document.getElementById('coserMyRecords');
++  if(TENANT_ID!=='tuibile'||!host||!token||!owner)return;
++  const generation=++coserMemberReadGeneration;
++  const current=()=>generation===coserMemberReadGeneration&&requestId===ST.__regsRequestId&&token===memberSafeToken()&&owner===String(getMemberEmail()||'').trim().toLowerCase();
++  const request=async(action,data)=>{
++   if(!current())return {ok:false,code:'login-required'};
++   const endpoint=new URL(API_BASE);endpoint.searchParams.set('action',action);
++   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:coserSessionId,memberToken:token,...data}),cache:'no-store'});
++   return response.json();
++  };
++  const retry=()=>{
++   if(!current())return;
++   host.hidden=false;host.replaceChildren();
++   const p=document.createElement('p');p.textContent='幻日祭報名紀錄暫時無法載入。原有一般活動紀錄不受影響，不需要重複報名。';
++   const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='重新載入幻日祭紀錄';b.addEventListener('click',()=>void window.refreshCoserMemberRecords({requestId,token,owner,focus:true}));
++   host.append(p,b);
++  };
++  host.replaceChildren();host.hidden=true;
++  let mine;try{mine=await request('coserMine',{});}catch{retry();return;}
++  if(!current())return;
++  if(!Array.isArray(mine?.entries)){retry();return;}
++  const statuses={pending:'審核中',supplement:'待補件',needs_files:'待補件',accepted:'已錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'};
++  const labels={solo:'Coser 全國大賽｜單人組',duo:'Coser 全國大賽｜雙人組',talent:'Coser 達人秀',debut:'Coser 亮相秀',photographer:'官方攝影師'};
++  const entries=[],seen=new Set();
++  for(const row of mine.entries){
++   if(!Object.hasOwn(labels,row?.kind)||!Object.hasOwn(statuses,row?.status)||typeof row.receipt!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(row.receipt))continue;
++   const key=row.receipt.toLowerCase()+':'+row.kind;if(seen.has(key))continue;seen.add(key);entries.push(row);
++  }
++  ST.__coserNativeKeys=new Set(entries.map(e=>'reg-coser-'+e.receipt.replaceAll('-','').toLowerCase()+'-'+e.kind));
++  ST.__coserRecordCount=entries.length;
++  if(ST.__regsLoadedRequest===requestId)renderMyRegs(ST.regs);
++  if(!entries.length){host.hidden=true;return;}
++  const title=document.createElement('h2');title.style.fontSize='18px';title.textContent='幻日祭｜我的報名紀錄';host.append(title);host.hidden=false;
++  const api={contestPayment:(mode,x)=>request(mode==='report'?'coserPaymentReport':'coserPaymentRead',x)};
++  for(const row of entries){
++   if(!current())return;
++   const card=document.createElement('article');card.setAttribute('data-coser-member-card','');card.dataset.coserKind=row.kind;card.dataset.coserReceipt=row.receipt;
++   card.style.cssText='background:white;border:1px solid #dfead8;border-radius:14px;margin:0 0 10px;padding:12px;overflow-wrap:anywhere';
++   const h=document.createElement('h3');h.textContent=labels[row.kind];card.append(h);
++   const st=document.createElement('p');st.textContent='報名狀態：'+statuses[row.status];card.append(st);
++   const receipt=document.createElement('small');receipt.textContent='收件編號：'+row.receipt;card.append(receipt);
++   if(['solo','duo'].includes(row.kind)&&row.status==='accepted'){
++    const payment=document.createElement('div');card.append(payment);
++    await appendContestPayments(payment,api,{[row.kind]:row});
++    if(!current())return;
++    payment.querySelector('h2')?.remove();
++    const summary=payment.querySelector('summary');if(summary)summary.textContent='查看繳費狀態';
++   }else{
++    const note=document.createElement('p');note.textContent=['solo','duo'].includes(row.kind)?row.status==='pending'?'審核中，錄取後再繳費。':row.status==='supplement'||row.status==='needs_files'?'請先完成補件，錄取後再繳費。':'此報名狀態不開放付款。':'此項目無參賽費，請依主辦通知安排。';card.append(note);
++   }
++   host.append(card);
++  }
++  if(focus&&current())host.scrollIntoView({block:'start',behavior:'smooth'});
++ };
+  window.mountCoserExperienceInSession=async function(s,root,flow){
+   if(TENANT_ID!=='tuibile'||String(s?.id)!==coserSessionId||!root||!flow||!activeSessionDetailsFlow(flow))return false;
+   if(!['活動報名','體驗活動'].includes(s.type))return false;
+@@ -9613,7 +9712,7 @@
+   };
+   let header;try{header=await request('coserSettings',{tenant:'tuibile',sessionId:coserSessionId});}catch{}
+   if(!activeSessionDetailsFlow(flow))return true;
+-  const opened=flags.coserTeamOnce===true&&header?.readiness?.enabled===true&&header?.readiness?.teamOnce===true&&['duo','solo','talent','debut','photographer'].some(k=>(k!=='solo'||coserPrice(header))&&header?.[k]?.open===true&&(k!=='photographer'||photographerConfigured(header[k])));
++  const opened=flags.coserTeamOnce===true&&header?.readiness?.enabled===true&&header?.readiness?.nativeRegistration===true&&header?.readiness?.teamOnce===true&&['duo','solo','talent','debut','photographer'].some(k=>(k!=='solo'||coserPrice(header))&&header?.[k]?.open===true&&(k!=='photographer'||photographerConfigured(header[k])));
+   const legacySubmit=document.getElementById('submitBtn');if(legacySubmit)legacySubmit.style.display='none';
+   if(!opened){renderCoserClosed(root,header);return true;}
+   const node=document.createElement('section');node.dataset.coserNative='';node.coserAgreementPresentation=coserAgreementPresentation(header);root.replaceChildren(node);
