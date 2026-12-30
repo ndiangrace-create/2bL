@@ -19,9 +19,19 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
  // Synthetic page bootstrap only. Registration, special member records, consent and signing use actual VM worker.
  const session={id:S,type:'活動報名',name:'合成幻日祭',venue:'合成活動場地',description:'合成活動說明',status:'報名中',registrationOpen:true,modules:{coserTeamOnce:true},dates:[{date:'2027-03-13',start:'14:00',end:'20:00',fee:0},{date:'2027-03-14',start:'14:00',end:'20:00',fee:0}],fee:0,deposit:0};
  const actualActions=new Set(['coserSettings','registerCoserEvent','coserMine','agreementSigningMine','agreementSigningInviteClaim','agreementSigningRead','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningSubmit']);
- const requests=[],transportErrors=[],browserErrors=[];let B,ctx,page,phase='boot',lastActual=null;
+ const requests=[],transportErrors=[],browserErrors=[];let B,ctx,page,phase='boot',lastActual=null,registrationShape=null;
  const classify=x=>{const v=String(x||'');return [[/登入|會員|身分|驗證/,'identity'],[/日期|出勤/,'date'],[/費用|金額|價格/,'price'],[/規範|合約|規則/,'agreement'],[/雙人|隊友|選手|角色/,'contest'],[/照片|相片|連結/,'photo'],[/攝影|拍攝/,'photographer'],[/表演|演出|秒數|時間/,'performance'],[/未開放|額滿/,'closed'],[/收件|紀錄/,'receipt'],[/資料|必填|填寫/,'input']].find(([r])=>r.test(v))?.[1]||'none-or-other';};
  const codeSafe=x=>typeof x==='string'&&/^[a-z-]{1,48}$/.test(x)?x:null;
+ const contestDetail=x=>{const v=String(x||'');return [[/兩位|兩名|兩人|二人|人數/,'two-person-count'],[/重複|相同|不同|不一致/,'distinct-or-match'],[/Email|email|信箱|電子郵件/,'email'],[/手機|電話/,'phone'],[/出生|生日|年齡|未成年/,'birth'],[/暱稱|姓名|名字/,'name'],[/公開稱呼/,'public-label'],[/作品類型|作品/,'work'],[/角色/,'character'],[/時間|秒|分鐘/,'duration'],[/道具|音樂|音檔/,'props-audio'],[/定裝|照片|圖檔|連結/,'photo'],[/同意|規範|承諾/,'consent'],[/主報名|主選手|代表/,'primary'],[/不雅|裸露|限制級/,'restricted']].filter(([r])=>r.test(v)).map(([,k])=>k);};
+ const safeKey=k=>typeof k==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(k);
+ function shape(d){
+  const ent=d.entries||{},picked=Object.keys(ent).filter(k=>['solo','duo','talent','debut','photographer'].includes(k)).sort(),duo=ent.duo||{},players=Array.isArray(duo.players)?duo.players:[],p=lookup(d.memberToken)?.member;
+  return {picked,rootKeys:Object.keys(d).filter(safeKey).sort(),entryKeys:Object.fromEntries(picked.map(k=>[k,Object.keys(ent[k]||{}).filter(safeKey).sort()])),duoPlayers:players.length,
+   duoPrimaryType:typeof duo.primary,duoPrimaryKnown:['1','2'].includes(duo.primary),acceptDoor:duo.acceptDoor===true,nonRestricted:duo.nonRestricted===true,workEnum:['animation','manga','game','tokusatsu'].includes(duo.workType),photoNow:duo.photoMode==='now',photoHttps:/^https:\/\//.test(duo.photoUrl||''),
+   propsNone:duo.props==='none',audioNone:duo.audio==='none',timesKeys:Object.keys(duo.times||{}).filter(safeKey).sort(),timesValid:['setup','show','clear'].every(k=>/^\d+$/.test(String(duo.times?.[k]||''))),timesWithin240:['setup','show','clear'].reduce((n,k)=>n+Number(duo.times?.[k]||0),0)<=240,
+   players:players.map((x,i)=>({keys:Object.keys(x||{}).filter(safeKey).sort(),required:['name','alias','birth','mobile','email','work','character'].every(k=>typeof x[k]==='string'&&!!x[k].trim()),birthValid:/^\d{4}-\d{2}-\d{2}$/.test(x.birth||''),phoneValid:/^09\d{8}$/.test(x.mobile||''),emailValid:/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.email||''),publicAs:['alias','name'].includes(x.publicAs),matchesFixtureEmail:x.email===(i===0?p?.email:member3.email),matchesFixturePhone:String(x.mobile)===String(i===0?p?.phone:member3.phone)})),
+   contactMatch:d.contact?.email===p?.email&&String(d.contact?.phone)===String(p?.phone),agreementVersionsMatch:picked.every(k=>d.agreements?.[k]===settings[k]?.version),priceRevisionMatch:d.priceRevision===settings.competitionPricing?.revision,availability:Object.fromEntries(picked.map(k=>[k,Array.isArray(ent[k]?.availability)?ent[k].availability.map(x=>/^2027-03-(13|14)$/.test(x)?x:'invalid'):[]])),debutPerformer:ent.debut?.performer==='applicant',debutSocialPresent:typeof ent.debut?.social==='string'&&!!ent.debut.social};
+ }
  const {chromium}=req(process.env.PLAYWRIGHT_MODULE||'playwright');
  async function launch(){
   if(B)await B.close().catch(()=>{});
@@ -31,7 +41,7 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
  }
  async function actual(action,d,u,method,headers){
   const p=method==='POST'?d:Object.fromEntries(u.searchParams);
-  if(action==='registerCoserEvent'){assert.ok([token2,minorToken].includes(d.memberToken));assert.equal(d.tenant,T);assert.equal(d.sessionId,S);}
+  if(action==='registerCoserEvent'){assert.ok([token2,minorToken].includes(d.memberToken));assert.equal(d.tenant,T);assert.equal(d.sessionId,S);registrationShape=shape(d);}
   if(action.startsWith('agreementSigning'))assert.ok(identity.some(x=>x.token===d.memberToken));
   // Actual worker receives original UI payload unchanged. Synthetic origin is the already reviewed VM CORS origin.
   const url=new URL(ORIGIN+'/');url.search=u.search;
@@ -41,7 +51,7 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
   const result=await worker.fetch(new Request(url,{method,headers:{origin,'content-type':'application/json;charset=utf-8'},...(method==='POST'?{body:JSON.stringify(p)}:{})}),env,{waitUntil(){}});
   lastActual={action,method,status:result.status,stage:'response'};
   const value=await result.json();
-  lastActual={...lastActual,ok:value?.ok===true,code:codeSafe(value?.code),category:classify(value?.error||value?.message)};
+  lastActual={...lastActual,ok:value?.ok===true,code:codeSafe(value?.code),category:classify(value?.error||value?.message),details:contestDetail(value?.error||value?.message)};
   if(action==='registerCoserEvent'&&value?.ok===true)requests.push({action,token:d.memberToken,receipt:value.receipt,registrations:value.registrations,agreementSigning:value.agreementSigning,fee:value.contestTotal});
   return {status:result.status,value};
  }
@@ -83,18 +93,18 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
   await page.goto(ORIGIN+'/?page=session&ses='+S+'&tenant='+T);const form=page.locator('[data-coser-native] form');await form.waitFor({timeout:20000});phase='registration-form-loaded';
   await form.locator('[name="contest_choice"][value="'+kind+'"]').check();phase='registration-edit-fields';
   const fill=(name,v)=>form.locator('[name="'+name+'"]').fill(String(v)),sel=(name,v)=>form.locator('[name="'+name+'"]').selectOption(v),check=name=>form.locator('[name="'+name+'"]').check();
-  const fields=async(prefix,x)=>{for(const [k,v] of Object.entries({name:x.name,alias:x.name,birth:x.birth||'2000-01-01',mobile:x.phone,email:x.email,work:'合成作品',character:'合成角色'}))await fill(prefix+k,v);await sel(prefix+'publicAs','alias');};
+  const fields=async(prefix,x)=>{const alias=prefix==='team1_'?'fixture-second':prefix==='team2_'?'fixture-b':'fixture-minor';for(const [k,v] of Object.entries({name:x.name,alias,birth:x.birth||'2000-01-01',mobile:x.phone,email:x.email,work:'合成作品',character:prefix==='team2_'?'合成角色乙':'合成角色'}))await fill(prefix+k,v);await sel(prefix+'publicAs','alias');};
   if(kind==='duo'){
    await fields('team1_',person);await fields('team2_',member3);
-   await fill('team','合成隊伍');await sel('primary','1');await sel('workType','animation');await check('nonRestricted');
-   await fill('performance','合成雙人演出');await fill('intro','合成簡介');for(const [k,v] of [['setup',30],['show',60],['clear',30]])await fill(k,v);
-   await sel('props','none');await sel('audio','none');await sel('photoMode','now');await fill('costumePhotoUrl',ORIGIN+'/synthetic-photo');
+   await fill('team','合成隊');await sel('primary','1');await sel('workType','game');await check('nonRestricted');
+   await fill('performance','合成雙人演出');await fill('intro','合成簡介');for(const [k,v] of [['setup',10],['show',60],['clear',10]])await fill(k,v);
+   await sel('props','none');await sel('audio','none');await sel('photoMode','now');await fill('costumePhotoUrl',ORIGIN+'/photo');
    // Current canonical date availability is shared across both team members.
    await check('duo_date_2027-03-13');await check('duo_date_2027-03-14');
-   await check('pick_debut');await fill('debut_character','合成角色');await fill('debut_photoUrl',ORIGIN+'/synthetic-debut');await fill('debut_social','fixture_account');await check('debut_date_2027-03-13');await check('agree_debut');
+   await check('pick_debut');await fill('debut_character','合成角色');await fill('debut_photoUrl',ORIGIN+'/photo');await fill('debut_social','@fixture_coser');await check('debut_date_2027-03-13');await check('agree_debut');
    assert.match(await form.locator('[data-contest-total]').innerText(),/400/);
   }else{
-   await fields('solo_',person);await fill('solo_performance','合成單人演出');await fill('solo_intro','合成簡介');await fill('solo_photoUrl',ORIGIN+'/synthetic-photo');await check('solo_date_2027-03-13');assert.match(await form.locator('[data-contest-total]').innerText(),/200/);
+   await fields('solo_',person);await fill('solo_performance','合成單人演出');await fill('solo_intro','合成簡介');await fill('solo_photoUrl',ORIGIN+'/photo');await check('solo_date_2027-03-13');assert.match(await form.locator('[data-contest-total]').innerText(),/200/);
   }
   await check('agree_'+kind);phase='registration-fields-filled';
   await form.getByRole('button',{name:'送出我選擇的項目'}).click();phase='registration-await-receipt';
@@ -144,7 +154,7 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
  }catch(e){
   let domCategory='none-or-other',invalidControls=0;
   try{const dom=await page.locator('[data-coser-native] form').evaluate(f=>({status:f.querySelector('.submit-row [role=status]')?.textContent||'',invalid:f.querySelectorAll(':invalid').length}));domCategory=classify(dom.status);invalidControls=Number(dom.invalid)||0;}catch{}
-  const diagnostic={stage:phase,lastActual,domCategory,invalidControls,requestCount:requests.length,registrationRequests:requests.filter(x=>x.action==='registerCoserEvent'&&!x.receipt).length,receiptCount:requests.filter(x=>x.action==='registerCoserEvent'&&x.receipt).length,transportErrors:transportErrors.length,browserErrors:browserErrors.length};
+  const diagnostic={stage:phase,lastActual,registrationShape,domCategory,invalidControls,requestCount:requests.length,registrationRequests:requests.filter(x=>x.action==='registerCoserEvent'&&!x.receipt).length,receiptCount:requests.filter(x=>x.action==='registerCoserEvent'&&x.receipt).length,transportErrors:transportErrors.length,browserErrors:browserErrors.length};
   const err=Error('SIGNING_BROWSER_'+phase.replaceAll('-','_').toUpperCase(),{cause:e});err.safeBrowserDiagnostics=diagnostic;throw err;
  }
  finally{if(B)await B.close().catch(()=>{});}
