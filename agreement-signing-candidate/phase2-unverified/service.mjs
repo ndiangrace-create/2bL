@@ -173,12 +173,12 @@ export function createAgreementSigningService({resolveMemberScope,resolveAdminSc
     const page=await store.pageRoster({tenant:auth.tenant,sessionId:auth.sessionId,actorId:auth.actorId,
       activityDate:auth.activityDate,limit,cursor:p.cursor??null});
     if(!page||!Array.isArray(page.rows)||page.rows.length>limit||
-       (page.nextCursor!=null&&(typeof page.nextCursor!=='string'||!/^[a-f0-9]{64}$/.test(page.nextCursor)))||(page.dateUnconfirmedCount!=null&&(!Number.isInteger(page.dateUnconfirmedCount)||page.dateUnconfirmedCount<0||page.complete!==(page.dateUnconfirmedCount===0))))return err('temporarily-unavailable');
+       (page.nextCursor!=null&&(typeof page.nextCursor!=='string'||!/^[a-f0-9]{64}$/.test(page.nextCursor)))||(!Number.isInteger(page.dateUnconfirmedCount)||page.dateUnconfirmedCount<0||!Number.isInteger(page.nameUnconfirmedPersonCount)||page.nameUnconfirmedPersonCount<0||page.complete!==(page.dateUnconfirmedCount===0&&page.nameUnconfirmedPersonCount===0)))return err('temporarily-unavailable');
     if(page.rows.some(r=>!r||r.tenant!==auth.tenant||r.sessionId!==auth.sessionId||r.activityDate!==auth.activityDate||!isId(r.registrationId)||(r.registrationNumber!=null&&!text(r.registrationNumber,160))||
        !safeRole(r.role)||!text(r.signer?.label,160)||typeof r.checkedIn!=='boolean'||
        !['signed','unsigned','paper'].includes(r.agreementState)))return err('temporarily-unavailable');
-    return {ok:true,records:page.rows.map(r=>({registrationId:r.registrationId,sessionId:r.sessionId,role:r.role,
-      signer:{label:r.signer.label},activityDate:r.activityDate,registrationNumber:r.registrationNumber??null,checkedIn:r.checkedIn,agreementState:r.agreementState})),nextCursor:page.nextCursor??null,...(page.dateUnconfirmedCount!=null?{dateUnconfirmedCount:page.dateUnconfirmedCount,complete:page.complete}:{})};
+    return {ok:true,rows:page.rows.map(r=>({tenant:r.tenant,registrationId:r.registrationId,sessionId:r.sessionId,role:r.role,
+      signer:{label:r.signer.label},activityDate:r.activityDate,registrationNumber:r.registrationNumber??null,checkedIn:r.checkedIn,agreementState:r.agreementState,requiresGuardian:r.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null})),nextCursor:page.nextCursor??null,dateUnconfirmedCount:page.dateUnconfirmedCount,nameUnconfirmedPersonCount:page.nameUnconfirmedPersonCount,complete:page.complete};
   }
   return {read,submit,adminExport,onsiteRoster};
 }
