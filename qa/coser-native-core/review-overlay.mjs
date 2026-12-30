@@ -99,9 +99,10 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
  // Read-only prospective registration mapping for original Coser details/queue and owner records.
  const mineBinding=decl('candidateRpcBindings2');
  for(const [owner,oldName,newName,label] of [[staff,'coser_wire_staff_roster','coser_native_staff_roster','staff'],[mineBinding,'coser_wire_read_mine','coser_native_read_mine','mine']]){
-  const calls=[];walk(owner,n=>{if(n.type==='CallExpression'&&lit(n.arguments?.[1],oldName))calls.push(n)});
-  const n=unique(calls,'ROSTER_RPC_'+label),e=text(n.arguments[0]);
-  add(n.arguments[1].start,n.arguments[1].end,'('+e+'.COSER_NATIVE_REGISTRATION_READY==="true"?"'+newName+'":"'+oldName+'")','native-roster-rpc-'+label);
+  const calls=[];walk(owner,n=>{if(n.type==='CallExpression'&&n.arguments.some(x=>lit(x,oldName)))calls.push(n)});
+  const n=unique(calls,'ROSTER_RPC_'+label),a=unique(n.arguments.filter(x=>lit(x,oldName)),'ROSTER_RPC_ARG_'+label),e=label==='mine'?mineBinding.params[0]?.name:text(n.arguments[0]);
+  if(!e)throw Error('COSER_ROSTER_ENV_'+label);
+  add(a.start,a.end,'('+e+'.COSER_NATIVE_REGISTRATION_READY==="true"?"'+newName+'":"'+oldName+'")','native-roster-rpc-'+label);
  }
  function projectionOwner(name){
   const a=[];walk(ast,n=>{if(n.type==='FunctionDeclaration'&&n.id?.name===name)a.push(n);
