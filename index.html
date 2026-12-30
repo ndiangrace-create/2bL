@@ -2601,9 +2601,31 @@ function rbCloneNotice(target){
   const t=document.getElementById('rbPrivacyNoticeTemplate');
   if(target&&t&&!target.firstChild)target.append(t.content.cloneNode(true));
 }
-function rbOpenNoticeOnly(){
+function rbOpenNoticeOnly(coserShared){
   if(TENANT_ID!=='tuibile')return;
-  rbCloneNotice(document.getElementById('rbNoticeOnlyBody'));
+  const body=document.getElementById('rbNoticeOnlyBody');
+  if(body){
+    body.replaceChildren();
+    if(coserShared){
+      const heading=document.createElement('h2');
+      heading.textContent=coserShared.title||'幻日祭報名合約';
+      body.append(heading);
+      if(coserShared.body){
+        const contract=document.createElement('div');
+        contract.setAttribute('data-coser-shared-contract','');
+        contract.style.cssText='white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere';
+        contract.textContent=coserShared.body;
+        body.append(contract);
+      }else{
+        const note=document.createElement('p');note.setAttribute('role','status');
+        note.textContent=coserShared.invalid?'目前各項目的共用合約版本未能核對一致，請查看各報名項目所列的完整內容。':'正在取得幻日祭報名合約；請稍候再開啟。';
+        body.append(note);
+      }
+    }
+    const notice=document.createElement('div');
+    rbCloneNotice(notice);
+    body.append(notice);
+  }
   const m=document.getElementById('rbNoticeOnlyModal');
   if(m){m.style.display='flex';document.body.style.overflow='hidden';}
 }
@@ -2614,6 +2636,11 @@ function rbCloseNoticeOnly(){
 }
 function rbOpenNoticeForRegistration(){
   if(TENANT_ID!=='tuibile')return;
+  if(String(ST.currentSession?.id)==='SES_46f5567c897d42a181d6'){
+    const presentation=document.querySelector('#regFormModal [data-coser-native]')?.coserAgreementPresentation;
+    rbOpenNoticeOnly(presentation?.contract||{invalid:presentation?.checked===true});
+    return;
+  }
   const card=document.getElementById('contractCard');
   if(card&&!card.hidden&&ST._agreementRequired!==false){openAgreementModal();return;}
   rbOpenNoticeOnly();
@@ -8978,7 +9005,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
           mine={accountKey:String(p.id??p.member_id??p.email??'').trim().toLowerCase(),contact:{name:p.name??p.real_name??p.display_name??'',nickname:p.nickname??p.display_name??p.brand_name??'',phone:p.phone??'',email:p.email??''},existing:Object.fromEntries(rows.map(x=>[x.kind,x]))};
         }}catch{}
       }
-      return {...opts,competitionPricing:price,authReady:!ready||!!mine,duoReady:ready&&on.protectedProofs===true&&on.teamOnce===true,contact:mine?.contact??null,accountKey:mine?.accountKey??'',existing:mine?.existing??{}};
+      return {...opts,agreementPresentation:coserAgreementPresentation(cfg),competitionPricing:price,authReady:!ready||!!mine,duoReady:ready&&on.protectedProofs===true&&on.teamOnce===true,contact:mine?.contact??null,accountKey:mine?.accountKey??'',existing:mine?.existing??{}};
     },
     async contestPayment(mode,x){
       const memberToken=readToken();
@@ -9080,13 +9107,65 @@ const photographerFields=s=>`<p>沿用會員聯絡資料。不必填寫角色、
  ${photoLink('photographer_photoUrl','攝影作品集連結')}
  <fieldset><legend>可出勤日期（可複選，至少選一天）</legend>
  ${photographerDates(s).map(d=>check('photographer_date_'+d,d,'' )).join('')}
- </fieldset>${area('photographer_experience','攝影經歷（選填）','maxlength="650"')}`;
+ </fieldset>
+ ${select('photographer_cooperation','合作方式／報價',[['paid','有償報價'],['exchange','無償互惠'],['discuss','另議']])}
+ ${toggle('photographer_cooperation',['paid',input('photographer_quote','預計報價（新臺幣）','number','required min="1" max="99999999" step="1" inputmode="numeric"')+
+ select('photographer_unit','計價方式',[['day','每日'],['project','整案'],['hour','每小時'],['custom','自訂（請在拍攝與交付範圍中說明）']])+
+ area('photographer_scope','拍攝與交付範圍（請說明日期、時數或交付內容）','required maxlength="160"')])}
+ ${toggle('photographer_cooperation',['exchange',area('photographer_exchange_terms','希望的互惠方式（選填）','maxlength="160"')])}
+ ${toggle('photographer_cooperation',['discuss',area('photographer_terms','想討論的合作方式或收費條件','required maxlength="160"')])}
+ ${area('photographer_experience','攝影經歷（選填）','maxlength="400"')}`;
+function formatCoserPhotoProposal(mode,quote,unit,terms,experience){
+ const exp=String(experience??'').trim();
+ const detail=String(terms??'').replace(/\s+/g,' ').trim();
+ const amount=String(quote??'').trim();
+ const unitName=new Map([['day','每日'],['project','整案'],['hour','每小時'],['custom','自訂']]).get(unit);
+ if(detail.length>160)return '';
+ const heading=mode==='paid'&&/^[1-9]\d{0,7}$/.test(amount)&&unitName&&detail?'有償報價｜NT$ '+amount+'／'+unitName+'｜拍攝與交付：'+detail:
+  mode==='exchange'?'無償互惠'+(detail?'｜'+detail:''):
+  mode==='discuss'&&detail&&detail.length<=160?'另議｜'+detail:'';
+ if(!heading||exp.length>400)return '';
+ const record='【攝影合作】'+heading+(exp?'\n'+exp:'');
+ return record.length<=650?record:'';
+}
+function coserAgreementPresentation(config){
+ const items=['solo','duo','talent','debut','photographer'];
+ const marker=/(?:^|\n\n)【幻日祭活動規範合約｜([A-Za-z0-9][A-Za-z0-9._-]{0,31})】\n/g;
+ const parts=items.map(key=>{
+  if(typeof config?.[key]?.rule!=='string')return null;
+  const raw=config[key].rule.replace(/\r\n/g,'\n');
+  const found=Array.from(raw.matchAll(marker));
+  if(found.length!==1)return null;
+  const match=found[0],intro=raw.slice(0,match.index).trim(),body=raw.slice(match.index+match[0].length);
+  return intro&&body.trim()?{key,intro,body,version:match[1]}:null;
+ });
+ const first=parts[0];
+ if(!first||parts.some(p=>!p||p.version!==first.version||p.body!==first.body))return {checked:true,contract:{invalid:true}};
+ let body=first.body;
+ const descriptions=Object.fromEntries(parts.map(p=>{
+  if(p.key!=='photographer')return [p.key,p.intro];
+  const divider=/\n\n活動攝影與影像使用規範\s*(?=\n|$)/.exec(p.intro);
+  // Preserve legacy photographer terms in the central contract if still supplied.
+  if(divider){
+   body+='\n\n'+p.intro.slice(divider.index).trim();
+   return [p.key,p.intro.slice(0,divider.index).trim()];
+  }
+  return [p.key,p.intro];
+ }));
+ return {checked:true,contract:{title:'幻日祭活動規範合約｜'+first.version,body},descriptions};
+}
+function coserOptionCopy(presentation,key,rule){
+ return presentation?.descriptions?.[key]??rule;
+}
 function renderCoserClosed(root,config){
+ const presentation=config?.agreementPresentation||coserAgreementPresentation(config);
  const keys=[...(coserPrice(config)?['solo']:[]),'duo','talent','debut',...(photographerConfigured(config?.photographer)?['photographer']:[])];
  root.innerHTML='<section data-coser-native data-coser-preview><h2>活動與報名項目</h2><p role="status">目前尚未開放報名。以下僅供查看。</p>'+keys.map(k=>{
   const s=config?.[k]??{};
-  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(s.rule?'<details><summary>查看本項規範</summary><p class="rules">'+escape(s.rule)+'</p></details>':'')+'</section>';
+  const copy=coserOptionCopy(presentation,k,s.rule);
+  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(copy?'<details><summary>'+ (presentation.descriptions?'查看報名說明':'查看本項規範')+'</summary><div class="rules">'+formatCoserRule(k,copy)+'</div></details>':'')+'</section>';
  }).join('')+'</section>';
+ root.querySelector('[data-coser-native]').coserAgreementPresentation=presentation;
 }
 const BANNER="";
 const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -9159,6 +9238,8 @@ async function mountPublic(root,api){
  const keys=Object.keys(ITEMS).filter(k=>(k!=='solo'||coserPrice(config))&&(k!=='photographer'||photographerConfigured(config?.photographer)));
  if(!keys.some(k=>config?.[k]?.open===true)){renderCoserClosed(root,config);return;}
  const published=config;
+ const presentation=config.agreementPresentation||coserAgreementPresentation(config);
+ root.coserAgreementPresentation=presentation;
  const authenticated=config?.authReady===true;
  const canRegister=keys.some(k=>config[k]?.open===true);
  const existing=config?.existing??{},lastContact=config?.contact??null;
@@ -9170,7 +9251,7 @@ async function mountPublic(root,api){
  if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>${escape(api.activityLine||'')}</p><form autocomplete="off">
- <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,published[k].rule)+'</div></details>').join('')}
+ <section><h2>你想參加哪些項目？</h2><p>可多選。各項分開填寫，最後只要送出一次。</p>${keys.map(k=>settingsRow(k,config[k],existing[k])).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule))+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  <fieldset data-agreements hidden disabled><legend>確認各項規範</legend>
@@ -9190,7 +9271,7 @@ async function mountPublic(root,api){
    const block=document.createElement('section');block.className='coser-item-block';block.dataset.item=k;
    header.before(block);block.append(header);
    const rules=publicRules.find(x=>x.dataset.optionRules===k);
-   if(rules){rules.querySelector('summary').textContent='查看本項規範';block.append(rules);}
+   if(rules){rules.querySelector('summary').textContent=presentation.descriptions?'查看報名說明':'查看本項規範';block.append(rules);}
    if(fields){fields.querySelector('legend')?.remove();fields.querySelector('p.rules')?.remove();block.append(fields);}
    if(agreement){agreement.querySelector('legend')?.remove();agreement.querySelector('p.rules')?.remove();block.append(agreement);}
   }
@@ -9280,7 +9361,11 @@ async function mountPublic(root,api){
    } else if(k==='photographer'){
     const availability=photographerDates(config[k]).filter(d=>marked('photographer_date_'+d));
     if(!availability.length){status.textContent='請至少選擇一天可出勤日期。';el('photographer_date_'+photographerDates(config[k])[0])?.focus();return;}
-    entries[k]={photoUrl:val('photographer_photoUrl').trim(),availability,experience:val('photographer_experience').trim().slice(0,650)};
+    const mode=val('photographer_cooperation');
+    const detail=val(mode==='paid'?'photographer_scope':mode==='exchange'?'photographer_exchange_terms':'photographer_terms');
+    const experience=formatCoserPhotoProposal(mode,val('photographer_quote'),val('photographer_unit'),detail,val('photographer_experience'));
+    if(!experience){status.textContent='請確認合作方式及相關報價或條件。';el('photographer_cooperation')?.focus();return;}
+    entries[k]={photoUrl:val('photographer_photoUrl').trim(),availability,experience};
    } else {
     entries[k]={
      performer:'applicant',character:val(k+'_character'),
@@ -9385,7 +9470,7 @@ async function mountPublic(root,api){
   const opened=flags.coserTeamOnce===true&&header?.readiness?.enabled===true&&header?.readiness?.teamOnce===true&&['duo','solo','talent','debut','photographer'].some(k=>(k!=='solo'||coserPrice(header))&&header?.[k]?.open===true&&(k!=='photographer'||photographerConfigured(header[k])));
   const legacySubmit=document.getElementById('submitBtn');if(legacySubmit)legacySubmit.style.display='none';
   if(!opened){renderCoserClosed(root,header);return true;}
-  const node=document.createElement('section');node.dataset.coserNative='';root.replaceChildren(node);
+  const node=document.createElement('section');node.dataset.coserNative='';node.coserAgreementPresentation=coserAgreementPresentation(header);root.replaceChildren(node);
   const client=createCoserClient(request,{readToken:memberSafeToken,onLogin:askCoserMemberLogin});
   const dateLine=(Array.isArray(s.dates)?s.dates:[]).map(d=>frontSessionDateText(d,true,true)).filter(Boolean).join('、')||'2027/03/13–14';
   const where=String(s.venue||s.location||'豐樂公園捷運站外廣場');

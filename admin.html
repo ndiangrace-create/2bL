@@ -5333,7 +5333,7 @@ function renderCoserTodoRow(r){
     +'<div>報名內容：'+safe(r.brandName)+'</div>'
     +(r.registeredAt&&Number.isFinite(Date.parse(r.registeredAt))?'<div>送件時間：'+safe(new Date(r.registeredAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}))+'</div>':'')
     +(r.coserKind==='photographer'&&r.availability?.length?'<div>可出勤：'+safe(r.availability.join('、'))+'</div>':'')
-    +(r.coserKind==='photographer'&&r.experience?'<div style="white-space:pre-wrap">攝影經歷：'+safe(r.experience)+'</div>':'')
+    +(r.coserKind==='photographer'&&r.experience?String(r.experience).startsWith('【攝影合作】')?(()=>{const [head,...rest]=String(r.experience).split('\n');return '<div style="white-space:pre-wrap">合作方式／報價：'+safe(head.slice('【攝影合作】'.length))+'</div>'+(rest.join('\n').trim()?'<div style="white-space:pre-wrap">攝影經歷：'+safe(rest.join('\n'))+'</div>':'');})():'<div style="white-space:pre-wrap">攝影經歷：'+safe(r.experience)+'</div>':'')
     +'<div class="coser-todo-attachment" aria-live="polite" style="margin:.5rem 0"></div>'
     +'</details>'
     +'<textarea class="form-input" rows="2" maxlength="300" aria-label="審核備註" placeholder="審核備註（選填）"></textarea>'
