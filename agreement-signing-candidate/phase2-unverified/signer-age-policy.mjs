@@ -15,3 +15,9 @@ export function knownMinor(value,now=new Date()){
 export function coserAgePolicy(value,now=new Date()){
  const result=knownMinor(value,now);return result===null?'identity-unverified':result?'guardian':null;
 }
+export function adultEligibleOn(value,now=new Date()){
+ const b=preciseBirth(value,now);if(!b)return null;
+ const y=Number(b.slice(0,4))+18,day=String(y).padStart(4,'0')+b.slice(4);
+ // Conservative leap-day rule: if no Feb 29 in eighteenth year, wait until March 1.
+ return Number.isFinite(Date.parse(day+'T00:00:00Z'))&&new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day?day:String(y).padStart(4,'0')+'-03-01';
+}
