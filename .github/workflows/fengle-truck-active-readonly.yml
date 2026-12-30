@@ -39,7 +39,7 @@ jobs:
           }
           try{
             if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw new Error('Reviewed protection or account unavailable');
-            const active=(await get(root+'/scripts/2bl-v7/deployments'))?.[0]?.versions;
+            const active=(await get(root+'/scripts/2bl-v7/deployments'))?.deployments?.[0]?.versions;
             if(!Array.isArray(active)||active.length!==1||active[0].version_id!==expectedId||Number(active[0].percentage)!==100)throw new Error('Active version differs');
             const info=await get(root+'/workers/2bl-v7');
             if(info.name!=='2bl-v7'||!/^[A-Za-z0-9_-]{1,90}$/.test(info.id)||info.has_assets)throw new Error('Worker mismatch');
