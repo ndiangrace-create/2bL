@@ -1,0 +1,63 @@
+name: Fengle live guest mobile and desktop checks
+on:
+  push:
+    branches: [release/fengle-worker-stage-20261230]
+    paths: [.github/workflows/fengle-public-mobile-check.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/release/fengle-worker-stage-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install pinned official browser test dependency
+        run: |
+          mkdir -p "$RUNNER_TEMP/fengle-live-guest"
+          npm install --prefix "$RUNNER_TEMP/fengle-live-guest" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+      - name: Guest-only public form QA; never submit or sign in
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/fengle-live-guest"
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          let browser,stage='browser';
+          try{
+            browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+            const scopes=[['1/16–17','pkmf4c'],['2/13–14','8gc2j7'],['3/6–7','i4tcbk'],['3/13–14','6acs4m']];
+            for(const width of [390,1280]){
+              const ctx=await browser.newContext({viewport:{width,height:900},isMobile:width===390,deviceScaleFactor:1,hasTouch:width===390});
+              for(const [label,short] of scopes){
+                stage=width+' '+label+' open';
+                const p=await ctx.newPage();
+                await p.goto('https://2b-love.com/s/'+short,{waitUntil:'domcontentloaded',timeout:25000});
+                const category=p.locator('#stallCategory_0');
+                await category.waitFor({state:'visible',timeout:25000});
+                if(short==='pkmf4c'){
+                  stage=width+' '+label+' category';
+                  await category.selectOption({label:'小老闆'});
+                  await p.locator('#foodSafetyChoice').selectOption({label:'有'});
+                  await p.getByRole('button',{name:'改選餐車',exact:true}).waitFor({state:'visible'});
+                  await p.getByRole('button',{name:'改選餐車',exact:true}).click();
+                }else await category.selectOption({label:'餐車'});
+                stage=width+' '+label+' truck fields';
+                await p.locator('#stall_rule_truck_length_0').waitFor({state:'visible'});
+                assert.equal(await category.locator('option:checked').textContent(),'餐車');
+                for(const selector of ['#stall_rule_truck_length_0','#stall_rule_truck_width_0','#stall_rule_truck_space_0','#foodSafetyFile','#stallPhotoUpload'])assert.equal(await p.locator(selector).isVisible(),true);
+                assert.equal(await p.locator('#foodSafetyChoice').locator('option:checked').textContent(),'有');
+                assert.equal(await p.locator('#stallPhotoLink').isVisible().catch(()=>false),false);
+                assert.equal(await p.locator('body').innerText().then(t=>t.includes('餐車實際照片（必填）')),true);
+                console.log('PASS public guest '+width+' '+label+' truck dimensions, actual photo, food proof'+(short==='pkmf4c'?', classification guidance':''));
+                await p.close();
+              }
+              await ctx.close();
+            }
+          }catch{console.error('Public guest verification failed at '+stage);process.exitCode=1;}
+          finally{if(browser)await browser.close();}
+          JS
+      - name: Remove test dependency folder
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/fengle-live-guest"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
