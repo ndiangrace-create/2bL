@@ -5,10 +5,10 @@ CREATE OR REPLACE FUNCTION public.coser_native_report_transfer(
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE result jsonb; e public.coser_entry%rowtype; reg public.registrations%rowtype; payment_stamp timestamptz; card text;
 BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.coser_native_core_receipts WHERE
+   (tenant_id,session_id,receipt_id,member_id)=(p_t,p_s,p_r,p_m)) THEN RETURN jsonb_build_object('ok',false,'code','legacy_receipt'); END IF;
  result:=public.coser_report_native_transfer(p_t,p_s,p_r,p_k,p_m,p_req,p_last5);
  IF result->>'ok' IS DISTINCT FROM 'true' THEN RETURN result; END IF;
- IF NOT EXISTS(SELECT 1 FROM public.coser_native_core_receipts WHERE
-   (tenant_id,session_id,receipt_id,member_id)=(p_t,p_s,p_r,p_m)) THEN RETURN result; END IF;
  SELECT * INTO STRICT e FROM public.coser_entry WHERE
    (tenant_id,session_id,receipt_id,kind,member_id)=(p_t,p_s,p_r,p_k,p_m);
  SELECT * INTO STRICT reg FROM public.registrations WHERE (tenant_id,session_id,id)=(p_t,p_s,e.contest_native_reg_id);
