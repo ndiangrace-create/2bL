@@ -1,12 +1,12 @@
 // Production-capable wrapper. Exact-reviewed build and database readiness required; no live credentials or deployment here.
 import {wrapAgreementSigning} from './worker-adapter.mjs';
 import {createStrictActiveCandidate} from './strict-active-overlay.mjs';
-import {prepareProductionSigningEnv,failedProductionRequestEnv,productionRequested,productionAttested,productionOrigin,isSigningFixture,PRODUCTION_SIGNING_REVISION,PRODUCTION_SIGNING_TENANT as T,signingAddressAllowed} from './production-signing-policy.mjs';
+import {prepareProductionSigningEnv,failedProductionRequestEnv,productionRequested,productionAttested,productionOrigin,isSigningFixture,exactCronReview,RETAINED_CRON_PATTERNS,PRODUCTION_SIGNING_REVISION,PRODUCTION_SIGNING_TENANT as T,signingAddressAllowed} from './production-signing-policy.mjs';
 import {prepareDurableOtp,makeExistingSigningProvider,deliverNextOtp} from './production-signing-mail.mjs';
 import {deliverNextPartnerInvitation} from './invite-outbox.mjs';
 const COSER='SES_46f5567c897d42a181d6',CRON='* * * * *';
 export function createProductionSigningCandidate(base,deps,build,{vendorEmailSendProvider,getTenantCtx}){
- if(build?.reviewedProduction!==true||build.productionSchemaRevision!==PRODUCTION_SIGNING_REVISION||typeof vendorEmailSendProvider!=='function'||typeof getTenantCtx!=='function')throw Error('Reviewed production signing dependencies unavailable');
+ if(!exactCronReview(build)||build?.reviewedProduction!==true||build.productionSchemaRevision!==PRODUCTION_SIGNING_REVISION||typeof vendorEmailSendProvider!=='function'||typeof getTenantCtx!=='function')throw Error('Reviewed production signing dependencies unavailable');
  const fixture=createStrictActiveCandidate(base,deps,build),dbRpc=deps.dbRpc;
  const attest=env=>prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx});
  const drain=async(env,{otp=1,invite=0}={})=>{
@@ -37,9 +37,14 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
   if(action==='registerCoserEvent'&&res?.ok)launch(scoped,ctx,{otp:0,invite:1});
   return res;
  },async scheduled(controller,env,ctx){
-  if(typeof base.scheduled==='function')await base.scheduled(controller,env,ctx);
-  if(!productionRequested(env)||env.AGREEMENT_SIGNING_OUTBOX_CRON!==CRON||controller?.cron!==CRON)return;
-  const scoped=await attest(env);if(!scoped)return;
-  const job=drain(scoped,{otp:5,invite:2});if(typeof ctx?.waitUntil==='function')ctx.waitUntil(job);else await job;
+  // Preserve each verified existing cadence; never run existing social scheduler on unreviewed extra trigger.
+  if(!RETAINED_CRON_PATTERNS.includes(controller?.cron))return;
+  let originalError;
+  try{if(typeof base.scheduled==='function')await base.scheduled(controller,env,ctx);}catch(e){originalError=e;}
+  if(productionRequested(env)&&env.AGREEMENT_SIGNING_OUTBOX_CRON===CRON&&controller?.cron===CRON){
+   const scoped=await attest(env);
+   if(scoped){const job=drain(scoped,{otp:5,invite:2});if(typeof ctx?.waitUntil==='function')ctx.waitUntil(job);else await job;}
+  }
+  if(originalError)throw originalError;
  }};
 }
