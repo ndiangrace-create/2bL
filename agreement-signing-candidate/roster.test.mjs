@@ -1,0 +1,9 @@
+import assert from 'node:assert/strict';import {PGlite} from '@electric-sql/pglite';import {readFileSync} from 'node:fs';import {makeDateRoster} from './roster.mjs';
+const db=new PGlite();await db.exec('create role anon;create role authenticated;create role service_role;');for(const f of ['private-proof.sql','roster.sql'])await db.exec(readFileSync(f,'utf8'));
+const tenant='fixture',sid='SES_fixture',date='2027-01-16',team='REG-COSER-fixture-duo';
+const p=(registrationId,role,registrationNumber,label,checkedIn=false)=>({tenant,sessionId:sid,activityDate:date,registrationId,registrationNumber,role,signer:{label},checkedIn});
+const entries=[p(team,'duo-2','D01','測試乙',true),p(team,'duo-1','D01','測試甲'),p('REG_legacy','registrant',null,'舊資料')];
+const roster=makeDateRoster({readEligibleDay:async()=>entries,readState:async(e,o)=>{await db.exec('set role service_role');try{return (await db.query('select public.bl_agreement_candidate_roster_states($1,$2,$3) data',[o.tenant,o.sessionId,o.ids])).rows[0].data;}finally{await db.exec('reset role');}}});
+const r=await roster(null,{tenant,sessionId:sid,activityDate:date,limit:2});assert.equal(r.rows[0].registrationId,r.rows[1].registrationId);assert.equal(r.rows[0].registrationNumber,r.rows[1].registrationNumber);assert.deepEqual(r.rows.map(x=>x.role),['duo-1','duo-2']);assert.deepEqual(r.rows.map(x=>x.checkedIn),[false,true]);assert.ok(r.rows.every(x=>x.agreementState==='unsigned'&&!('signature'in x)));
+const page=await roster(null,{tenant,sessionId:sid,activityDate:date,limit:2,cursor:r.nextCursor});assert.equal(page.rows.length,1);assert.equal(page.rows[0].registrationId,'REG_legacy');
+assert.equal(await roster(null,{tenant,sessionId:sid,activityDate:'2027-01-17',limit:2}),null);await db.close();console.log('PASS minimal date roster: same team registration/no, role 1 & 2, independent check-in, legacy unsigned, no signatures, exact date');
