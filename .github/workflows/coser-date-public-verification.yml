@@ -1,0 +1,16 @@
+name: Coser all-role dates public exact verification
+on:
+  push:
+    branches: [qa/coser-date-public-verification-20261231]
+    paths: [.github/workflows/coser-date-public-verification.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify four public assets and closed role dates via GET only
+        run: bash qa/coser-date-public-verify/verify-public.sh
