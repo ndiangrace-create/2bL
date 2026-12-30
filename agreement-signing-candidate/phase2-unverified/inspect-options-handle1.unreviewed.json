@@ -1,0 +1,41 @@
+{
+  "beforeSha": "2f9aadbbbcd1f036d33cbc7dd33dd9a30b007f930b428deb024cff73ecf07627",
+  "activeVersion": "d8a5458c-9430-49fe-9882-51e57a072f6a",
+  "cleanupAnchors": [
+    {
+      "id": "actual-cleanup-dispatch",
+      "owner": "routePost",
+      "anchor": "\"adminPreviewSafeMemberCleanup\"",
+      "expectedCount": 1
+    }
+  ],
+  "coserOwners": {
+    "handleOwner": "handle",
+    "nativeBindingsOwner": "nativeTeamOnceBindings2",
+    "pricedOwner": "receiveTeamOnce",
+    "pricedOwnerParents": [
+      "withContestPricingBindings"
+    ],
+    "wireOwner": "recv",
+    "wireOwnerParents": [
+      "candidateTeamOnceBindings2"
+    ],
+    "retainedOtherWireParents": [
+      [
+        "candidateTeamOnceBindings"
+      ]
+    ],
+    "handleOwnerParents": [
+      "makeCoserAdapter"
+    ]
+  },
+  "reviewState": "read-only-inspect-only",
+  "protectedOwners": [
+    "hSafeDuplicateMemberCleanup",
+    "nativeTeamOnceBindings",
+    "candidateTeamOnceBindings",
+    "candidateTeamOnceBindings2",
+    "withContestPricingBindings",
+    "makeCoserAdapter2"
+  ]
+}

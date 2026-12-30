@@ -191,3 +191,47 @@ export function discoverActiveAnchorOwners(source,{beforeSha,literals=[],ownerWo
  if(n.type==='ExportNamedDeclaration'&&!n.source)for(const e of n.specifiers??[])if(propertyName(e.exported)==='default')defaultExports.push({shape:e.type,binding:e.local?.type==='Identifier'?e.local.name:null});}
  return {beforeSha,literals:results,ownerCandidates:named,callSites,defaultExports};
 }
+
+/* Narrow bounded static composition references. Does not execute source and cannot prove
+ * dynamic call reachability. Output identifiers and relation types only, not values/code. */
+export function discoverCompositionPaths(source,{beforeSha,defaultBinding,targets=[]}){
+ validatePin(source,beforeSha);
+ if(!/^[A-Za-z_$][\w$]{0,159}$/.test(defaultBinding??'')||!Array.isArray(targets)||targets.length>24||
+ targets.some(t=>typeof t!=='string'||!/^[A-Za-z_$][\w$]{0,159}$/.test(t)))throw Error('Explicit bounded composition scope required');
+ const ast=parse(source,opts),bindings=new Map(),defaults=[];
+ function add(name,node){if(!name||!node)return;const list=bindings.get(name)??[];list.push(node);bindings.set(name,list);}
+ for(const e of ast.body){
+  if(e.type==='ExportDefaultDeclaration'&&e.declaration.type==='Identifier')defaults.push(e.declaration.name);
+  if(e.type==='ExportNamedDeclaration'&&!e.source)for(const n of e.specifiers??[])if(propertyName(n.exported)==='default'&&n.local.type==='Identifier')defaults.push(n.local.name);
+  const n=e.type==='ExportNamedDeclaration'?e.declaration:e;
+  if(n?.type==='VariableDeclaration')for(const d of n.declarations)if(d.id.type==='Identifier')add(d.id.name,d.init);
+  if(n?.type==='FunctionDeclaration'||n?.type==='ClassDeclaration')add(n.id?.name,n);
+ }
+ if(defaults.length!==1||defaults[0]!==defaultBinding||bindings.get(defaultBinding)?.length!==1)throw Error('Exact reviewed default binding absent/ambiguous');
+ const graph=new Map();
+ // Ignore literal/property keys and declaration names. Static names may still be shadowed;
+ // every relation is only evidence to guide private semantic review, not active runtime proof.
+ function refs(node,parent,field,out){
+  if(!node||typeof node.type!=='string')return;
+  if(node.type==='Identifier'&&bindings.has(node.name)){
+   const declaration=parent&&(field==='id'||field==='params')&&['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','VariableDeclarator','ClassDeclaration'].includes(parent.type);
+   const property=parent&&(field==='property'&&parent.type==='MemberExpression'&&!parent.computed||field==='key'&&['Property','MethodDefinition','PropertyDefinition'].includes(parent.type)&&!parent.computed);
+   if(!declaration&&!property){
+    const kind=parent?.type==='CallExpression'&&field==='callee'?'call':parent?.type==='NewExpression'&&field==='callee'?'construct':'reference';
+    if(!out.has(node.name))out.set(node.name,new Set());out.get(node.name).add(kind);
+   }
+  }
+  for(const key of Object.keys(node)){const v=node[key];if(Array.isArray(v))for(const child of v)refs(child,node,key,out);else if(v?.type)refs(v,node,key,out);}
+ }
+ const edgeList=name=>{if(graph.has(name))return graph.get(name);const out=new Map();const nodes=bindings.get(name);
+  if(nodes?.length===1)refs(nodes[0],null,'',out);out.delete(name);const edges=[...out.entries()].map(([to,kinds])=>({to,kinds:[...kinds].sort()}));graph.set(name,edges);return edges;};
+ const paths=new Map([[defaultBinding,[]]]),queue=[defaultBinding],depth=new Map([[defaultBinding,0]]);let bounded=false;
+ for(let i=0;i<queue.length;i++){
+  const from=queue[i],d=depth.get(from);
+  if(d>=18){if(edgeList(from).some(e=>!paths.has(e.to)))bounded=true;continue;}
+  for(const e of edgeList(from)){if(paths.has(e.to))continue;if(queue.length>=7000){bounded=true;continue;}
+   paths.set(e.to,[...paths.get(from),{from,to:e.to,kinds:e.kinds}]);depth.set(e.to,d+1);queue.push(e.to);}
+ }
+ const results=targets.map(target=>({target,declaredBindings:bindings.get(target)?.length??0,staticReachable:paths.has(target),shortestReferencePath:paths.get(target)??null,knownTargetRefs:edgeList(target).filter(e=>targets.includes(e.to))}));
+ return {beforeSha,defaultBinding,method:'bounded-static-reference-candidates-not-runtime-proof',visitedBindings:queue.length,bounded,targets:results};
+}

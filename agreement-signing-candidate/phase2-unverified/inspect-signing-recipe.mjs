@@ -2,14 +2,23 @@
 // No network, no workflow creation, no deployment. Never prints source or candidate body.
 import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {discoverActiveAnchorOwners} from './active-bundle-anchor.mjs';
-import {inspectFullActiveRecipe,composeFullActiveCandidate} from './signing-overlay-recipe.mjs';
+import {discoverActiveAnchorOwners,discoverCompositionPaths,inspectActiveBundle} from './active-bundle-anchor.mjs';
+import {inspectFullActiveRecipe,composeFullActiveCandidate,coserRecipe} from './signing-overlay-recipe.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 try{
  const [mode,input,optionsPath,output]=process.argv.slice(2);
- if(!['discover','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
+ if(!['discover','discover-composition','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
  const source=readFileSync(input,'utf8');
- if(mode==='discover'){
+ if(mode==='discover-composition'){
+  const targets=['makeCoserAdapter','makeCoserAdapter2','wireCoserStaging','wireCoserStaging2','wireCoserStaffStaging','wireCoserStaffStaging2','nativeTeamOnceBindings','nativeTeamOnceBindings2','candidateTeamOnceBindings','candidateTeamOnceBindings2','withContestPricingBindings','hRegisterBundle','commitRegistrationAtomic','hOnsiteRegs','routePost','hSafeDuplicateMemberCleanup'];
+  const report=discoverCompositionPaths(source,{beforeSha:KNOWN_ACTIVE_SHA256,defaultBinding:'huanri_entry_122fdb43_76c4_430c_a3e8_9a03ebd6c1c4_default',targets});
+  const variants=['makeCoserAdapter','makeCoserAdapter2'].map(handleParent=>{
+   const spec=coserRecipe({handleOwner:'handle',handleOwnerParents:[handleParent],nativeBindingsOwner:'nativeTeamOnceBindings2',pricedOwner:'receiveTeamOnce',pricedOwnerParents:['withContestPricingBindings'],wireOwner:'recv',wireOwnerParents:['candidateTeamOnceBindings2'],retainedOtherWireParents:[['candidateTeamOnceBindings']]});
+   const result=inspectActiveBundle(source,{beforeSha:KNOWN_ACTIVE_SHA256,anchors:[...spec.replacements,...spec.retainedAnchors],ownerWrapperCallees:['__name']});
+   return {handleParent,anchorCounts:result.anchors.map(a=>({id:a.id,count:a.count}))};
+  });
+  process.stdout.write(JSON.stringify({...report,variants},null,2)+'\n');
+ }else if(mode==='discover'){
   const out=discoverActiveAnchorOwners(source,{beforeSha:KNOWN_ACTIVE_SHA256,
    literals:['commit_market_registration','create_bundle_registrations_atomic','coser_priced_receive','coser_wire_team_once_submit','confirmPayment','sendPaymentReminder','coserSubmit','coserMine','getFoodSafetyProof','getStallDisplayPhoto','adminPreviewSafeMemberCleanup','adminRemoveSafeDuplicateMember','foodSafetyProof','registrationFoodSafetyProof','fengleTruckLengthCm','fengleTruckWidthCm','little_boss_food_declaration_v1'],
    ownerWords:['duplicate','cleanup','member','register','coser','payment','onsite','food','truck','stall','littleboss','registrationatomic'],ownerWrapperCallees:['__name'],
@@ -26,6 +35,7 @@ try{
    process.stdout.write(JSON.stringify({...report,allAnchorsUnique:report.anchors.every(x=>x.count===1)},null,2)+'\n');
    if(!report.anchors.every(x=>x.count===1))process.exitCode=2;
   }else{
+   if(options.reviewState!=='reviewed-private-composition')throw Error('Only privately reviewed composition options can generate candidate');
    if(!output||resolve(output)===resolve(input)||resolve(output)===realpathSync(input))throw Error('Distinct isolated candidate path required');
    const result=composeFullActiveCandidate(source,{...options,requireReviewedOutput:mode==='verify-candidate'});
    writeFileSync(output,result.candidateSource,{flag:'wx',mode:0o600});
