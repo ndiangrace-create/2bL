@@ -125,9 +125,14 @@ export function downloadCoserWorkbook(entries, options={}){
 
 // Owner-only detailed export. The server must first attest a complete snapshot;
 // never silently use the redacted roster as "full registration data".
+const CONTEST_EXPORT_DATES=new Set(['2027-03-13','2027-03-14']);
+function validExportAvailability(v){return Array.isArray(v)&&v.length>0&&v.length<=CONTEST_EXPORT_DATES.size&&new Set(v).size===v.length&&v.every(d=>CONTEST_EXPORT_DATES.has(d));}
+const exportAvailability=e=>validExportAvailability(e.availability)?e.availability.join('、'):'';
+const exportAssignedDate=e=>e.kind==='photographer'?'不適用（攝影師）':CONTEST_EXPORT_DATES.has(e.assignedDate)?e.assignedDate:'';
 const detailBase=[
  ['報名編號',e=>scalar(e.receipt),34],['報名項目',e=>TYPES[e.kind],26],
  ['審核狀態',e=>STATUS[e.status],15],['報名時間（台灣）',e=>timestamp(e.registeredAt),24],
+ ['可配合日期（報名意願）',exportAvailability,28],['主辦安排日期',exportAssignedDate,23],
  ['上台順序',e=>numberOrBlank(e.stageOrder),12],['報到狀態',e=>checkIn(e),15],
  ['收件報名費（非實收）',e=>['solo','duo'].includes(e.kind)&&Number.isSafeInteger(e.contestFeeTwd)?e.contestFeeTwd:'',20],
  ['聯絡人姓名',e=>scalar(e.contact.name),22],['聯絡人暱稱',e=>scalar(e.contact.nickname),23],
@@ -155,7 +160,7 @@ const duoCols=[field('隊名','team'),field('主要聯絡人','primary',17,enumL
 const soloCols=[field('演出名稱','performance',30),field('演出簡介','intro',55),field('定裝照連結','photoUrl',45,httpsPhotoLink)];
 const showCols=[field('實際上台者','performer',22,enumLabel({applicant:'本人',partner:'另一位選手'})),field('角色名稱','character',28),field('粉專或IG','social',36),field('出角照片連結','photoUrl',45,httpsPhotoLink)];
 const talentCols=[field('演出名稱','title',30),field('表演內容','description',55),field('預計表演秒數','duration',17),field('道具／音樂／設備需求','needs',45)];
-const photoCols=[field('攝影作品集連結','photoUrl',45,httpsPhotoLink),field('可出勤日期','availability',26,v=>Array.isArray(v)?v.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、'):''),field('合作方式／報價及攝影經歷','experience',55)];
+const photoCols=[field('攝影作品集連結','photoUrl',45,httpsPhotoLink),field('合作方式／報價及攝影經歷','experience',55)];
 const detailedCols={solo:[...playerColumns(1),...soloCols],duo:[...playerColumns(1),...playerColumns(2),...duoCols],talent:[...showCols,...talentCols],debut:showCols,photographer:photoCols};
 function detailUnionCols(){
  const grouped=new Map();
@@ -172,6 +177,9 @@ export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
  const seen=new Set();
  const rows=snapshot.entries.map(e=>{
   if(!e||!Object.hasOwn(TYPES,e.kind)||!Object.hasOwn(STATUS,e.status)||typeof e.receipt!=='string'||!e.receipt||!e.contact||typeof e.contact!=='object'||!e.data||typeof e.data!=='object'||!['complete','legacy_partial'].includes(e.dataState))throw Error('完整名單資料格式不符，不輸出。');
+  if(e.availability!=null&&!validExportAvailability(e.availability))throw Error('可配合日期格式不符，不輸出。');
+  if(e.assignedDate!=null&&(e.kind==='photographer'||!CONTEST_EXPORT_DATES.has(e.assignedDate)||!e.availability?.includes(e.assignedDate)))throw Error('主辦安排日期不在已核實可配合日期中，不輸出。');
+  if(e.dataState==='complete'&&!validExportAvailability(e.availability))throw Error('可配合日期缺漏，不下載不完整名單。');
   const k=e.receipt+':'+e.kind;if(seen.has(k))throw Error('名單有重複項目，請重新整理。');seen.add(k);
   if(e.dataState==='complete'&&['solo','duo'].includes(e.kind)){
    const expected=e.kind==='solo'?1:2;
@@ -182,7 +190,7 @@ export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
  }).sort(byRegistration);
  const sel=kind==='all'?rows:rows.filter(e=>e.kind===kind);
  const fieldsFor=k=>[...detailBase,...detailedCols[k]];
- let sheets=kind==='all'?[['總覽',rawWorksheet(['項目','報名項數','錄取項數','舊件缺漏（筆）'],[30,14,14,20],TYPES_CN.map(([k,label])=>[label,sel.filter(e=>e.kind===k).length,sel.filter(e=>e.kind===k&&e.status==='accepted').length,sel.filter(e=>e.kind===k&&e.dataState==='legacy_partial').length]),[[],['不重複收件份數',new Set(sel.map(e=>e.receipt)).size],['報名項數',sel.length],['注意','本檔含必要報名聯絡資料，限有權限主辦管理及活動用途；請妥善保存。']])],
+ let sheets=kind==='all'?[['總覽',rawWorksheet(['項目','報名項數','錄取項數','舊件缺漏（筆）'],[30,14,14,20],TYPES_CN.map(([k,label])=>[label,sel.filter(e=>e.kind===k).length,sel.filter(e=>e.kind===k&&e.status==='accepted').length,sel.filter(e=>e.kind===k&&e.dataState==='legacy_partial').length]),[[],['不重複收件份數',new Set(sel.map(e=>e.receipt)).size],['報名項數',sel.length],['日期說明','可配合日期為報名意願，主辦安排日期為排定結果；未有核實資料留白，不代表未錄取。'],['注意','本檔含必要報名聯絡資料，限有權限主辦管理及活動用途；請妥善保存。']])],
  ['完整總表',detailSheet([...detailBase,...detailUnionCols()],sel)],...TYPES_CN.map(([k,title])=>[title,detailSheet(fieldsFor(k),sel.filter(e=>e.kind===k))])]:[[TYPES[kind],detailSheet(fieldsFor(kind),sel)]];
  return pack(sheets);
 }
