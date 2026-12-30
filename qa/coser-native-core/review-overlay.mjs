@@ -122,6 +122,30 @@ export function canonicalCoserReviewEdits(source,noticeHelpers,genericHelpers,{e
   if(!entry)throw Error('COSER_ROSTER_ENTRY_'+name);
   add(o.end-1,o.end-1,',...nativeCoserMapping('+entry+')','native-roster-projection-'+name);
  }
+
+ // Only rows inserted by the constrained prospective native mapping marker use event fees instead of market slot/deposit fallbacks.
+ const fmt=decl('_formatAdminRegistration'),fmtRow=fmt.params[0]?.name;
+ const formats=[];walk(fmt,n=>{if(n.type==='ObjectExpression'&&prop(n,'stallCount')&&prop(n,'stall_count')&&prop(n,'reviewStatus'))formats.push(n)});
+ const fmtObj=unique(formats,'ADMIN_NATIVE_RECORD');
+ for(const k of ['stallCount','stall_count']){
+   const v=prop(fmtObj,k).value;add(v.start,v.end,'(nativeCoserCanonicalReg('+fmtRow+')?0:('+text(v)+'))','native-admin-'+k);
+ }
+ add(fmtObj.end-1,fmtObj.end-1,',coserNativeCore:nativeCoserCanonicalReg('+fmtRow+'),...(nativeCoserCanonicalReg('+fmtRow+')?{coserNativeKind:'+fmtRow+'.coser_native_core_kind}:{})','native-admin-marker');
+ const dep=decl('_regDeposit'),dr=dep.params[0]?.name;
+ add(dep.body.start+1,dep.body.start+1,'\n if(nativeCoserCanonicalReg('+dr+'))return 0;\n','native-zero-deposit');
+ const money=decl('_regFinanceAmounts'),mr=money.params[0]?.name;
+ add(money.body.start+1,money.body.start+1,'\n if(nativeCoserCanonicalReg('+mr+')){const nativeAmount=Math.max(0,safeNum('+mr+'.total_amount));return {cashTotal:nativeAmount,revenueTotal:nativeAmount,depositTotal:0,source:"registrations.total/amount",depositSource:"none",itemRows:[]};}\n','native-frozen-finance-total');
+ const equip=decl('_equipmentMapFromRegs'),er=equip.params[0]?.name;
+ if(!er)throw Error('COSER_NATIVE_EQUIPMENT_PARAM');
+ add(equip.body.start+1,equip.body.start+1,'\n '+er+'=('+er+'||[]).filter(r=>!nativeCoserCanonicalReg(r));\n','native-no-market-equipment');
+ for(const name of ['_buildAdminSessionRow','hGetSessionEquipmentDetails']){
+  const owner=decl(name),a=[];walk(owner,n=>{
+   if(n.type==='LogicalExpression'&&n.operator==='||'&&n.right?.value===1&&n.left?.type==='CallExpression'&&n.left.callee?.name==='safeNum'
+   &&n.left.arguments?.[0]?.type==='MemberExpression'&&n.left.arguments[0].property?.name==='stall_count'&&n.left.arguments[0].object?.type==='Identifier')a.push(n);
+  });
+  if(!a.length)throw Error('COSER_NATIVE_STALL_COUNT_'+name);
+  for(const n of a){const r=n.left.arguments[0].object.name;add(n.start,n.end,'(nativeCoserCanonicalReg('+r+')?0:('+text(n)+'))','native-zero-stall-'+name);}
+ }
  // Shared helpers exist in this exact active baseline; never stub authorization or payment snapshot.
  for(const n of ['loadFreshAdminAuthorization','_authAllowsSession','dbGet','dbUpdateReturning','dbRpc','coserOriginalTransferProfile','vendorEmailSendProvider','vendorEmailRecipient','vendorEmailEscape','getTenantCtx','emailWrap'])decl(n);
  const route=decl('routePost');
