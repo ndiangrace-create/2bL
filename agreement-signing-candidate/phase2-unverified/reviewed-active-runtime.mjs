@@ -44,7 +44,7 @@ export function makeReviewedActiveRuntime(base,original,build){
    verifyMemberSessionToken:async(...a)=>{const x=await verifyMemberSessionToken(...a);return fixtureMail(x?.email)?x:null;},
    loadFreshAdminAuthorization:async(...a)=>{const x=await loadFreshAdminAuthorization(...a);return fixtureMail(x?.email)?x:null;}});
  }
- if(!reviewed(build)||build.reviewedCoserBridge!==true)throw Error('Active overlay reviewed artifact and Coser bridge required');
+ if(!reviewed(build)||(build.reviewedCoserBridge!==true&&build.reviewedNativeOnly!==true))throw Error('Active isolated overlay reviewed route-specific artifact required');
  return createStrictActiveCandidate(base,deps,build);
 }
 /* Inserted only at observed nativeTeamOnceBindings's returned dependency object.
