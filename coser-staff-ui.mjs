@@ -272,6 +272,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  }
  function openDatedAttendance(){
   if(!datedReady||!safe())return;
+  const initial=session(),sameOwner=()=>{const a=session();return safe()&&a.tenant===initial.tenant&&a.token===initial.token&&a.email===initial.email&&a.authorization===initial.authorization&&a.nativeRole===initial.nativeRole;};
   dateAttendancePanel.replaceChildren(node('h3','實際活動日報到'),node('p','只顯示主辦已確認的演出／攝影工作日期；報到及電子合約獨立記錄。'));
   const daySelect=select('實際報到日期',datedDays.map(d=>[d,d]));
   const resultPane=node('div'),loadButton=button('讀取本日實際名單',()=>loadDay(daySelect.value));
@@ -279,7 +280,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   let generation=0;
   daySelect.onchange=()=>{generation++;resultPane.replaceChildren();};
   async function loadDay(day){
-   if(!datedReady||!safe()||!datedDays.includes(day))return;
+   if(!datedReady||!sameOwner()||!datedDays.includes(day))return;
    const current=++generation;loadButton.disabled=true;resultPane.textContent='正在讀取本日名單…';
    try{
     const data=await call('coserNativeDateRoster',{activityDate:day});
@@ -287,7 +288,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     const keys=new Set();
     for(const r of data.rows){const k=r.registrationId+'\0'+r.role;if(keys.has(k))throw Error('本日人員有重複');keys.add(k);}
     const namesByRow=await confirmedNamesForDay(day).catch(()=>new Map());
-    if(current!==generation||closed||!safe()||daySelect.value!==day)return;
+    if(current!==generation||closed||!sameOwner()||daySelect.value!==day)return;
     resultPane.replaceChildren(node('p','本日 '+Number(data.personCount||0)+' 人｜已報到 '+Number(data.checkedInCount||0)+' 人'));
     if(Number(data.unassignedPersonCount)>0)resultPane.append(node('p','尚有 '+Number(data.unassignedPersonCount)+' 人的實際日期待主辦確認，未列入本日。'));
     if(!data.rows.length)resultPane.append(node('p','本日沒有已確認實際日期的人員。'));
@@ -298,13 +299,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
      const idBox=node('input'),paperBox=node('input');
      if(required&&!r.checkedIn){for(const [field,txt] of [[idBox,'已當面核對本人身分'],[paperBox,'已當面核對本人親簽']]){field.type='checkbox';const l=node('label',txt,'co-flow');l.prepend(field);item.append(l);}}
      const mark=button(r.checkedIn?'撤銷本日報到':'確認本日報到',async()=>{
-      if(current!==generation||daySelect.value!==day||!datedReady||!safe()||!label)return;
+      if(current!==generation||daySelect.value!==day||!datedReady||!sameOwner()||!label)return;
       if(!r.checkedIn&&required&&!(idBox.checked&&paperBox.checked))return;
       mark.disabled=true;
       try{
        const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked});
        if(out.checkedIn!==!r.checkedIn)throw Error('未取得明確報到確認；請重新讀取。');
-       if(current===generation)await loadDay(day);
+       if(current===generation&&sameOwner())await loadDay(day);
       }catch(e){if(current===generation)notice(e.message,true);}
       finally{mark.disabled=false;}
      });
