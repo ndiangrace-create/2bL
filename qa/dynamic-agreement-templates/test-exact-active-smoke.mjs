@@ -63,7 +63,7 @@ async function load(source,f){
 function pass(x){console.log('PASS '+x);}
 try{
  at('PIN');assert.ok(livePath&&candidatePath);const live=await readFile(livePath,'utf8'),candidate=await readFile(candidatePath,'utf8');
- assert.equal(hash(live),'0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e');assert.match(expectedCandidateHash||'',/^[a-f0-9]{64}$/);assert.equal(hash(candidate),expectedCandidateHash);pass(step);
+ assert.equal(hash(live),'792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165');assert.match(expectedCandidateHash||'',/^[a-f0-9]{64}$/);assert.equal(hash(candidate),expectedCandidateHash);pass(step);
  at('ISOLATED_IMPORT');const f=fixture(),baseline=fixture(),a=await load(candidate,f),old=await load(live,baseline);pass(step);
  at('OWNER_LIST_1_TO_3');const initial=await a.call('getAgreementTemplate',{},'GET');assert.equal(initial.body.length,3);same(initial.body.map(x=>x.version),['V1','V2','V3']);pass(step);
  at('FRESH_ROLE_DENIAL');const denied=await a.call('createAgreementTemplate',{...fields,...a.low});assert.ok(denied.body.error);
