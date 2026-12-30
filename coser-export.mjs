@@ -63,11 +63,12 @@ function worksheet(entries, onsite, withCounts=false, kind=null) {
     [8,34,23,13,23,12,14,43,43],rows.map(r=>[...r.slice(0,3),...r.slice(4,10)]));
   return rawWorksheet(onsite?headers:[...headers,'出角照片／攝影作品集連結','可出勤日期','攝影經歷','報名費（元，非實收）'],onsite?widths:[...widths,52,27,45,23],rows,summary);
 }
+function columnName(n){let out="";while(n>0){n--;out=String.fromCharCode(65+n%26)+out;n=Math.floor(n/26);}return out;}
 function rawWorksheet(headers,widths,rows,summary=[]){
-  const end=String.fromCharCode(64+headers.length)+(rows.length+1);
-  const dimension=String.fromCharCode(64+headers.length)+(rows.length+summary.length+1);
+  const end=columnName(headers.length)+(rows.length+1);
+  const dimension=columnName(headers.length)+(rows.length+summary.length+1);
   const rendered=[headers,...rows,...summary].map((row,r)=>`<row r="${r+1}"${r?'':' ht="28" customHeight="1"'}>${row.map((v,c)=>{
-    const coord=String.fromCharCode(65+c)+(r+1), s=r?2:1;
+    const coord=columnName(c+1)+(r+1), s=r?2:1;
     return typeof v==='number' ? `<c r="${coord}" s="${s}" t="n"><v>${v}</v></c>` : `<c r="${coord}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(String(v).slice(0,16000))}</t></is></c>`;
   }).join('')}</row>`).join('');
   return prefix+`<worksheet xmlns="${ss}"><dimension ref="A1:${dimension}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="20"/><cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rendered}</sheetData><autoFilter ref="A1:${end}"/></worksheet>`;
@@ -121,3 +122,71 @@ export function downloadCoserWorkbook(entries, options={}){
 }
 
 
+
+// Owner-only detailed export. The server must first attest a complete snapshot;
+// never silently use the redacted roster as "full registration data".
+const detailBase=[
+ ['報名編號',e=>scalar(e.receipt),34],['報名項目',e=>TYPES[e.kind],26],
+ ['審核狀態',e=>STATUS[e.status],15],['報名時間（台灣）',e=>timestamp(e.registeredAt),24],
+ ['上台順序',e=>numberOrBlank(e.stageOrder),12],['報到狀態',e=>checkIn(e),15],
+ ['收件報名費（非實收）',e=>['solo','duo'].includes(e.kind)&&Number.isSafeInteger(e.contestFeeTwd)?e.contestFeeTwd:'',20],
+ ['聯絡人姓名',e=>scalar(e.contact.name),22],['聯絡人暱稱',e=>scalar(e.contact.nickname),23],
+ ['聯絡手機',e=>scalar(e.contact.phone),19],['聯絡Email',e=>scalar(e.contact.email),34],
+ ['合約版本',e=>scalar(e.agreementVersion),20],
+ ['原報名摘要',e=>scalar(e.summary),38],
+ ['聯絡資料來源',e=>scalar(e.contactSource),32],
+ ['資料來源狀態',e=>e.dataState==='legacy_partial'?'舊件部分資料未提供':'完整',24],
+ ['缺項原因',e=>Array.isArray(e.missing)?e.missing.filter(x=>typeof x==='string').join('；'):'',55]
+];
+const playerFields=[['姓名','name',22],['暱稱','alias',22],['出生日期','birth',19],['手機','mobile',19],['Email','email',34],['作品名稱','work',30],['角色名稱','character',28],['公開稱呼','publicAs',16]];
+const playerColumns=i=>playerFields.map(([label,key,w])=>['選手'+i+label,e=>{const v=e.data.players?.[i-1]?.[key];return key==='publicAs'?({alias:'暱稱',name:'姓名'}[v]||scalar(v)):scalar(v);},w]);
+const field=(label,key,w=32,transform=scalar)=>[label,e=>transform(e.data[key]),w];
+const enumLabel=labels=>v=>labels[v]||scalar(v);
+const duoCols=[field('隊名','team'),field('主要聯絡人','primary',17,enumLabel({'1':'選手1','2':'選手2'})),field('作品類型','workType',16,enumLabel({animation:'動畫',manga:'漫畫',game:'遊戲',tokusatsu:'特攝'})),
+ field('演出名稱','performance',30),field('演出簡介','intro',55),
+ ...[['布置定位秒數','setup'],['演出秒數','show'],['撤收離台秒數','clear']].map(([label,key])=>[label,e=>scalar(e.data.times?.[key]),17]),
+ field('道具與助手','props',16,enumLabel({none:'無',yes:'有'})),field('道具尺寸及協助事項','propsDetail',45),
+ field('音樂需求','audio',16,enumLabel({none:'無',mp3:'MP3'})),field('曲目與起播點','audioDetail',38),
+ field('定裝照提供方式','photoMode',20,enumLabel({now:'已提供',later:'預計補件'})),
+ field('定裝照補件日期','photoExpected',20), field('定裝照連結','photoUrl',45,httpsPhotoLink),
+ ['非限制級作品確認',e=>e.data.nonRestricted===true?'已確認':e.data.nonRestricted===false?'未確認':'',19],
+ ['報到方式確認',e=>e.data.acceptDoor===true?'已確認':e.data.acceptDoor===false?'未確認':'',19]
+];
+const soloCols=[field('演出名稱','performance',30),field('演出簡介','intro',55),field('定裝照連結','photoUrl',45,httpsPhotoLink)];
+const showCols=[field('實際上台者','performer',22,enumLabel({applicant:'本人',partner:'另一位選手'})),field('角色名稱','character',28),field('粉專或IG','social',36),field('出角照片連結','photoUrl',45,httpsPhotoLink)];
+const talentCols=[field('演出名稱','title',30),field('表演內容','description',55),field('預計表演秒數','duration',17),field('道具／音樂／設備需求','needs',45)];
+const photoCols=[field('攝影作品集連結','photoUrl',45,httpsPhotoLink),field('可出勤日期','availability',26,v=>Array.isArray(v)?v.filter(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)).join('、'):''),field('合作方式／報價及攝影經歷','experience',55)];
+const detailedCols={solo:[...playerColumns(1),...soloCols],duo:[...playerColumns(1),...playerColumns(2),...duoCols],talent:[...showCols,...talentCols],debut:showCols,photographer:photoCols};
+function detailUnionCols(){
+ const grouped=new Map();
+ for(const [kind,cols] of Object.entries(detailedCols))for(const [label,get,width] of cols){
+  if(!grouped.has(label))grouped.set(label,{width,getters:new Map()});
+  const c=grouped.get(label);c.width=Math.max(c.width,width);c.getters.set(kind,get);
+ }
+ return [...grouped].map(([label,{width,getters}])=>[label,e=>getters.get(e.kind)?.(e)??'',width]);
+}
+function detailSheet(columns,rows){return rawWorksheet(columns.map(c=>c[0]),columns.map(c=>c[2]),rows.map(e=>columns.map(c=>c[1](e))));}
+export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
+ if(kind!=='all'&&!Object.hasOwn(TYPES,kind))throw Error('未支援項目');
+ if(snapshot?.ok!==true||snapshot.complete!==true||!Array.isArray(snapshot.entries)||!Number.isSafeInteger(snapshot.total)||snapshot.total!==snapshot.entries.length)throw Error('完整名單尚未取得，不下載摘要代替。');
+ const seen=new Set();
+ const rows=snapshot.entries.map(e=>{
+  if(!e||!Object.hasOwn(TYPES,e.kind)||!Object.hasOwn(STATUS,e.status)||typeof e.receipt!=='string'||!e.receipt||!e.contact||typeof e.contact!=='object'||!e.data||typeof e.data!=='object'||!['complete','legacy_partial'].includes(e.dataState))throw Error('完整名單資料格式不符，不輸出。');
+  const k=e.receipt+':'+e.kind;if(seen.has(k))throw Error('名單有重複項目，請重新整理。');seen.add(k);
+  if(e.dataState==='complete'&&['solo','duo'].includes(e.kind)){
+   const expected=e.kind==='solo'?1:2;
+   if(!Array.isArray(e.data.players)||e.data.players.length!==expected||e.data.players.some(p=>!p||!scalar(p.name)||!scalar(p.mobile)||!scalar(p.email)))throw Error('選手完整資料缺漏，不下載不完整名單。');
+  }
+  if(e.dataState==='complete'&&(!scalar(e.contact.name)||!scalar(e.contact.phone)||!scalar(e.contact.email)))throw Error('聯絡資料缺漏，請核對來源。');
+  return e;
+ }).sort(byRegistration);
+ const sel=kind==='all'?rows:rows.filter(e=>e.kind===kind);
+ const fieldsFor=k=>[...detailBase,...detailedCols[k]];
+ let sheets=kind==='all'?[['總覽',rawWorksheet(['項目','報名項數','錄取項數','舊件缺漏（筆）'],[30,14,14,20],TYPES_CN.map(([k,label])=>[label,sel.filter(e=>e.kind===k).length,sel.filter(e=>e.kind===k&&e.status==='accepted').length,sel.filter(e=>e.kind===k&&e.dataState==='legacy_partial').length]),[[],['不重複收件份數',new Set(sel.map(e=>e.receipt)).size],['報名項數',sel.length],['注意','本檔含必要報名聯絡資料，限有權限主辦管理及活動用途；請妥善保存。']])],
+ ['完整總表',detailSheet([...detailBase,...detailUnionCols()],sel)],...TYPES_CN.map(([k,title])=>[title,detailSheet(fieldsFor(k),sel.filter(e=>e.kind===k))])]:[[TYPES[kind],detailSheet(fieldsFor(kind),sel)]];
+ return pack(sheets);
+}
+export function downloadCoserFullWorkbook(snapshot, options={}){
+ const bytes=buildCoserFullWorkbook(snapshot,options),filename='幻日祭 Coser｜完整報名資料｜'+(options.kind==='all'||!options.kind?'全部項目':TYPES[options.kind])+'.xlsx';
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return filename;
+}
