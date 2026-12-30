@@ -83,7 +83,7 @@ try{
  assert.equal(await dialog.getByRole('button',{name:'確認寄出'}).count(),0);
  await dialog.getByRole('button',{name:'關閉',exact:true}).click();
  for(const denied of ['finance','onsite','organizer_viewer']){await view(denied);assert.equal(await btn.count(),0);}
- await page.evaluate(()=>{document.getElementById('adminPage').style.display='block';return renderSessionCoordinator('SES_FAKE');});
+ await page.evaluate(()=>{document.getElementById('panel').classList.remove('show');document.getElementById('loginPage').classList.add('hidden');document.getElementById('adminPage').classList.remove('hidden');return renderSessionCoordinator('SES_FAKE');});
  const coordinatorControl=page.locator('#scRoster [data-vendor-mail]');
  await coordinatorControl.first().waitFor();
  assert.equal(await coordinatorControl.count(),2);
