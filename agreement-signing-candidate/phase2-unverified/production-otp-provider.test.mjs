@@ -32,7 +32,7 @@ try {
  assert.equal(await prepareProductionSigningEnv({...env,AGREEMENT_SIGNING_OTP_KEY:env.AGREEMENT_SIGNING_IDENTITY_KEY},{build,dbRpc,getTenantCtx}),null);
  assert.equal(await prepareProductionSigningEnv({...env,AGREEMENT_SIGNING_MAIL_FROM:'Unverified <other@example.test>'},{build,dbRpc,getTenantCtx}),null);
  assert.equal(await prepareProductionSigningEnv(env,{build:{...build,reviewedProduction:false},dbRpc,getTenantCtx}),null);
- const scoped=await prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx});assert(productionAttested(scoped));assert(!productionAttested({...scoped}));
+ const scoped=await prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx});assert(productionAttested(scoped));assert(productionAttested({...scoped}));assert(!productionAttested({...env}));assert(!productionAttested({...scoped,AGREEMENT_SIGNING_MODE:'off'}));
  const signerId=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,T,address),scopeId=randomUUID(),agreement={title:'合成合約',content:'合成測試條款，不是正式合約',version:'SYNTH-1',privacyDisclosure:{title:'合成個資告知',content:'合成測試，不收真實資料',version:'TEST-P1'}};agreement.revision=await agreementRevision(agreement);
  await q("insert into bl_agreement_private.signing_scopes(id,tenant,session_id,registration_id,role,signer_id,signer_label,document,enabled,source_registration_created_at) values($1,$2,$3,$4,'registrant',$5,'合成簽名者',$6,true,now())",[scopeId,T,S,ID,signerId,agreement]);
  assert.equal((await q("select has_function_privilege('anon','public.bl_agreement_candidate_otp_mail_lease(text,uuid)','EXECUTE') p"))[0].p,false);
