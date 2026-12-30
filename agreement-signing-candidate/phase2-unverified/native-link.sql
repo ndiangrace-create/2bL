@@ -6,6 +6,7 @@ create table bl_agreement_private.native_scope_queue(
  id uuid primary key,
  tenant text not null,session_id text not null,registration_id text not null,signer_id uuid not null,
  signer_label text not null, expected_email text not null, document jsonb not null,
+ paper_required_reason text check(paper_required_reason is null or paper_required_reason='guardian'),adult_eligible_on date check(adult_eligible_on is null or paper_required_reason='guardian'),
  queued_at timestamptz not null default clock_timestamp(),
  unique(tenant,session_id,registration_id)
 );
@@ -19,11 +20,13 @@ begin
  -- Existing rows can never be retroactively seeded.
  if exists(select 1 from public.registrations r where r.id=q->>'registrationId' and r.tenant_id=q->>'tenant')
  or jsonb_typeof(q->'agreement') is distinct from 'object' or q->>'expectedEmail' is null
+ or (q->>'paperRequiredReason' is not null and q->>'paperRequiredReason'<>'guardian')
+ or (q->>'adultEligibleOn' is not null and (q->>'paperRequiredReason' is distinct from 'guardian' or (q->>'adultEligibleOn')::date<=(statement_timestamp() at time zone 'Asia/Taipei')::date))
  or q->>'expectedEmail'='' or char_length(q->>'expectedEmail')>320 or char_length(q->>'signerLabel') not between 1 and 160
  then return false; end if;
- insert into bl_agreement_private.native_scope_queue(id,tenant,session_id,registration_id,signer_id,signer_label,expected_email,document)
+ insert into bl_agreement_private.native_scope_queue(id,tenant,session_id,registration_id,signer_id,signer_label,expected_email,document,paper_required_reason,adult_eligible_on)
  values ((q->>'id')::uuid,q->>'tenant',q->>'sessionId',q->>'registrationId',(q->>'signerId')::uuid,q->>'signerLabel',
- lower(btrim(q->>'expectedEmail')),q->'agreement')
+ lower(btrim(q->>'expectedEmail')),q->'agreement',q->>'paperRequiredReason',(q->>'adultEligibleOn')::date)
  on conflict (tenant,session_id,registration_id) do nothing;
  return found;
 end
@@ -40,8 +43,8 @@ begin
  if not found then return new; end if; -- Ordinary/legacy registration remains unchanged.
  if q.queued_at<clock_timestamp()-interval '10 minutes' or lower(btrim(new.email)) is distinct from q.expected_email or new.created_at is null
  then raise exception 'Signing snapshot not valid for registration' using errcode='23514'; end if;
- insert into bl_agreement_private.signing_scopes(id,tenant,session_id,registration_id,role,signer_id,signer_label,document,enabled,source_registration_created_at)
- values(q.id,q.tenant,q.session_id,q.registration_id,'registrant',q.signer_id,q.signer_label,q.document,true,new.created_at);
+ insert into bl_agreement_private.signing_scopes(id,tenant,session_id,registration_id,role,signer_id,signer_label,document,enabled,source_registration_created_at,paper_required_reason,adult_eligible_on)
+ values(q.id,q.tenant,q.session_id,q.registration_id,'registrant',q.signer_id,q.signer_label,q.document,true,new.created_at,q.paper_required_reason,q.adult_eligible_on);
  return new;
 end
 $f$;
