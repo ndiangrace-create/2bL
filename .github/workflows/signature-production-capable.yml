@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6ade8c9ba9bfde1608e1295e0c20e13f640d7688
+          ref: d845c8a8adde5142ab1238ef17f65c865e2f0447
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -38,7 +38,7 @@ jobs:
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 38978bc0a6037ee3a8e0e4695e3edd1a6c6a11c0
           test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = afbafb85cf377ac393f2d99088e6c8ba37f05431
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 50a56368bb1423b2d0959f328fa5ff806b3be3ae
-          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = b46d68fc1e5ab4a0195e5ea16d7b12cdba037bf9
+          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 09521ea07486652f547bbc727b5f0eac69595cb1
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = 54d7dc27f000ed8eed619aaea164d23d76ab011f
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = 4bb1b72886be1cc66f5b24f29b102ab6a438bb00
           test "$(git hash-object "$base/current-coser-signing-vm-smoke.mjs")" = 26104ed73b1245433e985b2c496f0b278484421a
