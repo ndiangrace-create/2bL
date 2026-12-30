@@ -1,0 +1,26 @@
+name: Verify public Coser date settings only after exact Worker activation
+on:
+  push:
+    branches: [qa/coser-date-active-audit-20261231]
+    paths: [.github/workflows/coser-public-date-settings.yml]
+permissions:
+  contents: read
+jobs:
+  read:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-date-active-audit-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: GET public date availability and closed intake flags
+        run: |
+          node --input-type=module <<'JS'
+          const url='https://2bl-v7.ndiangrace.workers.dev?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6';
+          try {
+            const r=await fetch(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!r.ok){console.log(JSON.stringify({status:r.status}));process.exit(1);}
+            const q=await r.json(), kinds=['solo','duo','talent','debut','photographer'],opts=Object.fromEntries(kinds.map(k=>[k,{availableDates:Array.isArray(q?.[k]?.availableDates)?q[k].availableDates.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)):[],open:q?.[k]?.open===true}]));
+            const out={status:r.status,readiness:{dateAvailability:q?.readiness?.dateAvailability===true,nativeRegistration:q?.readiness?.nativeRegistration===true},pricing:{active:q?.competitionPricing?.active===true,solo:Number.isSafeInteger(q?.competitionPricing?.solo)?q.competitionPricing.solo:null,duo:Number.isSafeInteger(q?.competitionPricing?.duo)?q.competitionPricing.duo:null},options:opts};
+            console.log(JSON.stringify(out));
+            if(!out.readiness.dateAvailability||!out.readiness.nativeRegistration||!out.pricing.active||out.pricing.solo!==200||out.pricing.duo!==400||!Object.values(opts).every(v=>!v.open&&JSON.stringify(v.availableDates)===JSON.stringify(['2027-03-13','2027-03-14'])))process.exitCode=2;
+          }catch{console.log('PUBLIC_DATE_SETTINGS_UNAVAILABLE');process.exitCode=1;}
+          JS
