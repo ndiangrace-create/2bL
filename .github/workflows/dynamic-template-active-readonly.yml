@@ -17,15 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 680d98220eddd6199ca141897fa3f5a84fdcb9b1
+          ref: 92708c4fa5edea4835758ecb0021db59f3758417
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 4b7ef4bf96f5500caf5488ca2898c8e31152a2c7
-          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 9c1c1f15b70ca95084c58878eeaab127eefb5922
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 9d7715774810e4d9cd821dcb7f774a73eb19b533
+          test "$(git hash-object "$qa/test-active-overlay.mjs")" = 1c3a13b4a8f5f59c4c7950f2355b26bdb2a97d58
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
           node "$qa/build-candidate.mjs" worker worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs"
@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 4b7ef4bf96f5500caf5488ca2898c8e31152a2c7
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 9d7715774810e4d9cd821dcb7f774a73eb19b533
           env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; grep -E "^ACTIVE_OVERLAY_REJECTED:[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
           cat "$dir/result.json"
