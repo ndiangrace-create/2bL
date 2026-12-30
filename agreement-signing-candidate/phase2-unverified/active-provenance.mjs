@@ -1,6 +1,6 @@
-// Exact active fingerprint after approved one-token food ID hotfix.
-export const KNOWN_ACTIVE_SHA256='13677d487a91abad168d4e181a621c8acb4e85607420d6c5aadeb788c06b962b';
-export const KNOWN_ACTIVE_VERSION='c11daa62-773f-4667-8745-d2a81ce744fd';
+// Exact current live Coser native, protected export and dates fingerprint; signatures isolated only.
+export const KNOWN_ACTIVE_SHA256='792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165';
+export const KNOWN_ACTIVE_VERSION='e2293602-1619-4474-aca5-f400b784f615';
 export const PRE_FOOD_ID_SHA256='0e88caab6f1885d4791e5084048d6d1bbdc4aff45a5f1f81a79d2c83acc63c9e';
 export const PRE_FOOD_ID_VERSION='003125cf-3dc9-418e-86c0-b61ba361652d';
 // Historical prior active pin for exact generic email overlay inverse.
