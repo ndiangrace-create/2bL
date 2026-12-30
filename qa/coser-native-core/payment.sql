@@ -7,6 +7,7 @@ DECLARE result jsonb; e public.coser_entry%rowtype; reg public.registrations%row
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.coser_native_core_receipts WHERE
    (tenant_id,session_id,receipt_id,member_id)=(p_t,p_s,p_r,p_m)) THEN RETURN jsonb_build_object('ok',false,'code','legacy_receipt'); END IF;
+ PERFORM set_config('bl.coser_core_payment',jsonb_build_array(p_t,p_s,'REG-COSER-'||replace(p_r::text,'-','')||'-'||p_k,'report')::text,true);
  result:=public.coser_report_native_transfer(p_t,p_s,p_r,p_k,p_m,p_req,p_last5);
  IF result->>'ok' IS DISTINCT FROM 'true' THEN RETURN result; END IF;
  SELECT * INTO STRICT e FROM public.coser_entry WHERE
@@ -53,6 +54,7 @@ BEGIN
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.coser_native_core_receipts WHERE
  (tenant_id,session_id,receipt_id,member_id)=(p_t,p_s,e.receipt_id,e.member_id))
  THEN RETURN jsonb_build_object('ok',false,'code','legacy_receipt'); END IF;
+ PERFORM set_config('bl.coser_core_payment',jsonb_build_array(p_t,p_s,p_reg,'confirm')::text,true);
  result:=public.coser_confirm_native_transfer(p_t,p_s,p_reg);
  IF result->>'ok' IS DISTINCT FROM 'true' OR result->>'replayed'='true' THEN RETURN result; END IF;
  INSERT INTO public.coser_native_review_outbox(tenant_id,session_id,receipt_id,kind,registration_id,actor_id,decision)
