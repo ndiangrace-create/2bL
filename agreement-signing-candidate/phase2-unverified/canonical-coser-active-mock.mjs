@@ -8,7 +8,9 @@ const revision='99999999-8888-4777-8666-555555555555',ruleVersion='fixture-v1';
 const settings={...Object.fromEntries(kinds.map(k=>[k,{open:true,limit:100,used:0,rule:'合成規則',version:ruleVersion,displayName:'合成項目',availableDates:['2027-03-13','2027-03-14']} ])),competitionPricing:{active:true,revision,solo:150,duo:300}};
 const stats={blockedExternal:0,unknownFixtureEndpoint:0,photoReady:0,settingsRead:0,memberRead:0,memberReadMatch:0,memberReadTenantMatch:0,memberReadEmailMatch:0,staged:0,nativeReceipt:0,oldReceipt:0,mappingRejected:0};let stage='pin',last=null,authProbe=null;const rpcCalls=[];
 function response(x,status=200){return Response.json(x,{status});}
-const field=(u,k)=>String(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'');
+const decodeFixture=s=>{let x=String(s??'');for(let i=0;i<2;i++){try{x=decodeURIComponent(x);}catch{break;}}return x;};
+const field=(u,k)=>decodeFixture(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'').replace(/^\"|\"$/g,'');
+const syntheticMemberQuery=(u,m)=>field(u,'email')===m.email||field(u,'member_id')===m.member_id||decodeFixture(u.search).includes(m.email);
 async function run(source){
  assert.equal(sha256(source),KNOWN_ACTIVE_SHA256);stage='canonical-compose';const built=composeCanonicalCoser(source);assert.ok(built.report.exactInverse);
  let badMapping=false;const stages=new Map();
@@ -16,7 +18,7 @@ async function run(source){
   const u=new URL(typeof raw==='string'?raw:raw.url),m=opt.method||'GET';
   // A configured host string is needed only for original release guard. All fetches stay inside mock.
   if(u.origin!==env.SUPABASE_URL){stats.blockedExternal++;throw Error('network denied');}
-  if(u.pathname==='/rest/v1/members'&&m==='GET'){stats.memberRead++;const tm=field(u,'tenant_id')===T,em=field(u,'email')===member.email;stats.memberReadTenantMatch+=Number(tm);stats.memberReadEmailMatch+=Number(em);stats.memberReadMatch+=Number(tm&&em);return response(tm&&em?[member]:[]);}
+  if(u.pathname==='/rest/v1/members'&&m==='GET'){stats.memberRead++;const tm=field(u,'tenant_id')===T,em=syntheticMemberQuery(u,member);stats.memberReadTenantMatch+=Number(tm);stats.memberReadEmailMatch+=Number(em);stats.memberReadMatch+=Number(tm&&em);return response(tm&&em?[member]:[]);}
   if(u.pathname.startsWith('/rest/v1/rpc/')&&m==='POST'){
    const fn=u.pathname.split('/').at(-1),p=JSON.parse(opt.body??'{}'),scope=p.t??p.p_t;
    if(scope!==undefined)assert.equal(scope,T);

@@ -6,7 +6,9 @@ const moduleFiles=new Set(['active-native-compat.mjs','native-integration.mjs','
 const stageEnv={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-only',AUTH_SECRET:'fixture-auth-secret-only',JWT_SECRET:'fixture-jwt-secret-only',AGREEMENT_SIGNING_MODE:'isolated-staging',AGREEMENT_SIGNING_TEST_ONLY:true,AGREEMENT_SIGNING_STAGING_DB:'https://fixture.invalid',AGREEMENT_SIGNING_IDENTITY_KEY:'a'.repeat(64),AGREEMENT_SIGNING_OTP_KEY:'b'.repeat(64)};
 const tenant='tuibile',sid='SES_5c1f464a6844423b9bc3',member={id:'fixture-member',member_id:'fixture-member',tenant_id:tenant,email:'signature-vendor@example.invalid',phone:'0900000000',name:'合成測試',brand_name:'合成測試'};
 const session={id:sid,tenant_id:tenant,status:'報名中',type:'市集場次',name:'合成場次',agreement_required:true,agreement_title:'合成合約',agreement_content:'合成測試條款',agreement_version:'fixture-v1',need_review:true,fee:750,deposit:500,current_count:0,limit_count:100,dates_json:[],modules_json:{foodSafetyProof:true,registrationStallCategory:{enabled:true,options:['文創攤','餐車']}}};
-const field=(u,k)=>String(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'');
+const decodeFixture=s=>{let x=String(s??'');for(let i=0;i<2;i++){try{x=decodeURIComponent(x);}catch{break;}}return x;};
+const field=(u,k)=>decodeFixture(u.searchParams.get(k)||'').replace(/^(?:eq|ilike)\./,'').replace(/^\"|\"$/g,'');
+const syntheticMemberQuery=(u,m)=>field(u,'email')===m.email||field(u,'member_id')===m.member_id||decodeFixture(u.search).includes(m.email);
 const clone=x=>JSON.parse(JSON.stringify(x));
 const body=(x,status=200)=>Response.json(x,{status});
 const stats={blockedExternal:0,unexpected:0,commit:0,signingCommit:0,scopeRead:0,storage:0,foodRef:false,truckFields:false,photoRef:false,attachmentRollback:false,sessionReads:0,memberReads:0,memberReadMatch:0,memberReadTenantMatch:0,memberReadEmailMatch:0,registrationReads:0,foodPathProbe:[],planProbe:[],tokenVerified:false,canonicalProbe:false,challengeStart:0,challengeVerify:0,signatureProofs:0};
@@ -54,7 +56,7 @@ async function run(source,options,foodNarrow=false){
   if(u.pathname.startsWith('/rest/v1/')){
    const t=u.pathname.split('/').at(-1);
    if(t==='sessions'&&m==='GET'){stats.sessionReads++;return body(field(u,'id')===sid&&field(u,'tenant_id')===tenant?[session]:[]);}
-   if(t==='members'&&m==='GET'){stats.memberReads++;const tm=field(u,'tenant_id')===tenant,em=field(u,'email')===member.email;stats.memberReadTenantMatch+=Number(tm);stats.memberReadEmailMatch+=Number(em);stats.memberReadMatch+=Number(tm&&em);return body(tm&&em?[member]:[]);}
+   if(t==='members'&&m==='GET'){stats.memberReads++;const tm=field(u,'tenant_id')===tenant,em=syntheticMemberQuery(u,member);stats.memberReadTenantMatch+=Number(tm);stats.memberReadEmailMatch+=Number(em);stats.memberReadMatch+=Number(tm&&em);return body(tm&&em?[member]:[]);}
    if(t==='registrations'&&m==='GET'){stats.registrationReads++;const id=field(u,'id');if(id)return body(rows.has(id)?[rows.get(id)]:[]);return body([...rows.values()].filter(r=>(!field(u,'email')||r.email===field(u,'email'))&&(!field(u,'session_id')||r.session_id===field(u,'session_id'))));}
    if(m==='GET'&&['tenant_settings','tenants','events','tenant_agreement_templates','registration_items','invoices','payment_settings','session_modules','staff','staff_session_permissions','activity_credit_ledger','registration_day_ops'].includes(t))return body([]);
    // No hidden writes; finalizer writes are confined to mock only, never sent.

@@ -2,7 +2,7 @@
 // No deployment, raw source logging, or external data. Verify reviewed source/helper blobs.
 import {readFileSync,writeFileSync} from 'node:fs';import {resolve,join} from 'node:path';import {pathToFileURL} from 'node:url';import {createHash} from 'node:crypto';import {parse} from 'acorn';
 import {composeCanonicalCoser} from './canonical-coser-submit-overlay.mjs';import {sha256} from './active-bundle-anchor.mjs';import {KNOWN_ACTIVE_SHA256} from './active-provenance.mjs';
-const FILES={'review-overlay.mjs':'ad910a79c2f9bf52dbc4c1d28f9e18e1de12b6d9','notice-handlers.js':'ab78e2f03c881aeb05de8c1b58f60cd65be99802','generic-review-handlers.js':'5ad66048fd5e4e5fefeb7edc2f96d42472dd745e'};
+const FILES={'review-overlay.mjs':'f78332455118f7ca2e518b81012d66bf9687fcde','notice-handlers.js':'cf2e3a2b5d4cd580a476262e5f5e5518a1c52f3f','generic-review-handlers.js':'27a3ff17844106d03afbb92ef0e100427db08dac'};
 const gitBlob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 export function combineDisjoint(source,groups){
  const flat=groups.flatMap(g=>g.edits.map(e=>({group:g.name,label:e.label??e.id,start:e.start,end:e.end,original:e.original,replacement:e.replacement??e.text})));
