@@ -60,7 +60,7 @@ export async function readCoserReviewQueue(options){
    registeredAt:typeof row.registeredAt==='string'?row.registeredAt:'',
    ...(['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000?{contestFeeTwd:row.contestFeeTwd}:{}),
    availability:coserAvailabilityDates(row.availability),
-   assignedDate:validCoserDate(row.assignedDate)?row.assignedDate:null,
+   assignedDate:row.kind!=='photographer'&&validCoserDate(row.assignedDate)?row.assignedDate:null,
    ...(row.kind==='photographer'?{experience:typeof row.experience==='string'?row.experience:''}:{})};
  });
 }
@@ -229,10 +229,10 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  async function load(){
   const x=await call(onsite?'coserOnsite':'coserAdminRoster');
   rows=(Array.isArray(x.entries)?x.entries:[]).filter(e=>Object.hasOwn(names,e.kind)&&Object.hasOwn(statuses,e.status)&&(!onsite||e.status==='accepted'));
-  const dates=Array.from(new Set(rows.flatMap(e=>[...(coserAvailabilityDates(e.availability)||[]),...(validCoserDate(e.assignedDate)?[e.assignedDate]:[])]))).sort();
+  const dates=Array.from(new Set(rows.flatMap(e=>[...(coserAvailabilityDates(e.availability)||[]),...(e.kind!=='photographer'&&validCoserDate(e.assignedDate)?[e.assignedDate]:[])]))).sort();
   const options=(filter,first,extra=[])=>{const previous=filter.value;filter.replaceChildren(...[[ 'all',first],...extra,...dates.map(d=>[d,d])].map(([v,t])=>new Option(t,v)));filter.value=Array.from(filter.options).some(o=>o.value===previous)?previous:'all';};
   options(availabilityFilter,'全部可參與日期',[['missing','舊件未提供／待確認']]);
-  options(assignmentFilter,'全部安排日期',[['unassigned','尚未安排']]);
+  options(assignmentFilter,'全部安排日期',[['unassigned','尚未安排（演出項目）'],['not-applicable','不適用（攝影師）']]);
  }
  const refresh=button('重新整理',()=>task(async()=>{identityDetails.clear();revokePhotos();await load();notice('已更新名單。');}));
  async function openPhoto(target){
@@ -272,7 +272,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   if(closed)return;
   total.textContent=onsite?'錄取 '+rows.length+' 項｜已報到 '+rows.filter(x=>x.checkedInAt).length+' 項':Object.entries(names).map(([k,v])=>v+' '+rows.filter(x=>x.kind===k).length+' 筆').join('｜');
   const q=search.value.trim().toLowerCase();
-  const show=rows.filter(e=>(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||states.value===e.status)&&(onsite||availabilityFilter.value==='all'||(availabilityFilter.value==='missing'?!(coserAvailabilityDates(e.availability)||[]).length:(coserAvailabilityDates(e.availability)||[]).includes(availabilityFilter.value)))&&(assignmentFilter.value==='all'||(assignmentFilter.value==='unassigned'?!validCoserDate(e.assignedDate):e.assignedDate===assignmentFilter.value))&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
+  const show=rows.filter(e=>(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||states.value===e.status)&&(onsite||availabilityFilter.value==='all'||(availabilityFilter.value==='missing'?!(coserAvailabilityDates(e.availability)||[]).length:(coserAvailabilityDates(e.availability)||[]).includes(availabilityFilter.value)))&&(assignmentFilter.value==='all'||(assignmentFilter.value==='not-applicable'?e.kind==='photographer':e.kind!=='photographer'&&(assignmentFilter.value==='unassigned'?!validCoserDate(e.assignedDate):e.assignedDate===assignmentFilter.value)))&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
   if(onsite)show.sort((a,b)=>(a.stageOrder??Infinity)-(b.stageOrder??Infinity)||(a.sequence??Infinity)-(b.sequence??Infinity));
   list.replaceChildren();
   if(!show.length)list.append(node('p','沒有符合條件的名單。'));
@@ -286,8 +286,8 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(!onsite&&typeof row.experience==='string'&&row.experience)card.append(node('p','攝影經歷：'+row.experience));
 
    }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
-   const preferences=coserAvailabilityDates(row.availability),assigned=validCoserDate(row.assignedDate)?row.assignedDate:null;
-   card.append(node('p','本人可參與日期：'+(preferences?.length?preferences.join('、'):'舊件未提供／待確認')),node('p','主辦已安排日期：'+(assigned||'尚未安排')));
+   const preferences=coserAvailabilityDates(row.availability),assigned=row.kind!=='photographer'&&validCoserDate(row.assignedDate)?row.assignedDate:null;
+   card.append(node('p','本人可參與日期：'+(preferences?.length?preferences.join('、'):'舊件未提供／待確認')),node('p','主辦已安排日期：'+(row.kind==='photographer'?'不適用（攝影可出勤多日）':assigned||'尚未安排')));
    const target={receipt:row.receipt,kind:row.kind};
    const nativeLinked=typeof resolveNativeId!=='function'||(typeof row.registrationId==='string'&&!!row.registrationId&&resolveNativeId(target.receipt,target.kind)===row.registrationId);
    if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
@@ -375,7 +375,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
       try{await load();notice('此項審核已更新。'+msg);}catch{throw Error('已收到更新確認，但讀回失敗；請先重新整理。')}
     })));
     card.append(controls,note);
-    if(row.status==='accepted'&&preferences?.length&&Object.hasOwn(row,'assignedDate')&&(row.assignedDate===null||validCoserDate(row.assignedDate))){
+    if(row.kind!=='photographer'&&row.status==='accepted'&&preferences?.length&&Object.hasOwn(row,'assignedDate')&&(row.assignedDate===null||validCoserDate(row.assignedDate))){
      const dateOptions=[['','尚未安排'],...preferences.map(d=>[d,d])];
      if(assigned&&!preferences.includes(assigned))dateOptions.push([assigned,assigned+'（原安排，待確認）']);
      const dateSelect=select('主辦安排日期',dateOptions);dateSelect.value=assigned||'';
