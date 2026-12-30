@@ -17,12 +17,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 06119597faf8114858aee5a75145a231eb2c5f56
+          ref: 2bcf5973e287f6a7a968896e35687f320b2e851d
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           ref: 50083c3f5450a29ace40a5942c245b6c22ee1524
           path: vendor-audit-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6fb1c47ea5156fe16e5cd7b73f6ad729e9822062
+          path: review-audit-reference
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
         run: |
@@ -35,14 +40,20 @@ jobs:
           test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = b0dc15e2e14d4fa59fb97817014e8120f0a394a6
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 21196dfd9580b725f9a6c07b274f136d68d38f25
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = 93806b7ff295cfcb08ee285630bb3ec961b416e3
-          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 0e383a502d0fb95777ff57335eac8d37806fba0c
+          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 84a144cefec86f9c6847022bffb5eb3df53838da
           test "$(git hash-object "$base/food-id-compiled-fix.mjs")" = c98b50f8fa817d0d89e77d7dce192e8a59ff884f
           test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = 5dbc149a96b41fa215b2690491f9d7689fc9c5fd
-          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = 54a9891cac65debb0d69e47a1758710e5436285a
+          test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = 2f31d1ce7d4f541f0b741c03156da0d5403e0fc0
+          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = 1999045c1fbc8b440d2354e09dc421e9248c57f8
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = ad910a79c2f9bf52dbc4c1d28f9e18e1de12b6d9
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = ab78e2f03c881aeb05de8c1b58f60cd65be99802
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 5ad66048fd5e4e5fefeb7edc2f96d42472dd745e
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           cp -a "$base/." "$RUNNER_TEMP/signing-tools/recipe/"
+          mkdir -p "$RUNNER_TEMP/signing-tools/review"
+          cp review-audit-reference/qa/coser-native-core/{review-overlay.mjs,notice-handlers.js,generic-review-handlers.js} "$RUNNER_TEMP/signing-tools/review/"
           npm install --prefix "$RUNNER_TEMP/signing-tools" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
       - name: Read active version only, verify fingerprint in ephemeral runner
         env:
@@ -105,11 +116,13 @@ jobs:
           review_status=$?
           env -i PATH="$PATH" node --experimental-vm-modules "$base/canonical-coser-active-mock.mjs" "$dir/base.mjs" >"$dir/canonical-mock.json" 2>"$dir/canonical-mock.err"
           canonical_mock_status=$?
+          env -i PATH="$PATH" node "$base/canonical-native-pair-composer.mjs" inspect "$dir/base.mjs" "$RUNNER_TEMP/signing-tools/review" >"$dir/pair.json" 2>"$dir/pair.err"
+          pair_status=$?
           set -e
-          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" "$native_smoke_status" "$default_status" "$shape_status" "$canonical_status" "$review_status" "$canonical_mock_status" <<'JS'
+          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" "$native_smoke_status" "$default_status" "$shape_status" "$canonical_status" "$review_status" "$canonical_mock_status" "$pair_status" <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
-          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus,nativeSmokeStatus,defaultStatus,shapeStatus,canonicalStatus,reviewStatus,canonicalMockStatus]=process.argv.slice(2);
+          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus,nativeSmokeStatus,defaultStatus,shapeStatus,canonicalStatus,reviewStatus,canonicalMockStatus,pairStatus]=process.argv.slice(2);
           const read=n=>{try{return fs.readFileSync(path.join(dir,n),'utf8')}catch{return ''}};
           const json=n=>{try{return JSON.parse(read(n))}catch{return null}};
           const hash=v=>typeof v==='string'&&/^[a-f0-9]{40,64}$/.test(v)?v:null;
@@ -136,11 +149,13 @@ jobs:
           console.log('CANONICAL_INSPECT '+JSON.stringify({status:+canonicalStatus,beforeSha:hash(canon?.beforeSha),afterSha:hash(canon?.afterSha),exactInverse:canon?.exactInverse===true,editIds:canon?.editIds?.map(safeId),editCount:canon?.editCount,routeName:safeId(canon?.routeName),actionKey:safeId(canon?.actionKey),wireEnv:safeId(canon?.wireEnv),diagnostic:safeId(canon?.diagnostic)}));
           console.log('REVIEW_RPC_SHAPES '+JSON.stringify({status:+reviewStatus,results:review?.results,ownerCandidates:review?.ownerCandidates}));
           const cm=json('canonical-mock.json');
-          console.log('CANONICAL_MOCK '+JSON.stringify({status:+canonicalMockStatus,passed:cm?.passed===true,stage:safeId(cm?.stage),candidateSha:hash(cm?.candidateSha),editCount:cm?.editCount,stats:cm?.stats,receipts:cm?.receipts,last:cm?.last,errorType:safeId(cm?.errorType)}));
+          console.log('CANONICAL_MOCK '+JSON.stringify({status:+canonicalMockStatus,passed:cm?.passed===true,stage:safeId(cm?.stage),candidateSha:hash(cm?.candidateSha),editCount:cm?.editCount,stats:cm?.stats,authProbe:cm?.authProbe,receipts:cm?.receipts,last:cm?.last,errorType:safeId(cm?.errorType)}));
+          const pair=json('pair.json');
+          console.log('CANONICAL_PAIR '+JSON.stringify({status:+pairStatus,beforeSha:hash(pair?.beforeSha),afterSha:hash(pair?.afterSha),exactInverse:pair?.exactInverse===true,standaloneInverse:pair?.standaloneInverse===true,editCount:pair?.editCount,groups:pair?.groups,diagnostic:safeId(pair?.diagnostic)}));
           const sm=json('native-smoke.json');
           console.log('NATIVE_MOCK '+JSON.stringify({status:+nativeSmokeStatus,passed:sm?.passed===true,stage:safeId(sm?.stage),candidateSha:hash(sm?.candidateSha),replacementCount:sm?.replacementCount,protectedOwners:sm?.protectedOwners,retainedAnchors:sm?.retainedAnchors,stats:sm?.stats,lastResponse:sm?.lastResponse,errorType:safeId(sm?.errorType),coverage:safeId(sm?.coverage)}));
           JS
-          if [ "$canonical_mock_status" -ne 0 ] || [ "$canonical_status" -ne 0 ] || [ "$review_status" -ne 0 ] || [ "$native_smoke_status" -ne 0 ] || [ "$inverse_status" -ne 0 ] || [ "$native_status" -ne 0 ] || [ "$full_status" -ne 0 ] || [ "$vm_status" -ne 0 ]; then echo "AUDIT_INCOMPLETE_NO_DEPLOY"; fi
+          if [ "$pair_status" -ne 0 ] || [ "$canonical_mock_status" -ne 0 ] || [ "$canonical_status" -ne 0 ] || [ "$review_status" -ne 0 ] || [ "$native_smoke_status" -ne 0 ] || [ "$inverse_status" -ne 0 ] || [ "$native_status" -ne 0 ] || [ "$full_status" -ne 0 ] || [ "$vm_status" -ne 0 ]; then echo "AUDIT_INCOMPLETE_NO_DEPLOY"; fi
       - name: Remove ephemeral inputs
         if: always()
         run: |
