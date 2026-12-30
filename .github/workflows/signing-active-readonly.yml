@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e8f06560ac3444645001743f28884f06cbec8d32
+          ref: 200e1296a4390001c513d63f2322efaa18a03384
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -28,14 +28,14 @@ jobs:
         run: |
           set -euo pipefail
           base="agreement-signing-candidate/phase2-unverified"
-          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 1d42b0b8b2d00652bf39c5fb32483990dc6086eb
-          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 8c50016f9981bda48a6ac2d7bd33e29df3588ec9
+          test "$(git hash-object "$base/inspect-signing-recipe.mjs")" = 77bae7da713d8b7ba4f9d4d49e53a54705111ad7
+          test "$(git hash-object "$base/active-dispatch-vm-probe.mjs")" = 747b0ca3e4f087dbc8dc17efb7ce0a1b4f6e87ca
           test "$(git hash-object "$base/verify-vendor-email-delta.mjs")" = da01a39e1200d2f0b1365f631c4ca8fc8bed5fab
           test "$(git hash-object "$base/inspect-options-native.unreviewed.json")" = ec3565d5f846ca6df26cd5f8dc367f4752a883fa
           test "$(git hash-object "$base/inspect-options-active.unreviewed.json")" = 20689e104b9671b4d54e3ed080c040daaba56677
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 21196dfd9580b725f9a6c07b274f136d68d38f25
           test "$(git hash-object "$base/active-bundle-anchor.mjs")" = f7f74a1cb1388ae2aec43ff304196769b1cd385f
-          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = e83a364f4d61f6860abbb0d38f99315a9f0e0c25
+          test "$(git hash-object "$base/active-native-vm-smoke.mjs")" = 6a58f606387a636e77084ee795a9aa1453a37f82
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
@@ -94,11 +94,13 @@ jobs:
           native_smoke_status=$?
           env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-default-dispatch "$dir/base.mjs" >"$dir/default.json" 2>"$dir/default.err"
           default_status=$?
+          env -i PATH="$PATH" node "$base/inspect-signing-recipe.mjs" discover-shapes "$dir/base.mjs" >"$dir/shape.json" 2>"$dir/shape.err"
+          shape_status=$?
           set -e
-          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" "$native_smoke_status" "$default_status" <<'JS'
+          env -i PATH="$PATH" node --input-type=module - "$dir" "$inverse_status" "$native_status" "$full_status" "$vm_status" "$native_smoke_status" "$default_status" "$shape_status" <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
-          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus,nativeSmokeStatus,defaultStatus]=process.argv.slice(2);
+          const [dir,inverseStatus,nativeStatus,fullStatus,vmStatus,nativeSmokeStatus,defaultStatus,shapeStatus]=process.argv.slice(2);
           const read=n=>{try{return fs.readFileSync(path.join(dir,n),'utf8')}catch{return ''}};
           const json=n=>{try{return JSON.parse(read(n))}catch{return null}};
           const hash=v=>typeof v==='string'&&/^[a-f0-9]{40,64}$/.test(v)?v:null;
@@ -119,6 +121,8 @@ jobs:
           console.log('DISPATCH_VM '+JSON.stringify({status:+vmStatus,diagnostic:diag(vm?.diagnostic),results:vm?.results?.map(r=>({id:safeId(r.id),original:response(r.original),observed:response(r.observed),responseMatch:r.responseMatch===true,blockedFetchCountMatch:r.blockedFetchCountMatch===true,readinessMockCountMatch:r.readinessMockCountMatch===true}))??[]}));
           const def=json('default.json');
           console.log('DEFAULT_DISPATCH '+JSON.stringify({status:+defaultStatus,binding:safeId(def?.binding),fetchShape:safeId(def?.fetchShape),returns:def?.returns,localBindings:def?.localBindings}));
+          const shape=json('shape.json');
+          console.log('FOOD_PATH_SHAPE '+JSON.stringify({status:+shapeStatus,calls:shape?.calls?.filter(x=>['collectFoodSafetyProof','foodSafetyFilePath','foodSafetyScoped'].includes(x.callee))}));
           const sm=json('native-smoke.json');
           console.log('NATIVE_MOCK '+JSON.stringify({status:+nativeSmokeStatus,passed:sm?.passed===true,stage:safeId(sm?.stage),candidateSha:hash(sm?.candidateSha),replacementCount:sm?.replacementCount,protectedOwners:sm?.protectedOwners,retainedAnchors:sm?.retainedAnchors,stats:sm?.stats,lastResponse:sm?.lastResponse,errorType:safeId(sm?.errorType),coverage:safeId(sm?.coverage)}));
           JS
