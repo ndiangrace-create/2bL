@@ -18,7 +18,7 @@ export function productionAttested(env){return !!env&&attested.has(env)&&validPr
 export const signingRuntimeEnabled=env=>isSigningFixture(env)||productionAttested(env);
 export const signingAddressAllowed=(env,address)=>productionAttested(env)?validMail(address):isSigningFixture(env)&&fixtureAddress(address);
 export const signingMailMode=env=>productionAttested(env)?'provider-idempotent':isSigningFixture(env)?'synthetic-idempotent':null;
-export const productionOrigin=x=>['https://2b-love.com','https://www.2b-love.com'].includes(x);
+export const productionOrigin=x=>x==='https://2b-love.com';
 // A fresh, per-request cloned env is required. No public payload can mark a production env.
 export async function prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx}){
  if(!validProductionConfig(env)||build?.reviewedProduction!==true||build?.productionSchemaRevision!==REVISION||typeof dbRpc!=='function'||typeof getTenantCtx!=='function')return null;
