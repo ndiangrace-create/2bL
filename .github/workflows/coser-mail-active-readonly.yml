@@ -17,14 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c57d01a773679f34d5856937b0d6ad7e80a264a3
+          ref: 87d136112841ac44feff71028d5d4ec06e6d29b2
           persist-credentials: false
       - name: Check review-pinned code and run synthetic provider tests
         run: |
           set -euo pipefail
           base="qa/vendor-registration-email"
           test "$(git hash-object "$base/coser-mail-overlay.mjs")" = 2ea8de681d3cee43c5f3406513ffa17f62e6ba95
-          test "$(git hash-object "$base/coser-mail-handlers.js")" = 96991363dd4fca363d4135e1c149b1492718fe6d
+          test "$(git hash-object "$base/coser-mail-handlers.js")" = ceecacce1045bd2dc45b3cffd814f064ead7efeb
           node "$base/test-coser-receipt-contact.mjs"
       - name: Read active version only, verify fingerprint in ephemeral runner
         env:
