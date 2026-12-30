@@ -10,9 +10,13 @@ const imp=tree(reference).body.filter(n=>n.type==='ImportDeclaration'&&n.source.
 const cleanup='async function hSyntheticMemberCleanup(env,b){return {status:"unchanged"}}\nfunction syntheticCleanupDispatch(a){switch(a){case "adminSafeMemberCleanup": return hSyntheticMemberCleanup(null,null);}}\n';
 const flat=reference.slice(0,imp[0].start)+auth+reference.slice(imp[0].end)+cleanup;
 function reformat(source){const reps=[];walk(tree(source),n=>{if(n.type==='Literal'&&typeof n.value==='string'&&source[n.start]==="'")reps.push({a:n.start,b:n.end,s:JSON.stringify(n.value)});});reps.sort((a,b)=>b.a-a.a);for(const e of reps)source=source.slice(0,e.a)+e.s+source.slice(e.b);return source;}
-for(const f of [flat,reformat(flat)]){const x=plan(f,reference,candidate);assert(x.reversible);assert.equal(x.edits.length,9);assert.ok(x.out.endsWith(cleanup));console.log('PASS isolated joined source / quote variation, cleanup unchanged, exact inverse');}
+for(const f of [flat,reformat(flat)]){const x=plan(f,reference,candidate);assert(x.reversible);assert.equal(x.edits.length,10);assert.ok(x.out.endsWith(cleanup));console.log('PASS isolated joined source / quote variation, cleanup unchanged, exact inverse');}
 const alt=flat.replace('async function hGetAgreementTemplate(env, p) {','const hGetAgreementTemplate = async (env, p) => {').replace('// saveAgreementTemplate（儲存指定 slot 的範本）',';\n// saveAgreementTemplate（儲存指定 slot 的範本）');
 assert.notEqual(alt,flat);assert(plan(alt,reference,candidate).reversible);console.log('PASS variable-bound async arrow declaration');
+const originalHeader='async function hGetAgreementTemplate(env, p) {\n  const TENANT = (p && p._tenantId);';
+const preGuard="\n  if (!await verifyStaff(env,p.email,p.token,TENANT,'review')) return jsonErr('existing fixture protection');";
+const guarded=flat.replace(originalHeader,originalHeader+preGuard);assert.notEqual(guarded,flat);const guardedOut=plan(guarded,reference,candidate);assert.ok(guardedOut.out.includes(preGuard));console.log('PASS reviewed tail expansion preserves existing permission guard bytes');
+const varSource=flat.replace(originalHeader,originalHeader.replace('const TENANT','var TENANT'));assert.notEqual(varSource,flat);assert(plan(varSource,reference,candidate).reversible);console.log('PASS proven direct const-to-var local binding');
 assert.throws(()=>plan(flat,reference,candidate,{live:true}));
 assert.throws(()=>plan(flat.replace("'saveAgreementTemplate', 'saveAgreementTemplates'","'saveAgreementTemplates'"),reference,candidate));
 assert.throws(()=>plan(flat.replace(/(async function hGetAgreementTemplate\(env, p\) \{\s*)const TENANT/, '$1let TENANT'),reference,candidate));
