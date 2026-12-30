@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 940615e99a7a64748d0ee3de9a8a8a33a84a07bb
+          ref: 038d87aca160a2f7c9e7997daddc3f1a6e4f85de
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 78b9115dd29428eb5508764f51847ae0d8a6fbf8
+          ref: 67e03a165d81dc25a4fa5ef81db71a9f1d60da20
           path: review-audit-reference
           persist-credentials: false
       - name: Prepare exact pinned parser in disposable runner
@@ -44,10 +44,10 @@ jobs:
           test "$(git hash-object "$base/food-id-compiled-fix.mjs")" = c98b50f8fa817d0d89e77d7dce192e8a59ff884f
           test "$(git hash-object "$base/canonical-coser-submit-overlay.mjs")" = 5e5edc361f75580f3034a117bc30b1c0f524ebb5
           test "$(git hash-object "$base/canonical-coser-active-mock.mjs")" = 8ad30b748b7be995b8b0e4cf31e86ad5b8992db9
-          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = 26d72e43e974bdc5d9a3cb9e0bbbb92e7d4d37d1
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = 585bf867364e7e704e5db9e4ba4a449c72ad1ae7
+          test "$(git hash-object "$base/canonical-native-pair-composer.mjs")" = 7fb5f7042c9cc35798658cac2a95a7c3ac417b57
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/review-overlay.mjs)" = b6eba7a20ee2662c79fc5e858cbc5c628221241a
           test "$(git hash-object review-audit-reference/qa/coser-native-core/notice-handlers.js)" = cbb4e452cb21b4450b6c863e905d5ff96abc74f2
-          test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 5155410f66f4448a59808db71ef4c4e62b7d0e54
+          test "$(git hash-object review-audit-reference/qa/coser-native-core/generic-review-handlers.js)" = 8c2b8a4d66cb0a1c48db3a7bf0760f35e86a22ed
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/handlers.js)" = f378ab12939d8bca1046507533d0880ec081ed0c
           test "$(git hash-object vendor-audit-reference/qa/vendor-registration-email/overlay.mjs)" = bc2409f72845e7439e889b383247e737da4776cb
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
