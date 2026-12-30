@@ -2,14 +2,18 @@
 // No network, no workflow creation, no deployment. Never prints source or candidate body.
 import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {discoverActiveAnchorOwners,discoverCompositionPaths,discoverScopedCallShapes,inspectActiveBundle} from './active-bundle-anchor.mjs';
+import {discoverActiveAnchorOwners,discoverCompositionPaths,discoverScopedCallShapes,discoverDefaultFetchShape,inspectActiveBundle} from './active-bundle-anchor.mjs';
 import {inspectFullActiveRecipe,inspectNativeRecipe,composeFullActiveCandidate,coserRecipe} from './signing-overlay-recipe.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 try{
  const [mode,input,optionsPath,output]=process.argv.slice(2);
- if(!['discover','discover-composition','discover-shapes','inspect-native','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|discover-shapes|inspect-native|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
+ if(!['discover','discover-composition','discover-shapes','discover-default-dispatch','inspect-native','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|discover-shapes|discover-default-dispatch|inspect-native|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
  const source=readFileSync(input,'utf8');
- if(mode==='discover-shapes'){
+ if(mode==='discover-default-dispatch'){
+  const report=discoverDefaultFetchShape(source,{beforeSha:KNOWN_ACTIVE_SHA256,binding:'huanri_entry_122fdb43_76c4_430c_a3e8_9a03ebd6c1c4_default',
+   allowedLiterals:['action','coser','coserSubmit','coserMine','configured','staging','off','true','false','COSER_INTEGRATION_MODE']});
+  process.stdout.write(JSON.stringify(report,null,2)+'\n');
+ }else if(mode==='discover-shapes'){
   const report=discoverScopedCallShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,
    owners:['hRegister','hRegisterBundle','commitRegistrationAtomic','handle','handle2','nativeTeamOnceBindings2','recv','receiveTeamOnce','wireCoserStaging2','wireCoserStaging','fetch','hOnsiteRegs'],
    callees:['commitRegistrationAtomic','registrationAtomicEntry','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','finalizeRegistrationSafely','jsonOk','dbRpc','receiveTeamOnce','receiveWithDuoProofs','receive','project','bindContestFinance','makeCoserAdapter','makeCoserAdapter2','nativeTeamOnceBindings','nativeTeamOnceBindings2','fetch'],

@@ -351,3 +351,44 @@ export function instrumentDispatchProbeByCall(source,{beforeSha,selectors=[]}){
  let out=source;for(const e of edits.sort((a,b)=>b.offset-a.offset))out=out.slice(0,e.offset)+e.text+out.slice(e.offset);
  parse(out,opts);return {source:out,probeSha:sha256(out),selectorIds:selectors.map(a=>a.id)};
 }
+
+/* Exact default export dispatch shape only. No source body or arbitrary literal values.
+ * This identifies which wrapped fetch receiver is actually selected and under what guard. */
+export function discoverDefaultFetchShape(source,{beforeSha,binding,allowedLiterals=[]}){
+ validatePin(source,beforeSha);
+ if(!/^[A-Za-z_$][\w$]{0,159}$/.test(binding??'')||!Array.isArray(allowedLiterals)||allowedLiterals.length>30)throw Error('Explicit default binding required');
+ const ast=parse(source,opts),decls=[];
+ for(const top of ast.body){const n=top.type==='ExportNamedDeclaration'?top.declaration:top;if(n?.type==='VariableDeclaration')for(const d of n.declarations)if(d.id.type==='Identifier'&&d.id.name===binding)decls.push(d);}
+ if(decls.length!==1||decls[0].init?.type!=='ObjectExpression')throw Error('Default binding initializer not unique object');
+ const fetch=decls[0].init.properties.filter(p=>p.type==='Property'&&!p.computed&&propertyName(p.key)==='fetch');
+ if(fetch.length!==1||!FUN.has(fetch[0].value.type))throw Error('Default fetch function unavailable');
+ function sh(n,d=0){
+  if(!n||d>7)return n?{type:n.type}:null;
+  switch(n.type){
+   case 'Identifier':return {type:n.type,name:n.name};
+   case 'Literal':return {type:n.type,kind:n.value===null?'null':typeof n.value,...(n.value===null||n.value===''||typeof n.value==='boolean'||allowedLiterals.includes(n.value)?{value:n.value}:{})};
+   case 'MemberExpression':return {type:n.type,object:sh(n.object,d+1),property:n.computed?sh(n.property,d+1):{type:'Identifier',name:propertyName(n.property)},computed:n.computed,optional:!!n.optional};
+   case 'CallExpression':case 'NewExpression':return {type:n.type,callee:sh(n.callee,d+1),args:n.arguments.slice(0,8).map(x=>sh(x,d+1))};
+   case 'UnaryExpression':case 'AwaitExpression':case 'ChainExpression':return {type:n.type,operator:n.operator,arg:sh(n.argument??n.expression,d+1)};
+   case 'BinaryExpression':case 'LogicalExpression':return {type:n.type,operator:n.operator,left:sh(n.left,d+1),right:sh(n.right,d+1)};
+   case 'ConditionalExpression':return {type:n.type,test:sh(n.test,d+1),consequent:sh(n.consequent,d+1),alternate:sh(n.alternate,d+1)};
+   default:return {type:n.type};
+  }
+ }
+ const out={localBindings:[],returns:[],calls:[]};
+ function walk(n,parents){if(!n?.type)return;
+  if(n!==fetch[0].value&&FUN.has(n.type))return; // only default fetch direct lexical body
+  if(n.type==='VariableDeclarator'&&n.id.type==='Identifier')out.localBindings.push({name:n.id.name,init:sh(n.init)});
+  if(n.type==='ReturnStatement'){
+   const branch=parents.slice().reverse().find(p=>p.type==='IfStatement');
+   out.returns.push({argument:sh(n.argument),guard:branch?sh(branch.test):null});
+  }
+  if(n.type==='CallExpression'&&(n.callee.type==='Identifier'||n.callee.type==='MemberExpression')){
+   const name=n.callee.type==='Identifier'?n.callee.name:propertyName(n.callee.property);
+   if(['fetch','defineProperty','startsWith','has','get','validMode','validMode2','create'].includes(name))out.calls.push({callee:sh(n.callee),args:n.arguments.map(a=>sh(a))});
+  }
+  for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(c=>walk(c,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}
+ }
+ walk(fetch[0].value,[]);
+ return {beforeSha,binding,fetchShape:fetch[0].value.type,...out};
+}
