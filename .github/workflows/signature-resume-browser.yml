@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 4a870826ff02e0e2b20f3ec6db4143b3c1c2e0e3
+          ref: cf4f7023309ad905a28c07d6e5a00a69d0182c4e
           path: browser-reference
           persist-credentials: false
       - name: Pin exact isolated source modules
@@ -62,7 +62,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/signing-tools/recipe"
           h=browser-reference/qa/signature-exact-browser-20261231/exact-worker-browser.mjs
           index=browser-reference/qa/signature-canonical-member-20261231/index.candidate.html
-          test "$(git hash-object "$h")" = c77b49bf1142df615b8b834a86ee9de7e31034a1
+          test "$(git hash-object "$h")" = d059152ce3c959cc07da384fcaae9a3aa89483d0
           test "$(git hash-object "$index")" = 9929b2789761b29016586d2f076e45d8d1f76252
           cp "$h" "$RUNNER_TEMP/signing-tools/recipe/"
           cp "$index" "$RUNNER_TEMP/signing-tools/index.candidate.html"
