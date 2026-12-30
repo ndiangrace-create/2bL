@@ -31,8 +31,46 @@ function plan(source,reference,candidate,{live=false}={}){
  const fn=(t,n)=>body(functionRef(t,n));
  const matched=(t,p,n)=>one(t,p,n).n;
  at('TEMPLATE_LIST_ANCHOR');const fget=functionRef(a,'hGetAgreementTemplate'), fcreate=functionRef(c,'hCreateAgreementTemplate');
- at('TEMPLATE_LIST_SEMANTICS');same(body(fget),fn(r,'hGetAgreementTemplate'),'legacy template list must match reviewed source');
- replace(body(fget),snippet(candidate,fn(c,'hGetAgreementTemplate')),'template-list');
+ // Only patch the reviewed allocation/return tail. Existing read and all pre-read role checks remain byte-identical.
+ const ab=body(fget), rb=fn(r,'hGetAgreementTemplate'), cb=fn(c,'hGetAgreementTemplate');
+ function declIn(b,name){const d=b.body.filter(n=>n.type==='VariableDeclaration'&&n.declarations.length===1&&n.declarations[0].id?.name===name);assert.equal(d.length,1);return d[0];}
+ function localKindEquivalent(active,known,scope,name){
+  same(active.declarations[0],known.declarations[0],name+' binding');
+  if(active.kind===known.kind)return;
+  assert.ok(known.kind==='const'&&active.kind==='var','only compiler const to var for one proven local');
+  const binding=active.declarations[0].id;
+  const definitions=all(scope,n=>(n.type==='VariableDeclarator'||n.type==='FunctionDeclaration'||n.type==='ClassDeclaration')&&n.id?.name===name);
+  assert.equal(definitions.length,1);
+  assert.equal(all(scope,n=>n.type==='Identifier'&&n.name===name&&n!==binding&&n.start<active.end).length,0);
+  // Conservative write check; no direct assignment/update, no destructuring target (any such form fails).
+  assert.equal(all(scope,n=>(n.type==='AssignmentExpression'||n.type==='UpdateExpression'||n.type==='ForInStatement'||n.type==='ForOfStatement')&&all(n.left||n.argument||{},x=>x.type==='Identifier'&&x.name===name).length>0&&!(n.type==='AssignmentExpression'&&n.left.type==='MemberExpression'&&n.left.object?.name===name)).length,0);
+  assert.equal(all(scope,n=>['FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'].includes(n.type)&&n.params.some(p=>all(p,x=>x.type==='Identifier'&&x.name===name).length>0)).length,0);
+ }
+ at('TEMPLATE_TENANT_BINDING');const atenant=declIn(ab,'TENANT'),rtenant=declIn(rb,'TENANT');localKindEquivalent(atenant,rtenant,ab,'TENANT');
+ at('TEMPLATE_ROWS_BINDING');const ar=declIn(ab,'rows'),rr=declIn(rb,'rows'),cr=declIn(cb,'rows');localKindEquivalent(ar,rr,ab,'rows');
+ at('TEMPLATE_PREFIX_GUARDS'); const beforeRead=ab.body.slice(0,ab.body.indexOf(ar));
+ assert.equal(beforeRead.filter(n=>n===atenant).length,1);
+ assert.equal(beforeRead[0],atenant);
+ // Existing guard must be a permission-checking conditional with an immediate return, never arbitrary extra statements.
+ for(const n of beforeRead.slice(1)){
+  assert.equal(n.type,'IfStatement');assert.equal(n.alternate,null);
+  const ret=n.consequent.type==='BlockStatement'&&n.consequent.body.length===1?n.consequent.body[0]:n.consequent;
+  assert.equal(ret.type,'ReturnStatement');
+  assert.ok(all(n.test,x=>x.type==='CallExpression'&&['verifyStaff','authorizeAdminAction','loadFreshAdminAuthorization'].includes(x.callee?.name)).length>0);
+ }
+ const newRoleGuard=cb.body[cb.body.indexOf(cr)-1];assert.ok(newRoleGuard?.type==='IfStatement');
+ const hasSameRoleGuard=beforeRead.some(n=>JSON.stringify(normal(n))===JSON.stringify(normal(newRoleGuard)));
+ if(!hasSameRoleGuard)insert(ar.start,snippet(candidate,newRoleGuard)+'\n','template-role-guard');
+ at('TEMPLATE_TAIL_SHAPE');const aaTail=ab.body.slice(ab.body.indexOf(ar)+1),rrTail=rb.body.slice(rb.body.indexOf(rr)+1),ccTail=cb.body.slice(cb.body.indexOf(cr)+1);
+ assert.equal(aaTail.length,rrTail.length);assert.ok(aaTail.length>=2&&ccTail.length>=2);
+ at('TEMPLATE_TAIL_SEMANTICS');
+ for(let i=0;i<aaTail.length;i++){
+  const n=aaTail[i],o=rrTail[i];
+  at(['TEMPLATE_TAIL_SLOT_MAP','TEMPLATE_TAIL_ROWS_LOOP','TEMPLATE_TAIL_RESULT','TEMPLATE_TAIL_RETURN'][i]||'TEMPLATE_TAIL_SEMANTICS');
+  if(n.type==='VariableDeclaration'&&o.type==='VariableDeclaration'&&n.declarations.length===1&&o.declarations.length===1&&['slotMap','result'].includes(o.declarations[0].id?.name))localKindEquivalent(n,o,ab,o.declarations[0].id.name);
+  else same(n,o,'reviewed allocation statement');
+ }
+ const range={start:aaTail[0].start,end:aaTail.at(-1).end};replace(range,candidate.slice(ccTail[0].start,ccTail.at(-1).end),'template-list-tail');
  at('TEMPLATE_CREATE_COLLISION');assert.equal(all(a,n=>(n.type==='VariableDeclarator'||n.type==='FunctionDeclaration')&&n.id?.name==='hCreateAgreementTemplate').length,0);
  // Input variable wrapper is accepted only with an ordinary declaration/body; source must preserve lexical function bindings.
  at('TEMPLATE_CREATE_INSERTION');const afterGet=fget.n.type==='VariableDeclarator'?fget.ps.at(-1):fget.n;
