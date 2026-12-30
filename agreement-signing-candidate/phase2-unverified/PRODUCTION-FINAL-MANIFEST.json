@@ -1,0 +1,149 @@
+{
+  "status": "Isolated candidate; not staged or deployed",
+  "source": {
+    "activeVersion": "e2293602-1619-4474-aca5-f400b784f615",
+    "activeDeployment": "8f262608-4cea-400e-8bf5-24fc020112a8",
+    "activeSha256": "792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165",
+    "sourceSpans": {
+      "ordinary": 12,
+      "coser": 5,
+      "attendance": 3,
+      "dynamic": 10
+    },
+    "exactInverse": true
+  },
+  "executable": {
+    "prebundleSha": "2a964798830a5e2cff7fda2d4f6268f1dbeba3e9fb9fbcf30d60550918ebb1ab",
+    "outputSha": "de51d09664ebd2a2c100de210d1321f93e18bca0b4ec1367e41453c20ef2e3fc",
+    "bytes": 1484075,
+    "modulePins": {
+      "signer-age-policy.mjs": "7e40af2395b32a8c5bd8fc52962dbe152c9c5266",
+      "coser-native-dates-signing.mjs": "525d466935d9c8ce71c1f411408a359f05aee045",
+      "active-native-compat.mjs": "8e655bd62ec1b05fd0185895366b39dc04fcd69c",
+      "native-integration.mjs": "3dd8156df05cb126c0befa6377ed2aa7cdd4bd26",
+      "native-link.mjs": "4674184102481547150b4bc61dc308e5e7904d56",
+      "worker-adapter.mjs": "22f2e7117e037c1f5d987b619ac9b000fac0c792",
+      "service.mjs": "a3b4e220e17c0f19b36d7e81be670d7f61e54a14",
+      "privacy-canonical.mjs": "ef16df442da8e42022a594b0e4cb15459e9db04b",
+      "reviewed-active-runtime.mjs": "38978bc0a6037ee3a8e0e4695e3edd1a6c6a11c0",
+      "strict-active-overlay.mjs": "07a1ddc482a8c3a10ff017af3240df51dd8a245d",
+      "active-provenance.mjs": "c12f913794ebf51cf4b6ae1a4b1a71496655eb51",
+      "active-roster-compat.mjs": "539875cf94b3862746c72cc354744af49622cecf",
+      "coser-roster-name.mjs": "208fa3498c3c2066e39cf11edc2e5c2933f0c626",
+      "invite.mjs": "6b8bf8d02eed99f1681a40130112f1547d82a617",
+      "invite-outbox.mjs": "1bf8ee3a42f382b9416002f2f552b71667c41c8f",
+      "roster.mjs": "7185bafc701b6b9ecc29d9e3bc2c975d66122283",
+      "production-signing-policy.mjs": "63cbc435a78b004affbec1c40286d272adbc5475",
+      "production-signing-runtime.mjs": "ef69e8bfe14b9364c1a0868a7ed0fcde8531220f",
+      "production-signing-mail.mjs": "51fa6016f65115b512533ba1ee5cdcdf10c2fe10"
+    },
+    "retainedCronPatterns": [
+      "* * * * *",
+      "0 1 * * *",
+      "0 2 * * *"
+    ],
+    "inputs": [
+      "active-native-compat.mjs",
+      "active-provenance.mjs",
+      "active-roster-compat.mjs",
+      "coser-native-dates-signing.mjs",
+      "coser-roster-name.mjs",
+      "invite-outbox.mjs",
+      "invite.mjs",
+      "native-integration.mjs",
+      "native-link.mjs",
+      "privacy-canonical.mjs",
+      "production-signing-mail.mjs",
+      "production-signing-policy.mjs",
+      "production-signing-runtime.mjs",
+      "reviewed-active-runtime.mjs",
+      "reviewed-build.mjs",
+      "roster.mjs",
+      "service.mjs",
+      "signer-age-policy.mjs",
+      "strict-active-overlay.mjs",
+      "worker-adapter.mjs",
+      "worker.entry.mjs"
+    ],
+    "externalImports": 0,
+    "runId": 52823132497,
+    "jobId": 163513670866,
+    "deterministicRepeat": true,
+    "ordinaryProviderPass": true,
+    "coserProviderPass": true,
+    "dynamicPass": true,
+    "attendancePass": true,
+    "actualExternalNetworkCalls": 0,
+    "unknownFixtureEndpoint": 0,
+    "builderBlob": "43673ababa12480dcb6b6ea9bca9ba16658ffd19",
+    "composeBlob": "4bb1b72886be1cc66f5b24f29b102ab6a438bb00"
+  },
+  "sqlOrder": [
+    "private-proof.sql",
+    "adapter.sql",
+    "native-link.sql",
+    "active-native-compat.sql",
+    "mine.sql",
+    "roster.sql",
+    "invite.sql",
+    "production-invite-outbox.sql",
+    "coser-native-dates-signing.sql",
+    "coser-roster-name.sql",
+    "production-otp-outbox.sql",
+    "production-invite-gate.sql",
+    "production-native-agreement-gate.sql",
+    "production-final-gate.sql"
+  ],
+  "sqlPins": {
+    "private-proof.sql": "987330fca939a2b243aab47dd318d1edba69155b",
+    "adapter.sql": "a27948955a50a2f2579beccd0048cae276bed12a",
+    "native-link.sql": "fac312c064a815b251b47f2d34467b6eeea2515d",
+    "active-native-compat.sql": "4e71674798467e185668e7a85c52e99fb0962f1e",
+    "mine.sql": "0a28b6ca7158f837b99cbb700e4c7037e19a9d99",
+    "roster.sql": "365e892f081b8d224f532ee38df4f8d03d38de3e",
+    "invite.sql": "f8373ce922c03c11a5cf71f0d5e3bcb1c0a6a14f",
+    "production-invite-outbox.sql": "6ef6ff6d7bd87957395b01bd814176290cf34cd1",
+    "coser-native-dates-signing.sql": "28fc465d3fa7caf3eac12cefa3e466c708f1bda3",
+    "coser-roster-name.sql": "a9c43bc6d1806c4143e1146028e0a0516e30b615",
+    "production-otp-outbox.sql": "ce6b58271c5407b9653f50f159fe961100bdf28b",
+    "production-invite-gate.sql": "e16ddce3d4433aecdccd7800e40c7db137ebb413",
+    "production-native-agreement-gate.sql": "811527170c89eea457fd78b771a8142e16770083",
+    "production-final-gate.sql": "6aa8f0f27102ae30e11e704c05b8b4329ce227ce"
+  },
+  "dependencies": {
+    "attendance": {
+      "ref": "c601ef8803614032764755cbe60ca4736a1bea38",
+      "blob": "337576d0790e0c81b065784a8db1d0eab835355e"
+    },
+    "dynamic": {
+      "ref": "231975bee154f02590eae1e683d38f5b09beb34d",
+      "sourceOverlayBlob": "1037b65526fe972c283eca0c36c3af6ba563bc23"
+    }
+  },
+  "formalBindings": {
+    "preflightRun": 52823209278,
+    "currentCount": 41,
+    "expectedAdded": 20,
+    "expectedFinalCount": 61,
+    "currentNameTypeSha256": "94333757b73b6f9548f2132020f92a3b20bdf353afd5ef3e4517cb3493e2b878",
+    "priorProtectedConfigDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+    "finalConfigDigest": "Not provisioned; obtain only after separately approved inactive stage",
+    "cronReadRun": 52820911999,
+    "existingCronPatterns": [
+      "* * * * *",
+      "0 1 * * *",
+      "0 2 * * *"
+    ],
+    "newCronRequired": false
+  },
+  "uiGate": "Capacity disclosure panel and authorized export rebase/tests required; CSS hotfix independent",
+  "policy": {
+    "declarationVersion": "capacity-v1-20261231",
+    "privacyVersion": "2026-12-31-signing-v2",
+    "ageAt": "actual Taipei date",
+    "ageBasis": "self declaration and mailbox OTP, not government age verification",
+    "knownMinor": "guardian/paper; effective age recheck only independently mapped derived date",
+    "uncertainCoser": "paper",
+    "historical": "no retroactive scope/proof/name/date fabrication"
+  }
+}
