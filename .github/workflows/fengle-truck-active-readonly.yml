@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 208e33b7d44c87c84d3ef0d3801ef5a2416b4333
+          ref: 6603da08e67f079d5094ad0890eea46b56d45979
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -87,14 +87,23 @@ jobs:
           node --check "$dir/category.mjs" >/dev/null 2>&1 || { echo "Category syntax failed."; exit 1; }
           echo "PASS category exact-active overlay syntax, candidate fingerprint:"
           sha256sum "$dir/category.mjs" | cut -d ' ' -f1
-      - name: Run fixture-only smoke against exact active candidates with no production credentials
+      - name: Apply coordinated release gate and synthetic runtime verification
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/fengle-active-private"
-          testfile="qa/fengle-truck-food-narrow-20261230/test-active-smoke.mjs"
-          test "$(git hash-object "$testfile")" = 3cb8fb69007fb6e747d14720f202d85d3df081b1
-          env -i PATH="$PATH" RUNNER_TEMP="$dir" node "$testfile" "$dir/candidate.mjs"
-          env -i PATH="$PATH" RUNNER_TEMP="$dir" node "$testfile" "$dir/category.mjs" --category
+          base="qa/fengle-truck-food-narrow-20261230/release-gate"
+          test "$(git hash-object "$base/release-gate-overlay.mjs")" = a4dca5227dede9d0c851427a64f343ebca0ed371
+          test "$(git hash-object "$base/test-active-gate-smoke.mjs")" = 4a2843242d3ed6834015fd436f164c701aff6a25
+          env -i PATH="$PATH" node "$base/release-gate-overlay.mjs" worker "$dir/candidate.mjs" "$dir/gated-narrow.mjs" 2>"$dir/gate.err" || { echo "Narrow coordinated gate mismatch"; exit 1; }
+          env -i PATH="$PATH" node "$base/release-gate-overlay.mjs" worker "$dir/category.mjs" "$dir/gated-category.mjs" 2>"$dir/gate.err" || { echo "Category coordinated gate mismatch"; exit 1; }
+          node --check "$dir/gated-narrow.mjs" >/dev/null 2>&1
+          node --check "$dir/gated-category.mjs" >/dev/null 2>&1
+          echo "GATED NARROW SHA256"
+          sha256sum "$dir/gated-narrow.mjs" | cut -d ' ' -f1
+          echo "GATED CATEGORY SHA256"
+          sha256sum "$dir/gated-category.mjs" | cut -d ' ' -f1
+          env -i PATH="$PATH" RUNNER_TEMP="$dir" node "$base/test-active-gate-smoke.mjs" "$dir/gated-narrow.mjs"
+          env -i PATH="$PATH" RUNNER_TEMP="$dir" node "$base/test-active-gate-smoke.mjs" "$dir/gated-category.mjs" --category
       - name: Remove ephemeral inputs
         if: always()
         run: |
