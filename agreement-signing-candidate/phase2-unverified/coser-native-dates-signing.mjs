@@ -5,7 +5,7 @@ import {nativeSigningStageEnabled} from './native-integration.mjs';
 import {productionAttemptFailed,signingAddressAllowed,signingMailMode} from './production-signing-policy.mjs';
 import {prepareDurablePartnerInvitation} from './invite-outbox.mjs';
 import {signingDisclosure} from './privacy-canonical.mjs';
-import {coserAgePolicy} from './signer-age-policy.mjs';
+import {coserAgePolicy,adultEligibleOn} from './signer-age-policy.mjs';
 const kinds=['solo','duo','talent','debut','photographer'];
 const email=x=>typeof x==='string'?x.trim().normalize('NFKC').toLowerCase():'';
 const valid=e=>typeof e==='string'&&e.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -65,7 +65,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
      let reason=coserAgePolicy(person.birth);
      if(shared)reason=reason==='guardian'?'guardian':'shared-contact';else if(!valid(address)||(kind==='duo'&&!independent))reason=reason??'identity-unverified';
      const canMapActor=valid(address)&&!shared,signerId=canMapActor?await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,address):crypto.randomUUID();
-     const isRepresentative=canMapActor&&address===who,scopeId=crypto.randomUUID(),plan={kind,role,scopeId,signerId,signerLabel:realLabel(person.name),agreement,sourceRuleVersion:entry.rule_version,paperRequiredReason:reason,isRepresentative};
+     const isRepresentative=canMapActor&&address===who,scopeId=crypto.randomUUID(),plan={kind,role,scopeId,signerId,signerLabel:realLabel(person.name),agreement,sourceRuleVersion:entry.rule_version,paperRequiredReason:reason,adultEligibleOn:reason==='guardian'&&canMapActor&&(!shared)&&valid(address)?adultEligibleOn(person.birth):null,isRepresentative};
      plans.push(plan);
      if(!reason&&!isRepresentative){
       if(!signingAddressAllowed(env,address))return invalid('signing-identity-unconfirmed');
