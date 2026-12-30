@@ -1,7 +1,7 @@
 name: Canonical Coser generic mail browser QA
 on:
   push:
-    branches: [qa/coser-canonical-mail-front-20261231]
+    branches: [qa/coser-native-release-static-20261231]
 permissions:
   contents: read
 jobs:
@@ -17,3 +17,5 @@ jobs:
       - run: node tests/vendor-email-ui.synthetic.mjs
       - run: node tests/coser-canonical-finance.synthetic.mjs
       - run: node tests/coser-canonical-export.synthetic.mjs
+      - run: node tests/coser-protected-export.synthetic.mjs
+      - run: python tests/coser-protected-export.synthetic.py
