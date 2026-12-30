@@ -392,3 +392,32 @@ export function discoverDefaultFetchShape(source,{beforeSha,binding,allowedLiter
  walk(fetch[0].value,[]);
  return {beforeSha,binding,fetchShape:fetch[0].value.type,...out};
 }
+
+/* RPC literal scoped metadata for independently reviewed Coser review/finance overlay.
+ * Only fixed known literal names, callee identifiers and structural metadata. */
+export function discoverRpcLiteralShapes(source,{beforeSha,literals=[],ownerWrapperCallees=['__name']}){
+ validatePin(source,beforeSha);
+ if(!Array.isArray(literals)||literals.length>30||literals.some(x=>typeof x!=='string'||!/^[a-z][a-z0-9_]{0,100}$/.test(x)))throw Error('Explicit reviewed RPC literal list required');
+ const index=indexSource(source,ownerWrapperCallees),out=[];
+ function sh(n,d=0){if(!n||d>5)return n?{type:n.type}:null;
+  if(n.type==='Identifier')return {type:n.type,name:n.name};
+  if(n.type==='Literal')return {type:n.type,kind:n.value===null?'null':typeof n.value,...(n.value===null||typeof n.value==='boolean'||n.value===''||literals.includes(n.value)?{value:n.value}:{})};
+  if(n.type==='MemberExpression')return {type:n.type,object:sh(n.object,d+1),property:n.computed?sh(n.property,d+1):{type:'Identifier',name:propertyName(n.property)},computed:n.computed,optional:!!n.optional};
+  if(n.type==='ObjectExpression')return {type:n.type,properties:n.properties.slice(0,30).map(p=>({type:p.type,key:p.computed?null:propertyName(p.key),value:sh(p.value??p.argument,d+1)}))};
+  if(n.type==='CallExpression')return {type:n.type,callee:sh(n.callee,d+1),argCount:n.arguments.length,args:n.arguments.slice(0,8).map(x=>sh(x,d+1))};
+  if(['AwaitExpression','ChainExpression','UnaryExpression'].includes(n.type))return {type:n.type,operator:n.operator,argument:sh(n.argument??n.expression,d+1)};
+  if(['LogicalExpression','BinaryExpression'].includes(n.type))return {type:n.type,operator:n.operator,left:sh(n.left,d+1),right:sh(n.right,d+1)};
+  if(n.type==='ConditionalExpression')return {type:n.type,test:sh(n.test,d+1),consequent:sh(n.consequent,d+1),alternate:sh(n.alternate,d+1)};
+  return {type:n.type};
+ }
+ function walk(n,parents){if(!n?.type)return;if(n.type==='CallExpression'){
+  const literal=n.arguments.find(a=>a.type==='Literal'&&literals.includes(a.value));if(literal){
+   const chain=owningChain(index,n.start,n.end).map(x=>({names:x.names.length?x.names:['<anonymous>'],shape:x.shape}));
+   const enclosing=parents.slice().reverse(),branch=enclosing.find(p=>p.type==='IfStatement'),ret=enclosing.find(p=>p.type==='ReturnStatement'),variable=enclosing.find(p=>p.type==='VariableDeclarator');
+   const outer=branch&&branch.consequent?.type==='BlockStatement'?branch.consequent.body.filter(p=>p.type==='ReturnStatement').map(p=>({shape:sh(p.argument),sha256:sha256(source.slice(p.start,p.end))})):null;
+   out.push({literal:literal.value,ownerChain:chain,callee:sh(n.callee),args:n.arguments.map(a=>sh(a)),callSha256:sha256(source.slice(n.start,n.end)),variable:variable?.id.type==='Identifier'?variable.id.name:null,branch:branch?{test:sh(branch.test),sha256:sha256(source.slice(branch.start,branch.end)),directReturns:outer}:null,returnShape:ret?sh(ret.argument):null});
+  }
+ }
+ for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(c=>walk(c,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}}
+ walk(index.ast,[]);return {beforeSha,results:out};
+}

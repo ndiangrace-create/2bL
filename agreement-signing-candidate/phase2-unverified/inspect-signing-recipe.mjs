@@ -2,14 +2,18 @@
 // No network, no workflow creation, no deployment. Never prints source or candidate body.
 import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {discoverActiveAnchorOwners,discoverCompositionPaths,discoverScopedCallShapes,discoverDefaultFetchShape,inspectActiveBundle} from './active-bundle-anchor.mjs';
+import {discoverActiveAnchorOwners,discoverCompositionPaths,discoverScopedCallShapes,discoverDefaultFetchShape,discoverRpcLiteralShapes,inspectActiveBundle} from './active-bundle-anchor.mjs';
 import {inspectFullActiveRecipe,inspectNativeRecipe,composeFullActiveCandidate,coserRecipe} from './signing-overlay-recipe.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 try{
  const [mode,input,optionsPath,output]=process.argv.slice(2);
- if(!['discover','discover-composition','discover-shapes','discover-default-dispatch','inspect-native','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|discover-shapes|discover-default-dispatch|inspect-native|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
+ if(!['discover','discover-composition','discover-shapes','discover-default-dispatch','discover-review-rpcs','inspect-native','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|discover-shapes|discover-default-dispatch|discover-review-rpcs|inspect-native|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
  const source=readFileSync(input,'utf8');
- if(mode==='discover-default-dispatch'){
+ if(mode==='discover-review-rpcs'){
+  const report=discoverRpcLiteralShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,literals:['coser_review_native_transfer','coser_native_review','coser_confirm_native_transfer','coser_prepare_native_transfer','coser_read_native_charge','coser_review','coser_payment_confirm','coser_report_native_transfer','coser_confirm_transfer','coser_wire_staff_roster','coser_priced_receive','coser_wire_team_once_submit']});
+  const owners=discoverActiveAnchorOwners(source,{beforeSha:KNOWN_ACTIVE_SHA256,literals:[],knownIdentifiers:['hApproveReg','hUpdateRegStatus','hBatchUpdateStatus','wireCoserStaffStaging2'],ownerWrapperCallees:['__name']});
+  process.stdout.write(JSON.stringify({...report,ownerCandidates:owners.ownerCandidates},null,2)+'\n');
+ }else if(mode==='discover-default-dispatch'){
   const report=discoverDefaultFetchShape(source,{beforeSha:KNOWN_ACTIVE_SHA256,binding:'huanri_entry_122fdb43_76c4_430c_a3e8_9a03ebd6c1c4_default',
    allowedLiterals:['action','coser','coserSubmit','coserMine','configured','staging','off','true','false','COSER_INTEGRATION_MODE']});
   process.stdout.write(JSON.stringify(report,null,2)+'\n');
