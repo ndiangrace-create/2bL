@@ -1,6 +1,6 @@
 // Server-internal, fail-closed production readiness. No credentials are generated here.
 const FORMAL_DB='https://douhmxipedgpfbvfynbq.supabase.co',TENANT='tuibile',REVISION='2bl-signing-production-v1-20261231';
-const attested=new WeakSet(),failed=new WeakSet(),HEX=/^[a-f0-9]{64}$/i;
+const ATTEST=Symbol('private internal signing attestation'),FAIL=Symbol('private internal signing failure'),attested=new WeakMap(),failed=new WeakSet(),HEX=/^[a-f0-9]{64}$/i;
 const keys=['AGREEMENT_SIGNING_IDENTITY_KEY','AGREEMENT_SIGNING_OTP_KEY','AGREEMENT_SIGNING_INVITE_KEY','AGREEMENT_SIGNING_MAIL_KEY','AGREEMENT_SIGNING_OTP_OUTBOX_KEY'];
 const validMail=x=>typeof x==='string'&&x.length<=254&&/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(x)&&!x.toLowerCase().endsWith('.invalid');
 const configuredSender=x=>typeof x==='string'&&x.length<=320&&!/[\r\n]/.test(x)&&(/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(x)||/^[^<>]+ <[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>$/.test(x));
@@ -14,9 +14,9 @@ export function validProductionConfig(env){
  if(env.AGREEMENT_SIGNING_FRONTEND_URL!=='https://2b-love.com/'||!configuredSender(env.AGREEMENT_SIGNING_MAIL_FROM)||!validMail(env.AGREEMENT_SIGNING_MAIL_REPLY_TO))return false;
  return true;
 }
-export function productionAttested(env){return !!env&&attested.has(env)&&validProductionConfig(env);}
-export function failedProductionRequestEnv(env){const copy={...env};failed.add(copy);return copy;}
-export const productionAttemptFailed=env=>!!env&&failed.has(env);
+export function productionAttested(env){const token=env?.[ATTEST];return !!token&&typeof token==='object'&&(attested.get(token)??0)>Date.now()&&validProductionConfig(env);}
+export function failedProductionRequestEnv(env){const copy={...env},token={};failed.add(token);Object.defineProperty(copy,FAIL,{value:token,enumerable:true});return copy;}
+export const productionAttemptFailed=env=>!!env?.[FAIL]&&failed.has(env[FAIL]);
 export const signingRuntimeEnabled=env=>isSigningFixture(env)||productionAttested(env);
 export const signingAddressAllowed=(env,address)=>productionAttested(env)?validMail(address):isSigningFixture(env)&&fixtureAddress(address);
 export const signingMailMode=env=>productionAttested(env)?'provider-idempotent':isSigningFixture(env)?'synthetic-idempotent':null;
@@ -29,7 +29,7 @@ export async function prepareProductionSigningEnv(env,{build,dbRpc,getTenantCtx}
   if(check?.ready!==true||check.tenant!==TENANT||check.revision!==REVISION)return null;
   const tc=await getTenantCtx(env,TENANT);
   if(!tc||env.AGREEMENT_SIGNING_MAIL_FROM!==(tc.emailFrom||env.MAIL_FROM)||env.AGREEMENT_SIGNING_MAIL_REPLY_TO!==(tc.emailReplyTo||env.MAIL_REPLY_TO))return null;
-  const scoped={...env};attested.add(scoped);return scoped;
+  const scoped={...env},token={};attested.set(token,Date.now()+120000);Object.defineProperty(scoped,ATTEST,{value:token,enumerable:true,configurable:true});return scoped;
  }catch{return null}
 }
 export const PRODUCTION_SIGNING_TENANT=TENANT, PRODUCTION_SIGNING_REVISION=REVISION;
