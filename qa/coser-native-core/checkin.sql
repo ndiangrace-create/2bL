@@ -6,6 +6,7 @@ BEGIN
  WHERE (tenant_id,session_id,receipt_id,member_id)=(NEW.tenant_id,NEW.session_id,NEW.receipt_id,NEW.member_id)) THEN RETURN NEW; END IF;
  IF NEW.contest_native_reg_id IS NULL OR (NEW.checked_in_at IS NOT NULL AND NEW.status<>'accepted') THEN
     RAISE EXCEPTION 'canonical attendance inconsistent'; END IF;
+ PERFORM set_config('bl.coser_core_attendance',jsonb_build_array(NEW.tenant_id,NEW.session_id,NEW.contest_native_reg_id,NEW.checked_in_at)::text,true);
  UPDATE public.registrations
  SET checkin_status=CASE WHEN NEW.checked_in_at IS NULL THEN '未報到' ELSE '已報到' END,checkin_at=NEW.checked_in_at
  WHERE (tenant_id,session_id,id)=(NEW.tenant_id,NEW.session_id,NEW.contest_native_reg_id);
