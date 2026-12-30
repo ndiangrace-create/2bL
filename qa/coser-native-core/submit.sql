@@ -1,5 +1,17 @@
 -- Isolated candidate only. No historical data migration. Run solely in QA until all integration tests pass.
 BEGIN;
+ALTER TABLE public.registrations ADD COLUMN coser_native_core_receipt_id uuid,
+ ADD COLUMN coser_native_core_kind text,
+ ADD CONSTRAINT registrations_coser_native_core_shape CHECK(
+ (coser_native_core_receipt_id IS NULL AND coser_native_core_kind IS NULL) OR
+ (coser_native_core_receipt_id IS NOT NULL AND coser_native_core_kind IS NOT NULL
+  AND tenant_id IS NOT DISTINCT FROM 'tuibile' AND session_id IS NOT DISTINCT FROM 'SES_46f5567c897d42a181d6'
+  AND coser_native_core_kind IN ('solo','duo','talent','debut','photographer')
+  AND id='REG-COSER-'||replace(coser_native_core_receipt_id::text,'-','')||'-'||coser_native_core_kind)),
+ ADD CONSTRAINT registrations_coser_native_core_entry_fk FOREIGN KEY(tenant_id,session_id,coser_native_core_receipt_id,coser_native_core_kind)
+ REFERENCES public.coser_entry(tenant_id,session_id,receipt_id,kind);
+CREATE UNIQUE INDEX registrations_coser_native_core_entry_unique ON public.registrations
+ (tenant_id,session_id,coser_native_core_receipt_id,coser_native_core_kind) WHERE coser_native_core_receipt_id IS NOT NULL;
 CREATE TABLE public.coser_native_core_receipts (
  tenant_id text NOT NULL, session_id text NOT NULL, member_id text NOT NULL, request_id uuid NOT NULL,
  request_hash text NOT NULL CHECK(request_hash ~ '^[0-9a-f]{64}$'), receipt_id uuid NOT NULL,
@@ -74,9 +86,9 @@ BEGIN
      native_id:='REG-COSER-'||replace(r::text,'-','')||'-'||ent.kind;
      INSERT INTO public.registrations
        (id,tenant_id,session_id,event_id,email,phone,member_id,name,brand_name,amount,total_amount,paid_amount,
-        deposit,stall_count,review_status,payment_status,seat_choice_intent,seat_choice_status,created_at)
+        deposit,stall_count,review_status,payment_status,seat_choice_intent,seat_choice_status,created_at,coser_native_core_receipt_id,coser_native_core_kind)
      VALUES(native_id,p_t,p_s,s_event,mem.email,mem.phone,mem.email,coalesce(nullif(trim(mem.name),''),ent.safe_summary),
-       v_label,fee,fee,0,0,0,'待審核',CASE WHEN fee>0 THEN '未繳費' ELSE '免費' END,'none','none',clock_timestamp());
+       v_label,fee,fee,0,0,0,'待審核',CASE WHEN fee>0 THEN '未繳費' ELSE '免費' END,'none','none',clock_timestamp(),r,ent.kind);
      UPDATE public.coser_entry SET contest_native_reg_id=native_id
        WHERE (tenant_id,session_id,receipt_id,kind)=(p_t,p_s,r,ent.kind);
      item_count:=item_count+1;
@@ -91,6 +103,7 @@ BEGIN
  JOIN public.registrations n ON (n.tenant_id,n.session_id,n.id)=(e.tenant_id,e.session_id,e.contest_native_reg_id)
  WHERE (e.tenant_id,e.session_id,e.receipt_id,e.member_id)=(p_t,p_s,r,p_m)
  AND n.id='REG-COSER-'||replace(r::text,'-','')||'-'||e.kind
+ AND (n.coser_native_core_receipt_id,n.coser_native_core_kind)=(e.receipt_id,e.kind)
  AND p_entries?e.kind
  AND n.total_amount=CASE WHEN e.kind IN ('solo','duo') THEN e.contest_fee_twd ELSE 0 END;
  IF jsonb_array_length(mapping)<>(SELECT count(*) FROM jsonb_object_keys(p_entries)) THEN RAISE EXCEPTION 'native mapping incomplete'; END IF;
