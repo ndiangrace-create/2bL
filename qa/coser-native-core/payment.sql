@@ -31,6 +31,7 @@ DECLARE result jsonb; card text;
 BEGIN
  result:=public.coser_read_native_charge(p_t,p_s,p_r,p_k,p_m);
  IF result IS NULL OR result->>'reportStatus' IS DISTINCT FROM 'pending' THEN RETURN result; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.coser_native_core_receipts WHERE (tenant_id,session_id,receipt_id,member_id)=(p_t,p_s,p_r,p_m)) THEN RETURN result; END IF;
  SELECT r.payment_line_card_text INTO card FROM public.coser_entry e JOIN public.registrations r
  ON (r.tenant_id,r.session_id,r.id)=(e.tenant_id,e.session_id,e.contest_native_reg_id)
  WHERE (e.tenant_id,e.session_id,e.receipt_id,e.kind,e.member_id)=(p_t,p_s,p_r,p_k,p_m)
