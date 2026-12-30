@@ -235,3 +235,48 @@ export function discoverCompositionPaths(source,{beforeSha,defaultBinding,target
  const results=targets.map(target=>({target,declaredBindings:bindings.get(target)?.length??0,staticReachable:paths.has(target),shortestReferencePath:paths.get(target)??null,knownTargetRefs:edgeList(target).filter(e=>targets.includes(e.to))}));
  return {beforeSha,defaultBinding,method:'bounded-static-reference-candidates-not-runtime-proof',visitedBindings:queue.length,bounded,targets:results};
 }
+
+/* Narrow shape-only probe. Caller supplies reviewed owner and callee names. Source literals
+ * not in allowlist are represented by type only; no literal value or source excerpt emitted. */
+export function discoverScopedCallShapes(source,{beforeSha,owners=[],callees=[],allowedLiterals=[],ownerWrapperCallees=['__name']}){
+ validatePin(source,beforeSha);
+ if(!Array.isArray(owners)||owners.length>20||owners.some(x=>typeof x!=='string'||!/^[A-Za-z_$][\w$]{0,159}$/.test(x))||
+ !Array.isArray(callees)||callees.length>40||callees.some(x=>typeof x!=='string'||!/^[A-Za-z_$][\w$]{0,159}$/.test(x))||!Array.isArray(allowedLiterals)||allowedLiterals.length>30)throw Error('Explicit bounded shape scope required');
+ const index=indexSource(source,ownerWrapperCallees);
+ function shape(n,d=0){
+  if(!n)return null;if(d>=4)return {type:n.type};
+  const ty=n.type;
+  if(ty==='Identifier')return {type:ty,name:n.name};
+  if(ty==='Literal')return {type:ty,kind:n.value===null?'null':typeof n.value,...(n.value===null||n.value===''||typeof n.value==='boolean'||allowedLiterals.includes(n.value)?{value:n.value}:{})};
+  if(ty==='MemberExpression')return {type:ty,object:shape(n.object,d+1),property:n.computed?shape(n.property,d+1):{type:'Identifier',name:propertyName(n.property)},computed:n.computed,optional:!!n.optional};
+  if(ty==='ObjectExpression')return {type:ty,properties:n.properties.slice(0,30).map(p=>({type:p.type,key:p.computed?null:propertyName(p.key),value:shape(p.value??p.argument,d+1)})),truncated:n.properties.length>30};
+  if(ty==='ArrayExpression')return {type:ty,length:n.elements.length,items:n.elements.slice(0,8).map(e=>shape(e,d+1))};
+  if(ty==='CallExpression'||ty==='NewExpression')return {type:ty,callee:shape(n.callee,d+1),argumentCount:n.arguments.length,args:n.arguments.slice(0,8).map(a=>shape(a,d+1))};
+  if(ty==='AwaitExpression'||ty==='ChainExpression'||ty==='SpreadElement'||ty==='UnaryExpression')return {type:ty,operator:n.operator,argument:shape(n.argument??n.expression,d+1)};
+  if(ty==='LogicalExpression'||ty==='BinaryExpression'||ty==='AssignmentExpression')return {type:ty,operator:n.operator,left:shape(n.left,d+1),right:shape(n.right,d+1)};
+  if(ty==='ConditionalExpression')return {type:ty,test:shape(n.test,d+1),consequent:shape(n.consequent,d+1),alternate:shape(n.alternate,d+1)};
+  return {type:ty};
+ }
+ const result=[];function walk(n,parents){if(!n||typeof n.type!=='string')return;
+  if(n.type==='CallExpression'){
+   const name=n.callee.type==='Identifier'?n.callee.name:n.callee.type==='MemberExpression'?propertyName(n.callee.property):null;
+   if(callees.includes(name)){
+    const chain=owningChain(index,n.start,n.end);
+    const nearestNamed=chain.find(x=>x.names.length);
+    if(nearestNamed?.names.some(x=>owners.includes(x))){
+     const enclosing=parents.slice().reverse();
+     const stmt=enclosing.find(p=>['ReturnStatement','VariableDeclarator','ExpressionStatement','IfStatement'].includes(p.type));
+     const branch=enclosing.find(p=>p.type==='IfStatement');
+     const response=enclosing.find(p=>p.type==='ReturnStatement');
+     result.push({callee:name,ownerChain:chain.map(x=>({names:x.names.length?x.names:['<anonymous>'],shape:x.shape})),args:n.arguments.map(a=>shape(a)),statement:stmt?.type,
+      variable:stmt?.type==='VariableDeclarator'?shape(stmt.id):null,branchTest:branch?shape(branch.test):null,returnShape:response?shape(response.argument):null,
+      callSha256:sha256(source.slice(n.start,n.end))});
+    }
+   }
+  }
+  const next=[...parents,n];for(const k of Object.keys(n)){const v=n[k];if(Array.isArray(v))v.forEach(c=>walk(c,next));else if(v?.type)walk(v,next);}
+ }
+ walk(index.ast,[]);
+ // Report only the named scopes/calls requested; no source, body, tokens or unapproved values.
+ return {beforeSha,calls:result.slice(0,160),truncated:result.length>160};
+}

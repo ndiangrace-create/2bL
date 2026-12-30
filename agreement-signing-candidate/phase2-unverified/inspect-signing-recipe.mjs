@@ -2,14 +2,20 @@
 // No network, no workflow creation, no deployment. Never prints source or candidate body.
 import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {discoverActiveAnchorOwners,discoverCompositionPaths,inspectActiveBundle} from './active-bundle-anchor.mjs';
+import {discoverActiveAnchorOwners,discoverCompositionPaths,discoverScopedCallShapes,inspectActiveBundle} from './active-bundle-anchor.mjs';
 import {inspectFullActiveRecipe,composeFullActiveCandidate,coserRecipe} from './signing-overlay-recipe.mjs';
 import {KNOWN_ACTIVE_SHA256,KNOWN_ACTIVE_VERSION} from './active-provenance.mjs';
 try{
  const [mode,input,optionsPath,output]=process.argv.slice(2);
- if(!['discover','discover-composition','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
+ if(!['discover','discover-composition','discover-shapes','inspect','candidate','verify-candidate'].includes(mode)||!input)throw Error('Usage: discover|discover-composition|discover-shapes|inspect|candidate|verify-candidate authorized-active.js [reviewed-options.json] [new-isolated-output.js]');
  const source=readFileSync(input,'utf8');
- if(mode==='discover-composition'){
+ if(mode==='discover-shapes'){
+  const report=discoverScopedCallShapes(source,{beforeSha:KNOWN_ACTIVE_SHA256,
+   owners:['hRegister','hRegisterBundle','commitRegistrationAtomic','handle','handle2','nativeTeamOnceBindings2','recv','receiveTeamOnce','wireCoserStaging2','wireCoserStaging','fetch','hOnsiteRegs'],
+   callees:['commitRegistrationAtomic','registrationAtomicEntry','saveRegistrationStallPhotos','cleanupRejectedRegistrationPhotos','finalizeRegistrationSafely','jsonOk','dbRpc','receiveTeamOnce','receiveWithDuoProofs','receive','project','bindContestFinance','makeCoserAdapter','makeCoserAdapter2','nativeTeamOnceBindings','nativeTeamOnceBindings2','fetch'],
+   allowedLiterals:['coser_priced_receive','coser_wire_team_once_submit','commit_market_registration','create_bundle_registrations_atomic','solo','duo','coserSubmit','coserMine']});
+  process.stdout.write(JSON.stringify(report,null,2)+'\n');
+ }else if(mode==='discover-composition'){
   const targets=['makeCoserAdapter','makeCoserAdapter2','wireCoserStaging','wireCoserStaging2','wireCoserStaffStaging','wireCoserStaffStaging2','nativeTeamOnceBindings','nativeTeamOnceBindings2','candidateTeamOnceBindings','candidateTeamOnceBindings2','withContestPricingBindings','hRegisterBundle','commitRegistrationAtomic','hOnsiteRegs','routePost','hSafeDuplicateMemberCleanup'];
   const report=discoverCompositionPaths(source,{beforeSha:KNOWN_ACTIVE_SHA256,defaultBinding:'huanri_entry_122fdb43_76c4_430c_a3e8_9a03ebd6c1c4_default',targets});
   const variants=['makeCoserAdapter','makeCoserAdapter2'].map(handleParent=>{
