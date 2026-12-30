@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';import {patchExactActiveModule,sha256} from './active-patch-utility.mjs';
+const source='// active safe cleanup\nfunction safeDuplicateCleanup(){return true}\nconst rpc=commit_market_registration;\nconst unrelated=1;\n';
+const expected=source.replace('const rpc=commit_market_registration;','const rpc=selectSigningCommit(commit_market_registration);');
+const spec={beforeSha:sha256(source),afterSha:sha256(expected),replacements:[{before:'const rpc=commit_market_registration;',after:'const rpc=selectSigningCommit(commit_market_registration);'}],retainedAnchors:['function safeDuplicateCleanup(){return true}','const unrelated=1;']};
+assert.equal(patchExactActiveModule(source,spec).source,expected);
+assert.throws(()=>patchExactActiveModule(source+'x',spec),/hash mismatch/);
+assert.throws(()=>patchExactActiveModule(source,{...spec,replacements:[{before:'missing',after:'x'}]}),/anchor/);
+assert.throws(()=>patchExactActiveModule(source,{...spec,replacements:[{before:'const rpc=commit_market_registration;',after:'x'},{before:'rpc=commit_market_registration',after:'y'}]}),/Overlapping/);
+assert.throws(()=>patchExactActiveModule(source,{...spec,afterSha:null,replacements:[{before:'function safeDuplicateCleanup(){return true}',after:'delete'}]}),/Retained/);
+console.log('PASS active hash/unique nonoverlapping exact anchors, unchanged safety marker and output pin; no guessed active source');

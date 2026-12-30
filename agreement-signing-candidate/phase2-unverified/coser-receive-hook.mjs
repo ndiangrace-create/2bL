@@ -6,7 +6,7 @@ import {prepareDurablePartnerInvitation} from './invite-outbox.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
 const ageAtEvent=b=>typeof b==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(b)?b>'2009-03-13':true;
 export async function receiveCoserSigningHook(env,{binding,reviewed,memberToken,readPublicSettings,verifyMemberSessionToken,dbRpc,
- disclosure,sourceReceiptVerified,issueOpaqueLink,queuePartnerDelivery}){
+ disclosure,sourceReceiptVerified,issueOpaqueLink,queuePartnerDelivery,activeRpc=null}){
  if(!nativeSigningStageEnabled(env)||await sourceReceiptVerified(env)!==true)throw Error('Coser candidate not enabled for verified source');
  const verified=await verifyMemberSessionToken(env,binding.tenant,memberToken);
  if(!verified?.email||!verified.member||verified.payload?.member_id!==binding.memberId)throw Error('Coser signer source unavailable');
@@ -47,7 +47,16 @@ export async function receiveCoserSigningHook(env,{binding,reviewed,memberToken,
    }
    fields.deliveries=deliveries;
  }
- const saved=await dbRpc(env,durableMail?'bl_agreement_candidate_coser_receive_with_mail':'bl_agreement_candidate_coser_receive',fields);
+ let saved;
+ if(activeRpc!==null){
+  if(activeRpc==='coser_priced_receive'){
+   const args={p_t:fields.t,p_s:fields.s,p_m:fields.m,p_req:fields.req,p_h:fields.h,p_entries:fields.entries,
+    p_price_revision:binding.priceRevision??null,p_signing_plans:fields.plans,...(durableMail?{p_deliveries:fields.deliveries}:{})};
+   saved=await dbRpc(env,durableMail?'bl_agreement_candidate_coser_priced_receive_active_with_mail':'bl_agreement_candidate_coser_priced_receive_active',args);
+  }else if(activeRpc==='coser_wire_team_once_submit'){
+   saved=await dbRpc(env,durableMail?'bl_agreement_candidate_coser_receive_active_with_mail':'bl_agreement_candidate_coser_receive_active',fields);
+  }else throw Error('Unverified active Coser receive RPC');
+ }else saved=await dbRpc(env,durableMail?'bl_agreement_candidate_coser_receive_with_mail':'bl_agreement_candidate_coser_receive',fields);
  if(!saved?.ok)return saved;
  // No retrospective backfill: on replay only return prior committed role for actor, if present.
  // Fresh scopes only verify exact new scope IDs. Retry recovery through authenticated mine.

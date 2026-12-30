@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';import {makeActiveDateRoster} from './active-roster-compat.mjs';
+const o={tenant:'fixture',sessionId:'SES_A',activityDate:'2027-01-16',actorId:'staff-1',limit:100};
+const row={tenant_id:o.tenant,session_id:o.sessionId,id:'REG_1',name:'測試者',roster_number:'R001',email:'do-not-export@example.invalid',phone:'do-not-export'};
+const dayOp={tenant_id:o.tenant,session_id:o.sessionId,registration_id:row.id,activity_date:o.activityDate,checkin_status:'已報到'};
+let calls=0,bad=false;
+const r=makeActiveDateRoster({isCoserSession:async(_e,x)=>x.sessionId==='COSER',readNativeEligibleDay:async()=>{calls++;return [{row,dayOp:bad?{...dayOp,activity_date:'2027-01-17'}:dayOp},{row:{...row,id:'REG_legacy',name:'',roster_number:null},dayOp:null}]},readState:async()=>[{registrationId:row.id,role:'registrant',agreementState:'signed'}]});
+const page=await r(null,o);assert.equal(page.rows.length,2);assert.deepEqual(page.rows[0],{tenant:o.tenant,sessionId:o.sessionId,activityDate:o.activityDate,registrationId:row.id,registrationNumber:'R001',role:'registrant',signer:{label:'測試者'},checkedIn:true,agreementState:'signed'});
+assert.equal(page.rows[1].agreementState,'unsigned');assert.equal(page.rows[1].checkedIn,false);assert.equal(page.rows[1].registrationNumber,null);assert.equal(page.rows[1].signer.label,'（未填姓名）');assert.ok(!JSON.stringify(page).includes('do-not-export'));
+bad=true;assert.equal(await r(null,o),null);bad=false;
+assert.equal(await r(null,{...o,sessionId:'COSER'}),null);assert.equal(calls,2);
+console.log('PASS native roster_number exact-date projection, no contact, legacy unsigned, Coser no verified exact-date source fails closed');
