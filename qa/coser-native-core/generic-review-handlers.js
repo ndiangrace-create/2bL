@@ -72,3 +72,8 @@ function nativeCoserMapping(entry){
  const id=entry?.registrationId, parts=nativeCoserRegParts(id);
  return parts&&parts.receipt===String(entry?.receipt||'').toLowerCase()&&parts.kind===entry?.kind?{registrationId:id}:{};
 }
+
+function nativeCoserCanonicalReg(r){
+ const p=nativeCoserRegParts(r?.id);
+ return !!p&&r?.tenant_id==='tuibile'&&r?.session_id===COSER_NATIVE_NOTICE_SESSION&&p.receipt===String(r.coser_native_core_receipt_id||'').toLowerCase()&&p.kind===r.coser_native_core_kind;
+}
