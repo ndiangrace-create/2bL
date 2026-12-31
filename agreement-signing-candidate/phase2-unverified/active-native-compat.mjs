@@ -15,7 +15,7 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
       typeof row.id!=='string'||typeof row.email!=='string'||typeof row.name!=='string'||!row.name.trim())return {enabled:false,error:'signing-registration-mismatch'};
   const response=await hGetSessionAgreement(env,{_tenantId:row.tenant_id,id:row.session_id});
   const raw=await response.json();const a=raw?.data??raw;
-  if(a?.agreementRequired===false)return {enabled:false};
+  if(a?.agreementRequired===false)return {enabled:false,...(nativeNewCheckboxRequested(env)?{checkboxNotRequired:true}:{})};
   if(failed)return {enabled:false,error:'signing-preparation-failed'};
   if(a?.agreementRequired!==true||!a?.content?.trim())return {enabled:false,error:'signing-agreement-unavailable'};
   if(typeof a.version!=='string'||!a.version.trim()||input.agreementVersion!==a.version)
@@ -73,6 +73,8 @@ export async function commitAtomicNativeSigning(env,{originalRpc,args,pending,db
  }
  if(k==='ordinary'&&nativeNewCheckboxRequested(env)){
   if(originalRpc!=='commit_market_registration'||pending.length!==1||pending.some(x=>x?.enabled)||!await newRegistrationCheckboxReady(env,dbRpc))throw Error('合約同意確認暫時無法使用，請重試');
+  if(pending[0]?.checkboxNotRequired===true)return dbRpc(env,originalRpc,args);
+  if(!pending[0]?.checkboxConsent)throw Error('合約同意資料無法確認');
   const p_checkbox_consent=pending.filter(x=>x?.checkboxConsent).map(x=>x.checkboxConsent),result=await dbRpc(env,'bl_agreement_candidate_commit_market_checkbox',{...args,p_checkbox_consent});
   if(result?.ok===true&&(result.registrationAgreementConsentAccepted!==true||result.agreementSigningPending!==false||result.agreementSigningComplete!==false))throw Error('合約同意確認結果無法確認');
   return result;
