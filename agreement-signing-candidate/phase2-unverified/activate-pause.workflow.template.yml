@@ -1,0 +1,46 @@
+# DO NOT place in .github/workflows or trigger until root explicitly confirms actual DB CAS postflight and exact public static verification.
+# Replace DB_POSTFLIGHT_SHA256_FROM_ROOT and 491f7a6918156577a53ae305b3d8f2ee0e6dcd92 with verified actual values.
+name: Authorized exact temporary new handwriting pause activation (100 percent)
+on:
+  push:
+    branches: [qa/temporarily-pause-handwriting-20261231]
+    paths: [.github/workflows/activate-new-handwriting-pause.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/temporarily-pause-handwriting-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0b82ac06e4e180ef02c64207d9cf2c3416cb728c
+          persist-credentials: false
+      - name: Verify exact activation guard source
+        run: |
+          set -euo pipefail
+          script=agreement-signing-candidate/phase2-unverified/activate-pause.template.mjs
+          test "$(git hash-object "$script")" = 24f640b451c5359bd192a61b9a8dcee96b7bfabc
+          node --check "$script" >/dev/null
+      - name: Explicit approved exact enabled inactive version activation
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: e8d3f46e-30d0-4e27-a29d-78709c28d0c2
+          EXPECTED_COMMIT: 487adce25a8eec07d5610575cb7e6d23dc09c9b7
+          EXPLICIT_HELD_ACTIVATION_APPROVAL: e4357585-7ed9-4a1b-8039-fdd6f2803c52
+          VERIFIED_DB_ACTIVATION_RECEIPT: DB_POSTFLIGHT_SHA256_FROM_ROOT
+          VERIFIED_STATIC_MAIN: 491f7a6918156577a53ae305b3d8f2ee0e6dcd92
+        run: |
+          set -euo pipefail
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/held-activation"
+          mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
+          node agreement-signing-candidate/phase2-unverified/activate-pause.template.mjs activate
+      - name: Remove temporary activation data
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/held-activation"
