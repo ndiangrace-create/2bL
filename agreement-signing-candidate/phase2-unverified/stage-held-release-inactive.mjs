@@ -151,13 +151,13 @@ async function main(){
  if(config!=='9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d')throw Error('Active configuration changed from reviewed digest.');
  phase='BINDING_CONFIG';intendedBindings(current.bindings);
  phase='CANDIDATE';const patched=fs.readFileSync(path.join(privateDir,'worker.bundle.mjs'));
- if(digest(patched)!=='UNSET_PACKED_EXACT_SHA')throw Error('Candidate differs from exact runtime validated fingerprint.');
+ if(digest(patched)!=='b9492a117ca81bf9aa9d544abef7828822928a9a219391f1ebb631c28a8ff229')throw Error('Candidate differs from exact runtime validated fingerprint.');
  const syntax=spawnSync(process.execPath,['--check','--input-type=module'],{input:patched,stdio:['pipe','ignore','ignore']});
  if(syntax.status!==0)throw Error('Exact active Worker candidate does not parse.');
  const digestCandidate = digest(patched);
  console.log(JSON.stringify({mode,previousVersion:expected,candidateSha256:digestCandidate,onlyChanges:'exact before-review hold and export code, one canonical packed plain config with eight semantic readiness flags; all prior 61 bindings inherited',configDigest:config,readyNames,previousBindingCount:current.bindings.length,intendedBindingCount:intendedBindings(current.bindings).length}));
  phase='BUILD_INACTIVE_REQUEST';const upload=versionInput(current,patched,commit);if(upload.deploy!==false)throw Error('Inactive-only request required');if(mode==='audit'){console.log(JSON.stringify({stage:'request validated, GET-only',bindingCount:upload.bindings.length,inheritedSecretCount:upload.bindings.filter(x=>x.type==='inherit').length,moduleCount:upload.modules.length,deploy:upload.deploy}));return;}
- if('UNSET_PACKED_EXACT_SHA'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
+ if('b9492a117ca81bf9aa9d544abef7828822928a9a219391f1ebb631c28a8ff229'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
  phase='STAGE_ONLY';const candidate=await json(versions,'POST',upload);
  const candidateId=confirmId(candidate);
  if(candidateId===expected)throw Error('Cloudflare did not stage a distinct version.');
