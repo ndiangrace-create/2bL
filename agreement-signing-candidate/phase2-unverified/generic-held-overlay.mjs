@@ -27,11 +27,20 @@ export function genericHeldEdits(source,{onEdits=null,fixture=false}={}){
   const first=m.p.declarations[0]===m.n;if(!first)throw Error('GENERIC_HELD_ROW_ORDER_'+owner);
   insert('held-pre-provider-'+owner,m.p.start,deny(source.slice(m.n.init.start,m.n.init.end)));
  }
- // Existing organizer manual preview/auth runs unchanged; required contracts cannot use the older immediate accepted/paid manual path.
- {const f=fn('hAdminCreateRegistration'),env=param(f,0),m=one(nodes(f.body,n=>n.type==='TryStatement'&&nodes(n.block,x=>x.type==='AssignmentExpression'&&x.right?.type==='AwaitExpression'&&cal(x.right.argument)==='_adminManualPreview').length===1),'manual-preview');
- const assign=one(nodes(m.n.block,x=>x.type==='AssignmentExpression'&&x.right?.type==='AwaitExpression'&&cal(x.right.argument)==='_adminManualPreview'),'manual-preview-binding').n,preview=id(assign.left);
- if(!preview)throw Error('GENERIC_HELD_MANUAL_PREVIEW');
- insert('held-manual-required-contract',m.n.end,`\nif(${env}.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true'&&${preview}?.ses?.agreement_required!==false)return jsonErr('此場次需由報名者本人完成合約簽署，目前不支援主辦代完成。請保留原填寫資料，請報名者線上完成或聯絡主辦；尚未建立報名。');\n`);
+ // Exact existing authorized manual flow: operator attests actual applicant consent, never a member signature.
+ {const preview=fn('hAdminPreviewRegistration'),env=param(preview,0),body=param(preview,1),m=one(nodes(preview.body,(n,p)=>n.type==='VariableDeclarator'&&n.init?.type==='AwaitExpression'&&cal(n.init.argument)==='_adminManualPreview'&&p?.type==='VariableDeclaration'),'manual-public-preview');
+ const local=id(m.n.id);if(!local)throw Error('GENERIC_HELD_MANUAL_PREVIEW_BINDING');
+ insert('manual-consent-preview-plan',m.p.end,`\nconst __blManualPlan=await __blPlanManualConsent(${env},${body},${local}.ses,{hGetSessionAgreement,loadFreshAdminAuthorization,_authAllowsSession});\n`);
+ const obj=one(nodes(preview.body,n=>n.type==='ObjectExpression'&&has(n,'fee','deposit','equipment','addon','total')),'manual-preview-output').n;
+ insert('manual-consent-preview-output',obj.start+1,'...__blManualConsentPreview(__blManualPlan),');
+ const f=fn('hAdminCreateRegistration'),e=param(f,0),q=param(f,1),a=one(nodes(f.body,n=>n.type==='TryStatement'&&nodes(n.block,x=>x.type==='AssignmentExpression'&&x.right?.type==='AwaitExpression'&&cal(x.right.argument)==='_adminManualPreview').length===1),'manual-submit-preview');
+ const assign=one(nodes(a.n.block,x=>x.type==='AssignmentExpression'&&x.right?.type==='AwaitExpression'&&cal(x.right.argument)==='_adminManualPreview'),'manual-submit-preview-binding').n,pr=id(assign.left);
+ if(!pr)throw Error('GENERIC_HELD_MANUAL_SUBMIT_PREVIEW');
+ insert('manual-consent-submit-plan',a.n.end,`\nlet __blManualPlan;try{__blManualPlan=await __blPlanManualConsent(${e},${q},${pr}.ses,{hGetSessionAgreement,loadFreshAdminAuthorization,_authAllowsSession});__blAssertManualConsent(${q},__blManualPlan);}catch(__blManualError){return jsonErr(__blManualError?.message||'無法確認本人同意');}\n`);
+ const call=one(nodes(f.body,n=>n.type==='CallExpression'&&n.arguments?.[1]?.value==='commit_market_registration'&&n.arguments.length===3),'manual-atomic-rpc').n;
+ const arg=source.slice(call.arguments[2].start,call.arguments[2].end),callee=source.slice(call.callee.start,call.callee.end),argEnv=source.slice(call.arguments[0].start,call.arguments[0].end);
+ replace('manual-consent-atomic-rpc',call,`((__blManualArgs)=>__blManualPlan.required?${callee}(${argEnv},'bl_agreement_candidate_commit_market_manual',__blManualConsentArgs(__blManualArgs,__blManualPlan)):${callee}(${argEnv},'commit_market_registration',__blManualArgs))(${arg})`);
+ insert('manual-consent-import',source.length,"\\nimport {manualConsentPlan as __blPlanManualConsent,manualConsentPreview as __blManualConsentPreview,assertManualConsent as __blAssertManualConsent,manualConsentAtomicArgs as __blManualConsentArgs} from './manual-consent.mjs';\\n");
  }
  // Shared review mutation and email helpers: caller auth remains exactly as before; even a bypass can't send.
  atBody('held-review-guard','applyReviewStatusChange',2,throwDeny);
