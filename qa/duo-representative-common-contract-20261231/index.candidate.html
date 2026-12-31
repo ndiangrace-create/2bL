@@ -10112,6 +10112,17 @@ async function mountPublic(root,api){
 
  if(authenticated&&pricing)void appendContestPayments(root,api,existing);
  if(authenticated){if(enabledMine())void appendOwnerCoserSigningMine(root,'SES_46f5567c897d42a181d6');else {const signSection=document.createElement('section');for(const item of Object.values(existing))appendAgreementSigningContinuation(signSection,item?.agreementSigning);if(signSection.childElementCount){const label=document.createElement('h2');label.textContent='我的參加活動合約';signSection.prepend(label);root.prepend(signSection);}}}
+ if(representativeOnly&&TENANT_ID==='tuibile'){
+  const target=form.querySelector('[data-agree="duo"]'),canonical=sharedPrivacy.querySelector('.rb-privacy-text')?.textContent;
+  if(target&&canonical){
+   const detail=document.createElement('details');detail.dataset.teammatePrivacyShare='';const summary=document.createElement('summary');summary.textContent='提供給隊友的個資告知（可複製）';
+   const note=document.createElement('p');note.textContent='請先讓隊友閱讀以下告知，再確認取得其同意。這段文字不含您或隊友的個人資料，也不會自動寄出。';
+   const notice=document.createElement('textarea');notice.readOnly=true;notice.rows=7;notice.setAttribute('aria-label','隊友個資告知全文');notice.value='幻日祭雙人組｜個人資料蒐集告知事項\n資料來源：資料由雙人組報名代表提供。\n本次隊友資料：姓名、角色、年齡、電話、電子郵件。\n'+canonical+'\n告知版本：2026-12-31-signing-v3';
+   const copy=document.createElement('button');copy.type='button';copy.textContent='複製隊友個資告知';const feedback=document.createElement('p');feedback.setAttribute('role','status');
+   copy.addEventListener('click',async()=>{try{if(!navigator.clipboard?.writeText)throw Error('clipboard');await navigator.clipboard.writeText(notice.value);feedback.textContent='已複製告知文字，您可自行貼給隊友。';}catch{notice.focus();notice.select();feedback.textContent='已選取告知文字，請使用手機或電腦的複製功能。';}});
+   detail.append(summary,note,notice,copy,feedback);target.append(detail);
+  }
+ }
  const el=n=>form.elements.namedItem(n), val=n=>el(n)?.value??'', marked=n=>!!el(n)?.checked;
  if(draft){
   for(const [n,data] of Object.entries(draft.fields)){
