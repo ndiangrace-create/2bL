@@ -13,9 +13,9 @@
     "exactInverse": true
   },
   "executable": {
-    "prebundleSha": "2a964798830a5e2cff7fda2d4f6268f1dbeba3e9fb9fbcf30d60550918ebb1ab",
-    "outputSha": "ecfc86f94f472b6ab349c09d6a69e0b424355074a16e715f2ce6b25e6f350ced",
-    "bytes": 1487346,
+    "prebundleSha": "f92316db868e52e51c77f133b85939455b822e725b303decf5d04b32873be541",
+    "outputSha": "c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294",
+    "bytes": 1487936,
     "modulePins": {
       "signer-age-policy.mjs": "7e40af2395b32a8c5bd8fc52962dbe152c9c5266",
       "coser-native-dates-signing.mjs": "525d466935d9c8ce71c1f411408a359f05aee045",
@@ -24,7 +24,7 @@
       "native-link.mjs": "4674184102481547150b4bc61dc308e5e7904d56",
       "worker-adapter.mjs": "1cf08f9ce4745f0205bc391fb8644df5af0ce515",
       "service.mjs": "784191f269c7a3ef79f1154a82693d6f878d3379",
-      "privacy-canonical.mjs": "ef16df442da8e42022a594b0e4cb15459e9db04b",
+      "privacy-canonical.mjs": "cb24fcac52484fc92ef2a4d1db9790d753b794d2",
       "reviewed-active-runtime.mjs": "38978bc0a6037ee3a8e0e4695e3edd1a6c6a11c0",
       "strict-active-overlay.mjs": "07a1ddc482a8c3a10ff017af3240df51dd8a245d",
       "active-provenance.mjs": "c12f913794ebf51cf4b6ae1a4b1a71496655eb51",
@@ -34,7 +34,7 @@
       "invite-outbox.mjs": "1bf8ee3a42f382b9416002f2f552b71667c41c8f",
       "roster.mjs": "7185bafc701b6b9ecc29d9e3bc2c975d66122283",
       "production-signing-policy.mjs": "63cbc435a78b004affbec1c40286d272adbc5475",
-      "production-signing-runtime.mjs": "ef69e8bfe14b9364c1a0868a7ed0fcde8531220f",
+      "production-signing-runtime.mjs": "c8d956416e3c40b479c580b83e7ef25de6f9349a",
       "production-signing-mail.mjs": "51fa6016f65115b512533ba1ee5cdcdf10c2fe10"
     },
     "retainedCronPatterns": [
@@ -75,18 +75,15 @@
     "unknownFixtureEndpoint": 0,
     "builderBlob": "43673ababa12480dcb6b6ea9bca9ba16658ffd19",
     "composeBlob": "4bb1b72886be1cc66f5b24f29b102ab6a438bb00",
-    "runId": 52824155791,
-    "jobId": 163517143035,
     "exactIndividualExportPass": true,
-    "browserRunId": 52824943236,
-    "browserJobId": 163519806586,
-    "browserWidths": [
-      390,
-      1280
-    ],
-    "browserActualProductionProviderMock": true,
-    "browserHookBlob": "0fa85f7a78d3153ee975edb0fe1d66450dddfffb",
-    "browserIndexBlob": "1a212d31b48e0fbb0c23c637812cb377fc9ac74b"
+    "runId": 52868308043,
+    "jobId": 163667042546,
+    "capabilitiesPass": true,
+    "selectedAgreementFallbackPass": true,
+    "privacyBodySha256": "0ff1f58e5ee3cdc63bf4cea80bf0906c02ce01e7f49ac1382a724596f2b83a67",
+    "browserHookBlob": "5176e2cc3798409e09888dbdea1bd81ab0101494",
+    "browserIndexBlob": "1dcb0cc02084535931b5cea1af167d871dad1714",
+    "browserStatus": "Pending final actual combined executable browser run at 15e83e5c0910237ff6442b1ea9ec2ce36e961f96"
   },
   "sqlOrder": [
     "private-proof.sql",
@@ -118,7 +115,7 @@
     "coser-roster-name.sql": "a9c43bc6d1806c4143e1146028e0a0516e30b615",
     "production-otp-outbox.sql": "ce6b58271c5407b9653f50f159fe961100bdf28b",
     "production-invite-gate.sql": "e16ddce3d4433aecdccd7800e40c7db137ebb413",
-    "production-native-agreement-gate.sql": "811527170c89eea457fd78b771a8142e16770083",
+    "production-native-agreement-gate.sql": "7d350b6792da7129a00d7a7ba5381ab5edb77ce9",
     "production-final-gate.sql": "6aa8f0f27102ae30e11e704c05b8b4329ce227ce",
     "production-individual-export.sql": "6fe74a31912b0d23ae20cc6765cb3427e37698b2"
   },
@@ -128,8 +125,11 @@
       "blob": "337576d0790e0c81b065784a8db1d0eab835355e"
     },
     "dynamic": {
-      "ref": "231975bee154f02590eae1e683d38f5b09beb34d",
-      "sourceOverlayBlob": "1037b65526fe972c283eca0c36c3af6ba563bc23"
+      "ref": "2f64438a2814c5bbe5f75b4be48f3e972df02223",
+      "sourceOverlayBlob": "bd7c3d6da3d36873c4e3f4a9477e96e54c41ce82",
+      "sqlRef": "231975bee154f02590eae1e683d38f5b09beb34d",
+      "sqlBlob": "920bb99e0eb03f7f83735597a008566b85311d5c",
+      "selectedFallbackSha256": "5c18acd46c142dc75542c83b2dd847e24b1c04cfba7540ec547ca9c439928262"
     }
   },
   "formalBindings": {
@@ -146,17 +146,22 @@
       "0 1 * * *",
       "0 2 * * *"
     ],
-    "newCronRequired": false
+    "newCronRequired": false,
+    "senderMetadataReadRun": 52866566885,
+    "senderVerifiedEffectiveTenant": true,
+    "stagePriorAttempt": "52866408463 blocked before upload at sender validity; no traffic change"
   },
-  "uiGate": "Capacity index and exact both-width browser passed. CSS PR158 and admin rebase remain independent; formal deployment not approved.",
+  "uiGate": "Compact consent/notice v3 and actual public capability bootstrap exact frontend candidate; final browser run pending. Stage only after final pass.",
   "policy": {
     "declarationVersion": "capacity-v1-20261231",
-    "privacyVersion": "2026-12-31-signing-v2",
+    "privacyVersion": "2026-12-31-signing-v3",
     "ageAt": "actual Taipei date",
     "ageBasis": "self declaration and mailbox OTP, not government age verification",
     "knownMinor": "guardian/paper; effective age recheck only independently mapped derived date",
     "uncertainCoser": "paper",
     "historical": "no retroactive scope/proof/name/date fabrication",
-    "individualExport": "Owner/superadmin registration-management session scoped fresh auth before and after single electronic record read, exact registration and role; no paper, onsite, broad export."
+    "individualExport": "Owner/superadmin registration-management session scoped fresh auth before and after single electronic record read, exact registration and role; no paper, onsite, broad export.",
+    "privacyTitle": "個人資料蒐集告知事項",
+    "selectedAgreement": "Exact session title/version, selected unique nonblank template may include supplementary; no explicit selection legacy fallback slot null/1–3 only; mismatch/duplicate fail closed; SQL permission check verified PGlite 52867307442; no session assignments mutated."
   }
 }
