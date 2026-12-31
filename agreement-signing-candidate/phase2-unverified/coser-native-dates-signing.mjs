@@ -1,3 +1,4 @@
+import {duoRepresentativeRequested,validDuoRepresentativeDeclaration,duoRepresentativeProjection} from './duo-representative-policy.mjs';
 import {coserSubmissionHoldRequested,coserSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
 // Isolated canonical native Coser date signing hook. No real email or production registration.
 import {agreementSignerId} from './worker-adapter.mjs';
@@ -49,10 +50,13 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
    const agreement={title:formal.title,content:formal.content,version:formal.version,privacyDisclosure:signingDisclosure};agreement.revision=await agreementRevision(agreement);
    if(!agreement.revision)return invalid('signing-agreement-unavailable');
    const plans=[],deliveries=[],duo=reviewed.duo?.players;
+   const repRequested=duoRepresentativeRequested(env)&&Object.hasOwn(binding.entries,'duo'),repDeclaration=reviewed.duo?.duoRepresentativeDeclaration,repDuo=repRequested&&validDuoRepresentativeDeclaration(repDeclaration)&&Array.isArray(duo)&&duo.length===1&&email(duo[0]?.email)===who;
+   if(repRequested!==!!repDuo||repDeclaration&&!repDuo||repDuo&&(env.COSER_DUO_REPRESENTATIVE_SCHEMA_READY!=='true'||repDeclaration.agreement.revision!==agreement.revision||repDeclaration.actorId!==await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,who)))return invalid('signing-representative-declaration-invalid');
    const exactSolo=reviewed.solo?.privatePlayer,exactDuo=Array.isArray(duo)?duo.find(x=>email(x?.email)===who):null;
    const ownProfile=exactDuo??(email(exactSolo?.email)===who?exactSolo:null)??{name:auth.member.name,email:who,birth:auth.member.birth??auth.member.birth_date};
    for(const [kind,entry] of Object.entries(binding.entries)){
     if(!kinds.includes(kind)||entry.rule_version!==formal.sources[kind].version)return invalid('signing-agreement-changed');
+    if(kind==='duo'&&repDuo)continue; // representative consent is not a signature scope
     const roles=roleSet(kind),selected=reviewed[kind];let people;
     if(kind==='duo')people=Array.isArray(duo)&&duo.length===2?duo:null;
     else if(kind==='solo')people=exactSolo&&email(exactSolo.email)===who?[exactSolo]:null;
@@ -74,15 +78,16 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
      }
     }
    }
-   const hold=coserSubmissionHoldRequested(env);if(hold&&!await coserSubmissionHoldReady(env,dbRpc))return invalid('final-submission-hold-unavailable');
-   const saved=await dbRpc(env,hold?'bl_agreement_candidate_coser_native_dates_hold':'bl_agreement_candidate_coser_native_dates',{p_t:binding.tenant,p_s:binding.sessionId,p_m:binding.memberId,p_req:binding.requestId,p_h:binding.hmac,p_entries:binding.entries,p_price_revision:binding.priceRevision??null,p_availability:binding.nativeDateAvailability,p_contract_sources:formal.sources,p_signing_plans:plans,p_deliveries:deliveries});
+   const hold=coserSubmissionHoldRequested(env);if(repDuo&&!hold)return invalid('final-submission-hold-unavailable');if(hold&&!await coserSubmissionHoldReady(env,dbRpc))return invalid('final-submission-hold-unavailable');
+   const saved=await dbRpc(env,repDuo?'bl_agreement_candidate_coser_native_dates_rep':hold?'bl_agreement_candidate_coser_native_dates_hold':'bl_agreement_candidate_coser_native_dates',{p_t:binding.tenant,p_s:binding.sessionId,p_m:binding.memberId,p_req:binding.requestId,p_h:binding.hmac,p_entries:binding.entries,p_price_revision:binding.priceRevision??null,p_availability:binding.nativeDateAvailability,p_contract_sources:formal.sources,p_signing_plans:plans,p_deliveries:deliveries});
    if(saved?.ok!==true)return saved??invalid('signing-receipt-unconfirmed');
-   if(hold&&!validSubmissionProjection(saved))return invalid('signing-receipt-unconfirmed');
+   if(hold&&!validSubmissionProjection(saved))return invalid('signing-receipt-unconfirmed');if(repDuo&&(saved.duoRepresentativeAccepted!==true||duoRepresentativeProjection(saved).duoRepresentativeConsent?.guardianPaperRequired!==repDeclaration.guardianPaperRequired))return invalid('signing-representative-receipt-unconfirmed');
    const actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,who),descriptors=[];
    // Never backfill pre-feature receipt. On replay only resolve existing exact actor-role scopes.
    for(const [kind] of Object.entries(binding.entries)){
     const regid=canonicalRegistrationId(saved.receipt,kind);
     if(!regid||!saved.registrations?.some(x=>x.kind===kind&&x.registrationId===regid))return invalid('signing-receipt-unconfirmed');
+    if(kind==='duo'&&repDuo)continue;
     for(const role of roleSet(kind)){
      const p=plans.find(x=>x.kind===kind&&x.role===role);
      if(!saved.replayed&&!p?.isRepresentative)continue;
@@ -92,7 +97,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
     }
    }
    let holdState=null;if(!hold&&saved.replayed&&descriptors[0])try{const d=descriptors[0],v=await dbRpc(env,'bl_agreement_candidate_submission_status',{t:binding.tenant,s:binding.sessionId,r:d.registrationId,k:d.agreementSigningRole,a:actor});if(validSubmissionProjection(v,{owner:true}))holdState=v;}catch{}
-   return {...saved,...(holdState??{}),agreementSigning:descriptors,agreementSigningState:descriptors.some(x=>x.electronicAllowed)?'unsigned':'paper-or-unavailable'};
+   return {...saved,...(holdState??{}),agreementSigning:descriptors,agreementSigningState:repDuo&&!descriptors.length?'representative-declaration':descriptors.some(x=>x.electronicAllowed)?'unsigned':'paper-or-unavailable'};
   }catch{return invalid('signing-preparation-failed');}
  };
 }
