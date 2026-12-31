@@ -1,6 +1,6 @@
 const roles={registrant:'報名本人',solo:'單人組', 'duo-1':'雙人組選手 1','duo-2':'雙人組選手 2',talent:'達人秀',debut:'亮相秀',photographer:'攝影師'};
 const reasons={guardian:'需家長／法定代理人同意', 'identity-unverified':'本人身分待核', 'shared-contact':'共用聯絡方式'};
-const states={'awaiting-signatures':'待完成簽署','awaiting-paper-review':'待紙本合約核對',finalized:'簽署程序已完成，已可進入審核',legacy:'舊報名（無這次簽署流程紀錄）'};
+const states={'awaiting-signatures':'待完成簽署','awaiting-paper-review':'待紙本合約核對',finalized:'簽署程序已完成，已可進入審核',cancelled:'整組待簽報名已取消（歷史紀錄保留）',legacy:'舊報名（無這次簽署流程紀錄）'};
 const e=(tag,t)=>{const x=document.createElement(tag);if(t)x.textContent=t;return x;};
 const button=t=>{const x=e('button',t);x.type='button';x.className='btn secondary';return x;};
 const validId=v=>typeof v==='string'&&v.trim()&&v.length<=200;
@@ -79,7 +79,7 @@ export async function openSubmissionReview({endpoint,getAuth,registrationId,sess
    group.append(e('legend',roles[r.role]+'｜'+r.signerLabel));
    const type=r.confirmationSource==='organizer-physical-paper'?'主辦已確認紙本證據（非電子簽署）':r.proofState==='signed'?(r.confirmed?'本人電子簽署已確認':'本人已電子簽名，尚待最後確認'):r.proofState==='paper'?'已選紙本簽署，尚未核對':'尚未簽署';
    group.append(e('p',type));if(r.paperRequiredReason)group.append(e('p',reasons[r.paperRequiredReason]||'需要核對紙本資料'));
-   const can=status.submissionState!=='finalized'&&status.submissionState!=='legacy'&&r.canVerifyPaper===true&&r.sessionId===sessionId&&r.registrationId===registrationId&&current(r.sessionId);
+   const can=cancellable(status)&&r.canVerifyPaper===true&&r.sessionId===sessionId&&r.registrationId===registrationId&&current(r.sessionId);
    if(can){
     const box=e('input');box.type='checkbox';const label=e('label',r.paperRequiredReason==='guardian'?'已實際核對該人及家長／法定代理人簽署的紙本同意文件':'已實際核對該報名人的紙本親簽與身分');label.prepend(box);
     const verify=button('確認這一位的紙本文件');verify.disabled=true;box.onchange=()=>verify.disabled=!box.checked||busy;
