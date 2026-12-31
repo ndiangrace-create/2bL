@@ -403,14 +403,15 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    card.append(node('p','本人可參與日期：'+(preferences?.length?preferences.join('、'):'舊件未提供／待確認')),node('p','主辦已安排日期：'+(row.kind==='photographer'?'不適用（攝影可出勤多日）':assigned||'尚未安排')));
    if(row.kind==='photographer')card.append(node('p','主辦確認攝影工作日：'+(coserAvailabilityDates(row.workDates)?.join('、')||'尚未確認')));
    const target={receipt:row.receipt,kind:row.kind};
+   if(!onsite&&row.submissionState==='finalized'&&Number.isSafeInteger(row.itemRequiredCount)&&row.itemRequiredCount>0&&Number.isSafeInteger(row.itemConfirmedCount)&&row.itemConfirmedCount>=0&&Number.isSafeInteger(row.itemRemainingCount)&&row.itemRemainingCount>=0&&row.itemRequiredCount===row.itemConfirmedCount+row.itemRemainingCount)card.append(node('p','本項已確認 '+row.itemConfirmedCount+'/'+row.itemRequiredCount+' 位'));
    const nativeLinked=typeof resolveNativeId!=='function'||(typeof row.registrationId==='string'&&!!row.registrationId&&resolveNativeId(target.receipt,target.kind)===row.registrationId);
    if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
     const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind,row.registrationId);});card.append(mail);
    }
+   if((submissionHeld(row)||row.submissionState==='finalized')&&!onsite&&safe()&&nativeLinked&&typeof onSubmissionReview==='function'&&typeof canReviewSubmission==='function'&&canReviewSubmission()&&typeof row.registrationId==='string'&&row.registrationId){
+      const review=button(submissionHeld(row)?'查看簽署進度／核對紙本':'查看簽署進度',()=>{if(!safe()||!review.isConnected||!canReviewSubmission())return;onSubmissionReview(review,target.receipt,target.kind,row.registrationId,async()=>{rows=[];await load();notice('簽署進度已重新讀取。');});});card.append(review);
+   }
    if(submissionHeld(row)){
-    if(!onsite&&safe()&&nativeLinked&&typeof onSubmissionReview==='function'&&typeof canReviewSubmission==='function'&&canReviewSubmission()&&typeof row.registrationId==='string'&&row.registrationId){
-      const review=button('查看簽署進度／核對紙本',()=>{if(!safe()||!review.isConnected||!canReviewSubmission())return;onSubmissionReview(review,target.receipt,target.kind,row.registrationId,async()=>{rows=[];await load();notice('簽署進度已重新讀取。');});});card.append(review);
-    }
     card.append(node('p','簽署全部確認後才可審核、付款、排程或報到。'));list.append(card);continue;
    }
    if(onsite){
