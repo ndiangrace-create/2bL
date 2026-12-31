@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {HELD_RELEASE_CONFIG_BINDING as B,HELD_RELEASE_CONFIG_SCHEMA as S,HELD_RELEASE_FLAGS as F,expandHeldReleaseConfig as expand} from './held-release-config.mjs';
+const prior={JWT_SECRET:'not-a-real-secret',RESEND_KEY:'not-real',oldBinding:{fixture:true},AGREEMENT_SIGNING_PRODUCTION_READY:'true'};
+const dict=(on)=>({schema:S,...Object.fromEntries(F.map(k=>[k,on]))});
+for(const on of [false,true]){const raw=JSON.stringify(dict(on)),input={...prior,[B]:raw},before=JSON.stringify(input),out=expand(input);assert.equal(out.valid,true);assert(F.every(k=>out.env[k]===String(on)));assert.equal(out.env.JWT_SECRET,prior.JWT_SECRET);assert.equal(out.env.oldBinding,prior.oldBinding);assert.equal(JSON.stringify(input),before);assert.equal(Object.keys(input).length,Object.keys(prior).length+1);}
+const malformed=[null,true,'x',JSON.stringify({...dict(true),oops:true}),JSON.stringify({...dict(true),[F[0]]:'true'}),JSON.stringify({...dict(true),[F[0]]:false}),JSON.stringify({...dict(true),[F[4]]:false}),JSON.stringify({...dict(true),[F[1]]:false}),' '+JSON.stringify(dict(true)),JSON.stringify(dict(true)).replace('{','{"schema":"evil",')];
+for(const raw of malformed){const input={...prior,...Object.fromEntries(F.map(k=>[k,'true'])),[B]:raw},out=expand(input);assert.equal(out.valid,false);assert(F.every(k=>out.env[k]==='false'));assert.equal(out.env.oldBinding,prior.oldBinding);assert.equal(out.env.AGREEMENT_SIGNING_PRODUCTION_READY,'true');}
+const partial=dict(true);delete partial[F[7]];assert.equal(expand({...prior,[B]:JSON.stringify(partial)}).valid,false);
+const phased=dict(true);phased[F[2]]=false;phased[F[3]]=false;const x=expand({...prior,[B]:JSON.stringify(phased)});assert(x.valid);assert.equal(x.env[F[2]],'false');assert.equal(x.env[F[0]],'true');
+assert.equal(expand(prior).env,prior);console.log('PASS exact packed readiness all flags, malformed/extra/duplicate/types/semantic dependency invalid, no changed old bindings, independent creation off for recovery');
