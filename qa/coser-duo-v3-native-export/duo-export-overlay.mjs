@@ -35,7 +35,7 @@ export function patchDuoFullExport(src,handler,binding,{onEdits=null,expectedSou
  add(dec.start,dec.end,declaration,'duo-v3-projection');
  add(primary.start,primary.start,'if(opened?.teammate)data.primary=1;else ','duo-v3-primary');
  add(door.start,door.start,'if(opened?.teammate)data.acceptDoor=true;else ','duo-v3-arrival-consent');
- add(projection.end-1,projection.end-1,",...(data.teammate?{duoRepresentativeConsent:copy(row.duoRepresentativeConsent,['accepted','version','acceptedAt','guardianPaperRequired'])}:{})",'duo-v3-owner-evidence');
+ add(projection.end-1,projection.end-1,",...(row.submissionPending===true?{submissionPending:true}:{}),...(data.teammate?{duoRepresentativeConsent:copy(row.duoRepresentativeConsent,['accepted','version','acceptedAt','guardianPaperRequired'])}:{})",'duo-v3-owner-evidence');
  add(rpc.start,rpc.end,JSON.stringify('coser_full_export_snapshot_v3'),'duo-v3-scoped-snapshot');
  edits.sort((a,b)=>a.start-b.start);let out=src,shift=0,reverseEdits=[];
  for(const e of edits){const p=e.start+shift,q=e.end+shift;assert.equal(out.slice(p,q),e.original);out=out.slice(0,p)+e.replacement+out.slice(q);reverseEdits.push({start:p,end:p+e.replacement.length,replacement:e.original});shift+=e.replacement.length-e.original.length;}
