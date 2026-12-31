@@ -51,6 +51,16 @@ export function genericHeldEdits(source,{onEdits=null,fixture=false}={}){
  const loop=one(nodes(f.body,n=>n.type==='ForOfStatement'&&n.body===m.p),'todo-loop').n;
  const r=id(loop.left?.declarations?.[0]?.id),k=m.n.declarations.find(d=>/^kind\d*$/.test(d.id.name)).id.name,l=m.n.declarations.find(d=>/^label\d*$/.test(d.id.name)).id.name;if(!r)throw Error('GENERIC_HELD_TODO_ROW');
  insert('held-todo-classification',first.start,`if(${r}?.${marker}===true){${k}='signaturePending';${l}='待簽署';}else `);}
+ // Mixed bundle keeps historical rows unchanged until final CAS. Do not present a proposed merge as already completed.
+ {const f=fn('hRegisterBundle'),obj=one(nodes(f.body,n=>n.type==='ObjectExpression'&&has(n,'bundleGroupId','count','mergedCount','dueTotal','registrations','merged')),'bundle-held-result').n;
+ const a=one(nodes(f.body,n=>n.type==='AssignmentExpression'&&n.right?.type==='AwaitExpression'&&callee(n.right.argument)==='commitRegistrationAtomic'&&id(n.left)),'bundle-held-commit-result').n;
+ const result=id(a.left),countProp=obj.properties.find(x=>key(x.key)==='mergedCount'),mergedProp=obj.properties.find(x=>key(x.key)==='merged');
+ if(countProp?.value?.type!=='MemberExpression'||key(countProp.value.property)!=='length'||!id(countProp.value.object)||mergedProp?.value?.type!=='CallExpression'||callee(mergedProp.value)!=='map'||id(mergedProp.value.callee.object)!==id(countProp.value.object))throw Error('GENERIC_HELD_BUNDLE_MERGE_SHAPE');
+ const list=id(countProp.value.object),pending=`${result}?.agreementSigningPending===true`;
+ replace('held-bundle-merged-count',countProp.value,`${pending}?0:${source.slice(countProp.value.start,countProp.value.end)}`);
+ replace('held-bundle-merged-projection',mergedProp.value,`${pending}?[]:${source.slice(mergedProp.value.start,mergedProp.value.end)}`);
+ insert('held-bundle-deferred-count',obj.start+1,`...(${pending}&&${list}.length?{deferredMergeCount:${list}.length}:{}),`);
+ }
  // Actual vendorEmailContext is used by both preview and send; scope/tenant/role check precedes recipient extraction.
  {const f=fn('vendorEmailContext'),env=param(f,0),row=one(nodes(f.body,n=>n.type==='VariableDeclarator'&&/^rows\d*$/.test(id(n.id)||'')&&n.init?.type==='AwaitExpression'&&cal(n.init.argument)==='dbGet'),'vendor-mail-rows');
  const a=row.n.init.argument.arguments;if(a.length!==3||a[1]?.value!=='registrations')throw Error('GENERIC_HELD_VENDOR_QUERY');const q=a[2],rows=row.n.id.name;
