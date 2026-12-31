@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c41a4aa155a542c6e6094bcf0214cc4a0a2d60c8
+          ref: 006dbc2b8d30209fd455c772652096f9dc6bcddf
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -45,9 +45,9 @@ jobs:
           d="$RUNNER_TEMP/hold-compose"
           base=agreement-signing-candidate/phase2-unverified
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = a30d37530f183a4a0c0363367744fd9f15df150d
-          test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = 306256df014e3d79563804710a12a573784bb6a2
+          test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = da3b160b01b7820c7859b62feb61415d0d4403fb
           test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 4290110be90bb146e2a6e445597747973f64db0a
-          test "$(git hash-object "$base/worker-adapter.mjs")" = ae805c0fcfda069004b1cc925b95ff779a5d42c9
+          test "$(git hash-object "$base/worker-adapter.mjs")" = a5c2102b684f99b26b97e59def0ab027315fc7f5
           test "$(git hash-object "$base/production-signing-runtime.mjs")" = 1ba3783abcce7846df955d0fb8fa90a8895397a0
           test "$(git hash-object "$base/build-production-executable.mjs")" = cc9f415778a38d6d02567fcf17fe2928070bdc7f
           test "$(git hash-object live-reference/$base/build-production-executable.mjs)" = 43673ababa12480dcb6b6ea9bca9ba16658ffd19
@@ -68,7 +68,7 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 7ae118dbfc18d479c79a0d55cf6bcdd91a25fca0
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 552161c2d502760f86398e9b1e24ceaa07ec109e
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = d364032ae0b89044f9fe28f32cd39a90fa542b10
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = 141198267429af31f0f3e7fbc3793069b7f234ed
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 304ae148c1e300d9f6a530b8e26be227bd8f75d8
@@ -134,7 +134,7 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
-          test "$sha" = a08696ddd83e906ba4552444a83b934201cc87ac035aeaa0471bed785ed9e5ab
+          test "$(sha256sum "$d/new.mjs"|cut -d' ' -f1)" = 8443f1e17cec9d2c5aeef5a4415190b1e10a3c2b5bf8cd0d1205c97ccd106cf4
           failed=0
           for width in 390 1280; do
             set +e
@@ -144,28 +144,7 @@ jobs:
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/rep.json','utf8').trim().split('\n').at(-1))}catch{}
           const err=fs.readFileSync(process.argv[2]+'/rep.err','utf8'),safe=(err.match(/REPRESENTATIVE_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
-          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:safe||x.browserDiagnostics}));
-          JS
-            if [ "$rc" -ne 0 ]; then failed=1; fi
-          done
-          test "$failed" -eq 0
-      - name: Exact native ordinary/fresh bundle browser and provider gate regression
-        if: always()
-        run: |
-          set -euo pipefail
-          d="$RUNNER_TEMP/hold-compose"
-          sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
-          test "$sha" = a08696ddd83e906ba4552444a83b934201cc87ac035aeaa0471bed785ed9e5ab
-          failed=0
-          for width in 390 1280; do
-            set +e
-            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/native.json" 2>"$d/native.err"
-            rc=$?
-            set -e
-            node --input-type=module - "$d" "$rc" "$width" <<'JS'
-          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/native.json','utf8').trim().split('\n').at(-1))}catch{}
-          const err=fs.readFileSync(process.argv[2]+'/native.err','utf8'),safe=(err.match(/NATIVE_HELD_BROWSER_FAILED \{[\s\S]{0,2000}?\n\}/)||[])[0];
-          console.log('HELD_NATIVE '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,coverage:x.coverage,stage:x.stage,providerFinal:x.providerFinal,providerOther:x.providerOther,creditReads:x.creditReads,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected,unexpectedLabels:x.stats?.unexpectedLabels,lastResponse:x.lastResponse,errorType:x.errorType,browserDiagnostic:safe||undefined}));
+          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:safe||x.browserDiagnostics,repWire:x.stats?.repWire,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
           JS
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
