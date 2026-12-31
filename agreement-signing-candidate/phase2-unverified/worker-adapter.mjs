@@ -90,7 +90,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     const args={t:p.tenant,s:p.sessionId,r:auth.scope.registrationId,k:auth.scope.role,a:auth.actor.id};
     if(action==='agreementSigningFinalizeRegistration'){
       const prior=await rpc('submission_status',args);if(p.revision!==auth.scope.agreement.revision||!validSubmissionProjection(prior,{owner:true})||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
-      out=await rpc('finalize_submission',{...args,rev:p.revision});
+      out=await rpc('finalize_submission',{...args,rev:p.revision});if(out?.ok===false&&out.code==='mixed-bundle-conflict')return cors(fail('mixed-bundle-conflict'),409);
     }else out=await rpc('submission_status',args);
     if(out?.ok&&!validSubmissionProjection(out,{owner:true}))return cors(fail('temporarily-unavailable'),503);
    }else if(action==='agreementSigningSubmissionAdminStatus'){
@@ -101,6 +101,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     if(p.tenant!==HOLD_TENANT||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||p.paperVerified!==true||!ID.test(p.registrationId??'')||!ROLE.has(p.role)||typeof p.expectedRevision!=='string'||!['paper','unsigned'].includes(p.expectedProofState))return cors(fail('unavailable'),403);
     const pre=await staff(p,'document');if(!pre)return cors(fail('unavailable'),403);const prior=await rpc('submission_admin_status',{t:p.tenant,s:p.sessionId,r:p.registrationId});if(!validSubmissionProjection(prior)||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
     out=await rpc('verify_submission_paper',{t:p.tenant,s:p.sessionId,r:p.registrationId,k:p.role,admin_actor:pre.actorId,paper_verified:true,expected_revision:p.expectedRevision,expected_proof_state:p.expectedProofState});
+    if(out?.ok===false&&out.code==='mixed-bundle-conflict')return cors(fail('mixed-bundle-conflict'),409);
     if(out?.ok&&(!validSubmissionProjection(out,{owner:true})||!await staff(p,'document')))return cors(fail('unavailable'),403);
    }
    else if(action==='agreementSigningAdminAvailability'){
