@@ -82,7 +82,7 @@ export async function createOperatorE2E({worker,env,admin,staff,tenant='tuibile'
   for(const a of applications){
    const rows=await direct('getSessionRegistrations',{sessionId:a.sessionId,filter:'all'});
    const r=rows.find(x=>(x.id||x.registrationId||x.regId)===a.registrationId);
-   assert.ok(r,'same registration missing after confirm');assert.match(String(r.reviewStatus||r.status),/錄取/);assert.match(String(r.paymentStatus||r.payStatus),/已繳費|已付款|免費/);
+   assert.ok(r,'same registration missing after confirm');assert.equal(String(r.reviewStatus||r.status),'已錄取');assert.match(String(r.paymentStatus||r.payStatus),/已繳費|已付款|免費/);
    if(Number.isFinite(a.fee))assert.equal(Number(r.amount??r.totalAmount??r.receivableAmount),a.fee,'actual amount does not equal checkout total');
   }
   // Print exact real roster via actual admin session card. Browser printing is intercepted locally only.
