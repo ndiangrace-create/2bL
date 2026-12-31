@@ -43,6 +43,7 @@ export async function openSubmissionReview({endpoint,getAuth,registrationId,sess
   if(!await allowed()){notice.textContent='簽署進度／紙本核對尚未開放，或你沒有權限。';return;}
   const status=await read();if(!current(sessionId))return;
   notice.textContent=states[status.submissionState]+(status.submissionState==='legacy'?'':'｜整組已確認 '+status.confirmedCount+'/'+status.requiredCount+' 位');
+  if(status.submissionState!=='legacy')content.append(e('p','本項已確認 '+status.roles.filter(x=>x.confirmed).length+'/'+status.roles.length+' 位'));
   if(status.submissionState!=='legacy'&&status.roles.length<status.requiredCount)content.append(e('p','下方只顯示本筆報名的人員；同組其他報名請由其原報名資料查看及確認。'));
   for(const r of status.roles){
    const group=e('fieldset');group.style.cssText='margin:8px 0;padding:10px;overflow-wrap:anywhere';
