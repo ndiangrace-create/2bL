@@ -5377,7 +5377,7 @@ function ownerCanReadCoserQueue(owner){
 }
 function coserTodoCountChips(s){
   const allowed=ownerCanReadCoserQueue(coserAdminSession()),placeholder=allowed?'讀取中…':'—';
-  return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">報名數</span><b id="coserReceiptCount">'+placeholder+'</b></button>'
+  return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">有效報名</span><b id="coserReceiptCount">'+placeholder+'</b><small id="coserHistoricalReceiptCount">歷史 —</small></button>'
     +'<button type="button" class="chip yellow click" onclick="openCoserPendingTodos()" '+(allowed?'':'disabled')+'><span class="m-label">待審核</span><b id="coserPendingCount">'+placeholder+'</b></button>'
     +'<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">已錄取</span><b id="coserAcceptedCount">'+placeholder+'</b></button>';
 }
@@ -5388,7 +5388,7 @@ function openCoserPendingTodos(){
   switchPage('todos');
 }
 async function refreshCoserTodoCounts(){
-  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount'].map($),owner=coserAdminSession();
+  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount','coserHistoricalReceiptCount'].map($),owner=coserAdminSession();
   if(elements.some(x=>!x)||!ownerCanReadCoserQueue(owner))return;
   const current=()=>{
     const auth=coserAdminSession();
@@ -5398,7 +5398,7 @@ async function refreshCoserTodoCounts(){
     const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
-    if(current())elements.forEach((el,i)=>el.textContent=[n.receipts+' 筆',n.pending+' 項',n.accepted+' 項'][i]);
+    if(current())elements.forEach((el,i)=>el.textContent=[n.activeReceipts+' 筆',n.pending+' 項',n.accepted+' 項','歷史 '+n.historicalReceipts+' 筆'][i]);
   }catch{if(current())elements.forEach(el=>el.textContent='讀取失敗');}
 }
 // The five special registration forms are detail extensions of canonical native rows.
