@@ -1,0 +1,35 @@
+name: Verify live Coser closed photographer static
+on:
+  push:
+    branches: [qa/coser-photo-stop-public-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact public Coser entry and settings GET only
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=b33e96bb6fd0be50065a6ce96f39903deb15aca6
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/index.html?photo-stop=${attempt}" -o /tmp/index.html; then
+              actual=$(git hash-object /tmp/index.html)
+              echo "index attempt $attempt $actual"
+              if [ "$actual" = "$expected" ]; then break; fi
+            fi
+            sleep 6
+          done
+          test "$(git hash-object /tmp/index.html)" = "$expected"
+          for pair in 'https://2b-love.com/index.html' 'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile' 'https://2b-love.com/s/mr5vzb'; do
+            curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "$pair" -o /tmp/index-direct.html
+            test "$(git hash-object /tmp/index-direct.html)" = "$expected"
+            echo "PASS DIRECT $pair $expected"
+          done
+          grep -Fq "COSER_PUBLIC_RECRUIT_KINDS=Object.freeze(['solo','duo','talent','debut'])" /tmp/index-direct.html
+          if grep -Fq 'pick_photographer' /tmp/index-direct.html; then exit 1; fi
+          curl -fsSL --connect-timeout 8 --max-time 20 'https://2bl-v7.ndiangrace.workers.dev/?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6' -o /tmp/public-cfg.json
+          node -e 'const c=require("/tmp/public-cfg.json");if(c.photographer?.open!==false||!["solo","duo","talent","debut"].every(k=>c[k]?.open===true))process.exit(1);if(c.competitionPricing?.solo!==200||c.competitionPricing?.duo!==400)process.exit(2);console.log("PASS photographer closed, 4 registration options open, prices 200/400")'
+          echo 'PASS public exact source and event settings, no authenticated access or writes'
