@@ -1,0 +1,39 @@
+name: Exact final-step signing UI synthetic full browser
+on:
+  push:
+    branches: [qa/signing-final-step-full-browser-20261231]
+    paths: [.github/workflows/final-step-full-browser.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signing-final-step-full-browser-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin candidate and runtime
+        run: |
+          test "$(git hash-object qa/signing-final-step-20261231/index.candidate.html)" = 75f59c78e01e02d7be0a3b5b0f51b8bb125adc06
+          test "$(git hash-object index.html)" = c8b02cc618485e0d3eff26feab6dda5834f9c359
+          mkdir -p "$RUNNER_TEMP/final-step"
+          npm install --prefix "$RUNNER_TEMP/final-step" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/signing-final-step-20261231/{index.candidate.html,modal-browser.cjs,coser-final-flow.test.cjs,attachment-disclosure.test.cjs,native-final-flow.test.cjs,bundle-final-flow.test.cjs} "$RUNNER_TEMP/final-step/"
+          cp index.html "$RUNNER_TEMP/final-step/index.original.html"
+          cat > "$RUNNER_TEMP/final-step/chrome.cjs" <<'JS'
+          module.exports={executablePath:async()=>'/usr/bin/google-chrome',args:['--no-sandbox']};
+          JS
+          sed -i "s|require('/opt/codex/cua_node/lib/node_modules/playwright')|require('playwright')|;s|executablePath:await require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').executablePath(),args:require('../sig_rebase_food_qa/node_modules/@sparticuz/chromium').args,|channel:'chrome',|" "$RUNNER_TEMP/final-step/coser-final-flow.test.cjs"
+      - name: Browser synthetic without external requests or customer records
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/final-step"
+          export INDEX="$PWD/index.candidate.html" FRONTEND_INDEX="$PWD/index.candidate.html" BASELINE_INDEX="$PWD/index.original.html" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright" CHROMIUM_MODULE="$PWD/chrome.cjs"
+          node modal-browser.cjs
+          WIDTH=390 COMPETITION=solo node coser-final-flow.test.cjs
+          WIDTH=1280 COMPETITION=duo node coser-final-flow.test.cjs
+          node native-final-flow.test.cjs
+          node bundle-final-flow.test.cjs
+          node attachment-disclosure.test.cjs
