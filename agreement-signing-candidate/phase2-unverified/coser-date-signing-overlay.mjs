@@ -10,7 +10,7 @@ function one(a,l){if(a.length!==1)throw Error('SIG_COSER_UNIQUE_'+l);return a[0]
 export function canonicalCoserDateSigningEdits(source,{onEdits=null}={}){
  if(sha(source)!==ACTIVE)throw Error('SIG_COSER_PIN');if(source.includes('__blCoserNativeSign'))throw Error('SIG_COSER_APPLIED');
  const ast=parse(source,AST),txt=n=>source.slice(n.start,n.end),edits=[];
- const owner=n=>one(find(ast,x=>x.type==='FunctionDeclaration'&&id(x.id,n)),n).node;
+ const owner=n=>one(find(ast,(x,p)=>FUN.has(x.type)&&(x.id?.name??(p.at(-1)?.type==='VariableDeclarator'?p.at(-1).id?.name:p.at(-1)?.type==='Property'?key(p.at(-1)):null))===n),n).node;
  const add=(label,start,end,replacement)=>edits.push({label,start,end,original:source.slice(start,end),replacement});
  const insert=(label,pos,replacement)=>add(label,pos,pos,replacement);
  const append=(label,obj,code)=>{if(obj?.type!=='ObjectExpression'||!obj.properties.length)throw Error('SIG_COSER_OBJECT');const last=obj.properties.at(-1),tail=source.slice(last.end,obj.end-1);if(!/^\s*,?\s*$/.test(tail))throw Error('SIG_COSER_OBJECT_TAIL');insert(label,obj.end-1,(tail.includes(',')?'':',')+code);};
