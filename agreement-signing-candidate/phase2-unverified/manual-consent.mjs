@@ -23,3 +23,12 @@ export function manualConsentAtomicArgs(args,plan){
  if(!plan?.required||!Array.isArray(args?.p_entries)||args.p_entries.length!==1||args.p_tenant_id!==plan.tenant||!args.p_entries[0]?.manual||args.p_entries[0]?.row?.tenant_id!==plan.tenant||args.p_entries[0]?.row?.session_id!==plan.sessionId||typeof args.p_entries[0]?.row?.id!=='string')throw Error('主辦代報資料無法確認');
  return {...args,p_manual_consent:{registrationId:args.p_entries[0].row.id,tenant:plan.tenant,sessionId:plan.sessionId,actorId:plan.actorId,agreement:plan.agreement,source:'organizer-confirmed-applicant-consent',confirmed:true}};
 }
+
+export async function manualConsentSavedEvidence(env,body,registrationId,{dbRpc,loadFreshAdminAuthorization,_authAllowsSession}){
+ if(body?._tenantId!=='tuibile'||env.AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY!=='true'||typeof registrationId!=='string'||!registrationId)return {};
+ try{const a=await loadFreshAdminAuthorization(env,body.email,body.token,body._tenantId);if(!a||a.tenantId!==body._tenantId||a.capabilities?.canManageRegistrations!==true||!_authAllowsSession(a,body.sessionId))return {};
+ const v=await dbRpc(env,'bl_agreement_candidate_manual_consent_status',{t:body._tenantId,s:body.sessionId,r:registrationId});
+ if(v?.manualConsentConfirmed!==true||v.manualConsentSource!=='organizer-confirmed-applicant-consent'||typeof v.manualConsentConfirmedAt!=='string'||!Number.isFinite(Date.parse(v.manualConsentConfirmedAt))||typeof v.agreementVersion!=='string'||!/^[a-f0-9]{64}$/.test(v.agreementRevision??'')||v.agreementSigningComplete!==false)return {};
+ return {manualConsentConfirmed:true,manualConsentSource:v.manualConsentSource,manualConsentConfirmedAt:v.manualConsentConfirmedAt,agreementVersion:v.agreementVersion,agreementRevision:v.agreementRevision,agreementSigningPending:false,agreementSigningComplete:false};
+ }catch{return {};}
+}
