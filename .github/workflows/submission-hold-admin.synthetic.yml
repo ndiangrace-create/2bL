@@ -15,3 +15,35 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.57.0
       - run: node --check submission-review-ui.mjs && node --check coser-staff-ui.mjs
       - run: node tests/submission-hold-admin.synthetic.mjs
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 7d28bd5caa67168c2a700bd89984a0245b5ed8b0
+          path: earlier-fixture
+      - uses: actions/checkout@v4
+        with:
+          ref: 43c8217d24c4ef69b875403f4fc3497fe0d144b5
+          path: settings-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - name: Check earlier exact established workflows on held candidate
+        run: |
+          cp earlier-fixture/tests/*.synthetic.mjs tests/
+          cp earlier-fixture/tests/coser-protected-export.synthetic.py tests/
+          cp settings-fixture/tests/coser-remove-redundant-settings.synthetic.mjs tests/
+          node tests/unified-attendance-print.synthetic.mjs
+          node tests/coser-dated-arrival.synthetic.mjs
+          node tests/coser-staff-availability.synthetic.mjs
+          node tests/vendor-email-ui.synthetic.mjs
+          node tests/coser-canonical-mail.synthetic.mjs
+          node tests/coser-canonical-finance.synthetic.mjs
+          node tests/coser-canonical-export.synthetic.mjs
+          node tests/coser-protected-export.synthetic.mjs
+          python tests/coser-protected-export.synthetic.py
+          node tests/individual-proof-view.synthetic.mjs
+          node tests/coser-remove-redundant-settings.synthetic.mjs
