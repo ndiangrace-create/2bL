@@ -10463,7 +10463,7 @@ async function mountPublic(root,api){
    const receipt=document.createElement('small');receipt.textContent='收件編號：'+row.receipt;card.append(receipt);
    for(const line of coserRecordDateLabels(row)){const p=document.createElement('p');p.setAttribute('data-coser-member-date','');p.textContent=line;card.append(p);}
    const signingId=signingCanonicalId(row.receipt,row.kind);
-   if(coserAttendancePhoto(row)){const photoNote=document.createElement('p');photoNote.textContent='本筆為攝影參加日期登記；投稿方式、收件及投票時間另行公告。';card.append(photoNote);}
+   if(coserAttendancePhoto(row)){const photoNote=document.createElement('p');photoNote.textContent='本筆為攝影參加日期登記；活動當天請本人到場核對並領取攝影證。投稿方式、收件及投票時間另行公告。';card.append(photoNote);}
    if(signingId)appendAgreementSigningContinuation(card,row.agreementSigning,'簽署／查看本人合約',signingId);
    if(['solo','duo'].includes(row.kind)&&row.status==='accepted'&&!heldSubmissionState(row)&&!cancelledSubmissionState(row)){
     const payment=document.createElement('div');card.append(payment);
