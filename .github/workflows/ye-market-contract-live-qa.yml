@@ -1,0 +1,18 @@
+name: Restored two Ye Market public contracts and CTA GET only
+on:
+  push:
+    branches: [qa/ye-market-contract-restored-live-20261231]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/ye" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/ye-market-current-contract-live.mjs "$RUNNER_TEMP/ye/"
+          node "$RUNNER_TEMP/ye/ye-market-current-contract-live.mjs"
