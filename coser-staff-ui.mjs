@@ -274,7 +274,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(rep&&(!['duo-1','duo-2'].includes(row.role)||row.agreementState!=='unsigned'))continue;
     const key=row.registrationId+'\0'+row.role;
     if(namesByRow.has(key))throw Error('人員名單有重複，未顯示操作');
-    namesByRow.set(key,{name:row.signer.label,state:row.agreementState,physicalOnly,representativeConsent:rep&&row.role==='duo-1',requiresGuardian:row.paperRequiredReason==='guardian'||row.requiresGuardian===true,groupGuardian:rep&&row.duoRepresentativeConsent.guardianPaperRequired===true});
+    namesByRow.set(key,{name:row.signer.label,state:row.agreementState,physicalOnly,representativeConsent:rep&&row.role==='duo-1',requiresGuardian:row.paperRequiredReason==='guardian'||row.requiresGuardian===true||row.guardianRequiredForRole===true,groupGuardian:rep&&row.duoRepresentativeConsent.guardianPaperRequired===true});
    }
    cursor=x.nextCursor??null;
    if(cursor!==null){if(typeof cursor!=='string'||!cursor||seen.has(cursor)||seen.size>100)throw Error('姓名分頁異常');seen.add(cursor);}
