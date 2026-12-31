@@ -237,7 +237,7 @@ function plan(source,reference,candidate,{live=false,onEdits=null}={}){
  for(const name of ['templates','t']){const x=declIn(ablock,name,true),y=declIn(rblock,name);localKindEquivalent(x,y,af,name);}
  at('PUBLIC_FALLBACK_SEMANTICS');
  const oldDecl=declIn(ablock,'t',true),refDecl=declIn(rblock,'t');
- sameLocal(oldDecl,refDecl,'reviewed finder statement');
+ sameLocal(oldDecl.declarations[0],refDecl.declarations[0],'reviewed finder statement');
  assert.ok(oldDecl.declarations[0].init.type==='LogicalExpression');
  for(const name of ['storedVersion','storedTitle','explicitSelection','matched'])assert.equal(all(af,n=>n.type==='Identifier'&&n.name===name).length,0,'selected resolver local collision');
  const begin=cblock.body.findIndex(n=>n.type==='VariableDeclaration'&&n.declarations[0]?.id?.name==='storedVersion');
