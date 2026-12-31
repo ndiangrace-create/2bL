@@ -15,10 +15,10 @@ try{for(const width of [390,1280])for(const kind of ['cooperation','coser']){
    await page.locator('#formActivityInfo').waitFor({timeout:15000});const form=page.locator('#fengleGuestForm');await form.waitFor({timeout:15000});
    assert.equal(await page.locator('#contractCard').isVisible(),false);assert.equal(await page.locator('#registrationAgreementConfirm').isVisible(),false);assert.equal(await page.locator('#registrationSigningNext').isVisible(),false);
    const action=form.getByRole('button',{name:'送出合作意願',exact:true});await action.waitFor();assert.equal(await action.isEnabled(),true);
-   await action.click();const issue=form.locator('#fengleGuestIssue');await issue.getByText(/請填寫/).waitFor({timeout:5000});const first=(await issue.innerText()).trim();assert.match(first,/合作單位|品牌/);
+   await action.click();const issue=form.locator('#fengleGuestIssue');const first=(await issue.innerText()).trim();assert.match(first,/合作單位|品牌/);
    // No personal/contact fields are populated. Test non-PII options and another required prompt, only local DOM.
-   await form.locator('#cf_0').fill('純介面檢查（未送出）');await action.click();await issue.getByText(/請至少勾選一個活動場次/).waitFor({timeout:5000});
-   const choices=await form.locator('#cf_1 input[type=checkbox]').count();assert.ok(choices>=4);await form.locator('#cf_1 input[type=checkbox]').first().check();assert.ok(await form.locator('#cf_2 input[type=checkbox]').count()>0);await form.locator('#cf_2 input[type=checkbox]').first().check();await action.click();await issue.getByText(/請填寫/).waitFor({timeout:5000});const next=(await issue.innerText()).trim();assert.match(next,/聯絡人|姓名/);
+   await form.locator('#cf_0').fill('純介面檢查（未送出）');await action.click();assert.match(await issue.innerText(),/請至少勾選一個活動場次/);
+   const choices=await form.locator('#cf_1 input[type=checkbox]').count();assert.ok(choices>=4);await form.locator('#cf_1 input[type=checkbox]').first().check();assert.ok(await form.locator('#cf_2 input[type=checkbox]').count()>0);await form.locator('#cf_2 input[type=checkbox]').first().check();await action.click();const next=(await issue.innerText()).trim();assert.match(next,/聯絡人|姓名/);
    assert.equal(await form.locator('#cf_5').inputValue(),'');console.log('PASS ACTUAL COOP '+JSON.stringify({width,visibleCTA:true,clickedThreeTimes:true,firstRequiredOrg:true,dateRequiredPrompt:true,contactRequiredPrompt:true,sessionChoices:choices,noContract:true,stoppedBeforeContact:true}));
   }else{
    const short=await GET(site+'/s/mr5vzb','follow');const u=new URL(short.url);assert.equal(u.origin,site);await page.goto(u.href,{waitUntil:'domcontentloaded',timeout:25000});await page.locator('#formActivityInfo').waitFor({timeout:15000});
