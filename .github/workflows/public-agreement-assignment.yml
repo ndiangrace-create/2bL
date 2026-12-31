@@ -1,0 +1,23 @@
+name: Public agreement assignment read only
+on:
+ push:
+  branches: [qa/public-agreement-assignment-check-20261231]
+  paths: [.github/workflows/public-agreement-assignment.yml]
+permissions:
+ contents: read
+jobs:
+ check:
+  if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/public-agreement-assignment-check-20261231'
+  runs-on: ubuntu-latest
+  timeout-minutes: 4
+  steps:
+   - name: GET public short links and exact server agreement metadata only
+     run: |
+       node --input-type=module <<'JS'
+       import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
+       for(const [label,short] of [['IDOL','i4tcbk'],['Coser','mr5vzb']]){
+          const p=await fetch('https://2b-love.com/s/'+short,{redirect:'follow',cache:'no-store'});assert.ok(p.ok);const u=new URL(p.url),sid=u.searchParams.get('ses')||u.searchParams.get('session')||u.searchParams.get('sessionId');assert.match(sid,/^SES_[a-z0-9_-]+$/i);
+          const a=new URL('https://2bl-v7.ndiangrace.workers.dev');a.searchParams.set('action','getSessionAgreement');a.searchParams.set('id',sid);a.searchParams.set('tenant','tuibile');const r=await fetch(a,{headers:{origin:'https://2b-love.com'},cache:'no-store'});assert.ok(r.ok);const x=await r.json(),content=String(x.content||'');const digest=createHash('sha256').update(content).digest('hex');
+          console.log('PUBLIC_ASSIGNMENT '+JSON.stringify({label,sid,required:x.agreementRequired,title:x.title,version:x.version,chars:content.length,containsCoser:/Coser|幻日祭|亮相秀/.test(content),containsVendor:/攤商|攤位|市集/.test(content),sha256:digest}));
+       }
+       JS
