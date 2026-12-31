@@ -1,4 +1,4 @@
-import {HOLD_SESSION,HOLD_TENANT,coserSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
+import {HOLD_SESSION,HOLD_TENANT,coserSubmissionHoldReady,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
 import {productionAttested,signingAddressAllowed} from './production-signing-policy.mjs';
 import {createAgreementSigningService,capacityConfirmed} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -59,6 +59,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     const verification=await rpc('verification',{s:scope.id,a:actor.id,r:scope.agreement.revision});
     return lastResolvedMember={scope,actor,verification,verifiedDeliveryAddress:auth.email};
   }
+  const groupReady=async(kind)=>kind==='coser'?coserSubmissionHoldReady(env,dbRpc):nativeSubmissionHoldReady(env,dbRpc,kind);
   async function heldMember(auth){if(!auth||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true')return {};const x=auth.scope,v=await rpc('submission_status',{t:x.tenant,s:x.sessionId,r:x.registrationId,k:x.role,a:auth.actor.id});if(!validSubmissionProjection(v,{owner:true}))throw Error('held scope status unavailable');return projectOwnedSubmission(v);}
   async function staff(q,kind){
     if(!ID.test(q.sessionId??'')||typeof q.email!=='string'||typeof q.token!=='string'||
@@ -85,10 +86,10 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
    }else if(action==='agreementSigningSubmit')out=await service.submit(p);
    else if(action==='agreementSigningSubmissionStatus'||action==='agreementSigningFinalizeRegistration'){
     const auth=await member(p);
-    if(!auth||p.tenant!==HOLD_TENANT||p.sessionId!==HOLD_SESSION||auth.scope.sessionId!==p.sessionId)return cors(fail('unavailable'),403);
+    if(!auth||p.tenant!==HOLD_TENANT||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||auth.scope.sessionId!==p.sessionId)return cors(fail('unavailable'),403);
     const args={t:p.tenant,s:p.sessionId,r:auth.scope.registrationId,k:auth.scope.role,a:auth.actor.id};
     if(action==='agreementSigningFinalizeRegistration'){
-      if(p.revision!==auth.scope.agreement.revision||!await coserSubmissionHoldReady(env,dbRpc))return cors(fail('unavailable'),503);
+      const prior=await rpc('submission_status',args);if(p.revision!==auth.scope.agreement.revision||!validSubmissionProjection(prior,{owner:true})||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
       out=await rpc('finalize_submission',{...args,rev:p.revision});
     }else out=await rpc('submission_status',args);
     if(out?.ok&&!validSubmissionProjection(out,{owner:true}))return cors(fail('temporarily-unavailable'),503);
@@ -97,15 +98,15 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     out=await rpc('submission_admin_status',{t:p.tenant,s:p.sessionId,r:p.registrationId});
     if(!validSubmissionProjection(out)||!Array.isArray(out.roles)||out.roles.length>6||out.roles.some(x=>!ROLE.has(x.role)||x.sessionId!==p.sessionId||x.registrationId!==p.registrationId||typeof x.signerLabel!=='string'||x.signerLabel.length>160||typeof x.revision!=='string'||!['signed','paper','unsigned'].includes(x.proofState)||typeof x.confirmed!=='boolean'||typeof x.paperVerified!=='boolean'||typeof x.canVerifyPaper!=='boolean')||!await staff(p,'document'))return cors(fail('unavailable'),403);
    }else if(action==='agreementSigningVerifySubmissionPaper'){
-    if(p.tenant!==HOLD_TENANT||p.sessionId!==HOLD_SESSION||p.paperVerified!==true||!ID.test(p.registrationId??'')||!ROLE.has(p.role)||typeof p.expectedRevision!=='string'||!['paper','unsigned'].includes(p.expectedProofState)||!await coserSubmissionHoldReady(env,dbRpc))return cors(fail('unavailable'),403);
-    const pre=await staff(p,'document');if(!pre)return cors(fail('unavailable'),403);
+    if(p.tenant!==HOLD_TENANT||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||p.paperVerified!==true||!ID.test(p.registrationId??'')||!ROLE.has(p.role)||typeof p.expectedRevision!=='string'||!['paper','unsigned'].includes(p.expectedProofState))return cors(fail('unavailable'),403);
+    const pre=await staff(p,'document');if(!pre)return cors(fail('unavailable'),403);const prior=await rpc('submission_admin_status',{t:p.tenant,s:p.sessionId,r:p.registrationId});if(!validSubmissionProjection(prior)||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
     out=await rpc('verify_submission_paper',{t:p.tenant,s:p.sessionId,r:p.registrationId,k:p.role,admin_actor:pre.actorId,paper_verified:true,expected_revision:p.expectedRevision,expected_proof_state:p.expectedProofState});
     if(out?.ok&&(!validSubmissionProjection(out,{owner:true})||!await staff(p,'document')))return cors(fail('unavailable'),403);
    }
    else if(action==='agreementSigningAdminAvailability'){
     const [doc,roster]=await Promise.all([staff(p,'document'),staff(p,'roster')]);
     let activityDates=[];if(roster&&typeof loadActivityDates==='function'){const d=await loadActivityDates(env,{tenant:p.tenant,sessionId:p.sessionId});if(Array.isArray(d)&&d.length<=31&&d.every(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x))&&new Set(d).size===d.length)activityDates=d;}
-    out={ok:true,agreementSigningAdminExportAvailable:!production&&!!doc,agreementSigningAdminIndividualExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function'&&activityDates.length>0,agreementSigningSubmissionPaperReviewAvailable:!!doc&&p.sessionId===HOLD_SESSION&&await coserSubmissionHoldReady(env,dbRpc),activityDates};
+    out={ok:true,agreementSigningAdminExportAvailable:!production&&!!doc,agreementSigningAdminIndividualExportAvailable:!!doc,agreementSigningRosterAvailable:!!roster&&typeof loadDateRoster==='function'&&activityDates.length>0,agreementSigningSubmissionPaperReviewAvailable:!!doc&&(p.sessionId===HOLD_SESSION?await coserSubmissionHoldReady(env,dbRpc):await nativeSubmissionHoldReady(env,dbRpc,'ordinary')||await nativeSubmissionHoldReady(env,dbRpc,'bundle')),activityDates};
    }else if(action==='agreementSigningAdminExport')out=production?fail('unavailable'):await service.adminExport(p);
    else if(action==='agreementSigningAdminIndividualExport')out=await service.adminIndividualExport(p);
    else if(action==='agreementSigningOnsiteRoster')out=await service.onsiteRoster(p);
