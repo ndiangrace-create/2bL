@@ -7,7 +7,7 @@ async function publicGet(action,id){const u=new URL(api);u.searchParams.set('act
 const cfg=new Map(),agreements=new Map(),safetyWords=/發電機|滅火器|防污|防漏|明火|暗火|瓦斯|炭火|酒精燈|油煙/;
 for(const [i,id] of ids.entries()){
  const s=await publicGet('getSession',id),a=await publicGet('getSessionAgreement',id);assert.equal(s.id,id);assert.equal(s.modules.foodSafetyProof,true);
- cfg.set(id,{...s,modules:{...s.modules,generatorRequest:true}});agreements.set(id,a);
+ cfg.set(id,{...s,agreementVersion:'261231-FENGLE-FOOD-2',modules:{...s.modules,generatorRequest:true}});agreements.set(id,{...a,version:'261231-FENGLE-FOOD-2'});
  const relevant=String(s.description||s.desc||'').split(/\n/).filter(x=>safetyWords.test(x)).map(x=>x.trim().slice(0,400));
  const agreementRelevant=String(a.content||'').split(/\n/).filter(x=>/發電機|滅火器|防污|防漏/.test(x)).map(x=>x.trim().slice(0,400));
  console.log('PUBLIC DESCRIPTION '+JSON.stringify({event:labels[i],agreementVersion:a.version,descriptionLines:relevant,agreementLines:agreementRelevant}));
@@ -43,7 +43,7 @@ try{
   await cat.selectOption(id===ids[0]?'小老闆':'一般攤位');assert.equal(await section.isVisible(),false);assert.equal(await opt.isChecked(),false);assert.equal(await consent.isChecked(),false);assert.equal(await photo.evaluate(x=>x.files.length),0);assert.equal(await p.evaluate(()=>generatorRequestError(ST.currentSession)),'');
   await cat.selectOption('餐車');assert.equal(await opt.isChecked(),false);assert.equal(await photo.isVisible(),false);
   assert.equal(await p.evaluate(()=>generatorRequestEnabled({...ST.currentSession,modules:{...ST.currentSession.modules,generatorRequest:false}})),false);
-  assert.equal(await p.evaluate(()=>generatorRequestEnabled({...ST.currentSession,id:'SES_OTHER'})),false);
+  assert.equal(await p.evaluate(()=>generatorRequestEnabled({...ST.currentSession,id:'SES_OTHER'})),false);assert.equal(await p.evaluate(()=>generatorRequestEnabled({...ST.currentSession,agreementVersion:'261212'})),false);
   assert.deepEqual(blocked,[]);console.log('PASS synthetic public-shaped front '+JSON.stringify({width,event:labels[ids.indexOf(id)],optional:true,photoAndConsent:true,draftRetained:true,truckAndFoodUnchanged:true,noSubmission:true}));
   await context.close();
  }
