@@ -53,8 +53,8 @@ export function genericHeldEdits(source,{onEdits=null,fixture=false}={}){
  insert('held-todo-classification',first.start,`if(${r}?.${marker}===true){${k}='signaturePending';${l}='待簽署';}else `);}
  // Mixed bundle keeps historical rows unchanged until final CAS. Do not present a proposed merge as already completed.
  {const f=fn('hRegisterBundle'),obj=one(nodes(f.body,n=>n.type==='ObjectExpression'&&has(n,'bundleGroupId','count','mergedCount','dueTotal','registrations','merged')),'bundle-held-result').n;
- const a=one(nodes(f.body,n=>n.type==='AssignmentExpression'&&n.right?.type==='AwaitExpression'&&callee(n.right.argument)==='commitRegistrationAtomic'&&id(n.left)),'bundle-held-commit-result').n;
- const result=id(a.left),countProp=obj.properties.find(x=>key(x.key)==='mergedCount'),mergedProp=obj.properties.find(x=>key(x.key)==='merged');
+ const a=one(nodes(f.body,n=>(n.type==='AssignmentExpression'&&n.right?.type==='AwaitExpression'&&callee(n.right.argument)==='commitRegistrationAtomic'&&id(n.left))||(n.type==='VariableDeclarator'&&n.init?.type==='AwaitExpression'&&callee(n.init.argument)==='commitRegistrationAtomic'&&id(n.id))),'bundle-held-commit-result').n;
+ const result=id(a.left??a.id),countProp=obj.properties.find(x=>key(x.key)==='mergedCount'),mergedProp=obj.properties.find(x=>key(x.key)==='merged');
  if(countProp?.value?.type!=='MemberExpression'||key(countProp.value.property)!=='length'||!id(countProp.value.object)||mergedProp?.value?.type!=='CallExpression'||callee(mergedProp.value)!=='map'||id(mergedProp.value.callee.object)!==id(countProp.value.object))throw Error('GENERIC_HELD_BUNDLE_MERGE_SHAPE');
  const list=id(countProp.value.object),pending=`${result}?.agreementSigningPending===true`;
  replace('held-bundle-merged-count',countProp.value,`${pending}?0:${source.slice(countProp.value.start,countProp.value.end)}`);
