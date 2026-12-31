@@ -1,7 +1,7 @@
-name: Named teammate representative-only duo and held admin isolated QA
+name: Manual applicant consent and held cancellation isolated QA
 on:
   push:
-    branches: [qa/duo-representative-named-teammate-admin-20261231]
+    branches: [qa/manual-attestation-cancel-20261231]
 permissions:
   contents: read
 jobs:
@@ -16,6 +16,7 @@ jobs:
       - run: node --check submission-review-ui.mjs && node --check coser-staff-ui.mjs
       - run: node tests/submission-hold-admin.synthetic.mjs
       - run: node tests/duo-representative-consent.synthetic.mjs
+      - run: node tests/manual-attestation-cancel.synthetic.mjs
   regression:
     runs-on: ubuntu-latest
     steps:
