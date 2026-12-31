@@ -1,0 +1,22 @@
+name: Synthetic Coser held final submission SQL
+on:
+  push:
+    branches: [qa/final-submission-hold-20261231]
+    paths: [.github/workflows/coser-final-hold-synthetic.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c09869205c82e17be8601ad52e808cc314ca670b
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/hold"
+          cp qa/final-submission-hold/{coser-final-submission-hold.sql,test-hold-synthetic.mjs} "$RUNNER_TEMP/hold/"
+          npm install --prefix "$RUNNER_TEMP/hold" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.3.14
+          env -i PATH="$PATH" node "$RUNNER_TEMP/hold/test-hold-synthetic.mjs"
