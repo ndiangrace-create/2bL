@@ -8707,7 +8707,7 @@ window.downloadSupplierOrders=async function(sessionId){try{const d=await api({a
 
 let coserOpsDialog;
 async function openCoserOps(mode,session){
-  const m=await import('./coser-staff-ui.mjs');
+  const m=await import('./coser-staff-ui.mjs?v=14856c25');
   if(!m.authForMode({...session(),mode}))return;
   if(!coserOpsDialog){
     const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';

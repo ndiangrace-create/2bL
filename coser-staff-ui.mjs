@@ -305,28 +305,30 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(!data.rows.length)resultPane.append(node('p','本日沒有已確認實際日期的人員。'));
     for(const r of data.rows){
      const item=node('article'),label=namesByRow.get(r.registrationId+'\0'+r.role);
-     item.append(node('h4',names[r.kind]+(r.role==='duo-1'?'｜選手 1':r.role==='duo-2'?'｜選手 2':'')),node('p','報名編號 '+r.registrationId),node('p',label?.name||'姓名尚未核實'),node('p','本日：'+(r.checkedIn?'已報到':'未報到')+'｜'+(label?.representativeConsent?'代表人已勾選同意（非電子簽署）':label?.physicalOnly?'隊友由代表填寫；本人現場核對親簽':'電子合約：'+(label?.state==='signed'?'已簽署':label?.state==='paper'?'紙本待核':'尚未核實／未簽署'))),node('p','整筆報到：'+(r.overallCheckedIn===true?'已完成':'尚未完成')));
+     item.append(node('h4',names[r.kind]+(r.role==='duo-1'?'｜選手 1':r.role==='duo-2'?'｜選手 2':'')),node('p','報名編號 '+r.registrationId),node('p',label?.name||'姓名尚未核實'),node('p','本日：'+(r.checkedIn?'已報到':'未報到')+'｜'+(label?.representativeConsent?'代表人已勾選同意（非電子簽署）':label?.physicalOnly?'隊友由代表填寫；本人現場核對親簽':r.registrationAgreementConsentAccepted===true?'報名時已勾選同意（非電子簽署）':'電子合約：'+(label?.state==='signed'?'已簽署':label?.state==='paper'?'紙本待核':'尚未核實／未簽署'))),node('p','整筆報到：'+(r.overallCheckedIn===true?'已完成':'尚未完成')));
      const required=r.kind==='solo'||r.kind==='duo';
-     const repSlot=label?.representativeConsent===true||label?.physicalOnly===true, guardianRequired=repSlot&&r.guardianRequiredForRole===true, guardianScopeKnown=!repSlot||typeof r.guardianRequiredForRole==='boolean';
+     const repSlot=label?.representativeConsent===true||label?.physicalOnly===true, checkboxConsent=r.registrationAgreementConsentAccepted===true, guardianRequired=r.guardianRequiredForRole===true, ageUnknown=checkboxConsent&&r.guardianAgeUnconfirmed===true;
+     const guardianScopeKnown=(!repSlot&&!checkboxConsent||typeof r.guardianRequiredForRole==='boolean'&&typeof r.guardianPaperVerified==='boolean')&&(!checkboxConsent||typeof r.guardianPaperRequired==='boolean'&&typeof r.guardianAgeUnconfirmed==='boolean'&&guardianRequired===(r.guardianPaperRequired||r.guardianAgeUnconfirmed))&&(!guardianRequired||!r.checkedIn||r.guardianPaperVerified===true);
      if(label?.physicalOnly)item.append(node('p','請由實際隊友本人到場，核對已登記姓名、身分與紙本親簽；不在現場名單顯示年齡、電話等資料。'));
-     if(guardianRequired||label?.requiresGuardian)item.append(node('p','此人需家長／法定代理人同意文件，請現場核對。'));
+     if(ageUnknown)item.append(node('p','報名未確認年齡，請現場核對；未滿18歲須確認家長／法定代理人同意文件。'));
+     else if(guardianRequired||label?.requiresGuardian)item.append(node('p','此人需家長／法定代理人同意文件，請現場核對。'));
      else if(label?.groupGuardian)item.append(node('p','本組有需家長／法定代理人同意的成員，請現場依實際人員核對。'));
      const idBox=node('input'),paperBox=node('input'),guardianBox=node('input');
-     if(required&&!r.checkedIn){for(const [field,txt] of [[idBox,'已當面核對本人身分'],[paperBox,'已當面核對本人親簽'],...(guardianRequired?[[guardianBox,'已核對家長／法定代理人同意文件']]:[])]){field.type='checkbox';const l=node('label',txt,'co-flow');l.prepend(field);item.append(l);}}
+     if(!r.checkedIn){for(const [field,txt] of [...(required?[[idBox,'已當面核對本人身分'],[paperBox,'已當面核對本人親簽']]:[]),...(guardianRequired?[[guardianBox,ageUnknown?'已核對年齡；未滿18歲已核對家長／法定代理人同意文件':'已核對家長／法定代理人同意文件']]:[])]){field.type='checkbox';const l=node('label',txt,'co-flow');l.prepend(field);item.append(l);}}
      const mark=button(r.checkedIn?'撤銷本日報到':'確認本日報到',async()=>{
       if(current!==generation||daySelect.value!==day||!datedReady||!sameOwner()||!label||!guardianScopeKnown)return;
-      if(!r.checkedIn&&required&&!(idBox.checked&&paperBox.checked&&(!guardianRequired||guardianBox.checked)))return;
+      if(!r.checkedIn&&((required&&!(idBox.checked&&paperBox.checked))||(guardianRequired&&!guardianBox.checked)))return;
       mark.disabled=true;
       try{
-       const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked,...(repSlot?{guardianVerified:r.checkedIn?r.guardianPaperVerified===true:guardianRequired&&guardianBox.checked}:{})});
+       const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked,guardianVerified:r.checkedIn?r.guardianPaperVerified===true:guardianRequired&&guardianBox.checked});
        if(out.checkedIn!==!r.checkedIn)throw Error('未取得明確報到確認；請重新讀取。');
        if(current===generation&&sameOwner())await loadDay(day);
       }catch(e){if(current===generation)notice(e.message,true);}
       finally{mark.disabled=false;}
      });
-     const update=()=>mark.disabled=!label||!guardianScopeKnown||(!r.checkedIn&&(r.feeReady!==true||required&&!(idBox.checked&&paperBox.checked&&(!guardianRequired||guardianBox.checked))));
+     const update=()=>mark.disabled=!label||!guardianScopeKnown||(!r.checkedIn&&(r.feeReady!==true||(required&&!(idBox.checked&&paperBox.checked))||(guardianRequired&&!guardianBox.checked)));
      idBox.addEventListener('change',update);paperBox.addEventListener('change',update);guardianBox.addEventListener('change',update);update();
-     if(!guardianScopeKnown)item.append(node('p','這位隊員的家長同意核對範圍尚未確認，請重新讀取。'));
+     if(!guardianScopeKnown)item.append(node('p','此人的年齡／家長同意核對範圍尚未確認，請重新讀取。'));
      if(!label)item.append(node('p','缺少可核實的姓名，請主辦確認後再操作。'));
      if(!r.checkedIn&&r.feeReady!==true)item.append(node('p','付款狀態尚未符合報到條件。'));
      item.append(mark);resultPane.append(item);
