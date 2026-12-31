@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import {chromium} from 'playwright';import {execFileSync} from 'node:child_process';
+const html=fs.readFileSync('admin.html','utf8'),staff=fs.readFileSync('coser-staff-ui.mjs','utf8'),review=fs.readFileSync('submission-review-ui.mjs','utf8');
+const sid='SES_46f5567c897d42a181d6',receipt='11111111-2222-4333-8444-555555555555',id='REG-COSER-'+receipt.replaceAll('-','')+'-duo';
+const normalSid='SES_synthetic',normalId='REG-synthetic';
+const baseRows=[{receipt,kind:'duo',status:'pending',registrationId:id,summary:'合成雙人',availability:['2027-03-13','2027-03-14'],submissionState:'awaiting-paper-review',agreementSigningPending:true,confirmedCount:1,requiredCount:2,remainingCount:1,paperPendingCount:1,contestFeeTwd:400},{receipt:'21111111-2222-4333-8444-555555555555',kind:'solo',status:'rejected',summary:'歷史合成'}];
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try{for(const width of [390,1280]){
+ let verified=false,availability=true,stale=false,calls=[];
+ const page=await browser.newPage({viewport:{width,height:850}});
+ const fixture=(registrationId,sessionId)=>{const duo=registrationId===id,role1={role:duo?'duo-1':'registrant',registrationId,sessionId,signerLabel:'已簽合成人',revision:'fixture-1',proofState:duo?'signed':'unsigned',paperRequiredReason:duo?null:'guardian',confirmed:duo,confirmationSource:duo?'signer-final':null,paperVerified:false,canVerifyPaper:!duo};
+ const role2={role:'duo-2',registrationId,sessionId,signerLabel:'紙本合成人',revision:stale?'stale-rev':'fixture-2',proofState:'paper',paperRequiredReason:'guardian',confirmed:verified,confirmationSource:verified?'organizer-physical-paper':null,paperVerified:verified,canVerifyPaper:!verified}; if(!duo&&verified)Object.assign(role1,{confirmed:true,confirmationSource:'organizer-physical-paper',paperVerified:true,canVerifyPaper:false});
+ return {ok:true,submissionState:verified?'finalized':'awaiting-paper-review',submissionGroupId:'group-fixture',requiredCount:duo?2:1,confirmedCount:verified?(duo?2:1):(duo?1:0),remainingCount:verified?0:1,paperPendingCount:verified?0:1,roles:duo?[role1,role2]:[role1]};};
+ await page.route('**/*',async r=>{const u=new URL(r.request().url());
+ if(u.pathname==='/admin.html')return r.fulfill({contentType:'text/html',body:html});
+ if(u.pathname==='/coser-staff-ui.mjs')return r.fulfill({contentType:'text/javascript',body:staff});
+ if(u.pathname==='/submission-review-ui.mjs')return r.fulfill({contentType:'text/javascript',body:review});
+ if(u.pathname!=='/s/api'&&!u.hostname.endsWith('.workers.dev'))return r.abort();
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
+ if(r.request().method()==='OPTIONS')return r.fulfill({headers,body:''});
+ const x=r.request().method()==='POST'?r.request().postDataJSON():Object.fromEntries(u.searchParams),action=x.action||u.searchParams.get('action');calls.push({action,x});
+ if(action==='agreementSigningAdminAvailability')return r.fulfill({headers,json:{ok:true,agreementSigningSubmissionPaperReviewAvailable:availability,coserNativeAttendanceAvailable:false}});
+ if(action==='agreementSigningSubmissionAdminStatus')return r.fulfill({headers,json:fixture(x.registrationId,x.sessionId)});
+ if(action==='agreementSigningVerifySubmissionPaper'){assert.equal(x.paperVerified,true);assert.equal(x.expectedRevision,'fixture-2');assert.equal(x.expectedProofState,'paper');assert.equal(x.role,'duo-2');assert.equal(x.registrationId,id);assert.equal(x.sessionId,sid);verified=true;return r.fulfill({headers,json:fixture(id,sid)});}
+ if(action==='coserAdminRoster')return r.fulfill({headers,json:{ok:true,entries:baseRows.map(r=>r.registrationId&&verified?{...r,submissionState:'finalized',agreementSigningPending:false,confirmedCount:2,remainingCount:0,paperPendingCount:0}:r)}});
+ if(action==='getSessionRegistrations')return r.fulfill({headers,json:[{id,sessionId:sid,reviewStatus:verified?'待審核':'待簽署',agreementSigningPending:!verified}]});
+ return r.fulfill({headers,json:{ok:true,entries:[]}});
+ });
+ await page.goto('https://2b-love.com/admin.html',{waitUntil:'domcontentloaded'});
+ const setup=role=>page.evaluate(({role,sid,normalSid,id,normalId})=>{AdminState.tenantId='tuibile';AdminState.email='fixture@example.invalid';AdminState.token='fixture.fixture.fixture';AdminState.role=role;AdminState.authorization={role,allowedSessionIds:[sid,normalSid],capabilities:{canManageRegistrations:true,canManageTenantSettings:true}};AdminState.currentList=[{id:normalId,sessionId:normalSid,status:'待審核',final_submission_pending:true,brandName:'合成一般',availableActions:['approve','confirmPayment','checkin']}];document.getElementById('loginPage').classList.add('hidden');document.getElementById('adminPage').classList.remove('hidden');const div=document.getElementById('fixture')||document.createElement('section');div.id='fixture';div.innerHTML=renderRegCard(AdminState.currentList[0]);document.body.append(div);},{role,sid,normalSid,id,normalId});
+ await setup('organizer_admin');const host=page.locator('#fixture');
+ await host.getByText(/尚未進入正式審核/).first().waitFor();assert.equal(await host.getByRole('button',{name:/確認付款|錄取|報到|查看簽署進度/}).count(),0);
+ await setup('organizer_owner');assert.equal(await host.getByRole('button',{name:'查看簽署進度／核對紙本'}).count(),1);
+ await page.evaluate(({id,sid})=>{const owner=coserAdminSession();const row={id:'coser:fixture',nativeRegistrationId:id,registrationId:id,sessionId:sid,receipt:'11111111-2222-4333-8444-555555555555',coserKind:'duo',todoSource:'coser',reviewStatus:'待簽署',submissionState:'awaiting-paper-review',agreementSigningPending:true,confirmedCount:1,requiredCount:2,remainingCount:1,paperPendingCount:1,brandName:'合成雙人',sessionName:'合成活動'};AdminState.currentList=[row];document.getElementById('fixture').innerHTML=renderCoserTodoRow(row);},{id,sid});
+ assert.equal(await host.getByRole('button',{name:/^錄取$|^不錄取$|^待補件$|^確認付款$/}).count(),0);
+ const open=()=>host.getByRole('button',{name:'查看簽署進度／核對紙本'}).click(),dialog=page.getByRole('dialog',{name:'簽署進度與紙本合約核對'});
+ availability=false;await open();await dialog.getByText(/尚未開放/).waitFor();assert.equal(await dialog.getByRole('button',{name:'確認這一位的紙本文件'}).count(),0);await dialog.getByRole('button',{name:'關閉'}).click();availability=true;
+ await open();await dialog.getByText('本人電子簽署已確認').waitFor();await dialog.getByText('已選紙本簽署，尚未核對').waitFor();const verify=dialog.getByRole('button',{name:'確認這一位的紙本文件'});assert.equal(await verify.count(),1);assert.equal(await verify.isEnabled(),false);
+ await dialog.getByRole('checkbox').check();stale=true;await verify.click();await dialog.getByText(/狀態已變更/).waitFor();assert.equal(calls.filter(x=>x.action==='agreementSigningVerifySubmissionPaper').length,0);await dialog.getByRole('button',{name:'關閉'}).click();stale=false;
+ await open();await dialog.getByRole('checkbox').check();await verify.click();await dialog.getByText('主辦已確認紙本證據（非電子簽署）').waitFor();assert.equal(calls.filter(x=>x.action==='agreementSigningVerifySubmissionPaper').length,1);await dialog.getByRole('button',{name:'關閉'}).click();
+ verified=false;await page.evaluate(async({id,sid})=>{const m=await import('./coser-staff-ui.mjs');const host=document.getElementById('fixture');host.replaceChildren();const auth=coserAdminSession();const cfg={endpoint:API,session:()=>auth};const counts=await m.readCoserReviewCounts(cfg),queue=await m.readCoserReviewQueue(cfg);window.fixtureCounts=counts;window.fixtureQueue=queue;await m.mountStaffWorkspace({root:host,mode:'admin',endpoint:API,session:()=>auth,resolveNativeId:()=>id,canReviewSubmission:()=>true,onSubmissionReview:()=>{window.fixtureOpened=true;}});},{id,sid});
+ assert.deepEqual(await page.evaluate(()=>window.fixtureCounts),{receipts:2,activeReceipts:0,historicalReceipts:1,heldEntries:1,pending:0,accepted:0});assert.equal((await page.evaluate(()=>window.fixtureQueue))[0].kind,'signaturePending');
+ await host.getByText(/待紙本合約核對/).first().waitFor();assert.equal(await host.locator('article').filter({hasText:'合成雙人'}).getByRole('button',{name:'儲存此項審核'}).count(),0);
+ await host.getByRole('button',{name:'查看簽署進度／核對紙本'}).click();assert.equal(await page.evaluate(()=>window.fixtureOpened),true);
+ assert.equal(calls.filter(x=>/^(coserReview|confirmPayment|approve|checkin|sendVendorRegistrationEmail)$/.test(x.action)).length,0);
+ await page.close();console.log(width+'px actual generic card, Coser held queue/roster, exact owner physical paper CAS, disabled/stale denied and no approval/payment/real data PASS');
+}}finally{await browser.close();}
