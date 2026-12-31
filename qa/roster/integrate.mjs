@@ -1,0 +1,12 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const [,,src,out]=process.argv;
+const source=readFileSync(src,'utf8');
+if(createHash('sha256').update(source).digest('hex')!=='5c1d63359c0da686022235b6c925ec3d13a1cfb96ded72a1813d822142043310')throw Error('Require current verified baseline');
+const mod=readFileSync(new URL('roster.mjs',import.meta.url),'utf8').replace('export function withRoster','function withRoster');
+const matches=[...source.matchAll(/\b([a-zA-Z_$][\w$]*)\s+as\s+default\b/g)];
+if(matches.length!==1||source.includes('getRosterForIntegration'))throw Error('review exports');
+const [old,name]=matches[0];
+const next=source.replace(old,'rosterBoundWorker as default')+'\nconst rosterBoundWorker=(()=>{\n'+mod+'\nreturn withRoster('+name+');})();\n';
+if(next.slice(0,next.indexOf('\nconst rosterBoundWorker=')).replace('rosterBoundWorker as default',old)!==source)throw Error('inverse failed');
+writeFileSync(out,next,{flag:'wx',mode:0o600});
