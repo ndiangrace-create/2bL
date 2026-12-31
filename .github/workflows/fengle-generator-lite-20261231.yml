@@ -15,6 +15,6 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/generator"
           npm install --prefix "$RUNNER_TEMP/generator" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0 @electric-sql/pglite@0.3.14
-          cp qa/fengle-generator-lite/{overlay.mjs,test-isolated.mjs,test-browser.mjs,private-photo-bucket.sql} "$RUNNER_TEMP/generator/"
+          cp qa/fengle-generator-lite/{overlay.mjs,test-isolated.mjs,test-browser.mjs,private-photo-bucket.sql,description-draft.mjs} "$RUNNER_TEMP/generator/"
           node "$RUNNER_TEMP/generator/test-isolated.mjs" "$PWD/index.html" "$PWD/admin.html" "$RUNNER_TEMP/generator/index.candidate.html" "$RUNNER_TEMP/generator/admin.candidate.html"
           node "$RUNNER_TEMP/generator/test-browser.mjs" "$RUNNER_TEMP/generator/index.candidate.html"
