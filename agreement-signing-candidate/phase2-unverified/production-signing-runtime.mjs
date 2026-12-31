@@ -1,6 +1,6 @@
 import {expandHeldReleaseConfig} from './held-release-config.mjs';
 import {deliverNextFinalSubmissionNotice} from './final-submission-notice.mjs';
-import {coserSubmissionHoldRequested,coserSubmissionHoldReady,nativeSubmissionHoldRequested,nativeSubmissionHoldReady} from './final-submission-hold-policy.mjs';
+import {coserSubmissionHoldRequested,coserSubmissionHoldReady,nativeSubmissionHoldRequested,nativeSubmissionHoldReady,nativeBundleCheckboxRequested,nativeBundleCheckboxReady} from './final-submission-hold-policy.mjs';
 // Production-capable wrapper. Exact-reviewed build and database readiness required; no live credentials or deployment here.
 import {wrapAgreementSigning} from './worker-adapter.mjs';
 import {createStrictActiveCandidate} from './strict-active-overlay.mjs';
@@ -31,7 +31,7 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
   },
   afterQueue:(env,ctx)=>launch(env,ctx,{otp:1})
  });
- const capability=(req,enabled,status=200,hold=false,holdUnavailable=false,native=false,bundle=false)=>new Response(JSON.stringify(status===200?{ok:true,agreementSigningMineEnabled:enabled,agreementSigningNativeEnabled:enabled,agreementSigningNativeBundleEnabled:enabled,agreementSigningSubmissionHoldCoserEnabled:hold,agreementSigningSubmissionHoldNativeEnabled:native,agreementSigningSubmissionHoldBundleEnabled:bundle,agreementSigningSubmissionHoldCoserUnavailable:holdUnavailable}:{ok:false,code:'unavailable'}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','access-control-allow-origin':'https://2b-love.com','vary':'Origin'}});
+ const capability=(req,enabled,status=200,hold=false,holdUnavailable=false,native=false,bundle=false)=>new Response(JSON.stringify(status===200?{ok:true,agreementSigningMineEnabled:enabled,agreementSigningNativeEnabled:enabled,agreementSigningNativeBundleEnabled:enabled,agreementSigningSubmissionHoldCoserEnabled:hold,agreementSigningSubmissionHoldNativeEnabled:native,agreementSigningSubmissionHoldBundleEnabled:false,agreementSigningBundleCheckboxEnabled:bundle,agreementSigningSubmissionHoldCoserUnavailable:holdUnavailable}:{ok:false,code:'unavailable'}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','access-control-allow-origin':'https://2b-love.com','vary':'Origin'}});
  return {...base,async fetch(req,env,ctx){
   const heldConfig=expandHeldReleaseConfig(env);env=heldConfig.env;
   // Public booleans only. Production-ready is not inferred from config alone, cached state or caller flags.
@@ -39,10 +39,10 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
    const u=new URL(req.url),o=req.headers.get('origin');
    if(req.method!=='GET'||o!=='https://2b-love.com'||u.searchParams.getAll('tenant').length!==1||u.searchParams.get('tenant')!==T)return capability(req,false,400);
    if(!heldConfig.valid)return capability(req,false,503);
-   if(isSigningFixture(env)){const asked=coserSubmissionHoldRequested(env),hold=asked&&await coserSubmissionHoldReady(env,dbRpc);return capability(req,true,200,hold,asked&&!hold,nativeSubmissionHoldRequested(env,'ordinary')&&await nativeSubmissionHoldReady(env,dbRpc,'ordinary'),nativeSubmissionHoldRequested(env,'bundle')&&await nativeSubmissionHoldReady(env,dbRpc,'bundle'));}
+   if(isSigningFixture(env)){const asked=coserSubmissionHoldRequested(env),hold=asked&&await coserSubmissionHoldReady(env,dbRpc);return capability(req,true,200,hold,asked&&!hold,nativeSubmissionHoldRequested(env,'ordinary')&&await nativeSubmissionHoldReady(env,dbRpc,'ordinary'),nativeBundleCheckboxRequested(env)&&await nativeBundleCheckboxReady(env,dbRpc));}
    if(!productionRequested(env))return capability(req,false);
    const scoped=await attest(env);
-   if(!scoped)return capability(req,false,503);const asked=coserSubmissionHoldRequested(scoped),hold=asked&&await coserSubmissionHoldReady(scoped,dbRpc);return capability(req,true,200,hold,asked&&!hold,nativeSubmissionHoldRequested(scoped,'ordinary')&&await nativeSubmissionHoldReady(scoped,dbRpc,'ordinary'),nativeSubmissionHoldRequested(scoped,'bundle')&&await nativeSubmissionHoldReady(scoped,dbRpc,'bundle'));
+   if(!scoped)return capability(req,false,503);const asked=coserSubmissionHoldRequested(scoped),hold=asked&&await coserSubmissionHoldReady(scoped,dbRpc);return capability(req,true,200,hold,asked&&!hold,nativeSubmissionHoldRequested(scoped,'ordinary')&&await nativeSubmissionHoldReady(scoped,dbRpc,'ordinary'),nativeBundleCheckboxRequested(scoped)&&await nativeBundleCheckboxReady(scoped,dbRpc));
   }
   if(isSigningFixture(env))return fixture.fetch(req,env,ctx);
   if(!productionRequested(env))return core.fetch(req,env,ctx);
@@ -67,3 +67,4 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
   if(originalError)throw originalError;
  }};
 }
+
