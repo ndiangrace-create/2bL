@@ -87,7 +87,7 @@ export async function readCoserReviewQueue(options){
    ...(['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000?{contestFeeTwd:row.contestFeeTwd}:{}),
    availability:coserAvailabilityDates(row.availability),
    assignedDate:row.kind!=='photographer'&&validCoserDate(row.assignedDate)?row.assignedDate:null,
-   ...(row.kind==='photographer'?{photographerRegistrationMode:photoAttendance(row)?'attendance-registration':undefined,experience:photoAttendance(row)?'':typeof row.experience==='string'?row.experience:''}:{})};
+   ...(row.kind==='photographer'?{photographerRegistrationMode:photoAttendance(row)?'attendance-registration':undefined,badgePhotoProvided:photoAttendance(row)&&row.badgePhotoProvided===true,experience:photoAttendance(row)?'':typeof row.experience==='string'?row.experience:''}:{})};
  });
 }
 export async function readCoserReviewAttachment({endpoint,session,receipt,kind,signal,badgePhoto=false}){
@@ -553,7 +553,8 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     card.append(checkin);
    }else{
     const photo=photoViews.get(target.kind+':'+target.receipt);
-    if(['pending','supplement','accepted'].includes(row.status))card.append(button(photoAttendance(row)?(photo?'關閉攝影證照片':'查看製證用本人照片'):row.kind==='photographer'?(photo?'關閉歷史附件':'查看攝影歷史附件'):(photo?'關閉出角照':'查看出角照'),()=>task(async()=>{
+    if(photoAttendance(row)&&row.badgePhotoProvided!==true)card.append(node('p','製證用本人照片狀態待核對。'));
+    if((!photoAttendance(row)||row.badgePhotoProvided===true)&&['pending','supplement','accepted'].includes(row.status))card.append(button(photoAttendance(row)?(photo?'關閉攝影證照片':'查看製證用本人照片'):row.kind==='photographer'?(photo?'關閉歷史附件':'查看攝影歷史附件'):(photo?'關閉出角照':'查看出角照'),()=>task(async()=>{
      if(photo){revokePhotos();notice('');return;}
      await openPhoto(target,photoAttendance(row));notice('');
     })));
