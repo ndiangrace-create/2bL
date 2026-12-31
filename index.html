@@ -10169,6 +10169,8 @@ async function mountPublic(root,api){
  if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<style>
+ [data-coser-native] [data-clear-contest]{width:auto;min-height:36px;padding:6px 12px;margin:4px 0 8px;font-size:14px;color:#36573a;background:#fff;border:1px solid #a8b9a3;border-radius:8px;cursor:pointer;}
+ [data-coser-native] [data-clear-contest][hidden]{display:none!important;}
  [data-coser-native] [data-final-review]{margin:1rem 0;border:1px solid #d4ddcf;border-radius:14px;padding:0;overflow:hidden;background:#fff;}
  [data-coser-native] [data-final-review]>summary{display:flex;align-items:center;justify-content:space-between;gap:.65rem;list-style:none;cursor:pointer;width:100%;min-height:56px;padding:14px 16px;box-sizing:border-box;scroll-margin-top:82px;background:#396c3d;color:#fff;border-radius:12px;font-size:18px;font-weight:850;line-height:1.35;text-align:left;}
  [data-coser-native] [data-final-review]>summary::-webkit-details-marker{display:none;}
@@ -10184,7 +10186,7 @@ async function mountPublic(root,api){
  [data-coser-native] [data-coser-privacy-notice] [data-final-rule-link]{margin:4px 0;max-width:100%;white-space:normal;}
  @media(max-width:360px){[data-coser-native] [data-final-review]>summary{font-size:16px;padding:14px 12px;}[data-coser-native] [data-final-scroll]{padding:10px;}}
  </style><p>${escape(api.activityLine||'')}</p><form autocomplete="off" novalidate>
- <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀、達人秀及已開放的攝影參加登記可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+(k==='photographer'&&rbNewRegistrationSupplement(ST.currentSession)&&!published[k].rule.includes(RB_COSER_PHOTO_SUPPLEMENT)?rbActivitySupplementHtml({photo:true}):'')+'</div></details>').join('')}
+ <section><h2>選擇報名項目</h2><p>全國賽請選單人組或雙人組。亮相秀、達人秀和攝影登記可單獨報名，也能複選。</p><button type="button" data-clear-contest hidden>清除組別選擇</button>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+(k==='photographer'&&rbNewRegistrationSupplement(ST.currentSession)&&!published[k].rule.includes(RB_COSER_PHOTO_SUPPLEMENT)?rbActivitySupplementHtml({photo:true}):'')+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
@@ -10266,7 +10268,7 @@ async function mountPublic(root,api){
   const file=el('photographer_badge_photo');if(file&&draft.photoFile instanceof File){const dt=new DataTransfer();dt.items.add(draft.photoFile);file.files=dt.files;}
   for(const [n,data] of Object.entries(draft.fields)){
    const field=el(n);if(!field||field.type==='file')continue;
-   if(n==='contest_choice'){const radio=form.querySelector('input[name="contest_choice"][value="'+(data==='solo'||data==='duo'?data:'')+'"]');if(radio&&!radio.disabled)radio.checked=true;continue;}
+   if(n==='contest_choice'){if(data==='solo'||data==='duo'){const radio=form.querySelector('input[name="contest_choice"][value="'+data+'"]');if(radio&&!radio.disabled)radio.checked=true;}continue;}
    if(n.startsWith('pick_')&&field.disabled)continue;
    if(representativeOnly&&n.startsWith('team2_')&&draft.duoDeclarationVersion!==DUO_REP_VERSION)continue;
    if(n.startsWith('agree_'))continue; // Never restore a checked consent across remount/login or changed terms.
@@ -10274,7 +10276,7 @@ async function mountPublic(root,api){
   }
   status.textContent=draft.notice||(draft.priceRevision&&pricing?.revision!==draft.priceRevision?'報名費已更新，請核對新的金額後再送出。':'資料已保留，請重新確認合約並勾選同意。');
  }
- const selected=()=>keys.filter(k=>k==='solo'||k==='duo'?val('contest_choice')===k:marked('pick_'+k));
+ const selected=()=>keys.filter(k=>k==='solo'||k==='duo'?form.querySelector('input[name="contest_choice"]:checked')?.value===k:marked('pick_'+k));
  function keepContestDraft(agreements,notice=''){
   const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&!x.name.startsWith('agree_')&&x.type!=='file'&&(!x.matches(':disabled')||(x.name==='contest_choice'&&x.checked))&&(x.type!=='radio'||x.checked)).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
   coserGuestDraft={fields,photoFile:selected().includes('photographer')?el('photographer_badge_photo')?.files?.[0]??null:null,versions:agreements,owner,priceRevision:pricing?.revision,notice,duoRepresentative:representativeOnly,duoDeclarationVersion:representativeOnly?DUO_REP_VERSION:''};
@@ -10368,11 +10370,16 @@ async function mountPublic(root,api){
   const badgeFile=el('photographer_badge_photo'),badgeStatus=form.querySelector('[data-coser-badge-photo-status]');if(badgeFile){badgeFile.disabled=busy||sent;if(has('photographer')){const error=coserBadgePhotoError(badgeFile);badgeFile.setCustomValidity(error);if(badgeStatus)badgeStatus.textContent=badgeFile.files.length===1&&!error?'已選擇照片：'+badgeFile.files[0].name:'';}}
   const cost=form.querySelector('[data-contest-total]');
   const competition=picked.find(k=>k==='solo'||k==='duo');
+  const clearContest=form.querySelector('[data-clear-contest]');
+  if(clearContest){clearContest.hidden=!competition;clearContest.disabled=busy||sent;if(competition){const selectedHeader=form.querySelector('[data-item="'+competition+'"]>.choice');if(selectedHeader&&selectedHeader.nextElementSibling!==clearContest)selectedHeader.after(clearContest);}}
   cost.hidden=!picked.length;
   cost.textContent=!picked.length?'':'本次所選項目費用合計：'+(competition?(pricing?coserPriceTitle(pricing[competition])+(pricing[competition]>0?'（錄取後繳費）':''):'費用待確認'): '免費');
   submit.hidden=!canRegister;submit.disabled=busy||sent||!picked.length;
   for(const x of form.querySelectorAll('input[name=contest_choice]')){const kind=x.value; x.disabled=busy||sent||(kind!==''&&(!config[kind]?.open||!!existing[kind]||!!existing[kind==='solo'?'duo':'solo']||full(config[kind])));}
  }
+ form.querySelector('[data-clear-contest]')?.addEventListener('click',()=>{
+  if(busy||sent)return;const radio=form.querySelector('input[name="contest_choice"]:checked');if(!radio)return;radio.checked=false;refresh();radio.focus({preventScroll:true});
+ });
  form.addEventListener('input',refresh);form.addEventListener('change',refresh);refresh();
  form.addEventListener('submit',async ev=>{
   ev.preventDefault();if(busy||sent||!selected().length)return;
