@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0914fa28e69ff7415ec675c9a38c0d3f0d2bac48
+          ref: b19131a800228d23af53a817cce33359c08e0c66
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -41,7 +41,7 @@ jobs:
           mkdir -m 700 "$d"
           cp qa/photographer-attendance-core/{badge-overlay.mjs,exact-badge-vm-smoke.mjs} "$d/"
           cp prior-reference/agreement-signing-candidate/phase2-unverified/held-release-config.mjs "$d/"
-          cp hook-reference/qa/photo-attendance/actual-hook.mjs "$d/"
+          cp qa/photographer-attendance-core/actual-mixed-hook.mjs "$d/"
           test "$(git -C front-reference hash-object index.html)" = 4d84ded1fb8aced4b17fff04f428410bd9c8f396
           npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 playwright@1.57.0
       - name: Verify current sole active version and read exact module only
