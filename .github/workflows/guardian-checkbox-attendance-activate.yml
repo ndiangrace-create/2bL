@@ -1,0 +1,36 @@
+name: Authorized guardian-only exact traffic activation
+on:
+  push:
+    branches: [qa/guardian-checkbox-attendance-fix-20261231]
+    paths: [.github/workflows/guardian-checkbox-attendance-activate.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/guardian-checkbox-attendance-fix-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 506aaac46c61bbe70c4033469c20fe62b2a3a03c
+          persist-credentials: false
+      - name: Verify exact authorized stage then activate once
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: e4357585-7ed9-4a1b-8039-fdd6f2803c52
+          EXPECTED_COMMIT: e8086d57e27332457c90d40cad63978f5ce4fd4b
+          EXPLICIT_HELD_ACTIVATION_APPROVAL: d4dc7dbd-a9df-41a9-b96b-4e52b5df7c1b
+          VERIFIED_DB_ACTIVATION_RECEIPT: a393c9d6bd1c46ec383355c9d9652c639463afa81603e5f193f2c26f147f0af4
+          VERIFIED_STATIC_MAIN: ac852fb536d76f593fabced71e67ddc0c208f38e
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/guardian"
+          OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/guardian" node qa/guardian-attendance-fix/activate.mjs activate
+      - name: Destroy temporary directory
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/guardian"
