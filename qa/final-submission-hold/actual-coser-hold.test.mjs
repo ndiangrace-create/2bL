@@ -37,7 +37,7 @@ try{
  const receivenoHold=createCanonicalCoserDateSigningReceive(scoped,{dbRpc,verifyMemberSessionToken,readPublicSettings:async()=>config});
  const prevReq=randomUUID(),prevEntries=await stage(memberOne,prevReq,['debut']),prevInput={binding:{tenant:T,sessionId:S,memberId:memberOne,requestId:prevReq,hmac:H,entries:prevEntries,priceRevision:null,nativeRegistration:true,nativeDateAvailability:{debut:days}},reviewed:{debut:{performer:'applicant'}},memberToken:'owner'};
  const prior=await receivenoHold(prevInput);assert(prior.ok);assert.equal(prior.submissionState,undefined);const priorReg=prior.registrations[0].registrationId;assert.equal((await q('select final_submission_pending from registrations where id=$1',[priorReg]))[0].final_submission_pending,null);
- const holdEnv={...scoped,AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY:'true'};
+ const holdEnv={...scoped,AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY:'true',AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY:'true'};
  const recv=createCanonicalCoserDateSigningReceive(holdEnv,{dbRpc,verifyMemberSessionToken,readPublicSettings:async()=>config});
  const requestId=randomUUID(),entries=await stage(memberOne,requestId,['duo','talent']),input={binding:{tenant:T,sessionId:S,memberId:memberOne,requestId,hmac:H,entries,priceRevision:V,nativeRegistration:true,nativeDateAvailability:{duo:days,talent:days}},reviewed:{duo:{players:[people.owner,people.partner]},talent:{performer:'partner'}},memberToken:'owner'};
  assert.equal((await recv(input)).code,'final-submission-hold-unavailable');assert.equal(await count('bl_agreement_private.submission_groups'),0);
