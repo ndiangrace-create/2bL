@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 83783ef5e608811c4ad21a27d307fe1d8dd52f29
+          ref: 47822276f998e9c2804c5d0bd4118158087caa00
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -102,7 +102,7 @@ jobs:
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = eeb14ddd13e475ae6d55fd08c22a1c3e34f01e5d
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = ac2b916c2bfc9a6febe87735ba9ee83966e99f02
           cp -a "$base/." "$d/new/"
-          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = 4ca6ecce0fecae9b7982de79b4f4d704a6f6c4f2
+          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = c8819746d7eb14c03382e75104e74dac6ca20117
           test "$(git hash-object admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs)" = 052780c675b28c6c80efec850efabf179d9badb6
           cp admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs "$d/new/"
           mkdir "$d/static"
@@ -220,7 +220,7 @@ jobs:
             set -e
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/native.json','utf8').trim().split('\n').at(-1))}catch{}
-          console.log('NATIVE_ADMIN_UNION '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,stats:x.stats,browserDiagnostic:x.browserDiagnostics,providerFinal:x.providerFinal,providerOther:x.providerOther}));
+          console.log('NATIVE_ADMIN_UNION '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,stats:x.stats,browserDiagnostic:x.browserDiagnostics,providerFinal:x.providerFinal,providerOther:x.providerOther,providerLegacyBundle:x.providerLegacyBundle}));
           JS
             if [ "$rc" -ne 0 ];then failed=1;fi
           done
