@@ -1,0 +1,39 @@
+name: Authorized exact disabled signing Worker activation
+on:
+  push:
+    branches: [qa/signature-production-capable-20261231]
+    paths: [.github/workflows/signature-disabled-activate.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signature-production-capable-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4fa08024e22b469adcff85466e2533aa6e37cac5
+          persist-credentials: false
+      - name: Activate exact verified disabled version only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: e2293602-1619-4474-aca5-f400b784f615
+          EXPECTED_COMMIT: 2c3df5513767410175a152060db9057aaf734fb2
+        run: |
+          set -euo pipefail
+          base=agreement-signing-candidate/phase2-unverified
+          test "$(git hash-object "$base/activate-disabled-production.mjs")" = ff36f32189c88b1d207aef5a8a02cc4e5f3c4329
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/signature-disabled-activate"
+          mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
+          node "$base/activate-disabled-production.mjs" activate
+      - name: Remove ephemeral helper
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/signature-disabled-activate"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
