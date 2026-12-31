@@ -10,7 +10,7 @@ const stateNames=['awaiting-signatures','awaiting-paper-review','finalized','leg
 const safeCode=s=>typeof s==='string'&&/^[a-z-]{1,48}$/.test(s)?s:null;
 export async function runExactNativeHeldBrowser({worker,env,member,token,session,sessions,bundle,tenant=T,call,rows,scopes,proofs,deliveredCodes,providerMessages,pending=[],indexPath,width=390}){
  assert.equal(tenant,T);assert.ok([390,1280].includes(width));assert.match(member.email,/\.test$/);assert.ok(token&&sessions&&bundle);assert.ok(Array.isArray(deliveredCodes));
- const raw=fs.readFileSync(indexPath,'utf8');assert.equal(blob(raw),'e7c392a83a0af6ddb402c9d22344f4aaea034cff');
+ const raw=fs.readFileSync(indexPath,'utf8');assert.equal(blob(raw),'5d836932b0ad7f95c5e9448ccfa1f8e16556f259');
  const marker="const API_BASE = 'https://2bl-v7.ndiangrace.workers.dev';";assert.equal(raw.split(marker).length,2);const html=raw.replace(marker,"const API_BASE = '"+ORIGIN+"/api';");
  const profile={...member,id:member.member_id||member.id,brand:member.brand_name||member.brand||'合成品牌',source:'members',profileComplete:true,fb:'https://example.test/fixture',sellCat:'文創',invoiceEmail:member.email};
  const normalize=x=>({...x,id:x.id,type:x.type||'市集場次',name:x.name||x.id,venue:x.venue||'合成場地',description:x.description||'合成說明',status:'報名中',registrationOpen:true,agreementRequired:x.agreementRequired??x.agreement_required??true,agreementTitle:x.agreementTitle??x.agreement_title,agreementVersion:x.agreementVersion??x.agreement_version,modules:x.modules??x.modules_json??{},dates:x.dates??x.dates_json??[],fee:Number(x.fee??700),deposit:Number(x.deposit??500)});
