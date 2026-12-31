@@ -3173,7 +3173,7 @@ const RB_COSER_PHOTO_SUPPLEMENT='請上傳一張清楚的本人正面照，僅�
 function rbNewRegistrationSupplement(s){return TENANT_ID==='tuibile'&&s?.registrationOpen===true&&!!s.id;}
 function rbActivitySupplementHtml({photo=false,reading=false}={}){
  const type=photo?'攝影參加補充說明':'活動補充說明',text=photo?RB_COSER_PHOTO_SUPPLEMENT:RB_ACTIVITY_SUPPLEMENT;
- return '<aside data-rb-activity-supplement="'+(photo?'photographer':'general')+'" style="margin:12px 0;padding:12px 14px;border:1px solid #d7e4d5;border-radius:10px;background:#f5faf4;color:#36573a;line-height:1.7;overflow-wrap:anywhere"><strong style="display:block;font-size:16px;margin-bottom:4px">'+type+'</strong><div>'+text+'</div>'+(reading?'<small style="display:block;color:#455a48;margin-top:6px">此為活動說明，不變更合約原文及版本。</small>':'')+'</aside>';
+ return '<aside data-rb-activity-supplement="'+(photo?'photographer':'general')+'" style="margin:12px 0;padding:12px 14px;border:1px solid #d7e4d5;border-radius:10px;background:#f5faf4;color:#36573a;line-height:1.7;overflow-wrap:anywhere"><strong style="display:block;font-size:16px;margin-bottom:4px">'+type+'</strong><div>'+text+'</div></aside>';
 }
 // 兔彼樂共同告知：內容只在合約視窗及會員告知視窗內，不改舊合約原文或版本。
 function rbCloneNotice(target){
