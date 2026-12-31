@@ -2788,6 +2788,7 @@ function adminPaymentText(r){
   return pay || '狀態異常';
 }
 function adminRegFixedBlockHtml(r){
+  if(isAgreementSubmissionHeld(r))return submissionHoldHtml(r);
   const date=adminShortDateRange(regDateText(r));
   const stalls=adminStallText(r);
   const rosterNo=String(r.rosterNumber||r.roster_number||'').trim();
@@ -2833,7 +2834,7 @@ function renderRegistrationCards(){
   }
   box.innerHTML=html;
 }
-function statusTags(r){ const review=r.reviewStatus||r.status||'待審核'; const pay=r.paymentStatus||r.payStatus||'未繳費'; const check=r.checkinStatus||r.checkin||'未報到'; const transfer=String(r.transferStatus||r.refundStatus||'').trim(); return '<span class="tag '+(String(review).includes('錄取')?'ok':String(review).includes('待')?'warn':'info')+'">審核：'+safe(review)+'</span><span class="tag '+(String(pay).includes('已繳')||String(pay).includes('免費')?'ok':String(pay).includes('回報')||String(pay).includes('待確認')?'warn':'bad')+'">付款：'+safe(pay)+'</span><span class="tag '+(String(check).includes('已報到')?'ok':'purple')+'">報到：'+safe(check)+'</span>'+(transfer?'<span class="tag info">處理：'+safe(transfer)+'</span>':''); }
+function statusTags(r){ if(isAgreementSubmissionHeld(r))return '<span class="tag warn">'+safe(submissionHoldText(r))+'</span>'; const review=r.reviewStatus||r.status||'待審核'; const pay=r.paymentStatus||r.payStatus||'未繳費'; const check=r.checkinStatus||r.checkin||'未報到'; const transfer=String(r.transferStatus||r.refundStatus||'').trim(); return '<span class="tag '+(String(review).includes('錄取')?'ok':String(review).includes('待')?'warn':'info')+'">審核：'+safe(review)+'</span><span class="tag '+(String(pay).includes('已繳')||String(pay).includes('免費')?'ok':String(pay).includes('回報')||String(pay).includes('待確認')?'warn':'bad')+'">付款：'+safe(pay)+'</span><span class="tag '+(String(check).includes('已報到')?'ok':'purple')+'">報到：'+safe(check)+'</span>'+(transfer?'<span class="tag info">處理：'+safe(transfer)+'</span>':''); }
 function socialLinks(r){ let out=''; if(r.fb) out+='<a class="tag info" href="'+attr(r.fb)+'" target="_blank">FB</a>'; if(r.ig) out+='<a class="tag bad" href="'+attr(r.ig)+'" target="_blank">IG</a>'; return out || '<span class="tag">未填社群</span>'; }
 
 function vendorMailDirectAllowed(sid){
@@ -2931,7 +2932,35 @@ function openVendorRegistrationMail(opener,coordinator=false){
   document.body.append(d);d.showModal();tmpl.focus();
 }
 
+// A prospective received row is held until all required independent signer confirmations finalize.
+function isAgreementSubmissionHeld(row){
+ return row?.agreementSigningPending===true||row?.final_submission_pending===true||row?.finalSubmissionPending===true||['awaiting-signatures','awaiting-paper-review'].includes(row?.submissionState)||String(row?.reviewStatus||row?.review_status||'')==='待簽署';
+}
+function submissionHoldText(r){
+ const title=r?.submissionState==='awaiting-paper-review'?'待紙本合約核對':'待完成簽署';
+ const valid=['requiredCount','confirmedCount','remainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.requiredCount===r.confirmedCount+r.remainingCount;
+ return title+(valid?'｜已確認 '+r.confirmedCount+'/'+r.requiredCount+' 位':'')+'｜尚未進入正式審核，不可付款或報到';
+}
+function submissionReviewAllowed(sid){
+ const auth=adminAttendanceAuth(),scope=auth.authorization;
+ return !!sid&&!!auth.email&&!!auth.token&&scope?.role===auth.role&&['platform_super_admin','organizer_owner'].includes(auth.role)&&scope.capabilities?.canManageRegistrations===true&&(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(sid));
+}
+function submissionReviewButtonHtml(r){
+ const {regId,sessionId}=vendorMailIds(r);
+ if(!isAgreementSubmissionHeld(r)||!regId||!submissionReviewAllowed(sessionId))return '';
+ return '<button type="button" class="btn secondary small" data-submission-registration="'+attr(regId)+'" data-submission-session="'+attr(sessionId)+'" onclick="openSubmissionReviewButton(this)">查看簽署進度／核對紙本</button>';
+}
+function openSubmissionReviewButton(btn,onUpdated){
+ if(!btn||btn.disabled)return;
+ const registrationId=btn.dataset.submissionRegistration,sessionId=btn.dataset.submissionSession;
+ if(!registrationId||!submissionReviewAllowed(sessionId))return;
+ btn.disabled=true;
+ import('./submission-review-ui.mjs').then(m=>m.openSubmissionReview({endpoint:API,getAuth:adminAttendanceAuth,registrationId,sessionId,opener:btn,onUpdated:onUpdated||(()=>refreshCurrentPage())})).catch(e=>toast(e.message||'無法核對簽署進度',7000)).finally(()=>btn.disabled=false);
+}
+function submissionHoldHtml(r){return isAgreementSubmissionHeld(r)?'<p class="tag warn" style="white-space:normal;line-height:1.5" role="status">'+safe(submissionHoldText(r))+'</p>':'';}
+
 function actionButtons(r){
+  if(isAgreementSubmissionHeld(r))return submissionReviewButtonHtml(r);
   const id=r.id||r.regId||r.registrationId||r.registration_id||'',sid=regSessionId(r)||r.sessionId||r.session_id||AdminState.currentSessionId||'';
   if(!Array.isArray(r.availableActions))return '<span class="tag">目前無可操作動作</span>';
   let out='',canResolve=r.availableActions.includes('refund');
@@ -3259,6 +3288,8 @@ async function runRegAction(regId,regAction,btn,sidOverride=''){
   const sid=sidOverride||AdminState.currentSessionId||'';
   if(!sid){ toast('缺少場次鎖定，已阻斷操作',5000); return; }
   if(!regId){toast('找不到報名 ID');return;}
+  const visibleRow=AdminState.currentList.find(r=>String(r.id||r.regId||r.registrationId||r.registration_id||'')===String(regId)&&String(regSessionId(r)||r.sessionId||r.session_id||sid)===String(sid));
+  if(isAgreementSubmissionHeld(visibleRow)){toast('尚未完成簽署，不能進行審核、付款或報到。');return;}
   if(regAction==='refund' || regAction==='markRefunded') { await openRefundPanel(regId,btn,sid); return; }
   if(regAction==='partialDayRefund') { await openPartialDayRefundPanel(regId,sid); return; }
   if(regAction==='note') { const note=(prompt('輸入備註內容（會存到這筆報名）：')||'').trim(); if(!note){ return; } try{ await apiPost({action:'saveRegNote',regId,sessionId:sid,note}); toast('備註已儲存'); await refreshCurrentPage(); }catch(e){ toast('備註儲存失敗：'+(e.message||e),5000); } return; }
@@ -3319,7 +3350,7 @@ function openAdminIndividualProof(btn){
 function openRegDetail(id){
   let r=null; for(const x of AdminState.currentList){ if(String(x.id||x.regId)===String(id)) r=x; }
   if(!r){toast('找不到資料');return;}
-  const html='<div class="readable-detail"><div class="card-actions">'+vendorMailButtonHtml(r)+individualProofButtonsHtml(r)+'</div>'+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div><div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div><div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
+  const html='<div class="readable-detail"><div class="card-actions">'+vendorMailButtonHtml(r)+submissionReviewButtonHtml(r)+individualProofButtonsHtml(r)+'</div>'+submissionHoldHtml(r)+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div>'+(isAgreementSubmissionHeld(r)?'<div class="report-card"><div class="report-title">金流與狀態</div><p>完成所有簽署後才進入審核；目前不要求付款或報到。</p></div>':'<div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div>')+'<div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
   openPanel('完整資料｜'+safe(r.brand||r.brandName||r.brand_name||'品牌'),'已改為可讀資料，不顯示工程 JSON',html);
 }
 
@@ -5379,27 +5410,28 @@ function coserTodoCountChips(s){
   const allowed=ownerCanReadCoserQueue(coserAdminSession()),placeholder=allowed?'讀取中…':'—';
   return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">有效報名</span><b id="coserReceiptCount">'+placeholder+'</b><small id="coserHistoricalReceiptCount">歷史 —</small></button>'
     +'<button type="button" class="chip yellow click" onclick="openCoserPendingTodos()" '+(allowed?'':'disabled')+'><span class="m-label">待審核</span><b id="coserPendingCount">'+placeholder+'</b></button>'
+    +'<button type="button" class="chip yellow click" onclick="openCoserPendingTodos(\'signaturePending\')" '+(allowed?'':'disabled')+'><span class="m-label">待完成簽署</span><b id="coserSigningPendingCount">'+placeholder+'</b></button>'
     +'<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">已錄取</span><b id="coserAcceptedCount">'+placeholder+'</b></button>';
 }
-function openCoserPendingTodos(){
+function openCoserPendingTodos(filter='pending'){
   if(!ownerCanReadCoserQueue(coserAdminSession()))return;
-  AdminTodoFilter='pending';
+  AdminTodoFilter=filter==='signaturePending'?'signaturePending':'pending';
   AdminTodoTheme=todoRowEventId({sessionId:coserOpsSid})||'all';
   switchPage('todos');
 }
 async function refreshCoserTodoCounts(){
-  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount','coserHistoricalReceiptCount'].map($),owner=coserAdminSession();
+  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount','coserHistoricalReceiptCount','coserSigningPendingCount'].map($),owner=coserAdminSession();
   if(elements.some(x=>!x)||!ownerCanReadCoserQueue(owner))return;
   const current=()=>{
     const auth=coserAdminSession();
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=coser-effective-history-20261231');
+    const m=await import('./coser-staff-ui.mjs?todo=coser-signing-held-v1');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
-    if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
-    if(current())elements.forEach((el,i)=>el.textContent=[n.activeReceipts+' 筆',n.pending+' 項',n.accepted+' 項','歷史 '+n.historicalReceipts+' 筆'][i]);
+    if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted,n.heldEntries].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
+    if(current())elements.forEach((el,i)=>el.textContent=[n.activeReceipts+' 筆',n.pending+' 項',n.accepted+' 項','歷史 '+n.historicalReceipts+' 筆',n.heldEntries+' 項'][i]);
   }catch{if(current())elements.forEach(el=>el.textContent='讀取失敗');}
 }
 // The five special registration forms are detail extensions of canonical native rows.
@@ -5446,7 +5478,7 @@ function isPendingCanonicalCoserTodo(row){
   if(!canonicalCoserTodoId(row)||row.todoSource==='coser')return false;
   const status=String(row.reviewStatus||row.review_status||row.status||'');
   const kind=String(row.kind||row.filter||'');
-  return ['待審核','待審','報名成功','pending'].includes(status)||kind==='pending';
+  return isAgreementSubmissionHeld(row)||['待審核','待審','報名成功','pending'].includes(status)||kind==='pending';
 }
 function mergeCanonicalCoserTodos(ordinary,detail){
   const nativePending=new Map(),duplicate=new Set();for(const row of ordinary.filter(isPendingCanonicalCoserTodo)){const key=canonicalCoserTodoId(row);if(nativePending.has(key))duplicate.add(key);else nativePending.set(key,row);}for(const key of duplicate)nativePending.delete(key);
@@ -5458,7 +5490,7 @@ function mergeCanonicalCoserTodos(ordinary,detail){
    const native=nativePending.get(key);
    if(!native||String(row.registrationId||'')!==String(native.id||native.regId||native.registrationId||native.registration_id))return row;
    matched.add(key);
-   return {...row,nativeRegistrationId:String(native.id||native.regId||native.registrationId||native.registration_id)};
+   return {...row,...(isAgreementSubmissionHeld(native)&&!isAgreementSubmissionHeld(row)?{agreementSigningPending:true}:{}),nativeRegistrationId:String(native.id||native.regId||native.registrationId||native.registration_id)};
   });
   // Never offer a second generic approval button while the special detail queue is absent.
   // Accepted payment/report rows remain in the original finance queue.
@@ -5484,7 +5516,7 @@ async function loadTodos(){
   $('todoThemeFilterBar').replaceChildren();
   AdminTodoAllRows=[];
   const coser=ownerCanReadCoserQueue(owner)
-    ? import('./coser-staff-ui.mjs?todo=huanri-pricing').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
+    ? import('./coser-staff-ui.mjs?todo=coser-signing-held-v1').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
     : Promise.resolve({rows:[]});
   try{
     let rows=await api({action:'getTodos'}).catch(()=>null);
@@ -5501,14 +5533,14 @@ async function loadTodos(){
 }
 async function reviewCoserTodo(id,status,btn){
   const row=AdminState.currentList.find(r=>r.todoSource==='coser'&&r.id===id);
-  if(!row||!row.nativeRegistrationId||AdminState.currentPage!=='todos')return;
+  if(!row||!row.nativeRegistrationId||isAgreementSubmissionHeld(row)||AdminState.currentPage!=='todos')return;
   const owner=coserAdminSession();
   const label={accepted:'錄取',rejected:'不錄取',supplement:'待補件'}[status];
   if(!label||!await uiConfirm('確定將這一項幻日祭報名標記為「'+label+'」？'))return;
   const card=btn.closest('article');
   card?.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
+    const m=await import('./coser-staff-ui.mjs?todo=coser-signing-held-v1');
     const current=coserAdminSession();
     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
     const result=await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
@@ -5535,7 +5567,7 @@ async function toggleCoserTodoAttachment(id,details){
   const current=()=>!controller.signal.aborted&&details.isConnected&&details.open&&AdminState.currentPage==='todos'&&sameOwner();
   pane.textContent='正在讀取附件…';
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
+    const m=await import('./coser-staff-ui.mjs?todo=coser-signing-held-v1');
     if(!current())return;
     const result=await m.readCoserReviewAttachment({endpoint:API,session:()=>owner,receipt:row.receipt,kind:row.coserKind,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
     if(!current())return;
@@ -5566,7 +5598,7 @@ async function toggleCoserTodoAttachment(id,details){
 function renderCoserTodoRow(r){
   const action=(status,label)=>'<button type="button" class="btn small secondary" onclick="reviewCoserTodo(\''+attr(r.id)+'\',\''+status+'\',this)">'+label+'</button>';
   return '<article class="reg-card todo-card todo-card-lite unified-reg-card">'
-    +'<div class="todo-card-top"><span class="todo-stage-badge pending">待審核</span><span class="todo-next-mini">體驗活動</span></div>'
+    +'<div class="todo-card-top"><span class="todo-stage-badge pending">'+safe(isAgreementSubmissionHeld(r)?submissionHoldText(r):'待審核')+'</span><span class="todo-next-mini">體驗活動</span></div>'
     +'<div class="todo-session-title">'+safe(r.sessionName)+'</div>'
     +'<div class="todo-brand-row"><span class="todo-brand-name">'+safe(r.brandName)+'</span></div>'
     +'<div class="todo-contact-line">收件編號 '+safe(r.receipt)+'</div>'
@@ -5581,8 +5613,8 @@ function renderCoserTodoRow(r){
     +(r.coserKind==='photographer'&&r.experience?String(r.experience).startsWith('【攝影合作】')?(()=>{const [head,...rest]=String(r.experience).split('\n');return '<div style="white-space:pre-wrap">合作方式／報價：'+safe(head.slice('【攝影合作】'.length))+'</div>'+(rest.join('\n').trim()?'<div style="white-space:pre-wrap">攝影經歷：'+safe(rest.join('\n'))+'</div>':'');})():'<div style="white-space:pre-wrap">攝影經歷：'+safe(r.experience)+'</div>':'')
     +'<div class="coser-todo-attachment" aria-live="polite" style="margin:.5rem 0"></div>'
     +'</details>'
-    +'<textarea class="form-input" rows="2" maxlength="300" aria-label="審核備註" placeholder="審核備註（選填）"></textarea>'
-    +'<div class="todo-action-row">'+(r.nativeRegistrationId?action('accepted','錄取')+action('rejected','不錄取')+action('supplement','待補件')+coserCanonicalMailTodo(r):'<span class="tag">尚未連結原系統報名，僅供查看</span>')+'</div>'
+    +(isAgreementSubmissionHeld(r)?'':'<textarea class="form-input" rows="2" maxlength="300" aria-label="審核備註" placeholder="審核備註（選填）"></textarea>')
+    +'<div class="todo-action-row">'+(r.nativeRegistrationId?(isAgreementSubmissionHeld(r)?submissionReviewButtonHtml({...r,id:r.nativeRegistrationId})+coserCanonicalMailTodo(r):action('accepted','錄取')+action('rejected','不錄取')+action('supplement','待補件')+coserCanonicalMailTodo(r)):'<span class="tag">尚未連結原系統報名，僅供查看</span>')+'</div>'
     +'</article>';
 }
 function hasTodoRegId(r){ return !!(r && (r.id||r.regId||r.registrationId||r.registration_id)); }
@@ -5592,6 +5624,7 @@ function normalizeTodoRow(r){
   return {...r, sessionId:sid, sessionName:r.sessionName||r.session_name||sessionName(ses)||'場次', kind:r.kind||r.filter||todoKindFromRow(r), label:r.label||todoLabelFromKind(r.kind||r.filter||todoKindFromRow(r))};
 }
 function todoKindFromRow(r){
+  if(isAgreementSubmissionHeld(r))return 'signaturePending';
   if(r.todoSource==='coser')return 'pending';
   const review=String(r.reviewStatus||r.status||r.review_status||'');
   const pay=String(r.paymentStatus||r.payStatus||r.payment_status||'');
@@ -5616,10 +5649,10 @@ function todoKindFromRow(r){
   return 'all';
 }
 function todoLabelFromKind(kind){
-  return {pending:'待審核',unpaid:'待付款',paymentPending:'付款待確認',checkin:'待報到',refund:'退費待處理',dataIssue:'資料異常',equipment:'設備待確認',all:'待處理'}[kind] || kind || '待處理';
+  return {signaturePending:'待完成簽署／紙本核對',pending:'待審核',unpaid:'待付款',paymentPending:'付款待確認',checkin:'待報到',refund:'退費待處理',dataIssue:'資料異常',equipment:'設備待確認',all:'待處理'}[kind] || kind || '待處理';
 }
 function todoNextText(kind){
-  return {pending:'請主辦決定',unpaid:'等待攤商付款',paymentPending:'請主辦對帳',checkin:'活動當日報到',refund:'請處理退費',dataIssue:'請補齊或修正資料',equipment:'確認每日與整場設備',all:'請確認狀態'}[kind] || '請確認狀態';
+  return {signaturePending:'簽署完成後才進入審核',pending:'請主辦決定',unpaid:'等待攤商付款',paymentPending:'請主辦對帳',checkin:'活動當日報到',refund:'請處理退費',dataIssue:'請補齊或修正資料',equipment:'確認每日與整場設備',all:'請確認狀態'}[kind] || '請確認狀態';
 }
 function todoSocialLinks(r){
   const fb=normalizeMemberFb(r.fb||r.fbUrl||r.fb_url||r.facebook||r.facebook_url||'');
@@ -5731,7 +5764,7 @@ function todoThemeFilterHtml(list){
   }).join('')+'</div>';
 }
 function todoFilterBarHtml(list){
-  const order=[['all','全部'],['pending','待審核'],['unpaid','待付款'],['paymentPending','付款待確認'],['checkin','待報到'],['refund','退費待處理'],['dataIssue','資料異常'],['equipment','設備待確認']];
+  const order=[['all','全部'],['signaturePending','待完成簽署'],['pending','待審核'],['unpaid','待付款'],['paymentPending','付款待確認'],['checkin','待報到'],['refund','退費待處理'],['dataIssue','資料異常'],['equipment','設備待確認']];
   const cnt={};
   list.forEach(function(r){ const k=todoKindFromRow(r); cnt[k]=(cnt[k]||0)+1; });
   return '<div class="todo-filter-bar">'
@@ -5780,6 +5813,7 @@ function renderTodoRows(rows){
   $('todoList').innerHTML=out||'<div class="empty">目前沒有待辦</div>';
 }
 function todoStageButtons(r,kind){
+  if(isAgreementSubmissionHeld(r))return submissionReviewButtonHtml(r)+vendorMailButtonHtml(r);
   const id=r.id||r.regId||r.registrationId||r.registration_id||'';
   const sid=regSessionId(r)||r.sessionId||r.session_id||AdminState.currentSessionId||'';
   if(!id) return '<span class="tag">缺少報名 ID</span>';
@@ -8656,7 +8690,7 @@ async function openCoserOps(mode,session){
   target.textContent='載入中…';
   const nativeIds=mode==='admin'?await verifiedCoserNativeRows().catch(()=>new Map()):null;
   if(!coserOpsDialog.open)return;
-  const mounted=await m.mountStaffWorkspace({root:target,mode,endpoint:API,session,resolveNativeId:mode==='admin'?(receipt,kind)=>nativeIds.get(canonicalCoserReceiptKey(receipt,kind))||'':undefined,onRegistrationMail:mode==='admin'?openCanonicalCoserRosterMail:undefined});
+  const mounted=await m.mountStaffWorkspace({root:target,mode,endpoint:API,session,resolveNativeId:mode==='admin'?(receipt,kind)=>nativeIds.get(canonicalCoserReceiptKey(receipt,kind))||'':undefined,onRegistrationMail:mode==='admin'?openCanonicalCoserRosterMail:undefined,onSubmissionReview:mode==='admin'?async(opener,receipt,kind,registrationId,onUpdated)=>{if(!submissionReviewAllowed(coserOpsSid))return;try{const map=await verifiedCoserNativeRows();if(!opener.isConnected||map.get(canonicalCoserReceiptKey(receipt,kind))!==registrationId)throw Error('尚未確認該筆原系統報名');opener.dataset.submissionRegistration=registrationId;opener.dataset.submissionSession=coserOpsSid;openSubmissionReviewButton(opener,onUpdated);}catch(e){toast(e.message||'無法核對簽署進度');}}:undefined,canReviewSubmission:mode==='admin'?()=>submissionReviewAllowed(coserOpsSid):undefined});
   if(coserOpsDialog.open)coserOpsDialog.addEventListener('close',()=>mounted.close(),{once:true});else mounted.close();
 }
 function makeCoserOpsButton(label,fn){
