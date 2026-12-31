@@ -1,0 +1,51 @@
+--- production-native-market.test.mjs
++++ actual-generator-native-commit.test.mjs
+@@ -1,8 +1,8 @@
+ // Actual DDL source read from authorized local metadata files. Do not copy raw production definitions to repository.
+ import assert from 'node:assert/strict';import {PGlite} from '../sig_rebase_food_qa/backend/node_modules/@electric-sql/pglite/dist/index.js';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
+-import {planAtomicNativeSigning,commitAtomicNativeSigning,atomicSigningDescriptors} from './active-native-compat.mjs';
+-import {prepareProductionSigningEnv,productionAttested,PRODUCTION_SIGNING_REVISION} from './production-signing-policy.mjs';
+-import {signingDisclosure} from './privacy-canonical.mjs';
++import {planAtomicNativeSigning,commitAtomicNativeSigning,atomicSigningDescriptors} from '../sig_prod_capable_qa/active-native-compat.mjs';
++import {prepareProductionSigningEnv,productionAttested,PRODUCTION_SIGNING_REVISION} from '../sig_prod_capable_qa/production-signing-policy.mjs';
++import {signingDisclosure} from '../sig_prod_capable_qa/privacy-canonical.mjs';
+ const db=new PGlite(),q=(sql,args=[])=>db.query(sql,args);
+ await db.exec('create role anon;create role authenticated;create role service_role bypassrls;');
+ await db.exec(readFileSync('market-fixture-shape.sql','utf8'));await db.exec('alter table public.sessions add column if not exists agreement_required boolean,add column if not exists agreement_title text,add column if not exists agreement_content text,add column if not exists agreement_version text; create table if not exists public.tenant_agreement_templates(tenant_id text,slot_no int,title text,content text,version text,created_at timestamptz default now())');
+@@ -23,7 +23,10 @@
+ await q("insert into tenant_agreement_templates(tenant_id,slot_no,title,content,version) values($1,1,'合約 SES_F','條款 SES_F','v-SES_F'),($1,4,'補充錯誤','不可當預設','supplement')",[t]);
+ const canonical=id=>({agreementRequired:true,title:'合約 '+id,content:'條款 '+id,version:'v-'+id});
+ const deps={verifyMemberSessionToken,hGetSessionAgreement:async(_e,p)=>Response.json(canonical(p.id)),disclosure:signingDisclosure};
+-const row=(id,sid)=>({id,tenant_id:t,session_id:sid,email:a,name:'合成申請人',amount:150,total_amount:650,deposit:500,paid_amount:0,stall_count:1,review_status:'待審核',payment_status:'未繳費',created_at:new Date().toISOString(),custom_fields_json:[{key:'registrationFoodSafetyProof',kind:'private_food_safety_proof_v1',label:'食品安全證明',value:'已上傳',ext:'pdf'},{key:'fengleTruckLengthCm',kind:'fengle_truck_dimensions_v1',label:'餐車車體長度（公分）',value:'500'},{key:'fengleTruckWidthCm',kind:'fengle_truck_dimensions_v1',label:'餐車車體寬度（公分）',value:'200'},{key:'fengleTruckOpenSpace',kind:'fengle_truck_dimensions_v1',label:'餐車展開後所需空間',value:'600 × 300'},{key:'registrationFoodDeclaration',kind:'little_boss_food_declaration_v1',label:'是否販售或提供食品、飲料',value:'有'},{key:'registrationStallDisplayPhoto',kind:'stall_display_photo_v1',label:'餐車實際照片',value:'已上傳',ext:'jpg'}]});
++const rowBase=(id,sid)=>({id,tenant_id:t,session_id:sid,email:a,name:'合成申請人',amount:150,total_amount:650,deposit:500,paid_amount:0,stall_count:1,review_status:'待審核',payment_status:'未繳費',created_at:new Date().toISOString(),custom_fields_json:[{key:'registrationFoodSafetyProof',kind:'private_food_safety_proof_v1',label:'食品安全證明',value:'已上傳',ext:'pdf'},{key:'fengleTruckLengthCm',kind:'fengle_truck_dimensions_v1',label:'餐車車體長度（公分）',value:'500'},{key:'fengleTruckWidthCm',kind:'fengle_truck_dimensions_v1',label:'餐車車體寬度（公分）',value:'200'},{key:'fengleTruckOpenSpace',kind:'fengle_truck_dimensions_v1',label:'餐車展開後所需空間',value:'600 × 300'},{key:'registrationFoodDeclaration',kind:'little_boss_food_declaration_v1',label:'是否販售或提供食品、飲料',value:'有'},{key:'registrationStallDisplayPhoto',kind:'stall_display_photo_v1',label:'餐車實際照片',value:'已上傳',ext:'jpg'}]});
++
++const generatorMarker={key:'registrationSilentGeneratorPhoto',kind:'private_silent_generator_request_v1',label:'靜音發電機申請（尚未核准）',value:'已上傳照片並同意規範；待主辦及場地方雙方核准',ext:'jpg',consentVersion:'261231-FENGLE-GENERATOR-1',consentAt:'2026-12-31T01:00:00.000Z',terms:"共用合約第04項禁止燃油式發電機仍為原則；僅本四場餐飲攤及餐車可事前申請靜音型汽油發電機。主辦單位及場地方雙方明確同意後，始得依核准條件使用；申請或報名錄取不代表核准。餐飲作業區及核准發電機下方須鋪設防污、防漏地墊，備妥有效、適用滅火器，供進場查驗。未取得雙方核准、未備妥、未通過查驗或不符安全規範者不得使用設備或設攤作業；其他共用合約規定不變。禁止明火、暗火、瓦斯、炭火、酒精燈等火源，不得產生大量油煙、異味或影響公共環境。"};
++const row=(id,sid)=>{const r=rowBase(id,sid);if(['SES_A','SES_B','SES_C'].includes(sid))r.custom_fields_json.push(generatorMarker);return r;};
+ const plan=(r,over={})=>planAtomicNativeSigning(env,{_tenantId:t,sessionId:r.session_id,memberToken:'p1',agreementVersion:'v-'+r.session_id,...over},{row:r},deps);
+ const marketEntry=async r=>({row:r,sessionExpected:(await q('select to_jsonb(x) v from sessions x where id=$1',[r.session_id])).rows[0].v,member:{data:{tenant_id:t,email:a,member_id:'MB_FIXTURE',name:'合成申請人',phone:'0900000000'},expected:(await q('select to_jsonb(x) v from members x where tenant_id=$1 and email=$2',[t,a])).rows[0]?.v??null},
+  finance:{items:[{id:crypto.randomUUID(),registration_id:r.id,item_type:'stall_fee',item_name:'合成費用',quantity:1,unit_price:150,amount:150,note:'synthetic'}],invoice:null}});
+@@ -35,7 +38,7 @@
+ assert.ok(p1.enabled);const first=await market([e1],[],[p1]);assert.deepEqual(first,{ok:true,replayed:false});
+ assert.equal((await state()).scope,1);assert.equal((await state()).queue,0);assert.equal((await state()).finance,1);
+ assert.equal((await atomicSigningDescriptors(env,[p1],dbRpc,first))[0].registrationId,r1.id);
+-const preserved=(await q('select custom_fields_json from registrations where id=$1',[r1.id])).rows[0].custom_fields_json;assert.deepEqual(preserved,r1.custom_fields_json);
++const preserved=(await q('select custom_fields_json from registrations where id=$1',[r1.id])).rows[0].custom_fields_json;assert.deepEqual(preserved,r1.custom_fields_json);assert.deepEqual(preserved.find(x=>x.key===generatorMarker.key),generatorMarker);assert.equal(JSON.stringify(preserved).includes('base64'),false);
+ const afterFirst=await state();assert.deepEqual(await atomicSigningDescriptors(env,[p1],async()=>{throw Error('synthetic read failure')},{replayed:true}),[]);
+ // Actual idempotent replay with same plan and newly rebuilt plan both preserve the first proof scope.
+ for(const p of [p1,await plan(r1)]){
+@@ -55,7 +58,7 @@
+ const bs=await bundle([r5,r6],merge,[p5,p6]);assert.ok(bs.ok);assert.equal((await state()).scope,5);assert.equal((await state()).queue,0);
+ assert.deepEqual((await q('select bundle_group_id,total_amount,paid_amount from registrations where id=$1',[r4.id])).rows[0],{bundle_group_id:'B',total_amount:'700',paid_amount:'0'});
+ assert.equal((await atomicSigningDescriptors(env,[p5,p6],dbRpc,bs)).length,2);
+-for(const r of [r1,r2,r3,r4,r5,r6])assert.deepEqual((await q('select custom_fields_json from registrations where id=$1',[r.id])).rows[0].custom_fields_json,r.custom_fields_json);
++for(const r of [r1,r2,r3,r4,r5,r6]){const actual=(await q('select custom_fields_json from registrations where id=$1',[r.id])).rows[0].custom_fields_json;assert.deepEqual(actual,r.custom_fields_json);if(['SES_A','SES_B','SES_C'].includes(r.session_id))assert.deepEqual(actual.find(x=>x.key===generatorMarker.key),generatorMarker);else assert.equal(actual.some(x=>x.key===generatorMarker.key),false);}
+ // Explicitly preserve manual capability path with no new plans.
+ const capability=await market([{manualCapability:true}],[],[]);assert.deepEqual(capability,{ok:true,manualRegistrationVersion:1});
+ // Exact current agreement guard prevents a stale plan from committing after session terms change.
+@@ -63,5 +66,5 @@
+ let reject=false;try{const x=await market([await marketEntry(r7)],[],[p7]);reject=x?.ok===false;}catch{reject=true;}assert(reject);assert.deepEqual(await state(),beforeStale);
+ await q("update sessions set agreement_content='條款 SES_H' where id='SES_H'");
+ const rm=row('REG_NATIVE_MINOR','SES_G'),pm=await planAtomicNativeSigning(env,{_tenantId:t,sessionId:rm.session_id,memberToken:'p1',agreementVersion:'v-'+rm.session_id},{row:rm},{...deps,verifyMemberSessionToken:async()=>({email:a,member:{email:a,birth:'2011-01-01'}})});assert.equal(pm.plan.paperRequiredReason,'guardian');assert.equal(pm.plan.adultEligibleOn,'2029-01-01');assert((await market([await marketEntry(rm)],[],[pm])).ok);assert.equal((await q("select paper_required_reason from bl_agreement_private.signing_scopes where registration_id=$1",[rm.id])).rows[0].paper_required_reason,'guardian');const afterMinor=await state();
+-const r8=row('REG_DISABLED','SES_I'),p8=await plan(r8);await q("update bl_agreement_private.production_readiness set enabled=false where tenant=$1",[t]);let denied=false;try{const x=await market([await marketEntry(r8)],[],[p8]);denied=x?.ok===false;}catch{denied=true;}assert(denied);assert.deepEqual(await state(),afterMinor);await db.close();console.log('PASS actual exact native market and bundle through attested production plan, final no-direct-stage gate, stored terms and default fallback, stale terms/disabled readiness atomic rollback, food/truck retained; zero production access');
++const r8=row('REG_DISABLED','SES_I'),p8=await plan(r8);await q("update bl_agreement_private.production_readiness set enabled=false where tenant=$1",[t]);let denied=false;try{const x=await market([await marketEntry(r8)],[],[p8]);denied=x?.ok===false;}catch{denied=true;}assert(denied);assert.deepEqual(await state(),afterMinor);await db.close();console.log('PASS actual exact native market and bundle through attested production plan, final no-direct-stage gate, stored terms and default fallback, stale terms/disabled readiness atomic rollback, food/truck and new private generator proof reference + immutable consent version/time preserved, non-opt-in scopes untouched; zero production access');
+ 
