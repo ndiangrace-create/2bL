@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: 2bl-v7-production-deploy
+  group: qa-exact-duo-representative-readonly
   cancel-in-progress: false
 jobs:
   compose:
