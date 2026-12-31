@@ -1,0 +1,18 @@
+name: Coser representative full workbook isolated QA
+on:
+  push:
+    branches: [qa/coser-duo-representative-export-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify actual workbook against synthetic fixtures
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check openpyxl==3.1.5
+          node qa/coser-duo-rep-export/test-export.mjs "$RUNNER_TEMP/full-fixture.xlsx" "$RUNNER_TEMP/duo-fixture.xlsx"
+          python qa/coser-duo-rep-export/verify-workbook.py "$RUNNER_TEMP/full-fixture.xlsx" "$RUNNER_TEMP/duo-fixture.xlsx"
