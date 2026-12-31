@@ -41,8 +41,9 @@ export function makeCoserDateEligibleLoader({dbRpc,readApprovedLabels}){
   for(const x of result.rows){
    const rep=duoRepresentativeProjection(x),decl=rep.duoRepresentativeConsent;
    if(x.duoRepresentativeConsent&&!decl)return null;
-   if(decl){if(x.kind!=='duo'||!['duo-1','duo-2'].includes(x.role)||states.has(x.registrationId+'__'+x.role))return null;const slot=x.role==='duo-2';if(slot?x.onsiteParticipantSlot!==true||x.representativeName!=null:!label(x.representativeName))return null;rows.push({tenant:o.tenant,sessionId:o.sessionId,activityDate:o.activityDate,registrationId:x.registrationId,registrationNumber:label(x.registrationNumber)??null,role:x.role,signer:{label:slot?null:label(x.representativeName)},checkedIn:x.checkedIn,...rep,onsiteParticipantSlot:slot,onsiteParticipantPending:slot&&!x.checkedIn});continue;}
-   if(x.onsiteParticipantSlot===true)return null;
+   if(decl){if(x.kind!=='duo'||!['duo-1','duo-2'].includes(x.role)||states.has(x.registrationId+'__'+x.role)||typeof x.guardianRequiredForRole!=='boolean'||(!decl.guardianPaperRequired&&x.guardianRequiredForRole)||typeof readApprovedLabels!=='function')return null;
+    const name=label(await readApprovedLabels(env,{...o,registrationId:x.registrationId,receipt:x.receipt,kind:x.kind,role:x.role,...rep}));if(!name)unknown++;
+    rows.push({tenant:o.tenant,sessionId:o.sessionId,activityDate:o.activityDate,registrationId:x.registrationId,registrationNumber:label(x.registrationNumber)??null,role:x.role,signer:{label:name??'（姓名待核）'},checkedIn:x.checkedIn,...rep,guardianRequiredForRole:x.guardianRequiredForRole,representativeSupplied:x.role==='duo-2'});continue;}
    let name=label(states.get(x.registrationId+'__'+x.role)?.signer?.label);
    if(!name&&typeof readApprovedLabels==='function')name=label(await readApprovedLabels(env,{...o,registrationId:x.registrationId,receipt:x.receipt,kind:x.kind,role:x.role}));
    if(!name)unknown++;
