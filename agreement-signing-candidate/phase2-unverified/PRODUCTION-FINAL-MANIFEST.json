@@ -1,5 +1,5 @@
 {
-  "status": "Exact disabled signing Worker active 100%, all new readiness flags false. Database additive migration independently verified disabled; signing feature not enabled.",
+  "status": "Exact disabled signing Worker active 100%; enabled successor verified inactive only; signing readiness not live.",
   "source": {
     "activeVersion": "e2293602-1619-4474-aca5-f400b784f615",
     "activeDeployment": "8f262608-4cea-400e-8bf5-24fc020112a8",
@@ -188,6 +188,24 @@
       "publicCoserDates": true,
       "solo": 200,
       "duo": 400
+    },
+    "enabledStage": {
+      "runId": 52869504443,
+      "jobId": 163671085753,
+      "version": "27df1911-1a7a-4b85-b86d-5cd2d80c0f75",
+      "rollbackVersion": "1b19aeb6-3c0b-4a7e-bf6f-efbc51c86edf",
+      "trafficChanged": false,
+      "bindingCount": 61,
+      "allSecretsInherited": true,
+      "allNewFlagsEnabled": true,
+      "nameTypeFingerprint": "d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7",
+      "configurationDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+      "verifiedAt": "2026-12-31T00:20:51Z"
+    },
+    "finalEnableRecipe": {
+      "ref": "e0ac6703f90126b024d5459668f26b5dc8f52bb1",
+      "blob": "ca00984c1c9420c6b2d72dd45af4737fac982ebe",
+      "status": "prepared not triggered; root coordinates static exact live and DB flags"
     }
   },
   "uiGate": "Final index 1dcb0cc… compact/formal consent+verified capability exact actual browser PASS; deploy static only after disabled Worker public capability false verified.",
