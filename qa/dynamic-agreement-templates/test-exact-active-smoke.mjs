@@ -82,7 +82,20 @@ try{
  snap=await a.call('getSessionAgreement',{id:sid},'GET');assert.equal(snap.body.version,'SUP1');assert.equal(snap.body.content,fields.content);
  assert.equal((await a.call('updateSession',{id:sid,sessionId:sid,agreementTemplateSlot:5,agreementVersion:'SUP2',agreementRequired:true})).body.success,true);
  assert.equal((await a.call('getSessionAgreement',{id:sid},'GET')).body.version,'SUP2');pass(step);
- at('DRAFT_FALLBACK');f.tables.sessions[0].agreement_content='';f.tables.sessions[0].agreement_version='';for(const r of f.tables.tenant_agreement_templates)if(r.tenant_id===tenant&&r.slot_no<=3)r.content='';
+ at('EXPLICIT_FALLBACK');
+ const chosen=(title,version)=>Object.assign(f.tables.sessions[0],{agreement_content:'',agreement_title:title,agreement_version:version});
+ const readSelected=()=>a.call('getSessionAgreement',{id:sid},'GET');
+ // Explicit empty session snapshot must resolve exact selected IDOL/Coser template, not first nonblank slot.
+ chosen(originals[1].title,originals[1].version);
+ let selected=await readSelected();assert.equal(selected.body.version,'V2');assert.equal(selected.body.content,originals[1].content);
+ chosen(originals[0].title,originals[0].version);selected=await readSelected();assert.equal(selected.body.version,'V1');assert.equal(selected.body.content,originals[0].content);
+ chosen(fields.title,'SUP2');selected=await readSelected();assert.equal(selected.body.version,'SUP2');assert.equal(selected.body.content,'fixture second version');
+ chosen(originals[1].title,originals[0].version);selected=await readSelected();assert.ok(selected.body.error&&!selected.body.content);
+ chosen(originals[1].title,originals[1].version);f.tables.tenant_agreement_templates.push({...originals[1],id:'QA_DUP',slot_no:99});selected=await readSelected();assert.ok(selected.body.error&&!selected.body.content);f.tables.tenant_agreement_templates.pop();
+ chosen(originals[1].title,'');selected=await readSelected();assert.equal(selected.body.version,'V2');assert.equal(selected.body.content,originals[1].content);
+ // Feature flag controls template management, not correctness of an explicitly selected contract.
+ delete f.env.AGREEMENT_TEMPLATE_V2_ENABLED;chosen(originals[1].title,originals[1].version);selected=await readSelected();assert.equal(selected.body.version,'V2');f.env.AGREEMENT_TEMPLATE_V2_ENABLED='true';pass(step);
+ at('DRAFT_FALLBACK');f.tables.sessions[0].agreement_title='';f.tables.sessions[0].agreement_content='';f.tables.sessions[0].agreement_version='';for(const r of f.tables.tenant_agreement_templates)if(r.tenant_id===tenant&&r.slot_no<=3)r.content='';
  assert.equal((await a.call('getSessionAgreement',{id:sid},'GET')).body.content,'');pass(step);
  at('RETAINED_ROUTES');for(const [action,method] of [['getFoodSafetyProof','GET'],['getStallDisplayPhoto','GET'],['adminPreviewSafeMemberCleanup','POST'],['adminRemoveSafeDuplicateMember','POST'],['confirmPayment','POST'],['sendPaymentReminder','POST'],['undoPaymentReport','POST'],['previewVendorRegistrationEmail','POST'],['sendVendorRegistrationEmail','POST']]){
   const invalid={email:'',token:'',regId:'QA_NONEXISTENT',sessionId:sid,id:'QA_NONEXISTENT'};
