@@ -75,11 +75,11 @@ function plan(source,reference,candidate,{live=false,onEdits=null}={}){
   if(['LabeledStatement','BreakStatement','ContinueStatement','ImportSpecifier','ExportSpecifier','ObjectPattern','ArrayPattern','RestElement'].includes(p.type))return false;
   return true;
  }
- function declIn(b,name,allowSuffix=false){
+ function declIn(b,name,allowSuffix=false,allowNonReferenceNames=false){
   const matches=b.body.filter(n=>n.type==='VariableDeclaration'&&n.declarations.length===1&&(n.declarations[0].id?.name===name||(allowSuffix&&new RegExp('^'+name+'[0-9]+$').test(n.declarations[0].id?.name||''))));
   assert.equal(matches.length,1,name+' declaration not unique');
   const d=matches[0],actual=d.declarations[0].id.name;
-  if(actual!==name){assert.equal(all(b,n=>n.type==='Identifier'&&n.name===name).length,0,'base identifier collision');aliases.set(actual,name);}
+  if(actual!==name){assert.equal(all(b,(n,ps)=>{if(n.type!=='Identifier'||n.name!==name)return false;const p=ps.at(-1);if(allowNonReferenceNames&&((p?.type==='MemberExpression'&&p.property===n&&!p.computed)||(p?.type==='Property'&&p.key===n&&!p.computed&&!p.shorthand)))return false;return true;}).length,0,'base identifier collision');aliases.set(actual,name);}
   return d;
  }
  function normalizedLocal(n){
@@ -231,10 +231,10 @@ function plan(source,reference,candidate,{live=false,onEdits=null}={}){
  // Replace only that reviewed direct declaration, preserve the scoped read, existing session fields and all unrelated response code.
  aliases.clear();const af=fn(a,'hGetSessionAgreement'),rf=fn(r,'hGetSessionAgreement'),cf=fn(c,'hGetSessionAgreement');
  at('PUBLIC_FALLBACK_BINDINGS');
- for(const name of ['TENANT','id','rows','s']){const x=declIn(af,name,true),y=declIn(rf,name);localKindEquivalent(x,y,af,name);}
+ for(const name of ['TENANT','id','rows','s']){at('PUBLIC_FALLBACK_BINDING_'+name.toUpperCase());const x=declIn(af,name,true,true),y=declIn(rf,name);localKindEquivalent(x,y,af,name);}
  const tryBlock=(t,found)=>matched(fn(t,'hGetSessionAgreement'),n=>n.type==='TryStatement'&&n.block.start<found.start&&n.block.end>found.end,'public fallback try').block;
  const ablock=tryBlock(a,fallback(a)),rblock=tryBlock(r,fallback(r)),cblock=tryBlock(c,fallback(c));
- for(const name of ['templates','t']){const x=declIn(ablock,name,true),y=declIn(rblock,name);localKindEquivalent(x,y,af,name);}
+ for(const name of ['templates','t']){at('PUBLIC_FALLBACK_BINDING_'+name.toUpperCase());const x=declIn(ablock,name,true,true),y=declIn(rblock,name);localKindEquivalent(x,y,af,name);}
  at('PUBLIC_FALLBACK_SEMANTICS');
  const oldDecl=declIn(ablock,'t',true),refDecl=declIn(rblock,'t');
  sameLocal(oldDecl.declarations[0],refDecl.declarations[0],'reviewed finder statement');
