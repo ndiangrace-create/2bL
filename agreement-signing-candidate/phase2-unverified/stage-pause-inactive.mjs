@@ -155,7 +155,7 @@ async function main(){
  const syntax=spawnSync(process.execPath,['--check','--input-type=module'],{input:patched,stdio:['pipe','ignore','ignore']});
  if(syntax.status!==0)throw Error('Exact active Worker candidate does not parse.');
  const digestCandidate = digest(patched);
- console.log(JSON.stringify({mode,previousVersion:expected,candidateSha256:digestCandidate,onlyChanges:'exact corrected bundle checkbox plus before-review hold/export, packed v2 eight semantic flags; prior 62 inherited, only packed value changed',configDigest:config,readyNames,previousBindingCount:current.bindings.length,intendedBindingCount:intendedBindings(current.bindings).length}));
+ console.log(JSON.stringify({mode,previousVersion:expected,candidateSha256:digestCandidate,onlyChanges:'temporarily pause new handwriting; packed v3 one new boolean, prior 62 binding slots unchanged including historical gates and secrets',configDigest:config,readyNames,previousBindingCount:current.bindings.length,intendedBindingCount:intendedBindings(current.bindings).length}));
  phase='BUILD_INACTIVE_REQUEST';const upload=versionInput(current,patched,commit);if(upload.deploy!==false)throw Error('Inactive-only request required');if(mode==='audit'){console.log(JSON.stringify({stage:'request validated, GET-only',bindingCount:upload.bindings.length,inheritedSecretCount:upload.bindings.filter(x=>x.type==='inherit').length,moduleCount:upload.modules.length,deploy:upload.deploy}));return;}
  if('f4814d82c785eb3a918c8e6682b85b43091c5c6e66ed9991316381010e23fd33'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
  phase='STAGE_ONLY';const candidate=await json(versions,'POST',upload);
