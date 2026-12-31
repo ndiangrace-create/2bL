@@ -7198,7 +7198,6 @@ function renderPublicSessionDetails(s){
   const dateSummary=card.querySelector('.act-meta-row .act-meta-icon');
   if(feeRows.length && dateSummary?.textContent==='📅') dateSummary.parentElement.remove();
   const rows=feeRows.length ? feeRows : (!contestFeeByGroup&&price(s.fee)?['報名費用 '+price(s.fee)]:[]);
-  if(contestFeeByGroup)rows.push('全國賽報名費請見各組選項；錄取後再繳費。');
   const early=contestFeeByGroup?null:s.registrationEarlyBird;
   const publishedAt=Number(s.registrationPricingNow);
   const taipeiDay=Number.isFinite(publishedAt)&&publishedAt>0?new Date(publishedAt+28800000).toISOString().slice(0,10):'';
@@ -10016,13 +10015,20 @@ function coserAgreementPresentation(config){
 }
 function coserOptionCopy(presentation,key,rule,price){
  const intro=presentation?.descriptions?.[key];
- if(typeof intro!=='string'||!price||!['solo','duo'].includes(key))return intro??rule;
- const amount=Number(price[key]);
- if(!Number.isSafeInteger(amount)||amount<0||amount>1000000)return intro;
- const amountText=amount===0?'免費':'NT$'+amount.toLocaleString('zh-TW');
- const target=key==='solo'?/^【費用】(?:NT\$[0-9,]+|免費)／人，錄取後再依報名紀錄繳費。單人組與雙人組擇一報名。$/m:/^【費用】(?:NT\$[0-9,]+|免費)／組，錄取後再依同一筆報名紀錄繳費。單人組與雙人組擇一報名。$/m;
- if(amount===0)return intro.replace(target,'【費用】免費，單人組與雙人組擇一報名。');
- return intro.replace(target,m=>m.replace(/NT\$[0-9,]+|免費/,amountText));
+ // Only a verified, separated introduction may be shortened for display. Never modify original rule or contract.
+ if(typeof intro!=='string')return rule;
+ if(key==='debut')return intro.replace(/^【亮相秀｜免費，非競賽】/m,'【亮相秀｜非競賽】');
+ if(key==='talent')return intro.replace(/^【達人秀｜免費，採報名審核】/m,'【達人秀｜採報名審核】');
+ if(!price||!['solo','duo'].includes(key))return intro;
+ const n=price[key];if(!Number.isSafeInteger(n)||n<0||n>1000000)return intro;
+ const target=key==='solo'?/^【費用】(?:NT\$[0-9,]+|免費)／人，錄取後再依報名紀錄繳費。單人組與雙人組擇一報名。(?:\r?\n|$)/m:/^【費用】(?:NT\$[0-9,]+|免費)／組，錄取後再依同一筆報名紀錄繳費。單人組與雙人組擇一報名。(?:\r?\n|$)/m;
+ return intro.replace(target,'').replace(/^【費用】免費，單人組與雙人組擇一報名。(?:\r?\n|$)/m,'');
+}
+function coserOptionFeeHtml(k,n){
+ const free=k==='talent'||k==='debut';
+ if(free||n===0)return '<small class="coser-fee" data-coser-fee="'+k+'">免費</small>';
+ if(!Number.isSafeInteger(n)||n<0||n>1000000)return '';
+ return '<small class="coser-fee" data-coser-fee="'+k+'">'+n.toLocaleString('zh-TW')+' 元／'+(k==='duo'?'組｜錄取後再依同一筆報名紀錄繳費':'人｜錄取後再依報名紀錄繳費')+'</small>';
 }
 const COSER_RULE_LABELS=Object.freeze({solo:'單人組參賽規則',duo:'雙人組參賽規則',talent:'達人秀規則',debut:'亮相秀規則'});
 function renderCoserClosed(root,config){
@@ -10031,7 +10037,7 @@ function renderCoserClosed(root,config){
  root.innerHTML='<section data-coser-native data-coser-preview><h2>活動與報名項目</h2><p role="status">目前尚未開放報名。以下僅供查看。</p>'+keys.map(k=>{
   const s=config?.[k]??{};
   const copy=coserOptionCopy(presentation,k,s.rule,coserPrice(config));
-  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(copy?'<details><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,copy)+'</div></details>':'')+'</section>';
+  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3>'+coserOptionFeeHtml(k,coserPrice(config)?.[k])+'<p>'+escape(ITEMS[k][1])+'</p>'+(copy?'<details><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,copy)+'</div></details>':'')+'</section>';
  }).join('')+'</section>';
  root.querySelector('[data-coser-native]').coserAgreementPresentation=presentation;
  const recordButton=document.createElement('button');recordButton.type='button';recordButton.className='btn';recordButton.textContent='已報名？前往我的紀錄及繳費';recordButton.addEventListener('click',()=>{closeRegFormModal({force:true});goMemberPage();});root.querySelector('[data-coser-native]').append(recordButton);
@@ -10040,7 +10046,7 @@ const BANNER="";
 const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function settingsRow(k,s,old,otherCompetition){
  const available=s.open===true&&!old&&!otherCompetition&&!full(s);
- const price=Number.isSafeInteger(s.displayFee)?'<small class="coser-fee">'+coserPriceTitle(s.displayFee)+(s.displayFee?(k==='duo'?'／組':'／人'):'')+'</small>':'';
+ const price=coserOptionFeeHtml(k,s.displayFee);
 
  const count=old?'已報名':otherCompetition?'已報名另一競賽組別':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
  return `<label class="choice"><input type="${k==='solo'||k==='duo'?'radio':'checkbox'}" name="${k==='solo'||k==='duo'?'contest_choice':'pick_'+k}" value="${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}<small>${k==='duo'&&s.representativeOnly===true?'雙人 Cosplay 表演組，一位代表填寫本人、隊友五項資料及勾選同意，兩位選手於活動當天本人核對及親簽。':ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>${coserRecordDateLabels(old).map(x=>'<small>'+escape(x)+'</small>').join('')}`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
@@ -10257,8 +10263,8 @@ async function mountPublic(root,api){
   }
   const cost=form.querySelector('[data-contest-total]');
   const competition=picked.find(k=>k==='solo'||k==='duo');
-  cost.hidden=!pricing||!competition;
-  cost.textContent=pricing&&competition?'本次全國大賽報名費：'+coserPriceTitle(pricing[competition]):'';
+  cost.hidden=!picked.length;
+  cost.textContent=!picked.length?'':'本次所選項目費用合計：'+(competition?(pricing?coserPriceTitle(pricing[competition])+(pricing[competition]>0?'（錄取後繳費）':''):'費用待確認'): '免費');
   submit.hidden=!canRegister;submit.disabled=busy||sent||!picked.length;
   for(const x of form.querySelectorAll('input[name=contest_choice]')){const kind=x.value; x.disabled=busy||sent||(kind!==''&&(!config[kind]?.open||!!existing[kind]||!!existing[kind==='solo'?'duo':'solo']||full(config[kind])));}
  }
