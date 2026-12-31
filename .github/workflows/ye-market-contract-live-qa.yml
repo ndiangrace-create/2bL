@@ -16,3 +16,5 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/ye" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
           cp qa/ye-market-current-contract-live.mjs "$RUNNER_TEMP/ye/"
           node "$RUNNER_TEMP/ye/ye-market-current-contract-live.mjs"
+
+# Retry after exact approved DB bindings and public agreements verified.
