@@ -10,7 +10,7 @@ const dialogSelector='dialog[aria-label="合約簽署及個資告知"]';
 const roleSelector=r=>'[data-2bl-signing-role="'+r+'"]';
 export async function runExactBrowserFixture({worker,env,token,token2,member,member2,member3,minor,minorToken,issueMemberToken,verifyMemberSessionToken,settings,deliveries,codes,call,scopes,proofs,indexPath,width=W,productionProviderMessages,productionWaits,workerOrigin,heldExpected=false}){
  assert.ok([390,1280].includes(width));assert.ok(minor&&typeof minor.birth==='string','fixture minor required');
- const rawIndex=fs.readFileSync(indexPath,'utf8');assert.equal(gitBlob(rawIndex),'c048b9de50d3b93f77a4d4117bffee6e5afb0649');
+ const rawIndex=fs.readFileSync(indexPath,'utf8');assert.equal(gitBlob(rawIndex),'75f59c78e01e02d7be0a3b5b0f51b8bb125adc06');
  const apiLine="const API_BASE = 'https://2bl-v7.ndiangrace.workers.dev';";assert.equal(rawIndex.split(apiLine).length,2);
  const html=rawIndex.replace(apiLine,"const API_BASE = '"+ORIGIN+"/api';");
  const token3=await issueMemberToken(member3,T,env);minorToken=minorToken||await issueMemberToken(minor,T,env);

@@ -2289,6 +2289,8 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
 .rb-final-check{display:flex;align-items:flex-start;gap:10px;padding:10px 0;line-height:1.5;font-size:16px;font-weight:750}
 .rb-final-check input[type=checkbox]{width:20px;height:20px;flex:0 0 20px;margin:2px 0 0}
 .rb-final-sign-next{padding:10px;border:1px dashed #a7b9a6;border-radius:9px;margin-top:8px;background:white}
+.rb-final-card button[type=submit]{width:100%;display:block;min-height:48px;background:#2f6845;border:0;border-radius:11px;color:#fff;padding:12px 8px;font-size:17px;font-weight:850;white-space:normal;margin:10px 0 6px}.rb-final-card button[type=submit]:disabled{opacity:.55}
+.rb-final-card [data-contest-total]{display:block;font-weight:850;margin:10px 0}.rb-final-card [data-contest-total][hidden]{display:none!important}
 .rb-signing-queue{padding:10px;border:1px solid #c9dcc1;border-radius:10px;background:#f6fbf5;margin-top:8px;overflow-wrap:anywhere}
 .rb-signing-queue button{display:block;width:100%;min-height:44px;margin:8px 0;text-align:left}
 
@@ -10067,11 +10069,11 @@ async function mountPublic(root,api){
  <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀、達人秀及官方攝影師可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
+ ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
  <fieldset data-agreements class="rb-final-card" hidden disabled><legend>最後一步｜合約與簽署</legend><p>勾選的每個項目都須確認規範。</p><details data-final-review><summary>閱讀合約與個資告知</summary><div data-final-review-content></div></details><div data-final-checks>
  ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${escape(itemLabel(k,config[k]))}</legend>${check('agree_'+k,'我已閱讀並同意本項合約及個資告知。')}</fieldset>`).join('')}
- </div><div class="rb-final-sign-next" data-coser-sign-next ${getSigningCapabilityState()==='on'?'':'hidden'}><strong>手寫電子簽名｜下一步</strong><p>核對資料後立即進入本人驗證及手寫簽名。收到收件編號不等於已完成簽署。雙人組兩位各自簽名，不需再次報名。</p></div></fieldset>
- ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
- <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'非雙人賽沿用目前會員聯絡資料。':'填完最後一項，按按鈕才需要登入。登入後返回本表核對，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button><button type="button" data-native-mine hidden>前往我的紀錄</button></div>
+ </div><div class="rb-final-sign-next" data-coser-sign-next ${getSigningCapabilityState()==='on'?'':'hidden'}><strong>手寫電子簽名｜下一步</strong><p>核對資料後立即進入本人驗證及手寫簽名。收到收件編號不等於已完成簽署。雙人組兩位各自簽名，不需再次報名。</p></div>
+ <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'非雙人賽沿用目前會員聯絡資料。':'填完最後一項，按按鈕才需要登入。登入後返回本表核對，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button><button type="button" data-native-mine hidden>前往我的紀錄</button></div></fieldset>
  </form>`;
  const headings=root.querySelector('form > section');
  const out=root.querySelector('form');
