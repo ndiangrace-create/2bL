@@ -1,0 +1,16 @@
+name: Checkbox pause synthetic SQL
+on:
+  push:
+    branches: [qa/checkbox-new-and-reconsent-db-20261231]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --ignore-scripts @electric-sql/pglite@0.3.14
+      - run: node qa/checkbox-pause/synthetic-smoke.mjs
