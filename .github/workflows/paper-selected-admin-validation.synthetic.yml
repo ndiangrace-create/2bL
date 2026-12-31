@@ -1,0 +1,22 @@
+name: Paper-selected admin validation isolated QA
+on:
+  push:
+    branches: [qa/paper-selected-admin-validation-20261231]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 40e4bea3117e60d152e103530e1b8440b9d9c1b3
+          path: prior-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: node --check submission-review-ui.mjs
+      - run: node tests/paper-selected-admin-validation.synthetic.mjs
+      - run: cp prior-fixture/tests/manual-attestation-cancel.synthetic.mjs tests/ && node tests/manual-attestation-cancel.synthetic.mjs
