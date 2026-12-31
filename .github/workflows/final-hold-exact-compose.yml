@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 09ae5c7bbae0d557cd1d4f11b9d2baabe3debc9c
+          ref: b41a7730cbb907a85c143dd42ea3912396215b19
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -54,7 +54,10 @@ jobs:
           test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
           test "$(git hash-object "$base/generic-held-overlay.mjs")" = c13941960397422ab83479d0ae8c86236d62ea2c
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = a34b05673605c0888485fe3ff46be9c0d32c2f65
-          test "$(git hash-object "$base/duo-representative-overlay.mjs")" = 6a91600dd19f71dd518d2b6e7eae5c83457bbed2
+          test "$(git hash-object "$base/duo-representative-overlay.mjs")" = fd261624d2a8bcf905504112bae75d6963aac45d
+          test "$(git hash-object "$base/active-roster-compat.mjs")" = 3943d6212dcaeca6b487ba04be12152ec9e09579
+          test "$(git hash-object "$base/roster.mjs")" = df09743bf1bdd182c777405a5aeacb05ccd74c29
+          test "$(git hash-object "$base/service.mjs")" = e396e79d32ba43c6659d6cd877de0a275d140940
           test "$(git hash-object "$base/duo-representative-policy.mjs")" = 33fe3a3275084e3b9381b3f2ac62ee64f26a0f67
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
