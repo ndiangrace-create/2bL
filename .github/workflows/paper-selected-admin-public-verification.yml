@@ -1,0 +1,33 @@
+name: Verify live paper-selected admin module
+on:
+  push:
+    branches: [qa/paper-selected-admin-public-verification-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact served module with bounded GET only
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=fccc517cf530b8921c57620d43d85f10b3cdecb8
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if curl -fsSL --connect-timeout 8 --max-time 15 -H 'Cache-Control: no-cache' "https://2b-love.com/submission-review-ui.mjs?release=90645960545bce40da15cfba5f424ddca6203f84&attempt=${attempt}" -o /tmp/module.mjs; then
+              actual=$(git hash-object /tmp/module.mjs)
+              echo "Attempt ${attempt} public GET: ${actual}"
+              if [ "$actual" = "$expected" ]; then break; fi
+            fi
+            sleep 6
+          done
+          test "$(git hash-object /tmp/module.mjs)" = "$expected"
+          curl -fsSL --connect-timeout 8 --max-time 15 -H 'Cache-Control: no-cache' https://2b-love.com/submission-review-ui.mjs -o /tmp/module-direct.mjs
+          test "$(git hash-object /tmp/module-direct.mjs)" = "$expected"
+          echo "DIRECT PUBLIC GET EXACT $expected"
+          node --check /tmp/module-direct.mjs
+          grep -Fq 'j.paperPendingCount>j.confirmedCount' /tmp/module-direct.mjs
+          grep -Fq 'unresolvedPaper' /tmp/module-direct.mjs
+          grep -Fq 'expectedProofState:r.proofState,paperVerified:true' /tmp/module-direct.mjs
+          echo 'PASS exact paper-confirmed UI module live, scoped CAS retained; no auth or writes'
