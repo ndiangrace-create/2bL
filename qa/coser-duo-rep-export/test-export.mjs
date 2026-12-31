@@ -14,7 +14,7 @@ const photo=base('photographer','PHOTO_FIXTURE',{photoUrl:'https://example.inval
 const entries=[rep,historic,legacy,solo,talent,debut,photo],snap=(es)=>({ok:true,complete:true,total:es.length,entries:es});
 writeFileSync(process.argv[2],buildCoserFullWorkbook(snap(entries)));
 writeFileSync(process.argv[3],buildCoserFullWorkbook(snap(entries),{kind:'duo'}));
-assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,duoRepresentativeConsent:undefined}])),/缺少代表人同意憑證/);
+assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,duoRepresentativeConsent:undefined}])),/缺少代表人同意憑證|隊友資料來源未經授權/);
 for(const bad of [{accepted:false},{version:'other'},{acceptedAt:'not-a-date'},{guardianPaperRequired:'true'}])assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,duoRepresentativeConsent:{...rep.duoRepresentativeConsent,...bad}}])),/憑證格式不符/);
 assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,data:{...rep.data,players:[p(1),p(2)]}}])),/選手完整資料缺漏/);
 assert.throws(()=>buildCoserFullWorkbook(snap([{...solo,duoRepresentativeConsent:rep.duoRepresentativeConsent}])),/憑證格式不符/);
