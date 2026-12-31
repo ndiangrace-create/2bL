@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 803f6ce1e3675d84bd99243efab6524da854604a
+          ref: 702bb8abd20ec09e3ea45bce6ea3b1cab0e6a94d
           path: stage-reference
           persist-credentials: false
       - name: Pin exact old/new source modules and preserve private workspace
@@ -220,11 +220,20 @@ jobs:
           test "$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)" = c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4
           test "$(sha256sum "$d/new.mjs"|cut -d' ' -f1)" = 4a8aea51c0f33ae6dcbdab2dfa98709d4de59b4c2c883b1deb2f545da0cb2c43
           stage="stage-reference/agreement-signing-candidate/phase2-unverified/stage-held-release-inactive.mjs"
-          test "$(git hash-object "$stage")" = 12acddde1022fb6f5c193c67a67eb09e6ae4f18d
+          test "$(git hash-object "$stage")" = 4feb81434c31039bbcefbbf009c5fd3eb73e0ddf
           node --check "$stage" >/dev/null
           cp "$stage" "$d/stage-held-release-inactive.mjs"
           cp "$d/new.bundle.mjs" "$d/worker.bundle.mjs"
           cmp -s "$d/new.bundle.mjs" "$d/worker.bundle.mjs"
+      - name: GET-only exact inactive request construction audit
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
+          EXPECTED_COMMIT: 18fb45638364691e4745f29a0134c370c7f94e9c
+        run: |
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/hold-compose"
+          node "$OVERLAY_PRIVATE_DIR/stage-held-release-inactive.mjs" audit
       - name: Authorized disabled candidate inactive upload (never traffic)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
