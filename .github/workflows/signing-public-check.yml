@@ -1,0 +1,25 @@
+name: Public signing rollout read only
+on:
+  push:
+    branches: [qa/signing-public-release-check-20261231]
+    paths: [qa/signing-public-check/run-phase.json]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signing-public-release-check-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated official browser package
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing-public"
+          npm install --prefix "$RUNNER_TEMP/signing-public" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/signing-public-check/public-check.mjs "$RUNNER_TEMP/signing-public/"
+      - name: Public GET only, no account or form submissions
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/signing-public/public-check.mjs" "$PWD/qa/signing-public-check/run-phase.json"
