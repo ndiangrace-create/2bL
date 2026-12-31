@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: eade76566307b3a602f7cea9d983db971e7fae1c
+          ref: 45f3dd4449bfdd27aaee600588a8036d4e8ff5c5
           path: front-reference
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -74,9 +74,9 @@ jobs:
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
           test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 2ccf0c07f5a3c3f5d15e398394fdd76b0f547444
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = e7c392a83a0af6ddb402c9d22344f4aaea034cff
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = ee04fe46df0c4ce3fd652a755a40eb6c8cfebd46
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a4870a19a1c3803ab93f8cd6cd8a743e436120bb
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = 5235db64c4865c7057ef4207c4d091e5485a8069
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 97ccf018158030bdb95aac4b9255d78d3908b9d7
           test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = b18f7f3fa45eb7355f9d83aee4c74c2778dab08b
           cp -a "$base/." "$d/new/"
           test "$(git hash-object fixture-reference/$base/held-native-exact-vm-smoke.mjs)" = b3b5ab1d21643fb892394f9ae9b20526a1b4e657
