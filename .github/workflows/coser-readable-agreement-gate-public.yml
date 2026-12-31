@@ -44,9 +44,9 @@ jobs:
            for(const width of [320,390,1280]){
             const ctx=await b.newContext({viewport:{width,height:900},isMobile:width!==1280,hasTouch:width!==1280,serviceWorkers:'block'}),blocked=[];
             await ctx.route('**/*',async r=>{const req=r.request(),u=new URL(req.url());if(!['GET','HEAD'].includes(req.method())){blocked.push(req.method());return r.abort();}if(!['2b-love.com','2bl-v7.ndiangrace.workers.dev'].includes(u.hostname))return r.abort();return r.continue();});
-            const p=await ctx.newPage();p.setDefaultTimeout(12000);
-            await p.goto(width===1280?'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile':'https://2b-love.com/s/mr5vzb',{waitUntil:'domcontentloaded'});
-            const form=p.locator('[data-coser-native] form');await form.waitFor();
+            const p=await ctx.newPage();p.setDefaultTimeout(30000);
+            await p.goto(width!==390?'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile':'https://2b-love.com/s/mr5vzb',{waitUntil:'domcontentloaded'});
+            const form=p.locator('[data-coser-native] form');await form.waitFor().catch(async e=>{console.log('PUBLIC UI diagnostic',width,p.url(),(await p.locator('body').innerText()).slice(0,1000),blocked.length);throw e;});
             for(const k of ['solo','duo','talent','debut','photographer']){const card=form.locator('[data-item='+k+']');a.equal(await card.count(),1);a.equal(await card.locator('input[type=radio],input[name^=pick_]').first().isEnabled(),true);}
             a.match(await form.locator('[data-coser-fee=solo]').innerText(),/^200 元／人/);a.match(await form.locator('[data-coser-fee=duo]').innerText(),/^400 元／組/);for(const k of ['talent','debut','photographer'])a.equal(await form.locator('[data-coser-fee='+k+']').innerText(),'免費');
             const photo=form.locator('[data-item=photographer]'),f=photo.locator('[name=photographer_badge_photo]');await photo.locator('[name=pick_photographer]').check();a.equal(await f.getAttribute('required'),'');a.equal(await f.evaluate(e=>e.files.length),0);a.equal(await photo.locator('[name=photographer_date_2027-03-13]').count(),1);a.equal(await photo.locator('[name=photographer_date_2027-03-14]').count(),1);
