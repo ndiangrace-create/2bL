@@ -1,0 +1,72 @@
+name: Verify published Coser agreement reading gate
+on:
+  push:
+    branches: [qa/coser-readable-agreement-gate-public-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact served source and original settings
+        run: |
+          set -euo pipefail
+          expected=0db40a9996b6dcbab982f7c66d04aaa0030bd275
+          for i in $(seq 1 15); do
+           curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/index.html?qa=$i" -o /tmp/index.html || true
+           if test -f /tmp/index.html && test "$(git hash-object /tmp/index.html)" = "$expected";then break;fi
+           sleep 6
+          done
+          test "$(git hash-object /tmp/index.html)" = "$expected"
+          for url in 'https://2b-love.com/index.html' 'https://2b-love.com/s/mr5vzb' 'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile';do
+           curl -fsSL --max-time 20 -H 'Cache-Control:no-cache' "$url" -o /tmp/entry.html
+           test "$(git hash-object /tmp/entry.html)" = "$expected"
+           echo "PASS exact source $url"
+          done
+          curl -fsSL --max-time 20 'https://2bl-v7.ndiangrace.workers.dev/?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6' -o /tmp/settings.json
+          node <<'NODE'
+          const a=require('node:assert/strict'),c=require('/tmp/settings.json'),roles=['solo','duo','talent','debut','photographer'],marker='【幻日祭活動規範合約｜261231-1】';
+          a.ok(roles.every(k=>c[k].open===true));a.equal(c.competitionPricing.solo,200);a.equal(c.competitionPricing.duo,400);a.equal(c.readiness.photographerAttendanceRegistrationEnabled,true);a.equal(c.readiness.duoRepresentativeRegistrationEnabled,true);a.equal(c.photographer.version,'0f7fcb1e-ccb2-4983-8dbb-5ccf83a31744');a.deepEqual(c.photographer.availableDates,['2027-03-13','2027-03-14']);
+          const parts=roles.map(k=>{const parts=c[k].rule.replace(/\r\n/g,'\n').split(marker+'\n');a.equal(parts.length,2);return parts[1];});a.equal(new Set(parts).size,1);require('node:fs').writeFileSync('/tmp/shared-contract.txt',parts[0]);
+          console.log('PASS all five public options, original prices dates and exact common agreement unchanged')
+          NODE
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - name: GET-only browser original entry read gate, no consent checked or submission
+        run: |
+          node <<'NODE'
+          const {chromium}=require('playwright'),a=require('node:assert/strict'),fs=require('node:fs');
+          (async()=>{const b=await chromium.launch({headless:true});try{
+           for(const width of [320,390,1280]){
+            const ctx=await b.newContext({viewport:{width,height:900},isMobile:width!==1280,hasTouch:width!==1280,serviceWorkers:'block'}),blocked=[];
+            await ctx.route('**/*',async r=>{const req=r.request(),u=new URL(req.url());if(!['GET','HEAD'].includes(req.method())){blocked.push(req.method());return r.abort();}if(!['2b-love.com','2bl-v7.ndiangrace.workers.dev'].includes(u.hostname))return r.abort();return r.continue();});
+            const p=await ctx.newPage();p.setDefaultTimeout(12000);
+            await p.goto(width===1280?'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile':'https://2b-love.com/s/mr5vzb',{waitUntil:'domcontentloaded'});
+            const form=p.locator('[data-coser-native] form');await form.waitFor();
+            for(const k of ['solo','duo','talent','debut','photographer']){const card=form.locator('[data-item='+k+']');a.equal(await card.count(),1);a.equal(await card.locator('input[type=radio],input[name^=pick_]').first().isEnabled(),true);}
+            a.match(await form.locator('[data-coser-fee=solo]').innerText(),/^200 元／人/);a.match(await form.locator('[data-coser-fee=duo]').innerText(),/^400 元／組/);for(const k of ['talent','debut','photographer'])a.equal(await form.locator('[data-coser-fee='+k+']').innerText(),'免費');
+            const photo=form.locator('[data-item=photographer]'),f=photo.locator('[name=photographer_badge_photo]');await photo.locator('[name=pick_photographer]').check();a.equal(await f.getAttribute('required'),'');a.equal(await f.evaluate(e=>e.files.length),0);a.equal(await photo.locator('[name=photographer_date_2027-03-13]').count(),1);a.equal(await photo.locator('[name=photographer_date_2027-03-14]').count(),1);
+            await photo.locator('[name=photographer_date_2027-03-13]').check();
+            const review=form.locator('[data-final-review]'),summary=review.locator(':scope > summary'),reader=form.locator('[data-final-scroll]'),agree=form.locator('[name=agree_photographer]');
+            a.match(await summary.textContent(),/點我閱讀合約與個資告知/);a.ok((await summary.boundingBox()).height>=44);a.equal(await agree.isChecked(),false);a.equal(await agree.isDisabled(),true);a.equal(await agree.isVisible(),false);
+            await summary.click();await p.waitForTimeout(150);a.equal(await p.evaluate(()=>document.activeElement.matches('[data-final-scroll]')),true);a.equal(await agree.isDisabled(),true);a.equal(await reader.locator('details').count(),0);a.equal(await reader.locator('.rb-privacy-text').count(),1);a.equal(await reader.locator('[data-coser-common-contract]').count(),1);a.equal(await reader.locator('[data-coser-common-contract] div').textContent(),fs.readFileSync('/tmp/shared-contract.txt','utf8'));
+            // Do not select any file, click any consent, submit or login.
+            if(width===1280){await reader.focus();await p.keyboard.press('End');}
+            else{
+             const dr=await ctx.newCDPSession(p),bb=await reader.boundingBox(),x=Math.round(bb.x+bb.width*.55),y1=Math.round(Math.min(bb.y+bb.height-24,800)),y2=Math.round(Math.max(bb.y+24,75));
+             for(let i=0;i<40&&await agree.isDisabled();i++){
+              await dr.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:y1}]});for(let h=1;h<=7;h++){await dr.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:Math.round(y1+(y2-y1)*h/7)}]});await p.waitForTimeout(20);}await dr.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await p.waitForTimeout(160);
+             }await dr.detach();
+            }
+            await p.waitForFunction(()=>!document.querySelector('[name=agree_photographer]').disabled&&document.querySelector('[data-final-review]').open);
+            a.equal(await agree.isChecked(),false);a.equal(await f.evaluate(e=>e.files.length),0);
+            await form.locator('[name=pick_debut]').check();a.equal(await agree.isDisabled(),true);a.equal(await agree.isChecked(),false);a.equal(await form.locator('[name=agree_debut]').isDisabled(),true);a.equal(await form.locator('[name=agree_debut]').isChecked(),false);
+            a.equal(await form.locator('[data-contest-total]').innerText(),'本次所選項目費用合計：免費');console.log('PASS live original link',width,'locked before read; unlocked after actual scroll but unchecked; scope change resets; exact five prices and date/photo controls; no login, upload, consent or submit; blocked non-GET',blocked.length);
+            await ctx.close();
+           }
+          }finally{await b.close();}})().catch(e=>{console.error(e);process.exit(1)});
+          NODE
