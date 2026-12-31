@@ -1,0 +1,39 @@
+name: Authorized final exact electronic signing activation
+on:
+  push:
+    branches: [qa/signature-production-capable-20261231]
+    paths: [.github/workflows/signature-enabled-activate.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signature-production-capable-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e0ac6703f90126b024d5459668f26b5dc8f52bb1
+          persist-credentials: false
+      - name: Activate exact verified enabled successor after approved DB and static validation
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: 1b19aeb6-3c0b-4a7e-bf6f-efbc51c86edf
+          EXPECTED_COMMIT: dc8f1f30d7d8f5cb42b137e727b5ee51682db915
+        run: |
+          set -euo pipefail
+          base=agreement-signing-candidate/phase2-unverified
+          test "$(git hash-object "$base/activate-enabled-production.mjs")" = ca00984c1c9420c6b2d72dd45af4737fac982ebe
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/signature-enabled-activate"
+          mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
+          node "$base/activate-enabled-production.mjs" activate
+      - name: Remove ephemeral helper
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/signature-enabled-activate"
+          if [ -d "$dir" ]; then rm -rf -- "$dir"; fi
