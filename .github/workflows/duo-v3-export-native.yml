@@ -1,0 +1,71 @@
+name: Scoped representative v3 owner export QA
+on:
+  push:
+    branches: [qa/coser-duo-v3-export-native-20261231]
+    paths: ['qa/coser-duo-v3-native-export/**','.github/workflows/duo-v3-export-native.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-duo-v3-export-native-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Synthetic SQL and full encrypted projection
+        run: |
+          set -euo pipefail
+          cd qa/coser-duo-v3-native-export
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.3.14
+          node sql-test.mjs
+  exact-readonly:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/coser-duo-v3-export-native-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pin private read-only exact versions
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/duo-export"; mkdir -m 700 "$d"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/duo-export';
+          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{
+           if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('not reviewed');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep.id!=='161d64ed-45e0-42f5-8106-88a89cec942e'||dep.versions.length!==1||dep.versions[0].version_id!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||Number(dep.versions[0].percentage)!==100)throw Error('active differs');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('worker mismatch');
+           for(const [id,hash,file] of [['27df1911-1a7a-4b85-b86d-5cd2d80c0f75','c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294','active.mjs'],['e2293602-1619-4474-aca5-f400b784f615','792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165','base.mjs']]){const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory differs');const b=Buffer.from(v.modules[0].content_base64,'base64');if(sha(b)!==hash)throw Error('source differs');fs.writeFileSync(d+'/'+file,b,{mode:0o600,flag:'wx'});}
+           console.log('PASS exact active plus archived base fingerprints');
+          }catch{console.error('READ_ONLY_EXPORT_SOURCE_BLOCKED');process.exit(1)}
+          JS
+      - name: Exact source scoped overlay and mock HTTP export
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/duo-export"
+          cp qa/coser-duo-v3-native-export/*.mjs "$d/"
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+          for kind in active base; do
+            env -i PATH="$PATH" HOME="$HOME" node "$d/duo-export-overlay.mjs" "$d/$kind.mjs" "$d/full-export.mjs" "$d/native-binding.mjs" "$d/$kind.candidate.mjs"
+            hash="$(sha256sum "$d/$kind.candidate.mjs"|cut -d' ' -f1)"
+            env -i PATH="$PATH" HOME="$HOME" node --experimental-vm-modules "$d/active-export-smoke.mjs" "$d/$kind.candidate.mjs" "$hash"
+          done
+      - name: Remove private ephemeral sources
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/duo-export"
