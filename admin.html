@@ -5321,7 +5321,7 @@ async function downloadProtectedCoserWorkbook(btn){
  if(!btn||btn.disabled)return;
  const prior=btn.textContent;btn.disabled=true;btn.textContent='正在驗證權限及下載…';
  try{
-  const m=await import('./coser-staff-ui.mjs?v=00bfa02a');
+  const m=await import('./coser-staff-ui.mjs?v=39ea2855');
   const result=await m.downloadCoserFullStaffWorkbook({endpoint:API,session:coserAdminSession,kind:'all'});
   toast('已下載完整可取得的報名資料（'+result.total+' 項'+(result.partialCount?'；'+result.partialCount+' 筆舊件缺漏已標示':'')+'）',8000);
  }catch(e){toast('完整報名資料未下載：'+(e.message||'請重試'),8000);}
@@ -5456,7 +5456,7 @@ async function refreshCoserTodoCounts(){
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?v=00bfa02a');
+    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
     if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted,n.heldEntries].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
@@ -5545,7 +5545,7 @@ async function loadTodos(){
   $('todoThemeFilterBar').replaceChildren();
   AdminTodoAllRows=[];
   const coser=ownerCanReadCoserQueue(owner)
-    ? import('./coser-staff-ui.mjs?v=00bfa02a').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
+    ? import('./coser-staff-ui.mjs?v=39ea2855').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
     : Promise.resolve({rows:[]});
   try{
     let rows=await api({action:'getTodos'}).catch(()=>null);
@@ -5569,7 +5569,7 @@ async function reviewCoserTodo(id,status,btn){
   const card=btn.closest('article');
   card?.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-    const m=await import('./coser-staff-ui.mjs?v=00bfa02a');
+    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
     const current=coserAdminSession();
     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
     const result=await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
@@ -5596,7 +5596,7 @@ async function toggleCoserTodoAttachment(id,details){
   const current=()=>!controller.signal.aborted&&details.isConnected&&details.open&&AdminState.currentPage==='todos'&&sameOwner();
   pane.textContent='正在讀取附件…';
   try{
-    const m=await import('./coser-staff-ui.mjs?v=00bfa02a');
+    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
     if(!current())return;
     const result=await m.readCoserReviewAttachment({endpoint:API,session:()=>owner,receipt:row.receipt,kind:row.coserKind,badgePhoto:row.photographerRegistrationMode==='attendance-registration',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
     if(!current())return;
@@ -8708,7 +8708,7 @@ window.downloadSupplierOrders=async function(sessionId){try{const d=await api({a
 
 let coserOpsDialog;
 async function openCoserOps(mode,session){
-  const m=await import('./coser-staff-ui.mjs?v=00bfa02a');
+  const m=await import('./coser-staff-ui.mjs?v=39ea2855');
   if(!m.authForMode({...session(),mode}))return;
   if(!coserOpsDialog){
     const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';
@@ -8744,7 +8744,7 @@ async function refreshCoserOverview(){
   const host=$('coser-native-overview-status');
   if(!host||!currentUserCanEditCoserSettings())return;
   try{
-    const m=await import('./coser-staff-ui.mjs?v=00bfa02a');
+    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
     const g=await m.readCoserOrganizerSettings({endpoint:API,session:coserAdminSession});
     if(!host.isConnected||!currentUserCanEditCoserSettings())return;
     const fmt=v=>v?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
@@ -8763,7 +8763,7 @@ async function mountCoserSettingsInSession(sid){
   const host=$('coserSessionSettingsPanel');
   if(!host||sid!==coserOpsSid||!currentUserCanEditCoserSettings())return;
   try{
-    const m=await import('./coser-staff-ui.mjs?v=00bfa02a');
+    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
     if(!host.isConnected||AdminState.currentSessionId!==sid||AdminState.currentLayer!=='sessionSettings'||!currentUserCanEditCoserSettings())return;
     await m.mountStaffWorkspace({root:host,mode:'settings',endpoint:API,session:coserAdminSession,onSettingsSaved:refreshCoserOverview});
   }catch(e){
