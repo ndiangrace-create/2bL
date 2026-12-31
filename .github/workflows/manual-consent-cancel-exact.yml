@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0624212830cdeb31be3aed48b4cbd37b8f34d0a5
+          ref: 547d57fd02544c15bd7a0ba2b26bb6b8a6283f75
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -153,9 +153,9 @@ jobs:
           env -i PATH="$PATH" node "$d/new/test-pending-cancel-worker.mjs"
           env -i PATH="$PATH" node "$d/new/test-manual-consent.mjs"
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
-          env -i PATH="$PATH" HOME="$HOME" MANUAL_EXACT=true node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" >"$d/manual.json" 2>"$d/manual.err" || rc=$?
+          env -i PATH="$PATH" HOME="$HOME" MANUAL_EXACT=true MANUAL_TRACE=true node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" >"$d/manual.json" 2>"$d/manual.err" || rc=$?
           node --input-type=module - "$d" "${rc:-0}" <<'JS'
-          import fs from "node:fs";let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+"/manual.json","utf8").trim().split("\n").at(-1))}catch{}console.log("MANUAL_EXACT "+JSON.stringify({status:+process.argv[3],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,manualCommit:x.stats?.manualCommit,manualDateProbe:x.stats?.manualDateProbe,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected}));if(+process.argv[3]!==0)process.exit(1);
+          import fs from "node:fs";let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+"/manual.json","utf8").trim().split("\n").at(-1))}catch{}console.log("MANUAL_EXACT "+JSON.stringify({status:+process.argv[3],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,manualCommit:x.stats?.manualCommit,manualDateProbe:x.stats?.manualDateProbe,manualException:x.stats?.manualException,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected}));if(+process.argv[3]!==0)process.exit(1);
           JS
       - name: Remove all private ephemeral source
         if: always()
