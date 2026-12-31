@@ -25,9 +25,9 @@ const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000
    submissions.push(data);
    if(malformed){out={ok:true,receipt:rid,registrations:[{kind:'solo',registrationId:id('solo')}]};malformed=false;}
    else {
-    receipts=kinds.map(k=>({receipt:rid,kind:k,status:'pending',summary:'合成 '+k,registrationId:id(k),agreementSigning:desc(k),availability:data.entries[k].availability,assignedDate:k===competition?'2027-03-14':null}));
+    receipts=kinds.map(k=>({receipt:rid,kind:k,status:'pending',submissionState:'awaiting-paper-review',summary:'合成 '+k,registrationId:id(k),agreementSigning:desc(k),availability:data.entries[k].availability,assignedDate:k===competition?'2027-03-14':null}));
     receipts.push({receipt:'00000000-0000-4000-8000-000000000099',kind:'debut',status:'rejected',summary:'舊資料'});
-    native=kinds.map(k=>({id:id(k),sessionId:fixture.id,sessionName:'合成活動',status:'待審核',payStatus:k==='solo'||k==='duo'?'未繳費':'免費',total:k==='solo'?200:k==='duo'?400:0,paid:0,activityCreditBalance:0}));
+    native=kinds.map(k=>({id:id(k),sessionId:fixture.id,sessionName:'合成活動',status:'待審核',submissionState:'awaiting-paper-review',payStatus:k==='solo'||k==='duo'?'未繳費':'免費',total:k==='solo'?200:k==='duo'?400:0,paid:0,activityCreditBalance:0}));
     out={ok:true,receipt:rid,submissionState:'awaiting-signatures',agreementSigningPending:true,agreementSigningComplete:false,registrations:kinds.map(k=>({kind:k,registrationId:id(k),agreementSigning:desc(k)})),agreementSigning:[{...desc(competition),registrationId:'REG-COSER-00000000000040008000000000000099-'+competition}]};
    }
   }
@@ -140,10 +140,10 @@ const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000
  await page.locator('[data-coser-member-card]').first().waitFor();
  assert.equal(await page.locator('[data-coser-member-card]').count(),5);
  const compCard=page.locator('[data-coser-member-card][data-coser-kind="'+competition+'"]');
- assert.match(await compCard.innerText(),/可參加日期：2027-03-14/);assert.match(await compCard.innerText(),/已安排演出日期：2027-03-14/);
+ assert.match(await compCard.innerText(),/待紙本核對/);assert.match(await compCard.innerText(),/尚未正式送出/);assert.doesNotMatch(await compCard.innerText(),/查看繳費狀態|審核中，錄取後再繳費/);assert.match(await compCard.innerText(),/可參加日期：2027-03-14/);assert.match(await compCard.innerText(),/已安排演出日期：2027-03-14/);
  await compCard.locator('[data-2bl-signing-role="'+role(competition)+'"]').click();await dlg.getByText(/已保存電子簽名/).waitFor();await dlg.getByRole('button',{name:'關閉',exact:true}).click();
- creationEnabled=false;await page.reload();await page.locator('[data-coser-native] form').waitFor();await page.locator('[data-native-mine]').click();
- const resume=page.locator('[data-rb-coser-signing-mine] [data-2bl-signing-role="'+role(competition)+'"]').first();await resume.waitFor();await resume.click();
+ creationEnabled=false;await open();await page.locator('[data-coser-native] form').waitFor();await page.locator('#botMember').click();
+ const resume=page.locator('#rbMemberSigningMine [data-2bl-signing-role="'+role(competition)+'"]').first();await resume.waitFor();await resume.click();
  await dlg.getByText(/已保存電子簽名/).waitFor();await dlg.getByText(/本人已確認/).waitFor();assert.ok(await dlg.getByRole('button',{name:'完成正式送出（本人簽署）'}).isHidden());await dlg.getByRole('button',{name:'關閉',exact:true}).click();
  assert.equal(await page.locator('[data-coser-member-card][data-coser-receipt="00000000-0000-4000-8000-000000000099"] [data-2bl-signing-role]').count(),0);
  assert.ok(signingCalls.every(x=>x.role!=='duo-2'));assert.equal(signingCalls.filter(x=>x.action==='agreementSigningSubmit').length,4);assert.equal(signingCalls.filter(x=>x.action==='agreementSigningFinalizeRegistration').length,4);
@@ -156,7 +156,7 @@ const member={id:'synthetic',email:'synthetic@example.invalid',phone:'0900000000
  assert.equal(await page.locator('[name=contest_choice][value=solo]').isDisabled(),true);
  assert.equal(await page.locator('[name=contest_choice][value=duo]').isDisabled(),true);
  assert.match(await page.locator('[data-coser-native] form').innerText(),/已報名另一競賽組別/);assert.match(await form.locator('[data-item="'+competition+'"]').innerText(),/已安排演出日期：2027-03-14/);
- receipts=receipts.map(r=>({...r,status:'rejected'}));
+ receipts=receipts.map(r=>({...r,status:'rejected',submissionState:'finalized'}));
  await open();await page.locator('[data-coser-native] form').waitFor();
  assert.equal(await page.locator('[name=contest_choice][value=solo]').isDisabled(),false);
  assert.equal(await page.locator('[name=contest_choice][value=duo]').isDisabled(),false);

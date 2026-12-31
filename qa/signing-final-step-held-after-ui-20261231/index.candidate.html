@@ -27,6 +27,7 @@ const {getSigningCapabilityState,getSigningHoldCapabilities,refreshSigningCapabi
  return {getSigningCapabilityState:()=>state,getSigningHoldCapabilities:()=>holds,refreshSigningCapabilities};
 })();
 const heldSubmissionState=x=>['awaiting-signatures','awaiting-paper-review'].includes(x?.submissionState);
+const heldSubmissionLabel=x=>x?.submissionState==='awaiting-paper-review'?'待紙本核對':'待簽署最後確認';
 const holdCapForRegistration=(id)=>String(id||'').toLowerCase().startsWith('reg-coser-')?getSigningHoldCapabilities().coser:getSigningHoldCapabilities().native||getSigningHoldCapabilities().bundle;
 const signatureReadinessMessage='暫時無法確認本次合約簽署服務，報名資料尚未送出。請稍後再按送出重試，或聯絡主辦。';
 const STATES=new Set(['unsigned','signed','paper']);
@@ -8252,7 +8253,7 @@ function openCoserPaymentRecord(){
  return window.refreshCoserMemberRecords?.({requestId:ST.__regsRequestId,token,owner,focus:true});
 }
 function canPayReg(reg){
-  if(isCoserNativePaymentRecord(reg))return false;
+  if(isCoserNativePaymentRecord(reg)||heldSubmissionState(reg))return false;
   if(!reg || isCancelledReg(reg) || String(reg.status||'')!=='已錄取') return false;
   if(isPendingPayText(reg.payStatus)) return false;
   if(['申請退費','退費中','已退費','refund_pending','refunded'].includes(String(reg.transferStatus||''))) return false;
@@ -8496,7 +8497,7 @@ function mRecordPayText(r){
   return String(r.payStatus||r.paymentStatus||'請聯繫客服');
 }
 function canViewPreNoticeReg(reg){
-  if(!reg || isCancelledReg(reg)) return false;
+  if(!reg || isCancelledReg(reg)||heldSubmissionState(reg)) return false;
   const ps=String(reg.payStatus||reg.paymentStatus||'').trim();
   return isPaidText(ps) || ps==='免費';
 }
@@ -8686,6 +8687,7 @@ async function markAllMemberNotificationsRead(){
 }
 
 function mReviewPill(r){
+  if(heldSubmissionState(r))return {text:heldSubmissionLabel(r),icon:'✍',bg:'#fff8ed',color:'#92400e',border:'#f5d7a1',note:'尚未正式送出，完成本人／隊友簽署或紙本核對後再進入審核'};
   const st=String(r.status||r.reviewStatus||'待審核').trim();
   const ps=String(r.payStatus||'').trim();
   const ts=String(r.transferStatus||'').trim();
@@ -8742,9 +8744,9 @@ function renderMyRegs(regs){
       const kind=String(r.id).split('-').at(-1).toLowerCase();
       const group={solo:'全國大賽｜單人組',duo:'全國大賽｜雙人組',talent:'Coser 達人秀',debut:'Coser 亮相秀',photographer:'官方攝影師'}[kind];
       const pill=mReviewPill(r);
-      const accepted=String(r.status||r.reviewStatus||'')==='已錄取';
+      const accepted=!heldSubmissionState(r)&&String(r.status||r.reviewStatus||'')==='已錄取';
       const contest=kind==='solo'||kind==='duo';
-      const review=String(r.status||r.reviewStatus||'待審核');
+      const review=heldSubmissionState(r)?heldSubmissionLabel(r):String(r.status||r.reviewStatus||'待審核');
       const amount=accepted&&contest?regOutstandingAmount(r):0;
       return `<article class="my-reg-card" style="margin:0 16px 12px;padding:16px;background:#fff;border:1px solid #dfead8;border-radius:14px">
        <h3>幻日祭｜${group}</h3>
@@ -8752,7 +8754,7 @@ function renderMyRegs(regs){
        <button type="button" class="m-action-btn" onclick="openCoserPaymentRecord()">查看原報名與付款狀態</button>${agreementSigningButton(r)}</article>`;
     }
     const legs=u.bundle?u.legs:[r];
-    const pill=mReviewPill(r);
+    const heldLeg=legs.find(heldSubmissionState),pill=mReviewPill(heldLeg||r);
     const title=u.bundle
       ? `🎫 ${escHtml(bundleTitleOf(legs))}（${legs.length} 場）`
       : escHtml(r.sessionName||r.sesName||'場次');
@@ -8760,10 +8762,10 @@ function renderMyRegs(regs){
     const cover=escHtml(mRecordCover(r));
     const note=escHtml(pill.note||'');
     const totalAll=legs.reduce((s,x)=>s+Number(x.total||0),0);
-    const canPay=legs.some(x=>canPayReg(x));
+    const canPay=!heldLeg&&legs.some(x=>canPayReg(x));
     const canCancel=legs.every(x=>canDirectCancelReg(x));
     const refundTarget=legs.find(x=>canRefundReg(x))||r;
-    const canRefund=legs.some(x=>canRefundReg(x)), canPreNotice=legs.some(x=>canViewPreNoticeReg(x));
+    const canRefund=legs.some(x=>canRefundReg(x)), canPreNotice=!heldLeg&&legs.some(x=>canViewPreNoticeReg(x));
     const groupReg=legs.find(x=>officialGroupForReg(x))||null;
     const resolution=r.resolution||null;
     const resolutionMsg=resolution?`<div class="m-record-alert ${String(resolution.mode||'')==='transfer'?'':'muted'}"><b>${String(resolution.mode||'')==='transfer'?'已轉移至其他場次':'已轉為活動金'}</b><br>${Number(resolution.credit_created||0)>0?'活動金增加 NT$ '+Number(resolution.credit_created).toLocaleString()+'<br>':''}${Number(resolution.due_amount||0)>0?'新場待補 NT$ '+Number(resolution.due_amount).toLocaleString()+'<br>':''}${Number(resolution.deposit_refund_due||0)>0?'待退押金 NT$ '+Number(resolution.deposit_refund_due).toLocaleString()+'<br>':''}<span style="font-size:13px">目前活動金餘額：NT$ ${Number(r.activityCreditBalance||0).toLocaleString()}</span></div>`:'';
@@ -9991,7 +9993,7 @@ const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
 const itemLabel=(k,s)=>typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
 const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${k==='photographer'?'':coserDateFields(k,s)}${k==='duo'?renderDuoTeamOnce():k==='solo'?renderCoserSolo():k==='photographer'?photographerFields(s):show(k)}</fieldset>`;
 async function appendContestPayments(root,api,existing){
- const records=['solo','duo'].filter(k=>existing?.[k]?.receipt);
+ const records=['solo','duo'].filter(k=>existing?.[k]?.receipt&&!heldSubmissionState(existing[k]));
  if(!records.length||typeof api.contestPayment!=='function')return;
  const payments=document.createElement('section'), title=document.createElement('h2');
  title.textContent='我的全國賽報名與繳費';payments.append(title);root.prepend(payments);
@@ -10327,19 +10329,19 @@ async function mountPublic(root,api){
    const card=document.createElement('article');card.setAttribute('data-coser-member-card','');card.dataset.coserKind=row.kind;card.dataset.coserReceipt=row.receipt;
    card.style.cssText='background:white;border:1px solid #dfead8;border-radius:14px;margin:0 0 10px;padding:12px;overflow-wrap:anywhere';
    const h=document.createElement('h3');h.textContent=labels[row.kind];card.append(h);
-   const st=document.createElement('p');st.textContent='報名狀態：'+statuses[row.status];card.append(st);
+   const st=document.createElement('p');st.textContent='報名狀態：'+(heldSubmissionState(row)?heldSubmissionLabel(row):statuses[row.status]);card.append(st);
    const receipt=document.createElement('small');receipt.textContent='收件編號：'+row.receipt;card.append(receipt);
    for(const line of coserRecordDateLabels(row)){const p=document.createElement('p');p.setAttribute('data-coser-member-date','');p.textContent=line;card.append(p);}
    const signingId=signingCanonicalId(row.receipt,row.kind);
    if(signingId)appendAgreementSigningContinuation(card,row.agreementSigning,'簽署／查看本人合約',signingId);
-   if(['solo','duo'].includes(row.kind)&&row.status==='accepted'){
+   if(['solo','duo'].includes(row.kind)&&row.status==='accepted'&&!heldSubmissionState(row)){
     const payment=document.createElement('div');card.append(payment);
     await appendContestPayments(payment,api,{[row.kind]:row});
     if(!current())return;
     payment.querySelector('h2')?.remove();
     const summary=payment.querySelector('summary');if(summary)summary.textContent='查看繳費狀態';
    }else{
-    const note=document.createElement('p');note.textContent=['solo','duo'].includes(row.kind)?row.status==='pending'?'審核中，錄取後再繳費。':row.status==='supplement'||row.status==='needs_files'?'請先完成補件，錄取後再繳費。':'此報名狀態不開放付款。':'此項目無參賽費，請依主辦通知安排。';card.append(note);
+    const note=document.createElement('p');note.textContent=heldSubmissionState(row)?'尚未正式送出；請完成簽署及確認，待整筆報名完成後再進入審核。':['solo','duo'].includes(row.kind)?row.status==='pending'?'審核中，錄取後再繳費。':row.status==='supplement'||row.status==='needs_files'?'請先完成補件，錄取後再繳費。':'此報名狀態不開放付款。':'此項目無參賽費，請依主辦通知安排。';card.append(note);
    }
    host.append(card);
   }
