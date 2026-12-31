@@ -5952,7 +5952,7 @@ function bundleAgreementLegs(session){
  const b=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon||''));
  if(!b||!session?.id||!Array.isArray(b.sessions)||b.sessions.length<2||b.sessions.length>30)return null;
  const keys=b.sessions.map(x=>String(x?.id||''));if(new Set(keys).size!==keys.length||!keys.includes(String(session.id))||keys.some(x=>!/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(x)))return null;
- return b.sessions.filter(x=>String(x.id)!==String(session.id)).map(x=>({id:String(x.id),name:String(x.name||'加報場次')}));
+ return b.sessions.filter(x=>String(x.id)!==String(session.id)).map(x=>({id:String(x.id),name:String(x.name||'加報場次'),agreementRequired:x.agreementRequired??x.agreement_required,agreementTitle:x.agreementTitle??x.agreement_title,agreementVersion:x.agreementVersion??x.agreement_version}));
 }
 function captureBundleAgreementDraft(){
  const x=bundleAgreementView;if(!bundleSigningEnabled()||!x||x.status!=='ready')return null;
@@ -5977,12 +5977,12 @@ function renderBundleAgreementTerms(session,carry=null){
   try{
    const terms=await Promise.all(legs.map(async leg=>{
     const a=await api({action:'getSessionAgreement',id:leg.id});
-    if(!a||a.error||typeof a!=='object')throw Error('agreement-unavailable');
-    const required=agreementRequiredOn(a.agreementRequired);
-    if(!required){if(typeof a.content==='string'&&a.content.trim())throw Error('agreement-unavailable');return {...leg,title:'',version:'',content:'',required:false,accepted:true};}
-    if(typeof a.title!=='string'||!a.title.trim()||typeof a.version!=='string'||!a.version.trim()||typeof a.content!=='string'||!a.content.trim())throw Error('agreement-unavailable');
-    const previous=carry?.sessionId===x.sessionId&&carry?.bundleId===x.bundleId?carry.terms?.find(t=>t.id===leg.id&&t.title===a.title&&t.version===a.version&&t.content===a.content&&t.required===true):null;
-    return {...leg,title:a.title,version:a.version,content:a.content,required:true,accepted:previous?.accepted===true};
+    const exact=checkedSessionAgreement(a,leg);
+    if(!exact)throw Error('agreement-unavailable');
+    // An explicitly non-required leg must not inherit an optional fallback template.
+    if(!exact.required)return {...leg,title:'',version:'',content:'',required:false,accepted:true};
+    const previous=carry?.sessionId===x.sessionId&&carry?.bundleId===x.bundleId?carry.terms?.find(t=>t.id===leg.id&&t.title===exact.title&&t.version===exact.version&&t.content===exact.content&&t.required===true):null;
+    return {...leg,title:exact.title,version:exact.version,content:exact.content,required:true,accepted:previous?.accepted===true};
    }));
    if(!active())return;x.status='ready';x.terms=terms;note.textContent='每一場各自閱讀並確認，不以本場同意代替其他場次。';
    for(const t of terms){
