@@ -16,8 +16,8 @@ create table bl_agreement_private.submission_group_members(
 create table bl_agreement_private.submission_group_scopes(
  group_id uuid not null references bl_agreement_private.submission_groups(id),
  scope_id uuid primary key references bl_agreement_private.signing_scopes(id),
- confirmed_at timestamptz,paper_reviewed_at timestamptz,paper_review_actor uuid,
- check((paper_reviewed_at is null)=(paper_review_actor is null))
+ confirmed_at timestamptz,confirmation_source text check(confirmation_source in ('signer-final','organizer-physical-paper')),paper_reviewed_at timestamptz,paper_review_actor uuid,
+ check((confirmed_at is null)=(confirmation_source is null)),check((paper_reviewed_at is null)=(paper_review_actor is null)),check(confirmation_source is distinct from 'organizer-physical-paper' or paper_reviewed_at is not null)
 );
 create index submission_group_scope_idx on bl_agreement_private.submission_group_scopes(group_id);
 create index submission_group_member_idx on bl_agreement_private.submission_group_members(group_id);
@@ -32,7 +32,7 @@ begin
  if not found then raise exception 'Final submission hold not ready' using errcode='42501';end if;
 end $f$;
 create function bl_agreement_private.submission_group_projection(gid uuid,own_scope uuid default null) returns jsonb language plpgsql stable security definer set search_path='' as $f$
-declare g bl_agreement_private.submission_groups%rowtype;n integer;c integer;p integer;own_state text;st text;
+declare g bl_agreement_private.submission_groups%rowtype;n integer;c integer;p integer;own_state text;own_basis text;st text;
 begin
  select * into g from bl_agreement_private.submission_groups where id=gid;
  if not found then return null;end if;
@@ -40,18 +40,18 @@ begin
  from bl_agreement_private.submission_group_scopes x left join bl_agreement_private.signed_proofs q on q.scope_id=x.scope_id where x.group_id=gid;
  if n<1 then raise exception 'Incomplete submission scope group' using errcode='23514';end if;
  if own_scope is not null then
-  select case when x.confirmed_at is not null then 'confirmed' when q.scope_id is not null then 'ready-to-finalize' else 'unsigned' end into own_state
+  select case when x.confirmed_at is not null then 'confirmed' when q.scope_id is not null then 'ready-to-finalize' else 'unsigned' end,x.confirmation_source into own_state,own_basis
   from bl_agreement_private.submission_group_scopes x left join bl_agreement_private.signed_proofs q on q.scope_id=x.scope_id where x.group_id=gid and x.scope_id=own_scope;
   if not found then return null;end if;
  end if;
  st:=case when g.finalized_at is not null then 'finalized' when c<n then 'awaiting-signatures' else 'awaiting-paper-review' end;
- return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionState',st,'agreementSigningPending',st<>'finalized','agreementSigningComplete',st='finalized','ownState',own_state,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
+ return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionState',st,'agreementSigningPending',st<>'finalized','agreementSigningComplete',st='finalized','ownState',own_state,'ownCompletionBasis',own_basis,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
 end $f$;
 create function bl_agreement_private.maybe_finalize_submission(gid uuid) returns void language plpgsql security definer set search_path='' as $f$
 begin
  -- Caller holds group row FOR UPDATE. No registration/review/finance row writes, avoiding lock inversion.
  if exists(select 1 from bl_agreement_private.submission_group_scopes where group_id=gid)
- and not exists(select 1 from bl_agreement_private.submission_group_scopes x left join bl_agreement_private.signed_proofs q on q.scope_id=x.scope_id where x.group_id=gid and (x.confirmed_at is null or q.scope_id is null or (q.mode='paper' and x.paper_reviewed_at is null))) then
+ and not exists(select 1 from bl_agreement_private.submission_group_scopes x left join bl_agreement_private.signed_proofs q on q.scope_id=x.scope_id where x.group_id=gid and (x.confirmed_at is null or (q.scope_id is null and x.confirmation_source is distinct from 'organizer-physical-paper') or ((q.mode='paper' or x.confirmation_source='organizer-physical-paper') and x.paper_reviewed_at is null))) then
   update bl_agreement_private.submission_groups set finalized_at=coalesce(finalized_at,clock_timestamp()) where id=gid;
  end if;
 end $f$;
@@ -112,22 +112,27 @@ begin
  if not found then return jsonb_build_object('ok',false,'code','unavailable');end if;
  perform 1 from bl_agreement_private.submission_groups where id=gid for update;
  if not exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc and q.mode in ('electronic','paper')) then return jsonb_build_object('ok',false,'code','signature-required');end if;
- update bl_agreement_private.submission_group_scopes set confirmed_at=coalesce(confirmed_at,clock_timestamp()) where scope_id=sc;
+ update bl_agreement_private.submission_group_scopes set confirmed_at=coalesce(confirmed_at,clock_timestamp()),confirmation_source=coalesce(confirmation_source,'signer-final') where scope_id=sc;
  perform bl_agreement_private.maybe_finalize_submission(gid);
  return bl_agreement_private.submission_group_projection(gid,sc);
 end $f$;
 -- Worker must fresh-verify exact organizer owner/superadmin session scope before and after this private mutation.
 -- Paper review records actual organizer verification, never creates an electronic or guardian signature.
-create function public.bl_agreement_candidate_verify_submission_paper(t text,s text,r text,k text,admin_actor uuid) returns jsonb language plpgsql security definer set search_path='' as $f$
+create function public.bl_agreement_candidate_verify_submission_paper(t text,s text,r text,k text,admin_actor uuid,paper_verified boolean) returns jsonb language plpgsql security definer set search_path='' as $f$
 declare sc uuid;gid uuid;
 begin
  perform bl_agreement_private.assert_submission_hold_ready(t);
- if admin_actor is null then return jsonb_build_object('ok',false,'code','unavailable');end if;
+ if admin_actor is null or paper_verified is distinct from true then return jsonb_build_object('ok',false,'code','unavailable');end if;
  select x.id,h.group_id into sc,gid from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id where (x.tenant,x.session_id,x.registration_id,x.role)=(t,s,r,k) and x.enabled;
  if not found then return jsonb_build_object('ok',false,'code','unavailable');end if;
  perform 1 from bl_agreement_private.submission_groups where id=gid for update;
- if not exists(select 1 from bl_agreement_private.signed_proofs q join bl_agreement_private.submission_group_scopes h on h.scope_id=q.scope_id where q.scope_id=sc and q.mode='paper' and h.confirmed_at is not null) then return jsonb_build_object('ok',false,'code','paper-proof-required');end if;
- update bl_agreement_private.submission_group_scopes set paper_reviewed_at=coalesce(paper_reviewed_at,clock_timestamp()),paper_review_actor=coalesce(paper_review_actor,admin_actor) where scope_id=sc;
+ if exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc and q.mode='electronic') then return jsonb_build_object('ok',false,'code','paper-proof-required');end if;
+ if exists(select 1 from bl_agreement_private.signed_proofs q join bl_agreement_private.submission_group_scopes h on h.scope_id=q.scope_id where q.scope_id=sc and q.mode='paper' and h.confirmed_at is not null) then
+  update bl_agreement_private.submission_group_scopes set paper_reviewed_at=coalesce(paper_reviewed_at,clock_timestamp()),paper_review_actor=coalesce(paper_review_actor,admin_actor) where scope_id=sc;
+ elsif not exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc) and exists(select 1 from bl_agreement_private.signing_scopes x where x.id=sc and x.paper_required_reason in ('guardian','identity-unverified','shared-contact')) then
+  -- Actual verified physical paper from paper-required person / guardian, never represented as an electronic proof.
+  update bl_agreement_private.submission_group_scopes set confirmed_at=coalesce(confirmed_at,clock_timestamp()),confirmation_source=coalesce(confirmation_source,'organizer-physical-paper'),paper_reviewed_at=coalesce(paper_reviewed_at,clock_timestamp()),paper_review_actor=coalesce(paper_review_actor,admin_actor) where scope_id=sc;
+ else return jsonb_build_object('ok',false,'code','paper-proof-required');end if;
  perform bl_agreement_private.maybe_finalize_submission(gid);
  return bl_agreement_private.submission_group_projection(gid,sc);
 end $f$;
@@ -149,7 +154,28 @@ begin
  return case when tg_op='DELETE' then old else new end;
 end $f$;
 create trigger bl_guard_held_coser_entry before update or delete on public.coser_entry for each row execute function bl_agreement_private.guard_held_coser_entry();
+-- Explicitly gate direct payment/notice writes too, even if a future RPC attempts a separate transaction.
+create function bl_agreement_private.guard_held_payment() returns trigger language plpgsql security definer set search_path='' as $f$
+begin
+ if tg_op<>'INSERT' then perform bl_agreement_private.assert_registration_released(old.tenant_id,old.registration_id);perform bl_agreement_private.assert_registration_released(old.tenant_id,old.reg_id);end if;
+ if tg_op<>'DELETE' then perform bl_agreement_private.assert_registration_released(new.tenant_id,new.registration_id);perform bl_agreement_private.assert_registration_released(new.tenant_id,new.reg_id);end if;
+ if tg_op='DELETE' then return old;else return new;end if;
+end $f$;
+create trigger bl_guard_held_payment before insert or update or delete on public.payments for each row execute function bl_agreement_private.guard_held_payment();
+create function bl_agreement_private.guard_held_notice() returns trigger language plpgsql security definer set search_path='' as $f$
+begin
+ if tg_op<>'INSERT' then perform bl_agreement_private.assert_registration_released(old.tenant_id,old.registration_id);end if;
+ if tg_op<>'DELETE' then perform bl_agreement_private.assert_registration_released(new.tenant_id,new.registration_id);end if;
+ if tg_op='DELETE' then return old;else return new;end if;
+end $f$;
+create trigger bl_guard_held_notice before insert or update or delete on public.coser_native_review_outbox for each row execute function bl_agreement_private.guard_held_notice();
+create function public.bl_agreement_candidate_submission_hold_readiness(p_t text,p_s text) returns jsonb language sql stable security definer set search_path='' as $f$
+ select jsonb_build_object('ready',exists(select 1 from bl_agreement_private.final_submission_readiness where tenant=p_t and enabled) and p_t='tuibile' and p_s='SES_46f5567c897d42a181d6','tenant',p_t,'sessionId',p_s,'kind','coser')
+$f$;
+revoke all on function bl_agreement_private.guard_held_payment(),bl_agreement_private.guard_held_notice() from public,anon,authenticated,service_role;
+revoke all on function public.bl_agreement_candidate_submission_hold_readiness(text,text) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_submission_hold_readiness(text,text) to service_role;
 revoke all on function bl_agreement_private.assert_submission_hold_ready(text),bl_agreement_private.submission_group_projection(uuid,uuid),bl_agreement_private.maybe_finalize_submission(uuid),bl_agreement_private.open_coser_submission_hold(text,text,uuid,jsonb,jsonb),bl_agreement_private.assert_registration_released(text,text),bl_agreement_private.guard_held_registration(),bl_agreement_private.guard_held_coser_entry() from public,anon,authenticated,service_role;
-revoke all on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid) from public,anon,authenticated,service_role;
-grant execute on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid) to service_role;
+revoke all on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean) to service_role;
 commit;
