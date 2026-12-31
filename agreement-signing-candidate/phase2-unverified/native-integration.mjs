@@ -1,3 +1,4 @@
+import {validSubmissionProjection,projectHeldSubmission,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
 // Staging native integration helpers: no production origin or DB accepted.
 import {stageNativeSigningScope,signingDescriptorAfterCommit} from './native-link.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
@@ -29,9 +30,13 @@ export async function afterNativeHook(env,pending,dbRpc){
 }
 export async function nativeMineHook(env,tenant,member,row,dbRpc){
  if(!signingRuntimeEnabled(env)||(productionAttested(env)&&tenant!=='tuibile')||!member?.email||row.tenant_id!==tenant||String(row.email).toLowerCase()!==member.email.toLowerCase())return {};
+ let held={};
+ if(env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true')try{const x=await dbRpc(env,'bl_agreement_candidate_registration_submission_state',{t:tenant,s:row.session_id,r:row.id});if(validSubmissionProjection(x))held=projectHeldSubmission(x);}catch{}
+ if(row.final_submission_pending===true&&held.submissionState!=='finalized')held={...held,final_submission_pending:true,agreementSigningPending:true,reviewStatus:'待簽署',paymentStatus:'待簽署',payStatus:'待簽署'};
  try{const actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,tenant,member.email);
  const scope=await dbRpc(env,'bl_agreement_candidate_scope',{t:tenant,r:row.id,k:'registrant',a:actor});
- if(!scope?.enabled||scope.sessionId!==row.session_id)return {};
- return {agreementSigningAvailable:true,agreementSigningRole:'registrant'};
- }catch{return {};}
+ if(!scope?.enabled||scope.sessionId!==row.session_id)return held;
+ let own={};if(env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true'){const v=await dbRpc(env,'bl_agreement_candidate_submission_status',{t:tenant,s:row.session_id,r:row.id,k:'registrant',a:actor});if(validSubmissionProjection(v,{owner:true}))own=projectOwnedSubmission(v);}
+ return {...held,...own,agreementSigningAvailable:true,agreementSigningRole:'registrant',sessionId:row.session_id,agreementSigning:{registrationId:row.id,sessionId:row.session_id,agreementSigningAvailable:true,agreementSigningRole:'registrant',...own}};
+ }catch{return held;}
 }
