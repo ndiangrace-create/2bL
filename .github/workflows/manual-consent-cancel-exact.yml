@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ecc5f8485311a8ef04afec7f920c5d4bf8c92764
+          ref: 32be5aace881d3635bb8d31d48689720f17decce
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -68,7 +68,7 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = c8eb4ded77acd4aed6e31a2ce2d1750fd24a6968
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 552161c2d502760f86398e9b1e24ceaa07ec109e
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = e7c392a83a0af6ddb402c9d22344f4aaea034cff
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = fd29966f4afcffd2485be2ad02dfb5bad38fdfa6
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a524bdcb5e97a14be1f016f1d596bbe87caa9955
