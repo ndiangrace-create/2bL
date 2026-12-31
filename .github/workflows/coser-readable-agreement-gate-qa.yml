@@ -1,0 +1,26 @@
+name: Isolated readable Coser agreement actual browser regression
+on:
+  push:
+    branches: [qa/coser-readable-agreement-gate-20261231]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [test, extra, solo]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node qa/coser-readable-agreement/${{ matrix.suite }}.cjs
+      - uses: actions/upload-artifact@v4
+        if: matrix.suite == 'test'
+        with:
+          name: synthetic-mobile-agreement-preview
+          path: qa/coser-readable-agreement/preview-390-*.png
