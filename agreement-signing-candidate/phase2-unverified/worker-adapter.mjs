@@ -83,13 +83,13 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
    if(action==='agreementSigningRead'){
     out=await service.read(p);
     if(out.ok){out.verificationAvailable=canVerify&&out.electronicAllowed!==false;Object.assign(out,await heldMember(lastResolvedMember));}
-   }else if(action==='agreementSigningSubmit')out=await service.submit(p);
+   }else if(action==='agreementSigningSubmit'){const auth=await member(p);if(auth&&(await heldMember(auth)).submissionState==='cancelled')return cors(fail('submission-cancelled'),409);out=await service.submit(p);}
    else if(action==='agreementSigningSubmissionStatus'||action==='agreementSigningFinalizeRegistration'){
     const auth=await member(p);
     if(!auth||p.tenant!==HOLD_TENANT||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||auth.scope.sessionId!==p.sessionId)return cors(fail('unavailable'),403);
     const args={t:p.tenant,s:p.sessionId,r:auth.scope.registrationId,k:auth.scope.role,a:auth.actor.id};
     if(action==='agreementSigningFinalizeRegistration'){
-      const prior=await rpc('submission_status',args);if(p.revision!==auth.scope.agreement.revision||!validSubmissionProjection(prior,{owner:true})||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
+      const prior=await rpc('submission_status',args);if(prior?.submissionState==='cancelled')return cors(fail('submission-cancelled'),409);if(p.revision!==auth.scope.agreement.revision||!validSubmissionProjection(prior,{owner:true})||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
       out=await rpc('finalize_submission',{...args,rev:p.revision});if(out?.ok===false&&out.code==='mixed-bundle-conflict')return cors(fail('mixed-bundle-conflict'),409);
     }else out=await rpc('submission_status',args);
     if(out?.ok&&!validSubmissionProjection(out,{owner:true}))return cors(fail('temporarily-unavailable'),503);
@@ -99,7 +99,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     if(!validSubmissionProjection(out)||!Array.isArray(out.roles)||out.roles.length>6||out.roles.some(x=>!ROLE.has(x.role)||x.sessionId!==p.sessionId||x.registrationId!==p.registrationId||typeof x.signerLabel!=='string'||x.signerLabel.length>160||typeof x.revision!=='string'||!['signed','paper','unsigned'].includes(x.proofState)||typeof x.confirmed!=='boolean'||typeof x.paperVerified!=='boolean'||typeof x.canVerifyPaper!=='boolean')||!await staff(p,'document'))return cors(fail('unavailable'),403);
    }else if(action==='agreementSigningVerifySubmissionPaper'){
     if(p.tenant!==HOLD_TENANT||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||p.paperVerified!==true||!ID.test(p.registrationId??'')||!ROLE.has(p.role)||typeof p.expectedRevision!=='string'||!['paper','unsigned'].includes(p.expectedProofState))return cors(fail('unavailable'),403);
-    const pre=await staff(p,'document');if(!pre)return cors(fail('unavailable'),403);const prior=await rpc('submission_admin_status',{t:p.tenant,s:p.sessionId,r:p.registrationId});if(!validSubmissionProjection(prior)||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
+    const pre=await staff(p,'document');if(!pre)return cors(fail('unavailable'),403);const prior=await rpc('submission_admin_status',{t:p.tenant,s:p.sessionId,r:p.registrationId});if(prior?.submissionState==='cancelled')return cors(fail('submission-cancelled'),409);if(!validSubmissionProjection(prior)||!await groupReady(prior.submissionKind))return cors(fail('unavailable'),503);
     out=await rpc('verify_submission_paper',{t:p.tenant,s:p.sessionId,r:p.registrationId,k:p.role,admin_actor:pre.actorId,paper_verified:true,expected_revision:p.expectedRevision,expected_proof_state:p.expectedProofState});
     if(out?.ok===false&&out.code==='mixed-bundle-conflict')return cors(fail('mixed-bundle-conflict'),409);
     if(out?.ok&&(!validSubmissionProjection(out,{owner:true})||!await staff(p,'document')))return cors(fail('unavailable'),403);
@@ -132,6 +132,7 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     if(!canVerify)return cors(fail('unavailable'),503);
     const auth=await member(p);if(!auth||p.revision!==auth.scope.agreement.revision)return cors(fail('unavailable'),403);
     const {scope,actor}=auth;
+    if((await heldMember(auth)).submissionState==='cancelled')return cors(fail('submission-cancelled'),409);
     if(scope.electronicAllowed===false||scope.paperRequiredReason)return cors(fail('paper-required'),403);
     if(!capacityConfirmed(p))return cors(fail('capacity-declaration-required'),403);
     const c=action==='agreementSigningChallengeStart'?crypto.randomUUID():p.challengeId;
