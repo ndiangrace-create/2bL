@@ -23,7 +23,7 @@ async function hRegisterBundle(env,b,ctx){const preps=[],merges=[];if(!preps.len
 function route(action,env,b){switch(action){case 'getFoodSafetyProof': return hGetFoodSafetyProof(env,b);}}
 `;
 const wired=patchWorker(nativeFixture);new Function(wired);assert.match(wired,/collectGeneratorRequest\(ses,b,TENANT,rowId,stallCategory,stallDisplayPhoto\.answers\)/);assert.match(wired,/saveGeneratorRequest\(env,prep\.stallDisplayPhoto\.generatorRequest\)/);assert.match(wired,/commitUncertain!==true\)await Promise\.all\([^\n]+cleanupGeneratorRequest/);
-assert.throws(()=>patchWorker(nativeFixture.replace('rowId,stallCategory','bad(),stallCategory')),/anchor|args/);console.log('PASS strict synthetic Worker anchors preserve actual registration id and uncertain cleanup gate; exact production compiled Worker not yet tested');
+assert.throws(()=>patchWorker(nativeFixture.replace('collectFoodSafetyProof(ses,b,TENANT,rowId,stallCategory','collectFoodSafetyProof(ses,b,TENANT,bad(),stallCategory')),/anchor|args/);console.log('PASS strict synthetic Worker anchors preserve actual registration id and uncertain cleanup gate; exact production compiled Worker not yet tested');
 const S='SES_5c1f464a6844423b9bc3',other='SES_OTHER',T='tuibile',id='REG_fixture';
 const calls=[],rows=[];let role='organizer_owner',scope=true,providerOK=true;
 const env={};
