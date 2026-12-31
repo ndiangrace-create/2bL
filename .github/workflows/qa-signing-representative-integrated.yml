@@ -1,0 +1,125 @@
+name: Combined static signing and representative mode regression
+on:
+  push:
+    branches: [qa/signing-before-review-representative-native-export-final-20261231]
+permissions:
+  contents: read
+jobs:
+  static-pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact combined candidate pins; existing proof and on-site assets unchanged
+        run: |
+          set -euo pipefail
+          test "$(git hash-object index.html)" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
+          test "$(git hash-object admin.html)" = d899376a01a76242dc3a8e916ceddf905815e3f7
+          test "$(git hash-object coser-staff-ui.mjs)" = 9a463ac297cbd8ebcbbaea358ad803c3865f4d7b
+          test "$(git hash-object attendance-roster.mjs)" = 0d710c1cda7b44aaca8d24c490395a1d0484cf91
+          test "$(git hash-object submission-review-ui.mjs)" = e037f1c8fed811ed429e926ac9348ac909daaacd
+          test "$(git hash-object coser-export.mjs)" = ed5d8d5c00ed67c288ae64387b43610830c672bf
+          test "$(git hash-object agreement-proof-view.mjs)" = 2bc84b200540ebc6858c6c9b092dc8605fc81437
+          test "$(git hash-object onsite.html)" = 429a66389aafd53f4cffb54f9043fa8dda9efed7
+          node --check submission-review-ui.mjs && node --check coser-staff-ui.mjs && node --check coser-export.mjs && node --check attendance-roster.mjs
+  member-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 45f3dd4449bfdd27aaee600588a8036d4e8ff5c5
+          path: representative-fixture
+      - uses: actions/checkout@v4
+        with:
+          ref: 6c4295aa9315f03208f96dcc1dac406cdef26eaa
+          path: held-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.57.0 @sparticuz/chromium@131.0.1
+      - name: Browser matrix; all routes fixture-only
+        run: |
+          set -euo pipefail
+          mkdir qa-integrated
+          cp representative-fixture/qa/duo-representative-common-contract-20261231/*.test.cjs qa-integrated/
+          cp held-fixture/qa/signing-final-step-held-after-ui-20261231/*.cjs qa-integrated/
+          cp index.html qa-integrated/index.candidate.html
+          sed -i "s|/opt/codex/cua_node/lib/node_modules/playwright|playwright|g;s|../sig_rebase_food_qa/node_modules/@sparticuz/chromium|@sparticuz/chromium|g;s|4675259c0c0daf147a7f296afa1006a83f759568|5d836932b0ad7f95c5e9448ccfa1f8e16556f259|g" qa-integrated/*.cjs
+          # exact baseline from the published base, never a live or personal fixture
+          git fetch --depth=1 origin 7f28459b1d615b879c003a1b4d59ee2b1480372e
+          git show 7f28459b1d615b879c003a1b4d59ee2b1480372e:index.html > qa-integrated/baseline-index.html
+          export INDEX="$PWD/index.html" FRONTEND_INDEX="$PWD/index.html" BASELINE_INDEX="$PWD/qa-integrated/baseline-index.html" PLAYWRIGHT_MODULE=playwright CHROMIUM_MODULE=@sparticuz/chromium
+          node qa-integrated/representative-browser.test.cjs
+          node qa-integrated/cancelled-signing-browser.test.cjs
+          node qa-integrated/bundle-explicit-optional.test.cjs
+          WIDTH=390 COMPETITION=duo node qa-integrated/coser-final-flow.test.cjs
+          WIDTH=1280 COMPETITION=solo node qa-integrated/coser-final-flow.test.cjs
+          node qa-integrated/modal-browser.cjs
+          node qa-integrated/native-final-flow.test.cjs
+          node qa-integrated/bundle-final-flow.test.cjs
+          node qa-integrated/attachment-disclosure.test.cjs
+  admin-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: d557317fed8d9a27f8977658aa0e04c77dc8a30c
+          path: admin-fixture
+      - uses: actions/checkout@v4
+        with:
+          ref: 7d28bd5caa67168c2a700bd89984a0245b5ed8b0
+          path: earlier-fixture
+      - uses: actions/checkout@v4
+        with:
+          ref: 43c8217d24c4ef69b875403f4fc3497fe0d144b5
+          path: settings-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: |
+          python -m pip install --disable-pip-version-check openpyxl==3.1.5
+          mkdir -p tests
+          cp admin-fixture/tests/*.synthetic.mjs tests/
+          cp earlier-fixture/tests/*.synthetic.mjs tests/
+          cp earlier-fixture/tests/coser-protected-export.synthetic.py tests/
+          cp settings-fixture/tests/coser-remove-redundant-settings.synthetic.mjs tests/
+          node tests/submission-hold-admin.synthetic.mjs
+          node tests/duo-representative-consent.synthetic.mjs
+          node tests/manual-attestation-cancel.synthetic.mjs
+          node tests/unified-attendance-print.synthetic.mjs
+          node tests/coser-dated-arrival.synthetic.mjs
+          node tests/coser-staff-availability.synthetic.mjs
+          node tests/vendor-email-ui.synthetic.mjs
+          node tests/coser-canonical-mail.synthetic.mjs
+          node tests/coser-canonical-finance.synthetic.mjs
+          node tests/coser-canonical-export.synthetic.mjs
+          node tests/coser-protected-export.synthetic.mjs
+          python tests/coser-protected-export.synthetic.py
+          node tests/individual-proof-view.synthetic.mjs
+          node tests/coser-remove-redundant-settings.synthetic.mjs
+  workbook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 103a32cb0464e7d77d4e79674eb486e0377135fc
+          path: export-fixture
+      - uses: actions/checkout@v4
+        with:
+          ref: 3b0d33d4eccab0297af7fe557e3cf58d573fc8bd
+          path: native-export-fixture
+      - run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check openpyxl==3.1.5
+          cp coser-export.mjs export-fixture/qa/coser-duo-rep-export/coser-export.candidate.mjs
+          node export-fixture/qa/coser-duo-rep-export/test-export.mjs "$RUNNER_TEMP/full-fixture.xlsx" "$RUNNER_TEMP/duo-fixture.xlsx"
+          python export-fixture/qa/coser-duo-rep-export/verify-workbook.py "$RUNNER_TEMP/full-fixture.xlsx" "$RUNNER_TEMP/duo-fixture.xlsx"
+          cp coser-export.mjs native-export-fixture/qa/coser-duo-v3-native-export/workbook.mjs
+          node native-export-fixture/qa/coser-duo-v3-native-export/test.mjs
+          python qa-native-export-readback.py native-export-fixture/qa/coser-duo-v3-native-export/verified-synthetic-export.xlsx
