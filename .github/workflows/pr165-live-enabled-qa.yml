@@ -1,0 +1,18 @@
+name: PR165 actual enabled public GET-only verifier
+on:
+  push:
+    branches: [qa/pr165-live-enabled-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/final" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/duo-representative-common-contract-20261231/public-final-v3-bundle-get-only.mjs "$RUNNER_TEMP/final/"
+          FINAL_STATIC_PINS='{"index.html":"179e1df6b8e47dfc323d144234e126bd717c25cb","admin.html":"73f195b3a9e1c4f422f4e4691b5d649dbb4dbfb7","attendance-roster.mjs":"0d710c1cda7b44aaca8d24c490395a1d0484cf91","coser-export.mjs":"8b61140e7d3348cf6c5be9e856a981a24089723d","coser-staff-ui.mjs":"9a463ac297cbd8ebcbbaea358ad803c3865f4d7b","submission-review-ui.mjs":"e037f1c8fed811ed429e926ac9348ac909daaacd"}' node "$RUNNER_TEMP/final/public-final-v3-bundle-get-only.mjs"
