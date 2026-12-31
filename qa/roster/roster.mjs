@@ -96,7 +96,10 @@ export function withRoster(original){
   try{
    if(url.origin!==endpoint||url.pathname!=='/'||!await valid(env.ROSTER_INTEGRATION_KEY,req.headers.get('X-Integration-Key')))return reply(403);
    if(req.method!=='GET')return reply(405);
-   if([...url.searchParams].length!==1)return reply(400);
+   const params=url.searchParams;
+   if(params.getAll('action').length!==1||params.getAll('tenant').length>1||
+      (params.has('tenant')&&params.get('tenant')!==tenant)||
+      [...params.keys()].some(k=>k!=='action'&&k!=='tenant'))return reply(400);
    const result=await snapshot(env);
    if(req.headers.get('X-Roster-Check')==='counts')return reply(200,{sessions:result.sessions.length,registrations:result.sessions.reduce((n,s)=>n+s.registrations.length,0)});
    return reply(200,result);
