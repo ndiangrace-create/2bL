@@ -37,8 +37,8 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
   // Public booleans only. Production-ready is not inferred from config alone, cached state or caller flags.
   if(new URL(req.url).searchParams.get('action')==='agreementSigningCapabilities'){
    const u=new URL(req.url),o=req.headers.get('origin');
-   if(!heldConfig.valid)return capability(req,false,503);
    if(req.method!=='GET'||o!=='https://2b-love.com'||u.searchParams.getAll('tenant').length!==1||u.searchParams.get('tenant')!==T)return capability(req,false,400);
+   if(!heldConfig.valid)return capability(req,false,503);
    if(isSigningFixture(env)){const asked=coserSubmissionHoldRequested(env),hold=asked&&await coserSubmissionHoldReady(env,dbRpc);return capability(req,true,200,hold,asked&&!hold,nativeSubmissionHoldRequested(env,'ordinary')&&await nativeSubmissionHoldReady(env,dbRpc,'ordinary'),nativeSubmissionHoldRequested(env,'bundle')&&await nativeSubmissionHoldReady(env,dbRpc,'bundle'));}
    if(!productionRequested(env))return capability(req,false);
    const scoped=await attest(env);
