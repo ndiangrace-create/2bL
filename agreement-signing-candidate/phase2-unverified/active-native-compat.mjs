@@ -1,3 +1,4 @@
+import {nativeSubmissionHoldRequested,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
 // Production-signature-compatible candidate, isolated only; no active Worker code replacement.
 import {nativeSigningStageEnabled,afterNativeHook} from './native-integration.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
@@ -34,12 +35,13 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
  * enabled only change RPC name and append p_signing_plans. No old RPC replacement,
  * no global trigger queue left across network calls. Do not call after a write.
  */
-export async function commitAtomicNativeSigning(env,{originalRpc,args,pending,dbRpc}){
+export async function commitAtomicNativeSigning(env,{originalRpc,args,pending,dbRpc,holdContext=null}){
  const wrappers={'commit_market_registration':'bl_agreement_candidate_commit_market','create_bundle_registrations_atomic':'bl_agreement_candidate_commit_bundle'};
  if(!Object.hasOwn(wrappers,originalRpc)||!Array.isArray(pending)||pending.some(x=>x?.error))throw Error('Invalid signing commit');
  const plans=pending.filter(x=>x?.enabled).map(x=>x.plan);
  if(!nativeSigningStageEnabled(env)||!plans.length)return dbRpc(env,originalRpc,args);
  if(plans.some(x=>!x))throw Error('Missing atomic signing plan');
+ const k=holdContext?.kind;if(originalRpc==='commit_market_registration'&&nativeSubmissionHoldRequested(env,k)){if(!await nativeSubmissionHoldReady(env,dbRpc,k))throw Error('Final signature submission hold unavailable');const result=await dbRpc(env,'bl_agreement_candidate_commit_market_hold',{...args,p_signing_plans:plans,p_hold_kind:k,p_deferred_notices:holdContext.notices});if(result?.ok===true&&!validSubmissionProjection(result))throw Error('Final submission receipt status invalid');return result;}
  return dbRpc(env,wrappers[originalRpc],{...args,p_signing_plans:plans});
 }
 export async function atomicSigningDescriptors(env,pending,dbRpc,result=null){
@@ -47,10 +49,10 @@ export async function atomicSigningDescriptors(env,pending,dbRpc,result=null){
  for(const p of pending){
   if(result?.replayed===true&&p?.enabled){
    try{const sc=await dbRpc(env,'bl_agreement_candidate_scope',{t:p.tenant,r:p.registrationId,k:'registrant',a:p.signerId});
-   if(sc?.enabled&&sc.sessionId===p.plan.sessionId&&sc.signerId===p.signerId)out.push({registrationId:p.registrationId,agreementSigningAvailable:true,agreementSigningRole:'registrant'});}catch{/* committed registration remains successful even if descriptor read fails */}
+   if(sc?.enabled&&sc.sessionId===p.plan.sessionId&&sc.signerId===p.signerId){const d={registrationId:p.registrationId,sessionId:p.plan.sessionId,agreementSigningAvailable:true,agreementSigningRole:'registrant'};if(env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true')try{const v=await dbRpc(env,'bl_agreement_candidate_submission_status',{t:p.tenant,s:p.plan.sessionId,r:p.registrationId,k:'registrant',a:p.signerId});if(validSubmissionProjection(v,{owner:true}))Object.assign(d,projectOwnedSubmission(v));}catch{}out.push(d);}}catch{/* committed registration remains successful even if descriptor read fails */}
    continue;
   }
-  const d=await afterNativeHook(env,p,dbRpc);if(d.agreementSigningAvailable)out.push(d.agreementSigning);
+  const d=await afterNativeHook(env,p,dbRpc);if(d.agreementSigningAvailable){const descriptor={...d.agreementSigning,sessionId:p.plan.sessionId};if(env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true')try{const v=await dbRpc(env,'bl_agreement_candidate_submission_status',{t:p.tenant,s:p.plan.sessionId,r:p.registrationId,k:'registrant',a:p.signerId});if(validSubmissionProjection(v,{owner:true}))Object.assign(descriptor,projectOwnedSubmission(v));}catch{}out.push(descriptor);}
  }
  return out;
 }
