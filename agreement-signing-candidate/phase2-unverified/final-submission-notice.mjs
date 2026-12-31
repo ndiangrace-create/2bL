@@ -34,7 +34,8 @@ export async function deliverNextFinalSubmissionNotice(env,{dbRpc,renderNotice,v
  }catch{outcome='dead';}
  if(!outcome){
   let authorized=false;try{authorized=await authorizeDelivery(env)===true;}catch{}if(!authorized)outcome='retry';
-  else try{const r=await vendorEmailSendProvider(env,{to:msg.to,subject:msg.subject,nonce:'signing-final-notice-'+d.id},msg.html,msg.from,msg.replyTo);outcome=r?.status==='accepted'?'sent':r?.status==='rejected'&&r?.provider_http_status!==429?'dead':'retry';}catch{outcome='retry';}
+  else {let state;try{state=await dbRpc(env,'bl_agreement_candidate_final_notice_authorize',{p_t:T,p_id:d.id,p_lease:lease,p_expected_email:msg.to});}catch{state='retry';}if(state==='skip')outcome='skipped';else if(state!=='send')outcome='retry';}
+  if(!outcome)try{const r=await vendorEmailSendProvider(env,{to:msg.to,subject:msg.subject,nonce:'signing-final-notice-'+d.id},msg.html,msg.from,msg.replyTo);outcome=r?.status==='accepted'?'sent':r?.status==='rejected'&&r?.provider_http_status!==429?'dead':'retry';}catch{outcome='retry';}
  }
  const ok=await dbRpc(env,'bl_agreement_candidate_final_notice_finish',{p_t:T,p_id:d.id,p_lease:lease,p_outcome:outcome});
  return {state:ok===true?outcome:'lease-lost'};
