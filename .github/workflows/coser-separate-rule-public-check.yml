@@ -1,0 +1,59 @@
+name: Verify live Coser separated rule display
+on:
+  push:
+    branches: [qa/coser-separate-rule-public-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact public Coser frontend, admin settings and common contract source
+        shell: bash
+        run: |
+          set -euo pipefail
+          index=20623a8daf1913a4904a7f8dee73109aecd96261
+          admin=da7ff0e4a93124caab076a9e2a4fca926a7d6a1f
+          staff=516665ea210c92e8e812a8e03ed3dd2d4eccb555
+          verify() {
+            local name="$1" expected="$2" qs="$3" dest="/tmp/$1"
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              if curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/${name}?${qs}release=57dc4a92&attempt=${attempt}" -o "$dest"; then
+                actual=$(git hash-object "$dest")
+                echo "$name attempt $attempt $actual"
+                if [ "$actual" = "$expected" ]; then break; fi
+              fi
+              sleep 6
+            done
+            test "$(git hash-object "$dest")" = "$expected"
+            curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/${name}${qs:+?${qs%&}}" -o "$dest.direct"
+            test "$(git hash-object "$dest.direct")" = "$expected"
+            echo "PASS DIRECT $name $expected"
+          }
+          verify index.html "$index" ''
+          verify admin.html "$admin" 'tenant=tuibile&'
+          verify coser-staff-ui.mjs "$staff" ''
+          for url in 'https://2b-love.com/s/mr5vzb' 'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile'; do
+            curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "$url" -o /tmp/entry.html
+            test "$(git hash-object /tmp/entry.html)" = "$index"
+            echo "PASS actual entry $url"
+          done
+          grep -Fq 'COSER_RULE_LABELS=Object.freeze' /tmp/index.html.direct
+          grep -Fq 'dataset.finalRuleLink' /tmp/index.html.direct
+          grep -Fq 'dataset.coserCommonContract' /tmp/index.html.direct
+          test "$(grep -Fc "import('./coser-staff-ui.mjs?v=516665ea')" /tmp/admin.html.direct)" = 2
+          curl -fsSL --connect-timeout 8 --max-time 20 'https://2b-love.com/coser-staff-ui.mjs?v=516665ea' -o /tmp/staff-pin.mjs
+          test "$(git hash-object /tmp/staff-pin.mjs)" = "$staff"
+          node --check /tmp/staff-pin.mjs
+          grep -Fq 'rule.readOnly=true' /tmp/staff-pin.mjs
+          grep -Fq '規則與合約須同步更新版本，請由系統管理員協助' /tmp/staff-pin.mjs
+          curl -fsSL --connect-timeout 8 --max-time 20 'https://2bl-v7.ndiangrace.workers.dev/?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6' -o /tmp/public-cfg.json
+          node <<'NODE'
+          const assert=require('node:assert/strict'),c=require('/tmp/public-cfg.json'),roles=['solo','duo','talent','debut','photographer'];
+          assert.equal(c.photographer.open,false);assert.ok(roles.slice(0,4).every(k=>c[k].open===true));assert.equal(c.competitionPricing.solo,200);assert.equal(c.competitionPricing.duo,400);assert.equal(c.readiness.duoRepresentativeRegistrationEnabled,true);
+          const parsed=roles.map(k=>{const r=c[k].rule,m=r.match(/(?:^|\r?\n\r?\n)【幻日祭活動規範合約｜261231-1】\r?\n/g);assert.ok(typeof r==='string'&&m?.length===1);const i=r.indexOf(m[0]);assert.ok(i>0);return {intro:r.slice(0,i),suffix:r.slice(i)}});
+          assert.equal(new Set(parsed.slice(0,4).map(x=>x.intro)).size,4);assert.equal(new Set(parsed.map(x=>x.suffix)).size,1);assert.ok(parsed.every(x=>x.intro.trim().length>0));
+          console.log('PASS four distinct rule introductions, five exactly same shared agreement suffix, version261231-1, four open options, photographer closed, duo enabled, prices200/400');
+          NODE
+          echo 'PASS exact static pins, public source settings and actual entry GETs; no auth or writes'
