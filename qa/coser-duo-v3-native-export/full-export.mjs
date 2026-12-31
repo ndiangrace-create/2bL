@@ -94,7 +94,7 @@ export async function projectFullSnapshot(snapshot,{readKey,readContact=async()=
   if(assignedDate!==null&&(row.kind==='photographer'||!allowedDate(assignedDate)||!availability?.includes(assignedDate)))throw Error('assigned date inconsistent');
   if(!availability)missing.push('可配合日期未保留或無法核實');
   const agreementVersion=text(row.agreementVersion,100);if(!agreementVersion)missing.push('未有獨立總合約版本快照');
-  entries.push({receipt:row.receipt,kind:row.kind,status:row.status,registeredAt:text(row.registeredAt,50),stageOrder:int(row.stageOrder),checkedInAt:text(row.checkedInAt,50)||null,contestFeeTwd:int(row.contestFeeTwd),summary:text(row.summary,1000),agreementVersion,...(data.teammate?{duoRepresentativeConsent:copy(row.duoRepresentativeConsent,['accepted','version','acceptedAt','guardianPaperRequired'])}:{}),contact:c,contactSource,dataState:missing.length?'legacy_partial':'complete',missing:[...new Set(missing)],data,availability,assignedDate});
+  entries.push({receipt:row.receipt,kind:row.kind,status:row.status,registeredAt:text(row.registeredAt,50),stageOrder:int(row.stageOrder),checkedInAt:text(row.checkedInAt,50)||null,contestFeeTwd:int(row.contestFeeTwd),summary:text(row.summary,1000),agreementVersion,...(row.submissionPending===true?{submissionPending:true}:{}),...(data.teammate?{duoRepresentativeConsent:copy(row.duoRepresentativeConsent,['accepted','version','acceptedAt','guardianPaperRequired'])}:{}),contact:c,contactSource,dataState:missing.length?'legacy_partial':'complete',missing:[...new Set(missing)],data,availability,assignedDate});
  }
  return {ok:true,complete:true,total:snapshot.total,entries};
 }
