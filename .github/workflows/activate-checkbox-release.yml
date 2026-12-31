@@ -19,13 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6285d2c5ec99b211bf39ccf5e3db0a9e09985a1f
+          ref: 182c0f070b69845ec2ed1e8d480b4aafee8ed5da
           persist-credentials: false
       - name: Verify exact activation guard source
         run: |
           set -euo pipefail
-          script=agreement-signing-candidate/phase2-unverified/activate-checkbox-release-template.mjs
-          test "$(git hash-object "$script")" = 59fe00db161d24c561e6763990b15af50b971659
+          script=agreement-signing-candidate/phase2-unverified/activate-checkbox-release-verified-retry.mjs
+          test "$(git hash-object "$script")" = c7c1bcd80877e9fff602ad771aed5376c249e5cf
           node --check "$script" >/dev/null
       - name: Explicit approved exact enabled inactive version activation
         env:
@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/held-activation"
           mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
-          node agreement-signing-candidate/phase2-unverified/activate-checkbox-release-template.mjs activate
+          node agreement-signing-candidate/phase2-unverified/activate-checkbox-release-verified-retry.mjs activate
       - name: Remove temporary activation data
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/held-activation"
