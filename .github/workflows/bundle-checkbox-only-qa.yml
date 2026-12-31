@@ -1,0 +1,19 @@
+name: Bundle checkbox consent static regression
+on:
+  push:
+    branches: [qa/bundle-checkbox-only-20261231]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/bundle" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0 @sparticuz/chromium@143.0.4
+          cp qa/bundle-checkbox-only-20261231/*.cjs "$RUNNER_TEMP/bundle/"
+          INDEX="$GITHUB_WORKSPACE/index.html" node "$RUNNER_TEMP/bundle/bundle-checkbox.test.cjs"
+          INDEX="$GITHUB_WORKSPACE/index.html" node "$RUNNER_TEMP/bundle/bundle-stale-legacy.test.cjs"
