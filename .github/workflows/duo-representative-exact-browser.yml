@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 006dbc2b8d30209fd455c772652096f9dc6bcddf
+          ref: bb550a5581dddfff920035a0bd526bc9d6e68a4d
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: e44e520895645578dfe6fb0059561b8e9697d635
+          ref: 02bd8396fd6d9f06b8418e5177ccb5a356ba13ad
           path: front-reference
           persist-credentials: false
       - name: Pin exact old/new source modules and preserve private workspace
@@ -68,10 +68,10 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 552161c2d502760f86398e9b1e24ceaa07ec109e
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = d364032ae0b89044f9fe28f32cd39a90fa542b10
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = 141198267429af31f0f3e7fbc3793069b7f234ed
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 304ae148c1e300d9f6a530b8e26be227bd8f75d8
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 2ccf0c07f5a3c3f5d15e398394fdd76b0f547444
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = e7c392a83a0af6ddb402c9d22344f4aaea034cff
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = fd29966f4afcffd2485be2ad02dfb5bad38fdfa6
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a524bdcb5e97a14be1f016f1d596bbe87caa9955
           cp -a "$base/." "$d/new/"
           cp front-reference/qa/duo-representative-common-contract-20261231/{exact-representative-browser.mjs,exact-native-held-browser.mjs} "$d/new/"
           cp front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html "$d/index.html"
@@ -144,7 +144,7 @@ jobs:
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/rep.json','utf8').trim().split('\n').at(-1))}catch{}
           const err=fs.readFileSync(process.argv[2]+'/rep.err','utf8'),safe=(err.match(/REPRESENTATIVE_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
-          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:safe||x.browserDiagnostics,repWire:x.stats?.repWire,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
+          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:safe||x.browserDiagnostics,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
           JS
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
