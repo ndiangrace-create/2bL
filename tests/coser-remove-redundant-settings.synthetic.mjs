@@ -6,6 +6,7 @@ const kinds=['solo','duo','talent','debut','photographer'];
 const old=Array.from({length:9},(_,i)=>({receipt:'00000000-0000-4000-8000-'+String(i%4+1).padStart(12,'0'),kind:kinds[i%5],status:i<4?'cancelled':'rejected',summary:'歷史合成 '+i}));
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{for(const width of [390,1280]){
+ cfg.options.solo.accepting=true;cfg.options.duo.accepting=true;
  const p=await browser.newPage({viewport:{width,height:850}}),calls=[];
  await p.route('**/*',async r=>{
  const u=new URL(r.request().url());if(u.pathname==='/admin.html')return r.fulfill({contentType:'text/html',body:html});
