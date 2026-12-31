@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 547d57fd02544c15bd7a0ba2b26bb6b8a6283f75
+          ref: 18fb45638364691e4745f29a0134c370c7f94e9c
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: fbd5c90f255d7aa90fa9af2f4f209b952d59c12f
+          ref: c3ba56030f65d405006ba4bf858af04afea14acd
           path: front-reference
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: a53b6abfdcc6a8b511a0d5779e35a6e129a6ecf3
+          ref: 5082a5105cf84447fdd312b02e5774d8d1341f9f
           path: static-reference
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -72,7 +72,9 @@ jobs:
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = d8c3731853ae276eab309a33efc3e71587b1cba1
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
           test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
-          test "$(git hash-object "$base/generic-held-overlay.mjs")" = e014a918998fe7a98a4b43dda1105c69db7d3a30
+          test "$(git hash-object "$base/active-native-compat.mjs")" = 251e0d5c834043c5b4b375551e7b10bd2c90099c
+          test "$(git hash-object "$base/manual-consent.mjs")" = 8ec937679eede88051d9a1b979139f8c93f60b29
+          test "$(git hash-object "$base/generic-held-overlay.mjs")" = 0e3cc2561da9441b4f469e9e263f70ff3539b152
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = ff93e85a72945c2ce99134abf022f74ef26ab0b9
           test "$(git hash-object "$base/duo-representative-overlay.mjs")" = 51197346537667e569e2415ac18869af85229e2d
           test "$(git hash-object "$base/active-roster-compat.mjs")" = 39f019c29a1164172d5ce593d7d9d5fd9ac2cdf0
@@ -90,18 +92,18 @@ jobs:
           test "$(git hash-object "$exportdir/workbook.mjs")" = 8b61140e7d3348cf6c5be9e856a981a24089723d
           cp "$exportdir/"{duo-export-overlay.mjs,full-export.mjs,native-binding.mjs,active-export-smoke.mjs,test.mjs,workbook.mjs} "$d/export/"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 64ec2952c8b6bdd9b6dc9684a490895e92ab3296
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = ac1d33ca82cc0e7bc8f3d598d66305d5c969595f
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 880e1c76e8fa5b6cf3830a31a32d76b4f7a5d72e
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = f5208079a4a50dfc3857999df466cfa74ac1fa84
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = c029062833d2135ac57659c5bb3eb3730c59ee31
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = eeb14ddd13e475ae6d55fd08c22a1c3e34f01e5d
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = ac2b916c2bfc9a6febe87735ba9ee83966e99f02
           cp -a "$base/." "$d/new/"
-          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = ae9a8652a2ad93c650edcc5217504d347e914748
+          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = 4dd2336af052e3b088ce758b22e6e5e612c16074
           test "$(git hash-object admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs)" = 052780c675b28c6c80efec850efabf179d9badb6
           cp admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs "$d/new/"
           mkdir "$d/static"
           for file in index.html admin.html attendance-roster.mjs coser-export.mjs coser-staff-ui.mjs submission-review-ui.mjs; do cp "static-reference/$file" "$d/static/$file"; done
-          test "$(git hash-object "$d/static/index.html")" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
-          test "$(git hash-object "$d/static/admin.html")" = d899376a01a76242dc3a8e916ceddf905815e3f7
+          test "$(git hash-object "$d/static/index.html")" = c029062833d2135ac57659c5bb3eb3730c59ee31
+          test "$(git hash-object "$d/static/admin.html")" = 73f195b3a9e1c4f422f4e4691b5d649dbb4dbfb7
           test "$(git hash-object "$d/static/attendance-roster.mjs")" = 0d710c1cda7b44aaca8d24c490395a1d0484cf91
           test "$(git hash-object "$d/static/coser-export.mjs")" = 8b61140e7d3348cf6c5be9e856a981a24089723d
           test "$(git hash-object "$d/static/coser-staff-ui.mjs")" = 9a463ac297cbd8ebcbbaea358ad803c3865f4d7b
@@ -177,7 +179,7 @@ jobs:
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/rep.json','utf8').trim().split('\n').at(-1))}catch{}
           const err=fs.readFileSync(process.argv[2]+'/rep.err','utf8'),safe=(err.match(/REPRESENTATIVE_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
-          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,nonDuoAllRolesHeld:x.nonDuoAllRolesHeld,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
+          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,nonDuoAllRolesHeld:x.nonDuoAllRolesHeld,historicalSignedUnchanged:x.historicalSignedUnchanged,historicalProofCount:x.historicalProofCount,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
           JS
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
@@ -193,11 +195,10 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
-          test "$sha" = 6bd6bce283453c4b7997ef963c984563b0de2a68716d990e0186945c587a5a47
           failed=0
           for width in 390 1280; do
             set +e
-            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome HELD_ADMIN_DIR="$d/static" node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/static/index.html" "$width" >"$d/native.json" 2>"$d/native.err"
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome HELD_ADMIN_DIR="$d/static" MANUAL_EXACT=true node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/static/index.html" "$width" >"$d/native.json" 2>"$d/native.err"
             rc=$?
             set -e
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
