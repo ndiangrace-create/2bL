@@ -1,4 +1,4 @@
-import {duoRepresentativeRequested,validDuoRepresentativeDeclaration,duoRepresentativeProjection} from './duo-representative-policy.mjs';
+import {duoRepresentativeRequested,validDuoRepresentativeDeclaration,validRepresentativeTeammate,duoRepresentativeProjection} from './duo-representative-policy.mjs';
 import {coserSubmissionHoldRequested,coserSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
 // Isolated canonical native Coser date signing hook. No real email or production registration.
 import {agreementSignerId} from './worker-adapter.mjs';
@@ -50,14 +50,14 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
    const agreement={title:formal.title,content:formal.content,version:formal.version,privacyDisclosure:signingDisclosure};agreement.revision=await agreementRevision(agreement);
    if(!agreement.revision)return invalid('signing-agreement-unavailable');
    const plans=[],deliveries=[],duo=reviewed.duo?.players;
-   const repRequested=duoRepresentativeRequested(env)&&Object.hasOwn(binding.entries,'duo'),repDeclaration=reviewed.duo?.duoRepresentativeDeclaration,repDuo=repRequested&&validDuoRepresentativeDeclaration(repDeclaration)&&Array.isArray(duo)&&duo.length===1&&email(duo[0]?.email)===who;
+   const repRequested=duoRepresentativeRequested(env)&&Object.hasOwn(binding.entries,'duo'),repDeclaration=reviewed.duo?.duoRepresentativeDeclaration,repDuo=repRequested&&validDuoRepresentativeDeclaration(repDeclaration)&&Array.isArray(duo)&&duo.length===2&&email(duo[0]?.email)===who&&validRepresentativeTeammate(duo[1]);
    if(repRequested!==!!repDuo||repDeclaration&&!repDuo||repDuo&&(env.COSER_DUO_REPRESENTATIVE_SCHEMA_READY!=='true'||repDeclaration.agreement.revision!==agreement.revision||repDeclaration.actorId!==await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,who)))return invalid('signing-representative-declaration-invalid');
    const exactSolo=reviewed.solo?.privatePlayer,exactDuo=Array.isArray(duo)?duo.find(x=>email(x?.email)===who):null;
    const ownProfile=exactDuo??(email(exactSolo?.email)===who?exactSolo:null)??{name:auth.member.name,email:who,birth:auth.member.birth??auth.member.birth_date};
    for(const [kind,entry] of Object.entries(binding.entries)){
     if(!kinds.includes(kind)||entry.rule_version!==formal.sources[kind].version)return invalid('signing-agreement-changed');
     if(kind==='duo'&&repDuo)continue; // representative consent is not a signature scope
-    const roles=roleSet(kind),selected=reviewed[kind];let people;
+    const roles=roleSet(kind),selected=reviewed[kind];if(repDuo&&selected?.performer==='partner')return invalid('signing-representative-partner-not-authenticated');let people;
     if(kind==='duo')people=Array.isArray(duo)&&duo.length===2?duo:null;
     else if(kind==='solo')people=exactSolo&&email(exactSolo.email)===who?[exactSolo]:null;
     else if(selected?.performer==='partner')people=Array.isArray(duo)&&duo.length===2?[duo[1]]:null;
