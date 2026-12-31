@@ -1,3 +1,4 @@
+import {prepareGeneratorDescription,PREVIOUS,NEXT} from './description-draft.mjs';
 import {chromium} from 'playwright';import assert from 'node:assert/strict';import fs from 'node:fs';import {createHash} from 'node:crypto';
 const source=fs.readFileSync(process.argv[2],'utf8');
 const site='https://2b-love.com',api='https://2bl-v7.ndiangrace.workers.dev',T='tuibile';
@@ -8,6 +9,7 @@ const cfg=new Map(),agreements=new Map(),safetyWords=/發電機|滅火器|防污
 for(const [i,id] of ids.entries()){
  const s=await publicGet('getSession',id),a=await publicGet('getSessionAgreement',id);assert.equal(s.id,id);assert.equal(s.modules.foodSafetyProof,true);
  cfg.set(id,{...s,agreementVersion:'261231-FENGLE-FOOD-2',modules:{...s.modules,generatorRequest:true}});agreements.set(id,{...a,version:'261231-FENGLE-FOOD-2'});
+ const original=String(s.desc??s.description??''),draft=prepareGeneratorDescription(s);assert.equal(draft.replace(NEXT,PREVIOUS),original);assert.ok(!draft.includes(PREVIOUS));
  const relevant=String(s.description||s.desc||'').split(/\n/).filter(x=>safetyWords.test(x)).map(x=>x.trim().slice(0,400));
  const agreementRelevant=String(a.content||'').split(/\n/).filter(x=>/發電機|滅火器|防污|防漏/.test(x)).map(x=>x.trim().slice(0,400));
  console.log('PUBLIC DESCRIPTION '+JSON.stringify({event:labels[i],agreementVersion:a.version,descriptionLines:relevant,agreementLines:agreementRelevant}));
