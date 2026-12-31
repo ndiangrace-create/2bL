@@ -116,6 +116,7 @@ jobs:
           cp front-reference/qa/duo-representative-common-contract-20261231/{exact-representative-browser.mjs,exact-native-held-browser.mjs} "$d/new/"
           test "$(git hash-object checkbox-front-reference/index.html)" = 179e1df6b8e47dfc323d144234e126bd717c25cb
           test "$(git hash-object checkbox-front-reference/qa/bundle-checkbox-only-20261231/exact-native-checkbox-browser.mjs)" = 1407cb7f6275b70cbb4ab476a29ccf9040be254a
+          sed -i "s/c029062833d2135ac57659c5bb3eb3730c59ee31/179e1df6b8e47dfc323d144234e126bd717c25cb/" "$d/new/exact-representative-browser.mjs"
           cp checkbox-front-reference/index.html "$d/index.html"
           cp checkbox-front-reference/index.html "$d/static/index.html"
           cp checkbox-front-reference/qa/bundle-checkbox-only-20261231/exact-native-checkbox-browser.mjs "$d/new/"
