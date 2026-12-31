@@ -10024,13 +10024,14 @@ function coserOptionCopy(presentation,key,rule,price){
  if(amount===0)return intro.replace(target,'【費用】免費，單人組與雙人組擇一報名。');
  return intro.replace(target,m=>m.replace(/NT\$[0-9,]+|免費/,amountText));
 }
+const COSER_RULE_LABELS=Object.freeze({solo:'單人組參賽規則',duo:'雙人組參賽規則',talent:'達人秀規則',debut:'亮相秀規則'});
 function renderCoserClosed(root,config){
  const presentation=config?.agreementPresentation||coserAgreementPresentation(config);
  const keys=COSER_PUBLIC_RECRUIT_KINDS.filter(k=>k!=='solo'||coserPrice(config));
  root.innerHTML='<section data-coser-native data-coser-preview><h2>活動與報名項目</h2><p role="status">目前尚未開放報名。以下僅供查看。</p>'+keys.map(k=>{
   const s=config?.[k]??{};
   const copy=coserOptionCopy(presentation,k,s.rule,coserPrice(config));
-  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(copy?'<details><summary>'+ (presentation.descriptions?'查看報名說明':'查看本項規範')+'</summary><div class="rules">'+formatCoserRule(k,copy)+'</div></details>':'')+'</section>';
+  return '<section class="coser-item-block" data-item="'+k+'"><h3>'+escape(itemLabel(k,s))+'</h3><p>'+escape(ITEMS[k][1])+'</p>'+(copy?'<details><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,copy)+'</div></details>':'')+'</section>';
  }).join('')+'</section>';
  root.querySelector('[data-coser-native]').coserAgreementPresentation=presentation;
  const recordButton=document.createElement('button');recordButton.type='button';recordButton.className='btn';recordButton.textContent='已報名？前往我的紀錄及繳費';recordButton.addEventListener('click',()=>{closeRegFormModal({force:true});goMemberPage();});root.querySelector('[data-coser-native]').append(recordButton);
@@ -10126,11 +10127,11 @@ async function mountPublic(root,api){
  if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>${escape(api.activityLine||'')}</p><form autocomplete="off">
- <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀與達人秀可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+'</div></details>').join('')}
+ <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀與達人秀可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
- <fieldset data-agreements class="rb-final-card" hidden disabled><legend>最後一步｜合約與簽署</legend><p>勾選的每個項目都須確認規範。</p><details data-final-review><summary>閱讀合約與個資告知</summary><div data-final-review-content></div></details><div data-final-checks>
+ <fieldset data-agreements class="rb-final-card" hidden disabled><legend>最後一步｜合約與簽署</legend><p>先閱讀各項專屬規則，再確認共同活動合約及個資告知。</p><details data-final-review><summary>閱讀合約與個資告知</summary><div data-final-review-content></div></details><div data-final-checks>
  ${keys.map(k=>`<fieldset data-agree="${k}" hidden disabled><legend>${escape(itemLabel(k,config[k]))}</legend>${check('agree_'+k,k==='duo'&&representativeOnly?DUO_REP_TEXT:'我已閱讀並同意本項合約及個資告知。')}</fieldset>`).join('')}
  </div><div class="rb-final-sign-next" data-coser-sign-next ${getSigningCapabilityState()==='on'&&!coserCheckboxMode()?'':'hidden'}><strong>手寫電子簽名｜下一步</strong><p>核對資料後立即進入本人驗證及手寫簽名。收到收件編號不等於已完成簽署。${representativeOnly?'雙人組僅由代表勾選報名同意；其他選擇項目需本人簽署。':'雙人組兩位各自簽名，不需再次報名。'}</p></div>
  <div class="submit-row"><output aria-live="polite" data-contest-total hidden></output><p data-coser-submit-note>${authenticated?'非雙人賽沿用目前會員聯絡資料。':'填完最後一項，按按鈕才需要登入。登入後返回本表核對，不會自動送出。'}</p><button type="submit">${SAVE}</button><p role="status" aria-live="polite"></p><button type="button" data-add hidden>查看已報名／加報其他項目</button><button type="button" data-native-mine hidden>前往我的紀錄</button></div></fieldset>
@@ -10146,7 +10147,7 @@ async function mountPublic(root,api){
    const block=document.createElement('section');block.className='coser-item-block';block.dataset.item=k;
    header.before(block);block.append(header);
    const rules=publicRules.find(x=>x.dataset.optionRules===k);
-   if(rules){rules.querySelector('summary').textContent=presentation.descriptions?'查看報名說明':'查看本項規範';block.append(rules);}
+   if(rules)block.append(rules);
    if(fields){fields.querySelector('legend')?.remove();fields.querySelector('p.rules')?.remove();block.append(fields);}
    if(agreement){/* Consent remains in the shared final step. */}
   }
@@ -10154,7 +10155,33 @@ async function mountPublic(root,api){
  }
  const form=root.querySelector('form'), submit=form.querySelector('[type=submit]'), status=form.querySelector('.submit-row [role=status]');
  const sharedPrivacy=document.createElement('div');
- if(TENANT_ID==='tuibile'){sharedPrivacy.setAttribute('data-coser-privacy-notice','');if(presentation.contract?.body){const details=document.createElement('details');details.open=true;const summary=document.createElement('summary');summary.textContent=presentation.contract.title||'共同活動合約全文';const full=document.createElement('div');full.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7';full.textContent=presentation.contract.body;details.append(summary,full);sharedPrivacy.append(details);}for(const k of keys){const details=document.createElement('details');details.dataset.finalRule=k;details.hidden=true;const summary=document.createElement('summary');summary.textContent=itemLabel(k,config[k])+'｜完整規範';const full=document.createElement('div');full.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7';full.textContent=presentation.descriptions?.[k]??config[k].rule;details.append(summary,full);sharedPrivacy.append(details);}const privacySlot=document.createElement('div');rbCloneNotice(privacySlot);sharedPrivacy.append(privacySlot);form.querySelector('[data-final-review-content]')?.append(sharedPrivacy);}
+ if(TENANT_ID==='tuibile'){
+  sharedPrivacy.setAttribute('data-coser-privacy-notice','');
+  const common=presentation.contract?.body;
+  if(common){
+   const details=document.createElement('details');details.open=true;details.dataset.coserCommonContract='';const summary=document.createElement('summary');summary.textContent=presentation.contract.title||'共同活動合約全文';
+   const full=document.createElement('div');full.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7';full.textContent=common;details.append(summary,full);sharedPrivacy.append(details);
+   // Link back to the exact already-rendered role rule, never duplicate its contents in the final section.
+   const guides=document.createElement('div');guides.setAttribute('aria-label','回看所選項目的規則');
+   const label=document.createElement('p');label.textContent='已選項目專屬規則，可回上方再次確認：';guides.append(label);
+   for(const k of keys){
+    const rule=form.querySelector('details[data-option-rules="'+k+'"]');if(!rule)continue;
+    const button=document.createElement('button');button.type='button';button.className='btn';button.dataset.finalRule=k;button.dataset.finalRuleLink='';button.hidden=true;button.textContent='回看'+COSER_RULE_LABELS[k];
+    button.addEventListener('click',()=>{if(!rule.isConnected)return;rule.open=true;rule.querySelector('summary')?.focus({preventScroll:true});rule.scrollIntoView({block:'start',behavior:'auto'});});
+    guides.append(button);
+   }
+   sharedPrivacy.append(guides);
+  }else{
+   // A mismatched or unavailable common contract must never be silently shortened or treated as verified.
+   const warning=document.createElement('p');warning.setAttribute('role','status');warning.textContent='共同活動合約暫無法合併顯示，請確認所選項目的完整規範及個資告知。';sharedPrivacy.append(warning);
+   for(const k of keys){
+    const details=document.createElement('details');details.dataset.finalRule=k;details.hidden=true;
+    const summary=document.createElement('summary');summary.textContent=COSER_RULE_LABELS[k]+'｜完整規範';const full=document.createElement('div');full.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7';full.textContent=presentation.descriptions?.[k]??config[k].rule;
+    details.append(summary,full);sharedPrivacy.append(details);
+   }
+  }
+  const privacySlot=document.createElement('div');rbCloneNotice(privacySlot);sharedPrivacy.append(privacySlot);form.querySelector('[data-final-review-content]')?.append(sharedPrivacy);
+ }
 
  if(authenticated&&pricing)void appendContestPayments(root,api,existing);
  if(authenticated){if(enabledMine())void appendOwnerCoserSigningMine(root,'SES_46f5567c897d42a181d6');else {const signSection=document.createElement('section');for(const item of Object.values(existing))appendAgreementSigningContinuation(signSection,item?.agreementSigning);if(signSection.childElementCount){const label=document.createElement('h2');label.textContent='我的參加活動合約';signSection.prepend(label);root.prepend(signSection);}}}
