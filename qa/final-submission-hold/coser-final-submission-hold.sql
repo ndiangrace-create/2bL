@@ -114,6 +114,23 @@ begin
  if not found then return jsonb_build_object('ok',true,'submissionState','legacy','state','legacy','agreementSigningPending',false,'agreementSigningComplete',false);end if;
  return bl_agreement_private.submission_group_projection(gid,sc);
 end $f$;
+create function public.bl_agreement_candidate_submission_mine_status(t text,s text,a uuid) returns jsonb language sql stable security definer set search_path='' as $f$
+ select coalesce(jsonb_agg(bl_agreement_private.submission_group_projection(h.group_id,x.id)||jsonb_build_object('registrationId',x.registration_id,'role',x.role,'sessionId',x.session_id) order by x.registration_id,x.role),'[]'::jsonb)
+ from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id where (x.tenant,x.session_id,x.signer_id)=(t,s,a) and x.enabled
+$f$;
+-- Existing owner/superadmin exact session authorization remains in Worker before and after private read.
+create function public.bl_agreement_candidate_submission_admin_status(t text,s text,r text) returns jsonb language plpgsql stable security definer set search_path='' as $f$
+declare gid uuid;v jsonb;people jsonb;
+begin
+ select group_id into gid from bl_agreement_private.submission_group_members where (tenant,session_id,registration_id)=(t,s,r);
+ if not found then return jsonb_build_object('ok',true,'submissionState','legacy','agreementSigningPending',false,'agreementSigningComplete',false,'roles','[]'::jsonb);end if;
+ v:=bl_agreement_private.submission_group_projection(gid);
+ select coalesce(jsonb_agg(jsonb_build_object('role',x.role,'signerLabel',x.signer_label,'paperRequiredReason',x.paper_required_reason,'proofState',case q.mode when 'electronic' then 'signed' when 'paper' then 'paper' else 'unsigned' end,'confirmed',h.confirmed_at is not null,'confirmationSource',h.confirmation_source,'paperVerified',h.paper_reviewed_at is not null) order by x.role),'[]'::jsonb) into people
+ from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id left join bl_agreement_private.signed_proofs q on q.scope_id=x.id where (x.tenant,x.session_id,x.registration_id)=(t,s,r) and h.group_id=gid and x.enabled;
+ return v||jsonb_build_object('roles',people);
+end $f$;
+revoke all on function public.bl_agreement_candidate_submission_mine_status(text,text,uuid),public.bl_agreement_candidate_submission_admin_status(text,text,text) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_submission_mine_status(text,text,uuid),public.bl_agreement_candidate_submission_admin_status(text,text,text) to service_role;
 create function public.bl_agreement_candidate_finalize_submission(t text,s text,r text,k text,a uuid,rev text) returns jsonb language plpgsql security definer set search_path='' as $f$
 declare sc uuid;gid uuid;
 begin
