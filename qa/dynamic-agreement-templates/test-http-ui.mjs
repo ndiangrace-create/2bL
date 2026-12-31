@@ -107,10 +107,10 @@ CREATE TABLE fixture_records(tbl text NOT NULL,doc jsonb NOT NULL);CREATE TABLE 
   const rows=await q('SELECT * FROM public.tenant_agreement_templates WHERE tenant_id=$1 ORDER BY slot_no',[tenant]);assert.deepEqual(rows.slice(0,3),oldRows);assert.deepEqual(rows.slice(3).map(x=>[x.slot_no,x.version,x.content]),[[4,fields.version,fields.content],[5,newer.version,newer.content]]);
   assert.deepEqual(await q('SELECT * FROM history'),history);
   // A draft must not be returned by the public fallback when only new-version rows exist.
-  await q("UPDATE fixture_records SET doc=doc||$1::jsonb WHERE tbl='sessions' AND doc->>'id'=$2",[JSON.stringify({agreement_content:'',agreement_version:''}),sid]);
+  await q("UPDATE fixture_records SET doc=doc||$1::jsonb WHERE tbl='sessions' AND doc->>'id'=$2",[JSON.stringify({agreement_title:'',agreement_content:'',agreement_version:''}),sid]);
   await q("UPDATE public.tenant_agreement_templates SET content='' WHERE tenant_id=$1 AND slot_no<=3",[tenant]);
   const fallback=await pub();assert.equal(fallback.content,'');assert.notEqual(fallback.version,'SUP-V1');assert.notEqual(fallback.version,'SUP-V2');
-  await q("UPDATE fixture_records SET doc=doc||$1::jsonb WHERE tbl='sessions' AND doc->>'id'=$2",[JSON.stringify({agreement_content:newer.content,agreement_version:newer.version}),sid]);
+  await q("UPDATE fixture_records SET doc=doc||$1::jsonb WHERE tbl='sessions' AND doc->>'id'=$2",[JSON.stringify({agreement_title:newer.title,agreement_content:newer.content,agreement_version:newer.version}),sid]);
   for(const r of oldRows)await q('UPDATE public.tenant_agreement_templates SET content=$1 WHERE id=$2',[r.content,r.id]);
   assert.deepEqual(trace.filter(r=>r.action==='updateSession').map(r=>[r.slot,r.version]),[[4,fields.version],[5,newer.version]]);
   const after=await q1('sessions',sid);assert.equal(after.description,before.description);assert.equal(after.agreement_required,before.agreement_required);
