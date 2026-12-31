@@ -16,7 +16,7 @@ export function validSubmissionProjection(v,{owner=false}={}){
  return true;
 }
 
-export function projectHeldSubmission(v){const x={ok:true,...v};if(!validSubmissionProjection(x))return {};const out={submissionState:x.submissionState,agreementSigningPending:x.agreementSigningPending,agreementSigningComplete:x.agreementSigningComplete};if(x.submissionState!=='legacy')Object.assign(out,{submissionKind:x.submissionKind,submissionGroupId:x.submissionGroupId,requiredCount:x.requiredCount,confirmedCount:x.confirmedCount,remainingCount:x.remainingCount,paperPendingCount:x.paperPendingCount});return out;}
+export function projectHeldSubmission(v){const x={ok:true,...v};if(!validSubmissionProjection(x))return {};const out={submissionState:x.submissionState,agreementSigningPending:x.agreementSigningPending,agreementSigningComplete:x.agreementSigningComplete,...(x.submissionState==='legacy'&&x.registrationAgreementConsentAccepted===true?{registrationAgreementConsentAccepted:true}: {})};if(x.submissionState!=='legacy')Object.assign(out,{submissionKind:x.submissionKind,submissionGroupId:x.submissionGroupId,requiredCount:x.requiredCount,confirmedCount:x.confirmedCount,remainingCount:x.remainingCount,paperPendingCount:x.paperPendingCount});return out;}
 
 export function projectOwnedSubmission(v){if(!validSubmissionProjection(v,{owner:true}))return {};const out=projectHeldSubmission(v);if(v.submissionState!=='legacy'){out.ownState=v.ownState;out.ownCompletionBasis=['signer-final','organizer-physical-paper'].includes(v.ownCompletionBasis)?v.ownCompletionBasis:null;}return out;}
 
@@ -27,3 +27,8 @@ export const isHeldSubmission=v=>validSubmissionProjection(v)&&v.submissionState
 
 export const nativeBundleCheckboxRequested=env=>env?.AGREEMENT_SIGNING_BUNDLE_CHECKBOX_READY==='true';
 export async function nativeBundleCheckboxReady(env,dbRpc){if(env?.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||(!productionAttested(env)&&!isSigningFixture(env))||!nativeBundleCheckboxRequested(env)||typeof dbRpc!=='function')return false;try{const v=await dbRpc(env,'bl_agreement_candidate_bundle_checkbox_readiness',{p_t:HOLD_TENANT});return v?.ready===true&&v.tenant===HOLD_TENANT&&v.kind==='bundle-checkbox';}catch{return false;}}
+
+// Temporarily pause only NEW handwritten-signature creation. Historical scopes/proof/OTP/read/finalization remain available.
+export const nativeNewCheckboxRequested=env=>env?.AGREEMENT_SIGNING_NEW_CHECKBOX_READY==='true';
+export const coserNewCheckboxRequested=nativeNewCheckboxRequested;
+export async function newRegistrationCheckboxReady(env,dbRpc){if(env?.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||(!productionAttested(env)&&!isSigningFixture(env))||!nativeNewCheckboxRequested(env)||typeof dbRpc!=='function')return false;try{const v=await dbRpc(env,'bl_agreement_candidate_checkbox_pause_readiness',{p_t:HOLD_TENANT});return v?.ready===true&&v.tenant===HOLD_TENANT&&v.kind==='new-registration-checkbox';}catch{return false;}}
