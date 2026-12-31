@@ -13,20 +13,20 @@ create table test_notice(id text);
 create function public.bl_agreement_candidate_coser_native_dates(p_t text,p_s text,p_m text,p_req uuid,p_h text,p_entries jsonb,p_price_revision uuid,p_availability jsonb,p_contract_sources jsonb,p_signing_plans jsonb,p_deliveries jsonb) returns jsonb language plpgsql as $f$
 declare rid uuid;ids jsonb:='[]';k text;j jsonb;regid text;price int;
 begin
- select receipt_id,mapping into rid,ids from test_receipts where request_id=p_req;
+ select receipt_id,mapping into rid,ids from public.test_receipts where request_id=p_req;
  if found then return jsonb_build_object('ok',true,'receipt',rid,'registrations',ids,'replayed',true);end if;
  rid:=gen_random_uuid();ids:='[]';
  for k in select jsonb_object_keys(p_entries) loop
  regid:='REG-COSER-'||replace(rid::text,'-','')||'-'||k;price:=case k when 'solo' then 200 when 'duo' then 400 else 0 end;
- insert into registrations values(regid,p_t,p_s,rid,k,'待審核',case when price>0 then '未繳費' else '免費' end,0,price,price,now());
- insert into coser_entry values(p_t,p_s,rid,k,'pending',regid,now());
+ insert into public.registrations values(regid,p_t,p_s,rid,k,'待審核',case when price>0 then '未繳費' else '免費' end,0,price,price,now());
+ insert into public.coser_entry values(p_t,p_s,rid,k,'pending',regid,now());
  ids:=ids||jsonb_build_array(jsonb_build_object('kind',k,'registrationId',regid));
  end loop;
  for j in select value from jsonb_array_elements(p_signing_plans) loop
  regid:='REG-COSER-'||replace(rid::text,'-','')||'-'||(j->>'kind');
  insert into bl_agreement_private.signing_scopes values((j->>'scopeId')::uuid,p_t,p_s,regid,j->>'role',(j->>'signerId')::uuid,j->'agreement',true);
  end loop;
- insert into test_receipts values(p_req,rid,ids);
+ insert into public.test_receipts values(p_req,rid,ids);
  return jsonb_build_object('ok',true,'receipt',rid,'registrations',ids,'replayed',false);
 end $f$;
 create function review_fixture(r text) returns void language plpgsql as $f$ begin insert into test_notice values(r);update registrations set review_status='已錄取' where id=r;end $f$;
