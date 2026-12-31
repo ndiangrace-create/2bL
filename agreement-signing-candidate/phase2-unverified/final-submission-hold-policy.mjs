@@ -3,7 +3,7 @@ import {productionAttested,isSigningFixture} from './production-signing-policy.m
 export const HOLD_SESSION='SES_46f5567c897d42a181d6',HOLD_TENANT='tuibile';
 export const coserSubmissionHoldRequested=env=>env?.AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY==='true';
 export async function coserSubmissionHoldReady(env,dbRpc){
- if((!productionAttested(env)&&!isSigningFixture(env))||typeof dbRpc!=='function')return false;
+ if(env?.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||(!productionAttested(env)&&!isSigningFixture(env))||typeof dbRpc!=='function')return false;
  try{const v=await dbRpc(env,'bl_agreement_candidate_submission_hold_readiness',{p_t:HOLD_TENANT,p_s:HOLD_SESSION});return v?.ready===true&&v.tenant===HOLD_TENANT&&v.sessionId===HOLD_SESSION&&v.kind==='coser';}catch{return false;}
 }
 export function validSubmissionProjection(v,{owner=false}={}){
