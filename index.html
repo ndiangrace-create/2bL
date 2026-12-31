@@ -9814,7 +9814,8 @@ function coserAvailableDates(c){
  return Array.isArray(c?.availableDates)?[...new Set(c.availableDates.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d))].sort():[];
 }
 function coserDateConfigured(c){return typeof c?.version==='string'&&Boolean(c.version.trim())&&typeof c.rule==='string'&&Boolean(c.rule.trim())&&coserAvailableDates(c).length>0;}
-const photographerDates=coserAvailableDates, photographerConfigured=coserDateConfigured;
+// This public intake is for the 2027-03-13/14 Coser performers only. Historical photographer records use the existing record paths.
+const COSER_PUBLIC_RECRUIT_KINDS=Object.freeze(['solo','duo','talent','debut']);
 function coserRecordDateLabels(row){
  const availability=coserAvailableDates({availableDates:row?.availability});
  const known=Array.isArray(row?.availability);
@@ -9850,7 +9851,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
       const on=cfg?.readiness;
       const ready=on?.enabled===true&&on.identity===true&&on.receive===true&&on.photoLinks===true&&on.nativeRegistration===true&&on.dateAvailability===true;
       const price=coserPrice(cfg);
-      const activeKinds=kinds.filter(k=>k!=='solo'||price);
+      const activeKinds=COSER_PUBLIC_RECRUIT_KINDS.filter(k=>k!=='solo'||price);
       const presentation=coserAgreementPresentation(cfg),representativeFlag=on?.duoRepresentativeRegistrationEnabled===true;
       const duoRepresentative=representativeFlag&&presentation.contract?.title==='幻日祭活動規範合約｜261231-1'&&Boolean(presentation.contract?.body);
       const opts=Object.fromEntries(activeKinds.map(k=>{
@@ -9883,6 +9884,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
       const memberToken=readToken();
       if(!memberToken)return {ok:false,error:'請先登入 2BL 會員'};
       const keys=Object.keys(input.entries);
+      if(keys.some(k=>!COSER_PUBLIC_RECRUIT_KINDS.includes(k)))return {ok:false,error:'此報名項目已停止招募，請重新確認報名選項'};
       if(keys.includes('solo')&&keys.includes('duo'))return {ok:false,error:'全國大賽單人組與雙人組請擇一'};
       const latest=await api('coserSettings',envelope);
       const ready=latest?.readiness;
@@ -9967,7 +9969,7 @@ function renderCoserSolo(){
    +input('solo_performance','演出名稱','text','required maxlength="180"')+area('solo_intro','演出簡介')
    +photoLink('solo_photoUrl','定裝照連結');
 }
-const ITEMS={solo:['幻日祭 Coser 全國賽｜單人組','一位選手報名，現場本人核對並親簽。'],duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，活動當天本人親簽。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。'],photographer:['幻日祭官方攝影師','提供作品集與可出勤日期，供主辦審核。']};
+const ITEMS={solo:['幻日祭 Coser 全國賽｜單人組','一位選手報名，現場本人核對並親簽。'],duo:['幻日祭 Coser 全國賽','雙人 Cosplay 表演組，兩位選手同台演出，活動當天本人親簽。'],talent:['幻日祭達人秀','有一段才藝或表演想帶上舞台。'],debut:['幻日祭亮相秀','穿著角色造型上台亮相，不必準備完整表演。']};
 const SAVE='送出我選擇的項目';
 const escape=(x)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const input=(n,l,t='text',more='required')=>`<label>${l}<input name="${n}" type="${t}" ${more}></label>`;
@@ -9986,31 +9988,6 @@ const coserDateFields=(k,s)=>`<fieldset data-coser-availability="${k}"><legend>�
  <p>${k==='duo'?'請勾選兩位隊員皆可出席的日期，至少選一天。':'請至少選一天可參加的日期。'}</p>
  ${coserAvailableDates(s).map(d=>check(k+'_date_'+d,escape(d),'')).join('')}
  </fieldset>`;
-const photographerFields=s=>`<p>沿用會員聯絡資料。不必填寫角色、上台或雙人資料。</p>
- ${photoLink('photographer_photoUrl','攝影作品集連結')}
- <fieldset><legend>可出勤日期（可複選，至少選一天）</legend>
- ${photographerDates(s).map(d=>check('photographer_date_'+d,d,'' )).join('')}
- </fieldset>
- ${select('photographer_cooperation','合作方式／報價',[['paid','有償報價'],['exchange','無償互惠'],['discuss','另議']])}
- ${toggle('photographer_cooperation',['paid',input('photographer_quote','預計報價（新臺幣）','number','required min="1" max="99999999" step="1" inputmode="numeric"')+
- select('photographer_unit','計價方式',[['day','每日'],['project','整案'],['hour','每小時'],['custom','自訂（請在拍攝與交付範圍中說明）']])+
- area('photographer_scope','拍攝與交付範圍（請說明日期、時數或交付內容）','required maxlength="160"')])}
- ${toggle('photographer_cooperation',['exchange',area('photographer_exchange_terms','希望的互惠方式（選填）','maxlength="160"')])}
- ${toggle('photographer_cooperation',['discuss',area('photographer_terms','想討論的合作方式或收費條件','required maxlength="160"')])}
- ${area('photographer_experience','攝影經歷（選填）','maxlength="400"')}`;
-function formatCoserPhotoProposal(mode,quote,unit,terms,experience){
- const exp=String(experience??'').trim();
- const detail=String(terms??'').replace(/\s+/g,' ').trim();
- const amount=String(quote??'').trim();
- const unitName=new Map([['day','每日'],['project','整案'],['hour','每小時'],['custom','自訂']]).get(unit);
- if(detail.length>160)return '';
- const heading=mode==='paid'&&/^[1-9]\d{0,7}$/.test(amount)&&unitName&&detail?'有償報價｜NT$ '+amount+'／'+unitName+'｜拍攝與交付：'+detail:
-  mode==='exchange'?'無償互惠'+(detail?'｜'+detail:''):
-  mode==='discuss'&&detail&&detail.length<=160?'另議｜'+detail:'';
- if(!heading||exp.length>400)return '';
- const record='【攝影合作】'+heading+(exp?'\n'+exp:'');
- return record.length<=650?record:'';
-}
 function coserAgreementPresentation(config){
  const items=['solo','duo','talent','debut','photographer'];
  const marker=/(?:^|\n\n)【幻日祭活動規範合約｜([A-Za-z0-9][A-Za-z0-9._-]{0,31})】\n/g;
@@ -10049,7 +10026,7 @@ function coserOptionCopy(presentation,key,rule,price){
 }
 function renderCoserClosed(root,config){
  const presentation=config?.agreementPresentation||coserAgreementPresentation(config);
- const keys=[...(coserPrice(config)?['solo']:[]),'duo','talent','debut',...(photographerConfigured(config?.photographer)?['photographer']:[])];
+ const keys=COSER_PUBLIC_RECRUIT_KINDS.filter(k=>k!=='solo'||coserPrice(config));
  root.innerHTML='<section data-coser-native data-coser-preview><h2>活動與報名項目</h2><p role="status">目前尚未開放報名。以下僅供查看。</p>'+keys.map(k=>{
   const s=config?.[k]??{};
   const copy=coserOptionCopy(presentation,k,s.rule,coserPrice(config));
@@ -10069,7 +10046,7 @@ function settingsRow(k,s,old,otherCompetition){
 }
 const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
 const itemLabel=(k,s)=>typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
-const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${k==='photographer'?'':coserDateFields(k,s)}${k==='duo'?renderDuoTeamOnce(s.representativeOnly===true):k==='solo'?renderCoserSolo():k==='photographer'?photographerFields(s):show(k)}</fieldset>`;
+const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${coserDateFields(k,s)}${k==='duo'?renderDuoTeamOnce(s.representativeOnly===true):k==='solo'?renderCoserSolo():show(k)}</fieldset>`;
 async function appendContestPayments(root,api,existing){
  const records=['solo','duo'].filter(k=>existing?.[k]?.receipt&&!heldSubmissionState(existing[k])&&!cancelledSubmissionState(existing[k]));
  if(!records.length||typeof api.contestPayment!=='function')return;
@@ -10133,7 +10110,7 @@ async function mountPublic(root,api){
  root.innerHTML=BANNER+'<p role="status">載入報名項目…</p>';
  let config;
  try{config=await api.publicSettings();}catch{renderCoserClosed(root,{});return;}
- const keys=Object.keys(ITEMS).filter(k=>(k!=='solo'||coserPrice(config))&&(k!=='photographer'||photographerConfigured(config?.photographer)));
+ const keys=COSER_PUBLIC_RECRUIT_KINDS.filter(k=>k!=='solo'||coserPrice(config));
  if(!keys.some(k=>config?.[k]?.open===true)){renderCoserClosed(root,config);return;}
  const published=config,representativeOnly=published.duoRepresentative===true;
  const presentation=config.agreementPresentation||coserAgreementPresentation(config);
@@ -10149,7 +10126,7 @@ async function mountPublic(root,api){
  if(draft&&owner)draft.owner=owner;
  config=Object.fromEntries(keys.map(k=>[k,config?.[k]??{open:false,version:''}]));
  root.innerHTML=BANNER+`<p>${escape(api.activityLine||'')}</p><form autocomplete="off">
- <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀、達人秀及官方攝影師可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+'</div></details>').join('')}
+ <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀與達人秀可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(itemLabel(k,published[k]))+'｜規範</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
@@ -10268,7 +10245,7 @@ async function mountPublic(root,api){
    agreements[k]=config[k].version;
    const availability=coserAvailableDates(config[k]).filter(d=>marked(k+'_date_'+d));
    if(!availability.length){
-    status.textContent=itemLabel(k,config[k])+'：請至少選擇一天'+(k==='photographer'?'可出勤':'可參加')+'日期。';
+    status.textContent=itemLabel(k,config[k])+'：請至少選擇一天可參加日期。';
     el(k+'_date_'+coserAvailableDates(config[k])[0])?.focus();return;
    }
    if(k==='duo'){
@@ -10278,12 +10255,6 @@ async function mountPublic(root,api){
    } else if(k==='solo'){
     const player=Object.fromEntries([...COSER_TEAM_FIELDS.map(([n])=>n),'publicAs'].map(n=>[n,val('solo_'+n).trim()]));
     entries.solo={players:[player],photoUrl:val('solo_photoUrl').trim(),performance:val('solo_performance').trim(),intro:val('solo_intro').trim()};
-   } else if(k==='photographer'){
-    const mode=val('photographer_cooperation');
-    const detail=val(mode==='paid'?'photographer_scope':mode==='exchange'?'photographer_exchange_terms':'photographer_terms');
-    const experience=formatCoserPhotoProposal(mode,val('photographer_quote'),val('photographer_unit'),detail,val('photographer_experience'));
-    if(!experience){status.textContent='請確認合作方式及相關報價或條件。';el('photographer_cooperation')?.focus();return;}
-    entries[k]={photoUrl:val('photographer_photoUrl').trim(),availability,experience};
    } else {
     entries[k]={
      performer:'applicant',character:val(k+'_character'),
@@ -10456,7 +10427,7 @@ async function mountPublic(root,api){
   };
   let header;try{header=await request('coserSettings',{tenant:'tuibile',sessionId:coserSessionId});}catch{}
   if(!activeSessionDetailsFlow(flow))return true;
-  const opened=flags.coserTeamOnce===true&&header?.readiness?.enabled===true&&header?.readiness?.nativeRegistration===true&&header?.readiness?.dateAvailability===true&&header?.readiness?.teamOnce===true&&['duo','solo','talent','debut','photographer'].some(k=>(k!=='solo'||coserPrice(header))&&header?.[k]?.open===true&&coserDateConfigured(header[k]));
+  const opened=flags.coserTeamOnce===true&&header?.readiness?.enabled===true&&header?.readiness?.nativeRegistration===true&&header?.readiness?.dateAvailability===true&&header?.readiness?.teamOnce===true&&COSER_PUBLIC_RECRUIT_KINDS.some(k=>(k!=='solo'||coserPrice(header))&&header?.[k]?.open===true&&coserDateConfigured(header[k]));
   const legacySubmit=document.getElementById('submitBtn');if(legacySubmit)legacySubmit.style.display='none';
   if(!opened){renderCoserClosed(root,header);return true;}
   const node=document.createElement('section');node.dataset.coserNative='';node.coserAgreementPresentation=coserAgreementPresentation(header);root.replaceChildren(node);
