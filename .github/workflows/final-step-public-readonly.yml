@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - name: Pin isolated candidate and browser package
         run: |
-          test "$(git hash-object qa/signing-final-step-20261231/index.candidate.html)" = 75f59c78e01e02d7be0a3b5b0f51b8bb125adc06
+          test "$(git hash-object qa/signing-final-step-20261231/index.candidate.html)" = ec1d37aad7c6bd860c681be5860a36fce3f0a0e6
           mkdir -p "$RUNNER_TEMP/final-step"
           npm install --prefix "$RUNNER_TEMP/final-step" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
           cp qa/signing-final-step-20261231/index.candidate.html "$RUNNER_TEMP/final-step/"
