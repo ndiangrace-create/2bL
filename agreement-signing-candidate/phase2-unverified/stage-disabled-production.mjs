@@ -31,9 +31,9 @@ function intendedBindings(current){
  if(!['COSER_NATIVE_REGISTRATION_READY','COSER_NATIVE_DATE_READY','COSER_FULL_EXPORT_READY'].every(n=>current.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Existing flags changed');
  if(current.some(b=>['AGREEMENT_SIGNING_TEST_ONLY','AGREEMENT_SIGNING_STAGING_DB'].includes(b.name)))throw Error('Fixture flags prohibited');
  if(!addedBindings){
- const readPlain=n=>{const b=current.find(x=>x.name===n);return b?.type==='plain_text'&&typeof b.text==='string'?b.text.trim():null};
- // Disabled only: no sender/tenant guessing. Existing sender values are carried only when plain and valid; later live enable requires fresh exact tenant sender comparison.
- const from=readPlain('MAIL_FROM'),reply=readPlain('MAIL_REPLY_TO');
+ if(!current.some(b=>b.name==='MAIL_FROM'&&b.type==='secret_text')||!current.some(b=>b.name==='RESEND_KEY'&&b.type==='secret_text'))throw Error('Existing provider binding missing');
+ // Disabled only: no sender/tenant guessing. Verified effective organization sender/reply only; later live enable requires fresh exact tenant sender comparison.
+ const from='兔彼樂共創活動 <noreply@ndian.live>',reply='ndiangrace@gmail.com'; // Exact effective tenant ctx sender/reply verified read-only by owner DB audit; no provider secret read.
  if(!from||!reply||/[\r\n]/.test(from)||!/^([^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|[^<>]+ <[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>)$/.test(from)||!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(reply))throw Error('Sender config unavailable; no stage');
  const plains={...Object.fromEntries(readyNames.map(n=>[n,'false'])),'AGREEMENT_SIGNING_MODE':'production-reviewed-v1','AGREEMENT_SIGNING_SCHEMA_REVISION':'2bl-signing-production-v1-20261231','AGREEMENT_SIGNING_OUTBOX_CRON':'* * * * *','AGREEMENT_SIGNING_MAIL_MODE':'provider-idempotent','AGREEMENT_SIGNING_FRONTEND_URL':'https://2b-love.com/','AGREEMENT_SIGNING_MAIL_FROM':from,'AGREEMENT_SIGNING_MAIL_REPLY_TO':reply,'AGREEMENT_SIGNING_MAIL_KEY_ID':'invite-'+crypto.randomUUID(),'AGREEMENT_SIGNING_OTP_OUTBOX_KEY_ID':'otp-'+crypto.randomUUID()};
  addedBindings=[...Object.entries(plains).map(([name,text])=>({name,type:'plain_text',text})),...secretNames.map(name=>({name,type:'secret_text',text:crypto.randomBytes(32).toString('hex')}))];
