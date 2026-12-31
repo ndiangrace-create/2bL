@@ -1,4 +1,4 @@
-name: Confirm current active version pair without writes
+name: Roster read-only preflight
 on:
   push:
     branches: [qa/roster-20270101]
@@ -15,15 +15,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Confirm current active version pair without writes
+      - uses: actions/checkout@v4
+        with:
+          ref: 6c38395590baddae58b63db64b32d00ef5b792b5
+          persist-credentials: false
+      - name: Prepare private exact audit
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/guardian"
+          mkdir -m 700 "$d"
+          cp qa/roster/*.mjs "$d/"
+      - name: Verify current sole active version and read exact module only
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'JS'
-          const a=process.env.CLOUDFLARE_ACCOUNT_ID,t=process.env.CLOUDFLARE_API_TOKEN;
-          if(!a.endsWith('925c44')||!t)throw Error('scope');
-          const url='https://api.cloudflare.com/client/v4/accounts/'+a+'/workers';
-          async function get(path){const r=await fetch(url+path,{headers:{Authorization:'Bearer '+t},redirect:'error'});if(!r.ok){console.log('read status',r.status);return null}return (await r.json()).result}
-          for(const name of ['2bl-v7','lottery-site']){const d=(await get('/scripts/'+name+'/deployments')).deployments[0];console.log('ACTIVE',name,d.versions[0].version_id,d.id,d.versions[0].percentage)}
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const a=process.env.CLOUDFLARE_ACCOUNT_ID||'',t=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/guardian';
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+a+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+t},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const j=await r.json();if(j.success!==true||j.result==null)throw Error('GET rejected');return j.result;}
+          try{
+           if(!/^[a-f0-9]{32}$/.test(a)||!a.endsWith('925c44')||!t)throw Error('scope mismatch');
+           const id='a05e052e-7f67-42f1-8a10-2dbb93e27548',dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];
+           if(dep.id!=='65beb515-e094-4ee9-ab79-2e143e73cf79'||dep.versions.length!==1||dep.versions[0].version_id!==id||Number(dep.versions[0].percentage)!==100)throw Error('active mismatch');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('scope mismatch');
+           const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');
+           if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory mismatch');
+           const b=Buffer.from(v.modules[0].content_base64,'base64');if(crypto.createHash('sha256').update(b).digest('hex')!=='5c1d63359c0da686022235b6c925ec3d13a1cfb96ded72a1813d822142043310')throw Error('digest mismatch');
+           fs.writeFileSync(d+'/active.mjs',b,{mode:0o600,flag:'wx'});console.log('PASS reviewed active source',v.bindings.length,v.bindings.some(b=>b.name==='ROSTER_INTEGRATION_KEY'));
+          }catch{console.error('GUARDIAN_READ_ONLY_ACTIVE_BLOCKED');process.exit(1)}
           JS
+      - name: No egress synthetic regression against patched active module
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/guardian"
+          env -i PATH="$PATH" node integrate.mjs active.mjs patched.mjs
+          if ! env -i PATH="$PATH" node test.mjs ./patched.mjs >out 2>err; then
+            grep -oE 'ERR_ASSERTION|SyntaxError|ReferenceError|TypeError' err | sort -u || true
+            exit 1
+          fi
+          echo PASS
+          sha256sum patched.mjs
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/guardian"
