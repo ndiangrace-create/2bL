@@ -1,5 +1,6 @@
 -- Isolated design candidate. Not a production migration. Scope only newly created held Coser submissions.
 begin;
+alter table public.registrations add column final_submission_pending boolean;
 create table bl_agreement_private.final_submission_readiness(tenant text primary key check(tenant='tuibile'),enabled boolean not null default false);
 insert into bl_agreement_private.final_submission_readiness values('tuibile',false);
 create table bl_agreement_private.submission_groups(
@@ -52,7 +53,12 @@ begin
  -- Caller holds group row FOR UPDATE. No registration/review/finance row writes, avoiding lock inversion.
  if exists(select 1 from bl_agreement_private.submission_group_scopes where group_id=gid)
  and not exists(select 1 from bl_agreement_private.submission_group_scopes x left join bl_agreement_private.signed_proofs q on q.scope_id=x.scope_id where x.group_id=gid and (x.confirmed_at is null or (q.scope_id is null and x.confirmation_source is distinct from 'organizer-physical-paper') or ((q.mode='paper' or x.confirmation_source='organizer-physical-paper') and x.paper_reviewed_at is null))) then
-  update bl_agreement_private.submission_groups set finalized_at=coalesce(finalized_at,clock_timestamp()) where id=gid;
+  update bl_agreement_private.submission_groups set finalized_at=coalesce(finalized_at,clock_timestamp()) where id=gid and finalized_at is null;
+  if found then
+   perform set_config('bl.final_submission_marker',gid::text||':finalize',true);
+   update public.registrations z set final_submission_pending=false from bl_agreement_private.submission_group_members m where m.group_id=gid and (z.tenant_id,z.session_id,z.id)=(m.tenant,m.session_id,m.registration_id) and z.final_submission_pending=true;
+   perform set_config('bl.final_submission_marker','',true);
+  end if;
  end if;
 end $f$;
 -- No source truth is invented. Only exact real newly committed canonical Coser receipts become held.
@@ -68,6 +74,10 @@ begin
   if regid is distinct from 'REG-COSER-'||replace(rid::text,'-','')||'-'||(j->>'kind') or not exists(select 1 from public.registrations z join public.coser_entry e on (z.tenant_id,z.session_id,z.coser_native_core_receipt_id,z.coser_native_core_kind)=(e.tenant_id,e.session_id,e.receipt_id,e.kind) where (z.tenant_id,z.session_id,z.id,z.coser_native_core_receipt_id,z.coser_native_core_kind)=(t,s,regid,rid,j->>'kind') and z.review_status='待審核' and z.payment_status in ('未繳費','免費') and coalesce(z.paid_amount,0)=0 and e.status='pending') then
    raise exception 'Held receipt was not pristine pending and unpaid' using errcode='23514';end if;
   insert into bl_agreement_private.submission_group_members values(gid,t,s,regid);
+  perform set_config('bl.final_submission_marker',gid::text||':open',true);
+  update public.registrations set final_submission_pending=true where tenant_id=t and session_id=s and id=regid and final_submission_pending is null;
+  if not found then raise exception 'Held registration marker mismatch' using errcode='23514';end if;
+  perform set_config('bl.final_submission_marker','',true);
  end loop;
  for k in select value from jsonb_array_elements(plans) loop
   scid:=(k->>'scopeId')::uuid;regid:='REG-COSER-'||replace(rid::text,'-','')||'-'||(k->>'kind');
@@ -139,13 +149,19 @@ end $f$;
 create function bl_agreement_private.assert_registration_released(t text,r text) returns void language plpgsql security definer set search_path='' as $f$
 declare at_time timestamptz;
 begin
- select g.finalized_at into at_time from bl_agreement_private.submission_group_members m join bl_agreement_private.submission_groups g on g.id=m.group_id where (m.tenant,m.registration_id)=(t,r) for share of g;
+ select g.finalized_at into at_time from bl_agreement_private.submission_group_members m join bl_agreement_private.submission_groups g on g.id=m.group_id where (m.tenant,m.registration_id)=(t,r) ;
  if found and at_time is null then raise exception 'Registration awaiting signature final submission' using errcode='55000';end if;
 end $f$;
 create function bl_agreement_private.guard_held_registration() returns trigger language plpgsql security definer set search_path='' as $f$
+declare gid uuid;finalized timestamptz;
 begin
+ if tg_op='UPDATE' and new.final_submission_pending is distinct from old.final_submission_pending then
+  select g.id,g.finalized_at into gid,finalized from bl_agreement_private.submission_group_members m join bl_agreement_private.submission_groups g on g.id=m.group_id where (m.tenant,m.session_id,m.registration_id)=(old.tenant_id,old.session_id,old.id);
+  if not found or (to_jsonb(new)-'updated_at'-'final_submission_pending') is distinct from (to_jsonb(old)-'updated_at'-'final_submission_pending') or not ((old.final_submission_pending is null and new.final_submission_pending=true and finalized is null and current_setting('bl.final_submission_marker',true)=gid::text||':open') or (old.final_submission_pending=true and new.final_submission_pending=false and finalized is not null and current_setting('bl.final_submission_marker',true)=gid::text||':finalize')) then raise exception 'Final submission marker is internal only' using errcode='42501';end if;
+  return new;
+ end if;
  if tg_op='DELETE' or (to_jsonb(new)-'updated_at') is distinct from (to_jsonb(old)-'updated_at') then perform bl_agreement_private.assert_registration_released(old.tenant_id,old.id);end if;
- return case when tg_op='DELETE' then old else new end;
+ if tg_op='DELETE' then return old;else return new;end if;
 end $f$;
 create trigger bl_guard_held_registration before update or delete on public.registrations for each row execute function bl_agreement_private.guard_held_registration();
 create function bl_agreement_private.guard_held_coser_entry() returns trigger language plpgsql security definer set search_path='' as $f$
@@ -175,6 +191,31 @@ $f$;
 revoke all on function bl_agreement_private.guard_held_payment(),bl_agreement_private.guard_held_notice() from public,anon,authenticated,service_role;
 revoke all on function public.bl_agreement_candidate_submission_hold_readiness(text,text) from public,anon,authenticated,service_role;
 grant execute on function public.bl_agreement_candidate_submission_hold_readiness(text,text) to service_role;
+-- Existing staff/member native roster authorization remains in its caller. New service-only read adds minimal state; no private proof or contact.
+create function bl_agreement_private.project_coser_submission_rows(t text,s text,original jsonb,onsite boolean) returns jsonb language plpgsql stable security definer set search_path='' as $f$
+declare rowv jsonb; gid uuid; p jsonb; output jsonb:='[]'; held_count integer:=0;
+begin
+ if t<>'tuibile' or s<>'SES_46f5567c897d42a181d6' or jsonb_typeof(original->'entries') is distinct from 'array' then return original;end if;
+ for rowv in select value from jsonb_array_elements(original->'entries') loop
+  select m.group_id into gid from bl_agreement_private.submission_group_members m where (m.tenant,m.session_id,m.registration_id)=(t,s,rowv->>'registrationId');
+  if found then
+    p:=bl_agreement_private.submission_group_projection(gid);
+    if p->>'submissionState'<>'finalized' then held_count:=held_count+1;if onsite then continue;end if;end if;
+    rowv:=rowv||(p-'ok'-'ownState'-'ownCompletionBasis');
+  end if;
+  output:=output||jsonb_build_array(rowv);
+ end loop;
+ return original||jsonb_build_object('entries',output,'heldRegistrationCount',held_count);
+end $f$;
+create function public.coser_native_staff_roster_held(p_t text,p_s text,p_onsite boolean) returns jsonb language sql stable security definer set search_path='' as $f$
+ select bl_agreement_private.project_coser_submission_rows(p_t,p_s,public.coser_native_staff_roster(p_t,p_s,p_onsite),p_onsite)
+$f$;
+create function public.coser_native_read_mine_held(t text,s text,m text) returns jsonb language sql stable security definer set search_path='' as $f$
+ select bl_agreement_private.project_coser_submission_rows(t,s,public.coser_native_read_mine(t,s,m),false)
+$f$;
+revoke all on function bl_agreement_private.project_coser_submission_rows(text,text,jsonb,boolean) from public,anon,authenticated,service_role;
+revoke all on function public.coser_native_staff_roster_held(text,text,boolean),public.coser_native_read_mine_held(text,text,text) from public,anon,authenticated,service_role;
+grant execute on function public.coser_native_staff_roster_held(text,text,boolean),public.coser_native_read_mine_held(text,text,text) to service_role;
 revoke all on function bl_agreement_private.assert_submission_hold_ready(text),bl_agreement_private.submission_group_projection(uuid,uuid),bl_agreement_private.maybe_finalize_submission(uuid),bl_agreement_private.open_coser_submission_hold(text,text,uuid,jsonb,jsonb),bl_agreement_private.assert_registration_released(text,text),bl_agreement_private.guard_held_registration(),bl_agreement_private.guard_held_coser_entry() from public,anon,authenticated,service_role;
 revoke all on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean) from public,anon,authenticated,service_role;
 grant execute on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean) to service_role;
