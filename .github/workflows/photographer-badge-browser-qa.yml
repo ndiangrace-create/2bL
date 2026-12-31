@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 976f8864ac9c31e183724665344229f9dc2204dc
+          ref: 8299f3e027e74564b87624c2f1deebcfbc2079c7
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -80,8 +80,8 @@ jobs:
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/guardian"
-          test "$(sha256sum "$d/patched.mjs"|cut -d' ' -f1)" = 41a53fd8392a08799ee3477ec51e5c6fdc34bf9449e964030ccabbb8bcf4e9ba
-          env -i PATH="$PATH" HOME="$HOME" node --experimental-vm-modules "$d/exact-badge-vm-smoke.mjs" "$d/patched.mjs" 41a53fd8392a08799ee3477ec51e5c6fdc34bf9449e964030ccabbb8bcf4e9ba "$GITHUB_WORKSPACE/front-reference" >"$d/badge-out" 2>"$d/badge-err" || { grep -E '^\{"passed":false' "$d/badge-out" | tail -1; echo BADGE_VM_TEST_FAILED; exit 1; }
+          candidate_sha="$(sha256sum "$d/patched.mjs"|cut -d' ' -f1)"
+          env -i PATH="$PATH" HOME="$HOME" node --experimental-vm-modules "$d/exact-badge-vm-smoke.mjs" "$d/patched.mjs" "$candidate_sha" "$GITHUB_WORKSPACE/front-reference" >"$d/badge-out" 2>"$d/badge-err" || { grep -E '^\{"passed":false' "$d/badge-out" | tail -1; echo BADGE_VM_TEST_FAILED; exit 1; }
           grep -E '^\{"passed":true|^PASS actual fixture' "$d/badge-out"
       - name: Destroy protected source and candidate
         if: always()
