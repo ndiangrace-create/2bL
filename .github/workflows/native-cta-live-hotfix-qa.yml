@@ -1,0 +1,26 @@
+name: Actual live native CTA hotfix GET only
+on:
+  push:
+    branches: [qa/native-cta-live-hotfix-20261231]
+permissions:
+  contents: read
+jobs:
+  raw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node qa/native-cta-live-pin.mjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/cta" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/native-cta-live-valid.mjs "$RUNNER_TEMP/cta/"
+          node "$RUNNER_TEMP/cta/native-cta-live-valid.mjs"
