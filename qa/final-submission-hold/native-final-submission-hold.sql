@@ -142,7 +142,7 @@ create function public.bl_agreement_candidate_final_notice_lease(p_t text,p_leas
 declare o bl_agreement_private.submission_final_notice_outbox%rowtype;now_at timestamptz:=clock_timestamp();
 begin
  if p_t<>'tuibile' or p_lease is null then return null;end if;
- perform 1 from bl_agreement_private.final_submission_readiness where tenant=p_t and (native_enabled or bundle_enabled) for share;
+ perform 1 from bl_agreement_private.final_submission_readiness where tenant=p_t for share;
  if not found then return null;end if;
  update bl_agreement_private.submission_final_notice_outbox set state='dead',lease_id=null,lease_until=null,finished_at=now_at,envelope=null where tenant=p_t and state in ('pending','leased') and (created_at<=now_at-interval '20 hours' or attempts>=8) and (lease_until is null or lease_until<=now_at);
  select n.* into o from bl_agreement_private.submission_final_notice_outbox n join bl_agreement_private.submission_groups g on g.id=n.group_id join public.registrations r on (r.tenant_id,r.session_id,r.id)=(n.tenant,n.session_id,n.registration_id)
@@ -162,6 +162,23 @@ begin
  update bl_agreement_private.submission_final_notice_outbox set envelope=p_envelope where id=o.id;
  return true;
 end $f$;
+-- Recheck the exact finalized registration and current recipient immediately before the provider.
+-- Creation may be disabled while already-finalized durable notices are retried.
+create function public.bl_agreement_candidate_final_notice_authorize(p_t text,p_id uuid,p_lease uuid,p_expected_email text) returns text language plpgsql security definer set search_path='' as $f$
+declare o bl_agreement_private.submission_final_notice_outbox%rowtype;r public.registrations%rowtype;
+begin
+ if p_t<>'tuibile' or p_expected_email is null then return 'retry';end if;
+ select * into o from bl_agreement_private.submission_final_notice_outbox where (tenant,id,lease_id)=(p_t,p_id,p_lease) and state='leased' and lease_until>clock_timestamp() for share;
+ if not found or o.envelope is null then return 'retry';end if;
+ perform 1 from bl_agreement_private.submission_groups g where g.id=o.group_id and g.tenant=p_t and g.finalized_at is not null;
+ if not found then return 'retry';end if;
+ select * into r from public.registrations where (tenant_id,session_id,id)=(o.tenant,o.session_id,o.registration_id);
+ if not found or r.final_submission_pending is distinct from false then return 'retry';end if;
+ if lower(btrim(coalesce(r.email,'')))<>lower(btrim(p_expected_email)) or coalesce(r.review_status,'') in ('已取消','不錄取','未錄取') or coalesce(r.transfer_status,'') in ('已退費','已退款','refunded') or (o.kind='fastpass-approval' and r.review_status is distinct from '已錄取') then return 'skip';end if;
+ return 'send';
+end $f$;
+revoke all on function public.bl_agreement_candidate_final_notice_authorize(text,uuid,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_final_notice_authorize(text,uuid,uuid,text) to service_role;
 create function public.bl_agreement_candidate_final_notice_finish(p_t text,p_id uuid,p_lease uuid,p_outcome text) returns boolean language plpgsql security definer set search_path='' as $f$
 declare o bl_agreement_private.submission_final_notice_outbox%rowtype;outcome text:=p_outcome;
 begin
