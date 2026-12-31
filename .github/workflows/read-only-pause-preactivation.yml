@@ -1,0 +1,46 @@
+# DO NOT place in .github/workflows or trigger until root explicitly confirms actual DB CAS postflight and exact public static verification.
+# Replace a393c9d6bd1c46ec383355c9d9652c639463afa81603e5f193f2c26f147f0af4 and 491f7a6918156577a53ae305b3d8f2ee0e6dcd92 with verified actual values.
+name: GET-only temporary pause preactivation readback (no POST)
+on:
+  push:
+    branches: [qa/temporarily-pause-handwriting-20261231]
+    paths: [.github/workflows/read-only-pause-preactivation.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/temporarily-pause-handwriting-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c821ef585b58a339985cf8093848d43a4cf0e092
+          persist-credentials: false
+      - name: Verify exact activation guard source
+        run: |
+          set -euo pipefail
+          script=agreement-signing-candidate/phase2-unverified/read-only-pause-preactivation.mjs
+          test "$(git hash-object "$script")" = b84f5f12a9edf4c44c3924e27416d996be21d5f1
+          node --check "$script" >/dev/null
+      - name: Read-only current and candidate verification
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: e8d3f46e-30d0-4e27-a29d-78709c28d0c2
+          EXPECTED_COMMIT: 487adce25a8eec07d5610575cb7e6d23dc09c9b7
+          EXPLICIT_HELD_ACTIVATION_APPROVAL: e4357585-7ed9-4a1b-8039-fdd6f2803c52
+          VERIFIED_DB_ACTIVATION_RECEIPT: a393c9d6bd1c46ec383355c9d9652c639463afa81603e5f193f2c26f147f0af4
+          VERIFIED_STATIC_MAIN: 491f7a6918156577a53ae305b3d8f2ee0e6dcd92
+        run: |
+          set -euo pipefail
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/held-activation"
+          mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
+          node agreement-signing-candidate/phase2-unverified/read-only-pause-preactivation.mjs activate
+      - name: Remove temporary activation data
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/held-activation"
