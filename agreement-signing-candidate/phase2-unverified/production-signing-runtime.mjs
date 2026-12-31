@@ -1,3 +1,4 @@
+import {coserSubmissionHoldRequested,coserSubmissionHoldReady} from './final-submission-hold-policy.mjs';
 // Production-capable wrapper. Exact-reviewed build and database readiness required; no live credentials or deployment here.
 import {wrapAgreementSigning} from './worker-adapter.mjs';
 import {createStrictActiveCandidate} from './strict-active-overlay.mjs';
@@ -26,16 +27,16 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
   },
   afterQueue:(env,ctx)=>launch(env,ctx,{otp:1})
  });
- const capability=(req,enabled,status=200)=>new Response(JSON.stringify(status===200?{ok:true,agreementSigningMineEnabled:enabled,agreementSigningNativeEnabled:enabled,agreementSigningNativeBundleEnabled:enabled}:{ok:false,code:'unavailable'}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','access-control-allow-origin':'https://2b-love.com','vary':'Origin'}});
+ const capability=(req,enabled,status=200,hold=false,holdUnavailable=false)=>new Response(JSON.stringify(status===200?{ok:true,agreementSigningMineEnabled:enabled,agreementSigningNativeEnabled:enabled,agreementSigningNativeBundleEnabled:enabled,agreementSigningSubmissionHoldCoserEnabled:hold,agreementSigningSubmissionHoldNativeEnabled:false,agreementSigningSubmissionHoldBundleEnabled:false,agreementSigningSubmissionHoldCoserUnavailable:holdUnavailable}:{ok:false,code:'unavailable'}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','access-control-allow-origin':'https://2b-love.com','vary':'Origin'}});
  return {...base,async fetch(req,env,ctx){
   // Public booleans only. Production-ready is not inferred from config alone, cached state or caller flags.
   if(new URL(req.url).searchParams.get('action')==='agreementSigningCapabilities'){
    const u=new URL(req.url),o=req.headers.get('origin');
    if(req.method!=='GET'||o!=='https://2b-love.com'||u.searchParams.getAll('tenant').length!==1||u.searchParams.get('tenant')!==T)return capability(req,false,400);
-   if(isSigningFixture(env))return capability(req,true);
+   if(isSigningFixture(env)){const asked=coserSubmissionHoldRequested(env),hold=asked&&await coserSubmissionHoldReady(env,dbRpc);return capability(req,true,200,hold,asked&&!hold);}
    if(!productionRequested(env))return capability(req,false);
    const scoped=await attest(env);
-   return scoped?capability(req,true):capability(req,false,503);
+   if(!scoped)return capability(req,false,503);const asked=coserSubmissionHoldRequested(scoped),hold=asked&&await coserSubmissionHoldReady(scoped,dbRpc);return capability(req,true,200,hold,asked&&!hold);
   }
   if(isSigningFixture(env))return fixture.fetch(req,env,ctx);
   if(!productionRequested(env))return core.fetch(req,env,ctx);
