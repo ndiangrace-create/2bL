@@ -36,6 +36,46 @@ end $f$;
 create function public.bl_agreement_candidate_native_hold_readiness(p_t text,p_kind text) returns jsonb language sql stable security definer set search_path='' as $f$
  select jsonb_build_object('ready',exists(select 1 from bl_agreement_private.final_submission_readiness where tenant=p_t and ((p_kind='ordinary' and native_enabled) or (p_kind='bundle' and bundle_enabled))),'tenant',p_t,'kind',p_kind)
 $f$;
+create function bl_agreement_private.assert_finalize_group_ready(t text,gid uuid) returns void language plpgsql security definer set search_path='' as $f$
+declare kind text;
+begin
+ select source_kind into kind from bl_agreement_private.submission_groups where id=gid and tenant=t;
+ if not found then raise exception 'Held group unavailable' using errcode='42501';end if;
+ if kind='coser' then perform bl_agreement_private.assert_submission_hold_ready(t);else perform bl_agreement_private.assert_native_submission_hold_ready(t,kind);end if;
+end $f$;
+revoke all on function bl_agreement_private.assert_finalize_group_ready(text,uuid) from public,anon,authenticated,service_role;
+create or replace function public.bl_agreement_candidate_finalize_submission(t text,s text,r text,k text,a uuid,rev text) returns jsonb language plpgsql security definer set search_path='' as $f$
+declare sc uuid;gid uuid;
+begin
+ select x.id,h.group_id into sc,gid from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id where (x.tenant,x.session_id,x.registration_id,x.role,x.signer_id)=(t,s,r,k,a) and x.enabled and x.document->>'revision'=rev;
+ if not found then return jsonb_build_object('ok',false,'code','unavailable');end if;
+ perform bl_agreement_private.assert_finalize_group_ready(t,gid);
+ perform 1 from bl_agreement_private.submission_groups where id=gid for update;
+ if not exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc and q.mode in ('electronic','paper')) then return jsonb_build_object('ok',false,'code','signature-required');end if;
+ update bl_agreement_private.submission_group_scopes set confirmed_at=coalesce(confirmed_at,clock_timestamp()),confirmation_source=coalesce(confirmation_source,'signer-final') where scope_id=sc;
+ perform bl_agreement_private.maybe_finalize_submission(gid);
+ return bl_agreement_private.submission_group_projection(gid,sc);
+end $f$;
+-- Worker must fresh-verify exact organizer owner/superadmin session scope before and after this private mutation.
+-- Paper review records actual organizer verification, never creates an electronic or guardian signature.
+create or replace function public.bl_agreement_candidate_verify_submission_paper(t text,s text,r text,k text,admin_actor uuid,paper_verified boolean) returns jsonb language plpgsql security definer set search_path='' as $f$
+declare sc uuid;gid uuid;
+begin
+ if admin_actor is null or paper_verified is distinct from true then return jsonb_build_object('ok',false,'code','unavailable');end if;
+ select x.id,h.group_id into sc,gid from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id where (x.tenant,x.session_id,x.registration_id,x.role)=(t,s,r,k) and x.enabled;
+ if not found then return jsonb_build_object('ok',false,'code','unavailable');end if;
+ perform bl_agreement_private.assert_finalize_group_ready(t,gid);
+ perform 1 from bl_agreement_private.submission_groups where id=gid for update;
+ if exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc and q.mode='electronic') then return jsonb_build_object('ok',false,'code','paper-proof-required');end if;
+ if exists(select 1 from bl_agreement_private.signed_proofs q join bl_agreement_private.submission_group_scopes h on h.scope_id=q.scope_id where q.scope_id=sc and q.mode='paper' and h.confirmed_at is not null) then
+  update bl_agreement_private.submission_group_scopes set paper_reviewed_at=coalesce(paper_reviewed_at,clock_timestamp()),paper_review_actor=coalesce(paper_review_actor,admin_actor) where scope_id=sc;
+ elsif not exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc) and exists(select 1 from bl_agreement_private.signing_scopes x where x.id=sc and x.paper_required_reason in ('guardian','identity-unverified','shared-contact')) then
+  -- Actual verified physical paper from paper-required person / guardian, never represented as an electronic proof.
+  update bl_agreement_private.submission_group_scopes set confirmed_at=coalesce(confirmed_at,clock_timestamp()),confirmation_source=coalesce(confirmation_source,'organizer-physical-paper'),paper_reviewed_at=coalesce(paper_reviewed_at,clock_timestamp()),paper_review_actor=coalesce(paper_review_actor,admin_actor) where scope_id=sc;
+ else return jsonb_build_object('ok',false,'code','paper-proof-required');end if;
+ perform bl_agreement_private.maybe_finalize_submission(gid);
+ return bl_agreement_private.submission_group_projection(gid,sc);
+end $f$;
 -- Only the exact trusted Worker-generated rows/plans reach this service-side helper.
 create function bl_agreement_private.open_native_submission_hold(t text,k text,key text,rows jsonb,plans jsonb,notices jsonb) returns uuid language plpgsql security definer set search_path='' as $f$
 declare gid uuid;j jsonb;d jsonb;rid text;sid text;desired text;scid uuid;n integer;
@@ -78,7 +118,7 @@ begin
  end if;
  perform bl_agreement_private.assert_native_submission_hold_ready(p_tenant_id,p_hold_kind);
  if jsonb_typeof(p_entries) is distinct from 'array' or exists(select 1 from jsonb_array_elements(p_entries)x where x->'manual' is not null) then raise exception 'Held native manual operation excluded' using errcode='23514';end if;
- select jsonb_agg(x->'row'),jsonb_agg(x||jsonb_build_object('row',bl_agreement_private.normalize_held_native_row(x->'row'))) into rows,normalized from jsonb_array_elements(p_entries)x;
+ select jsonb_agg(x->'row' order by ord),jsonb_agg(x||jsonb_build_object('row',bl_agreement_private.normalize_held_native_row(x->'row')) order by ord) into rows,normalized from jsonb_array_elements(p_entries) with ordinality as e(x,ord);
  saved:=public.bl_agreement_candidate_commit_market(p_tenant_id,normalized,p_merges,p_group_id,p_email,p_signing_plans);
  if saved->>'ok' is distinct from 'true' then return saved;end if;
  if saved->>'replayed'='true' then
