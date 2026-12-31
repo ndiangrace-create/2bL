@@ -33,11 +33,11 @@ const factory=new Function(...Object.keys(deps),WORKER_PART+'\nreturn {collectGe
 const kit=factory(...Object.values(deps)),{collectGeneratorRequest:collect,saveGeneratorRequest:save,cleanupGeneratorRequest:cleanup,hGetGeneratorPhoto:review}=kit;
 const jpg='data:image/jpeg;base64,'+Buffer.from([255,216,255,...Array(12).fill(1),255,217]).toString('base64');
 const req={sessionId:S,requested:true,accepted:true,version:kit.GENERATOR_REQUEST_VERSION,data:jpg};
-const ses={id:S,modules_json:{generatorRequest:true}},cat={value:'餐車'},answers=[{key:'registrationFoodSafetyProof',kind:'private_food_safety_proof_v1'},{key:'registrationSilentGeneratorPhoto',value:'forged'}];
+const ses={id:S,agreement_version:'261231-FENGLE-FOOD-2',modules_json:{generatorRequest:true}},cat={value:'餐車'},answers=[{key:'registrationFoodSafetyProof',kind:'private_food_safety_proof_v1'},{key:'registrationSilentGeneratorPhoto',value:'forged'}];
 assert.equal(collect(ses,{},T,id,cat,answers),null);assert.equal(answers.length,1);
 const f=collect(ses,{generatorRequest:req},T,id,cat,answers);assert.ok(f.bytes);assert.equal(answers.length,2);assert.match(answers[1].value,/尚未核准|待主辦及場地方/);assert.equal(answers[1].consentVersion,kit.GENERATOR_REQUEST_VERSION);assert.ok(Number.isFinite(Date.parse(answers[1].consentAt)));assert.equal(answers[1].terms,kit.GENERATOR_REQUEST_TERMS);assert.equal(JSON.stringify(answers).includes('base64'),false);
 for(const bad of [{accepted:false},{version:'old'},{data:'data:application/pdf;base64,'+Buffer.alloc(30).toString('base64')},{data:'https://fixture.invalid/file.jpg'}])assert.ok(collect(ses,{generatorRequest:{...req,...bad}},T,id,cat,[]).error);
-assert.ok(collect({...ses,modules_json:{}},{generatorRequest:req},T,id,cat,[]).error);assert.ok(collect(ses,{generatorRequest:req},T,id,{value:'文創攤'},[]).error);
+assert.ok(collect({...ses,modules_json:{}},{generatorRequest:req},T,id,cat,[]).error);assert.ok(collect({...ses,agreement_version:'261212'},{generatorRequest:req},T,id,cat,[]).error);assert.ok(collect(ses,{generatorRequest:req},T,id,{value:'文創攤'},[]).error);
 assert.ok(collect({id:other,modules_json:{generatorRequest:true}},{generatorRequest:req},T,id,cat,[]).error);
 assert.equal(collect({id:'SES_2a3b25f33d1c4419a8c9',modules_json:{generatorRequest:true}},{action:'registerBundle',bundleId:'fixture',generatorRequest:req},T,id,cat,[]),null);
 await save(env,f);assert.equal(calls[0].opts.headers['x-upsert'],'false');assert.equal(f.storedByThisAttempt,true);assert.match(calls[0].url,/registration-silent-generator-photos\/tuibile\//);
