@@ -1,4 +1,4 @@
-name: Authorized held release exact disabled and enabled inactive staging only
+name: Authorized packed held exact disabled and enabled inactive staging only
 on:
   push:
     branches: [qa/final-submission-hold-20261231]
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 18fb45638364691e4745f29a0134c370c7f94e9c
+          ref: 204442dd73924a6510c512dfc9ca1265e046629a
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 702bb8abd20ec09e3ea45bce6ea3b1cab0e6a94d
+          ref: 1de083f252315ee3fc721582d8875b7a257beb70
           path: stage-reference
           persist-credentials: false
       - name: Pin exact old/new source modules and preserve private workspace
@@ -68,8 +68,8 @@ jobs:
           test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = da3b160b01b7820c7859b62feb61415d0d4403fb
           test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 4290110be90bb146e2a6e445597747973f64db0a
           test "$(git hash-object "$base/worker-adapter.mjs")" = ae88ceba0d2fb563e6ba74a91e0ab0bb84af64c8
-          test "$(git hash-object "$base/production-signing-runtime.mjs")" = 1ba3783abcce7846df955d0fb8fa90a8895397a0
-          test "$(git hash-object "$base/build-production-executable.mjs")" = 7c5dd75c1bdefd8f8b232024ed19392711bd38dd
+          test "$(git hash-object "$base/production-signing-runtime.mjs")" = bfb6c9dbb509085bdfd73ae590b4c385acb24a2d
+          test "$(git hash-object "$base/build-production-executable.mjs")" = 99a40987d81dfbac2f77c89081f3a439f248a86c
           test "$(git hash-object live-reference/$base/build-production-executable.mjs)" = 43673ababa12480dcb6b6ea9bca9ba16658ffd19
           test "$(git hash-object attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs)" = 4e57a07545f8ddf6535b1bf957347f547e916b3f
           test "$(git hash-object template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs)" = bd7c3d6da3d36873c4e3f4a9477e96e54c41ce82
@@ -97,12 +97,12 @@ jobs:
           test "$(git hash-object "$exportdir/workbook.mjs")" = 8b61140e7d3348cf6c5be9e856a981a24089723d
           cp "$exportdir/"{duo-export-overlay.mjs,full-export.mjs,native-binding.mjs,active-export-smoke.mjs,test.mjs,workbook.mjs} "$d/export/"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = f5208079a4a50dfc3857999df466cfa74ac1fa84
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 178f3b4e905afe5d249d475a93a02fb94b3b3547
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = c029062833d2135ac57659c5bb3eb3730c59ee31
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = eeb14ddd13e475ae6d55fd08c22a1c3e34f01e5d
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = ac2b916c2bfc9a6febe87735ba9ee83966e99f02
           cp -a "$base/." "$d/new/"
-          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = 4dd2336af052e3b088ce758b22e6e5e612c16074
+          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = 6604f067d564890fb1a3dacb1e5e2562046675da
           test "$(git hash-object admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs)" = 052780c675b28c6c80efec850efabf179d9badb6
           cp admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs "$d/new/"
           mkdir "$d/static"
@@ -170,6 +170,12 @@ jobs:
           node --input-type=module - "$d" <<'JS'
           import fs from 'node:fs';console.log('HELD_EXECUTABLE '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2]+'/new.json','utf8'))));
           JS
+      - name: Exact packed config unit, manual and pending cancellation gates
+        run: |
+          d="$RUNNER_TEMP/hold-compose"
+          env -i PATH="$PATH" node "$d/new/test-held-release-config.mjs"
+          env -i PATH="$PATH" node "$d/new/test-pending-cancel-worker.mjs"
+          env -i PATH="$PATH" node "$d/new/test-manual-consent.mjs"
       - name: Actual v3 representative duo browser with encrypted private five fields and no partner mail
         run: |
           set -euo pipefail
@@ -178,13 +184,13 @@ jobs:
           failed=0
           for width in 390 1280; do
             set +e
-            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome node --experimental-vm-modules "$d/new/duo-representative-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/rep.json" 2>"$d/rep.err"
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome PACKED_HELD_TEST=true node --experimental-vm-modules "$d/new/duo-representative-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/rep.json" 2>"$d/rep.err"
             rc=$?
             set -e
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/rep.json','utf8').trim().split('\n').at(-1))}catch{}
           const err=fs.readFileSync(process.argv[2]+'/rep.err','utf8'),safe=(err.match(/REPRESENTATIVE_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
-          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,nonDuoAllRolesHeld:x.nonDuoAllRolesHeld,historicalSignedUnchanged:x.historicalSignedUnchanged,historicalProofCount:x.historicalProofCount,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
+          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,nonDuoAllRolesHeld:x.nonDuoAllRolesHeld,historicalSignedUnchanged:x.historicalSignedUnchanged,historicalProofCount:x.historicalProofCount,packedConfig:x.packedConfig,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
           JS
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
@@ -203,7 +209,7 @@ jobs:
           failed=0
           for width in 390 1280; do
             set +e
-            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome HELD_ADMIN_DIR="$d/static" MANUAL_EXACT=true node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/static/index.html" "$width" >"$d/native.json" 2>"$d/native.err"
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome HELD_ADMIN_DIR="$d/static" MANUAL_EXACT=true PACKED_HELD_TEST=true node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/static/index.html" "$width" >"$d/native.json" 2>"$d/native.err"
             rc=$?
             set -e
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
@@ -217,10 +223,10 @@ jobs:
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
-          test "$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)" = c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4
+          test "$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)" = b9492a117ca81bf9aa9d544abef7828822928a9a219391f1ebb631c28a8ff229
           test "$(sha256sum "$d/new.mjs"|cut -d' ' -f1)" = 4a8aea51c0f33ae6dcbdab2dfa98709d4de59b4c2c883b1deb2f545da0cb2c43
           stage="stage-reference/agreement-signing-candidate/phase2-unverified/stage-held-release-inactive.mjs"
-          test "$(git hash-object "$stage")" = 4feb81434c31039bbcefbbf009c5fd3eb73e0ddf
+          test "$(git hash-object "$stage")" = 948a17034010670c7c16b69c33d559e65adc41ff
           node --check "$stage" >/dev/null
           cp "$stage" "$d/stage-held-release-inactive.mjs"
           cp "$d/new.bundle.mjs" "$d/worker.bundle.mjs"
@@ -230,7 +236,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
-          EXPECTED_COMMIT: 18fb45638364691e4745f29a0134c370c7f94e9c
+          EXPECTED_COMMIT: 204442dd73924a6510c512dfc9ca1265e046629a
         run: |
           export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/hold-compose"
           node "$OVERLAY_PRIVATE_DIR/stage-held-release-inactive.mjs" audit
@@ -239,7 +245,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
-          EXPECTED_COMMIT: 18fb45638364691e4745f29a0134c370c7f94e9c
+          EXPECTED_COMMIT: 204442dd73924a6510c512dfc9ca1265e046629a
           EXPLICIT_HELD_STAGE_APPROVAL: stage-disabled
         run: |
           export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/hold-compose"
@@ -249,7 +255,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
-          EXPECTED_COMMIT: 18fb45638364691e4745f29a0134c370c7f94e9c
+          EXPECTED_COMMIT: 204442dd73924a6510c512dfc9ca1265e046629a
           EXPLICIT_HELD_STAGE_APPROVAL: stage-enabled
         run: |
           export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/hold-compose"
