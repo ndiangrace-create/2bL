@@ -42,7 +42,7 @@ try{for(const width of [390,1280]){
  await dialog.getByRole('button',{name:'返回 2BL'}).click();
  await p.locator('#print-fixture').getByRole('button',{name:'列印本日簽到表'}).click();await p.waitForFunction(()=>window.__printCount===1);
  const f=p.frameLocator('#print-frame'),trs=f.locator('tbody tr');assert.equal(await trs.count(),2);assert.equal(await f.locator('td.group-id[rowspan="2"]').count(),1);await f.getByText('合成代表人').waitFor();
- assert.equal(await trs.nth(0).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await trs.nth(1).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await f.locator('td.sign').allTextContents().then(x=>x.join('')),'');await f.getByText('隊友（本人親簽）').waitFor();await f.getByText('合成隊友',{exact:true}).waitFor();
+ assert.equal(await trs.nth(0).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await trs.nth(1).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await f.locator('td.sign').allTextContents().then(x=>x.join('')),'');await f.getByText('隊友（本人親簽）').waitFor();assert.ok((await trs.nth(1).innerText()).includes('合成隊友'));
  assert.ok(!await trs.nth(1).innerText().then(x=>x.includes('合成代表人')));assert.ok(!await f.locator('body').innerText().then(x=>/0900000000|private-fixture@example\.invalid|合成角色/.test(x))); assert.ok(!await dialog.innerText().then(x=>/0900000000|private-fixture@example\.invalid|合成角色/.test(x)));
  await p.close();console.log(width+'px one NT400 representative checkbox only, physical two-role attendance, actual teammate name and blank physical signatures; age/character/phone/email absent from print, no forged electronic proof PASS');
 }}finally{await browser.close();}
