@@ -1,0 +1,37 @@
+name: Exact static cutover retry and data preservation
+on:
+  push:
+    branches: [qa/signing-before-review-cutover-retry-20261231]
+permissions:
+  contents: read
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: c3ba56030f65d405006ba4bf858af04afea14acd
+          path: retry-fixture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --package-lock=false playwright@1.57.0 @sparticuz/chromium@131.0.1
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object index.html)" = c029062833d2135ac57659c5bb3eb3730c59ee31
+          test "$(git hash-object admin.html)" = d899376a01a76242dc3a8e916ceddf905815e3f7
+          test "$(git hash-object coser-export.mjs)" = 8b61140e7d3348cf6c5be9e856a981a24089723d
+          test "$(git hash-object coser-staff-ui.mjs)" = 9a463ac297cbd8ebcbbaea358ad803c3865f4d7b
+          test "$(git hash-object attendance-roster.mjs)" = 0d710c1cda7b44aaca8d24c490395a1d0484cf91
+          test "$(git hash-object submission-review-ui.mjs)" = e037f1c8fed811ed429e926ac9348ac909daaacd
+          mkdir qa-integrated
+          cp retry-fixture/qa/duo-representative-common-contract-20261231/*stale-retain.test.cjs qa-integrated/
+          git fetch --depth=1 origin 7f28459b1d615b879c003a1b4d59ee2b1480372e
+          git show 7f28459b1d615b879c003a1b4d59ee2b1480372e:index.html > qa-integrated/baseline-index.html
+          sed -i "s|/opt/codex/cua_node/lib/node_modules/playwright|playwright|g;s|../sig_rebase_food_qa/node_modules/@sparticuz/chromium|@sparticuz/chromium|g" qa-integrated/*.cjs
+          export INDEX="$PWD/index.html" FRONTEND_INDEX="$PWD/index.html" BASELINE_INDEX="$PWD/qa-integrated/baseline-index.html" PLAYWRIGHT_MODULE=playwright CHROMIUM_MODULE=@sparticuz/chromium
+          node qa-integrated/native-stale-retain.test.cjs
+          node qa-integrated/bundle-stale-retain.test.cjs
+          node qa-integrated/coser-stale-retain.test.cjs
