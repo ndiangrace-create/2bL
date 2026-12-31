@@ -23,16 +23,18 @@ const semantics=(x,k)=>x[k]??(['compatibility_flags','bindings','containers','pa
 let phase='INITIAL';
 const readyNames=['AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY','COSER_DUO_REPRESENTATIVE_SCHEMA_READY','COSER_DUO_REPRESENTATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY','AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY'];
 const secretNames=['AGREEMENT_SIGNING_IDENTITY_KEY','AGREEMENT_SIGNING_OTP_KEY','AGREEMENT_SIGNING_INVITE_KEY','AGREEMENT_SIGNING_MAIL_KEY','AGREEMENT_SIGNING_OTP_OUTBOX_KEY'];
+const packedName='AGREEMENT_SIGNING_HELD_RELEASE_CONFIG',packedSchema='2bl-held-release-v1';
 const modeArg=process.argv[2],flagValue=modeArg==='stage-enabled'?'true':'false';
+const packedText=()=>JSON.stringify({schema:packedSchema,...Object.fromEntries(readyNames.map(n=>[n,flagValue==='true']))});
 function intendedBindings(current){
  if(!Array.isArray(current)||current.length!==61||new Set(current.map(x=>x.name)).size!==current.length)throw Error('Invalid baseline binding inventory.');
  const canon=current.map(x=>({name:x.name,type:x.type})).sort((a,b)=>a.name.localeCompare(b.name));
  if(digest(JSON.stringify(canon))!=='d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7')throw Error('Baseline names/types changed.');
  if(!['COSER_NATIVE_REGISTRATION_READY','COSER_NATIVE_DATE_READY','COSER_FULL_EXPORT_READY','AGREEMENT_SIGNING_PRODUCTION_READY','AGREEMENT_SIGNING_OUTBOX_SCHEDULER_READY','AGREEMENT_SIGNING_COSER_READY','AGREEMENT_SIGNING_ROSTER_LABELS_READY','AGREEMENT_TEMPLATE_V2_ENABLED','COSER_NATIVE_ATTENDANCE_READY'].every(n=>current.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Existing flags changed');
- if(current.some(b=>['AGREEMENT_SIGNING_TEST_ONLY','AGREEMENT_SIGNING_STAGING_DB'].includes(b.name))||readyNames.some(n=>current.some(b=>b.name===n)))throw Error('Fixture or collision prohibited');
+ if(current.some(b=>['AGREEMENT_SIGNING_TEST_ONLY','AGREEMENT_SIGNING_STAGING_DB'].includes(b.name))||[packedName,...readyNames].some(n=>current.some(b=>b.name===n)))throw Error('Fixture or collision prohibited');
  if(!secretNames.every(n=>current.some(b=>b.name===n&&b.type==='secret_text'))||!current.some(b=>b.name==='MAIL_FROM'&&b.type==='secret_text')||!current.some(b=>b.name==='RESEND_KEY'&&b.type==='secret_text'))throw Error('Existing provider/identity binding missing');
  if(!current.some(b=>b.name==='AGREEMENT_SIGNING_MAIL_FROM'&&b.type==='plain_text'&&b.text==='兔彼樂共創活動 <noreply@ndian.live>')||!current.some(b=>b.name==='AGREEMENT_SIGNING_MAIL_REPLY_TO'&&b.type==='plain_text'&&b.text==='ndiangrace@gmail.com'))throw Error('Existing verified sender changed');
- return [...current.map(b=>({...b})),...readyNames.map(name=>({name,type:'plain_text',text:flagValue}))];
+ return [...current.map(b=>({...b})),{name:packedName,type:'plain_text',text:packedText()}];
 }
 function metadataEqual(a,b){
  for(const k of immutableConfigKeys){
@@ -95,7 +97,7 @@ async function main(){
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if((!uuid.test(expected)||expected!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||(!sha.test(commit)||commit!=='18fb45638364691e4745f29a0134c370c7f94e9c')||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if((!uuid.test(expected)||expected!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||(!sha.test(commit)||commit!=='204442dd73924a6510c512dfc9ca1265e046629a')||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
  if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/qa/final-submission-hold-20261231'||(mode!=='audit'&&process.env.GITHUB_EVENT_NAME!=='push'))throw Error('Protected dedicated release branch only.');
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
  const json=async(route,method='GET',body)=>{
@@ -149,13 +151,13 @@ async function main(){
  if(config!=='9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d')throw Error('Active configuration changed from reviewed digest.');
  phase='BINDING_CONFIG';intendedBindings(current.bindings);
  phase='CANDIDATE';const patched=fs.readFileSync(path.join(privateDir,'worker.bundle.mjs'));
- if(digest(patched)!=='c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4')throw Error('Candidate differs from exact runtime validated fingerprint.');
+ if(digest(patched)!=='UNSET_PACKED_EXACT_SHA')throw Error('Candidate differs from exact runtime validated fingerprint.');
  const syntax=spawnSync(process.execPath,['--check','--input-type=module'],{input:patched,stdio:['pipe','ignore','ignore']});
  if(syntax.status!==0)throw Error('Exact active Worker candidate does not parse.');
  const digestCandidate = digest(patched);
- console.log(JSON.stringify({mode,previousVersion:expected,candidateSha256:digestCandidate,onlyChanges:'exact before-review hold and export code, only 8 new plain readiness flags; all prior 61 bindings inherited',configDigest:config,readyNames,previousBindingCount:current.bindings.length,intendedBindingCount:intendedBindings(current.bindings).length}));
+ console.log(JSON.stringify({mode,previousVersion:expected,candidateSha256:digestCandidate,onlyChanges:'exact before-review hold and export code, one canonical packed plain config with eight semantic readiness flags; all prior 61 bindings inherited',configDigest:config,readyNames,previousBindingCount:current.bindings.length,intendedBindingCount:intendedBindings(current.bindings).length}));
  phase='BUILD_INACTIVE_REQUEST';const upload=versionInput(current,patched,commit);if(upload.deploy!==false)throw Error('Inactive-only request required');if(mode==='audit'){console.log(JSON.stringify({stage:'request validated, GET-only',bindingCount:upload.bindings.length,inheritedSecretCount:upload.bindings.filter(x=>x.type==='inherit').length,moduleCount:upload.modules.length,deploy:upload.deploy}));return;}
- if('c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
+ if('UNSET_PACKED_EXACT_SHA'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
  phase='STAGE_ONLY';const candidate=await json(versions,'POST',upload);
  const candidateId=confirmId(candidate);
  if(candidateId===expected)throw Error('Cloudflare did not stage a distinct version.');
@@ -165,7 +167,7 @@ async function main(){
   catch(e){if(attempt===5||String(e?.message)!=='Cloudflare GET rejected the operation (HTTP 404).')throw e;await sleep(1800);}
  }
  phase='STAGED_CONFIG';metadataEqual(current,staged);
- if(!readyNames.every(n=>staged.bindings.some(b=>b.name===n&&b.type==='plain_text'&&b.text===flagValue)))throw Error('Staged readiness flags differ.');
+ if(staged.bindings.length!==62||readyNames.some(n=>staged.bindings.some(b=>b.name===n))||!staged.bindings.some(b=>b.name===packedName&&b.type==='plain_text'&&b.text===packedText()))throw Error('Staged packed readiness differs.');
  const stagedMain=inspectVersion(staged);
  if(!moduleBytes(stagedMain).equals(patched)||staged.modules.length!==current.modules.length)throw Error('Staged Worker executable differs; old version still serves traffic.');
  for(const mod of current.modules.filter(x=>x.name!==main.name)){
