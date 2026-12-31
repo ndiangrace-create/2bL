@@ -1,0 +1,18 @@
+name: Public native CTA diagnostic GET only
+on:
+  push:
+    branches: [qa/native-cta-live-diagnostic-20261231]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/cta" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/native-cta-live-diagnostic.mjs "$RUNNER_TEMP/cta/"
+          node "$RUNNER_TEMP/cta/native-cta-live-diagnostic.mjs"
