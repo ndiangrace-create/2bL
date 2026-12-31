@@ -1,0 +1,36 @@
+name: Authorized exact private photographer badge traffic activation
+on:
+  push:
+    branches: [qa/photographer-attendance-core-20261231]
+    paths: [.github/workflows/photographer-private-badge-activate.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/photographer-attendance-core-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98314092418682b6fee607c284b7f5156cffd174
+          persist-credentials: false
+      - name: Verify exact authorized stage then activate once
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: d4dc7dbd-a9df-41a9-b96b-4e52b5df7c1b
+          EXPECTED_COMMIT: 0914fa28e69ff7415ec675c9a38c0d3f0d2bac48
+          EXPLICIT_HELD_ACTIVATION_APPROVAL: a05e052e-7f67-42f1-8a10-2dbb93e27548
+          VERIFIED_DB_ACTIVATION_RECEIPT: c03807a613b6fc7dfccd08a3c4bc2c7e14add5f6c15c9c85234e42188e4ec8fd
+          VERIFIED_STATIC_MAIN: a3c44527c84286f8f2fd0404cf44324a36133542
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/guardian"
+          OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/guardian" node qa/photographer-attendance-core/activate-badge.mjs activate
+      - name: Destroy temporary directory
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/guardian"
