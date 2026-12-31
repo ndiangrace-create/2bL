@@ -95,8 +95,8 @@ async function main(){
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if((!uuid.test(expected)||expected!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
- if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/qa/final-submission-hold-20261231'||(mode!=='audit'&&process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'))throw Error('Protected dedicated release branch only.');
+ if((!uuid.test(expected)||expected!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||(!sha.test(commit)||commit!=='18fb45638364691e4745f29a0134c370c7f94e9c')||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/qa/final-submission-hold-20261231'||(mode!=='audit'&&process.env.GITHUB_EVENT_NAME!=='push'))throw Error('Protected dedicated release branch only.');
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
  const json=async(route,method='GET',body)=>{
    let response;
