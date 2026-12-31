@@ -71,7 +71,7 @@ export async function createOperatorE2E({worker,env,admin,staff,tenant='tuibile'
  async function confirmAllAndCheckin(){
   // Caller must exercise actual member-side transfer reporting between approveAll and this function.
   if(reportPayments)await reportPayments();
-  await p.getByRole('button',{name:'重新整理',exact:true}).filter({visible:true}).first().click().catch(()=>gotoTodo());
+  await p.locator('#page-todos').getByRole('button',{name:'重新整理',exact:true}).click();
   for(const a of applications){
    const card=todoCard(a),btn=card.getByRole('button',{name:'確認付款',exact:true});await visible(btn);
    await card.getByText('付款待確認',{exact:true}).first().waitFor();
