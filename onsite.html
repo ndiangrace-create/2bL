@@ -333,6 +333,7 @@ let passcode='', operatorName='';
 let currentActivityDate='', currentDaySummary={}, onsiteQuickFilter='all';
 function $(id){return document.getElementById(id)}
 function money(n){return 'NT$ '+(Number(n)||0).toLocaleString('zh-TW')}
+function onsiteMoneyValue(n){return (typeof n==='number'||(typeof n==='string'&&n.trim()!==''))&&Number.isFinite(Number(n))&&Number(n)>=0?money(n):'未提供'}
 function dt(v){if(!v)return '—'; try{return new Date(v).toLocaleString('zh-TW',{hour12:false})}catch(e){return v}}
 function onsiteDateTs(v){
   if(v===null||v===undefined||v==='')return Infinity;
@@ -677,11 +678,13 @@ function renderRegs(){
         <div id="regMore_${safeId}" class="reg-more">
           <div class="kv">
             <div class="k">聯絡人</div><div>${esc(r.name)}｜${esc(r.phone)}</div>
-            <div class="k">付款</div><div>${esc(r.payStatus||'—')}｜${money(r.amount||r.totalAmount||0)}</div>
+            <div class="k">攤費小計</div><div>${onsiteMoneyValue(r.amount)}</div>
+            <div class="k">應繳總額</div><div>${onsiteMoneyValue(r.totalAmount)}</div>
+            <div class="k">付款狀態</div><div>${esc(r.payStatus||'未提供')}</div>
             <div class="k">位置</div><div><b>${seat}</b></div>
             <div class="k">攤位數</div><div>${r.stallCount||1}</div>
             <div class="k">設備</div><div><b>${equipment}</b></div>
-            ${hasDeposit?`<div class="k">押金</div><div>${money(r.deposit||0)}｜${esc(r.depositRefunded||'未退押金')}</div>`:''}
+            <div class="k">押金</div><div>${onsiteMoneyValue(r.deposit)}${hasDeposit?'｜'+esc(r.depositRefunded||'未退押金'):''}</div>
             ${Number(r.pendingPartialRefund||0)>0?`<div class="k">待退款</div><div>${money(r.pendingPartialRefund)} ${esc(r.pendingPartialNote||'')}</div>`:''}
             <div class="k">備註</div><div>${esc(r.adminNote||'—')}</div>
           </div>
@@ -724,10 +727,12 @@ function renderRegs(){
         </div>
         <div class="desktop-reg-info">
           <div class="desktop-info-cell"><span>聯絡人</span><b>${esc(r.name)}｜${esc(r.phone)}</b></div>
-          <div class="desktop-info-cell"><span>已繳金額</span><b>${money(r.amount||r.totalAmount||0)}</b></div>
+          <div class="desktop-info-cell"><span>攤費小計</span><b>${onsiteMoneyValue(r.amount)}</b></div>
+          <div class="desktop-info-cell"><span>應繳總額</span><b>${onsiteMoneyValue(r.totalAmount)}</b></div>
+          <div class="desktop-info-cell"><span>付款狀態</span><b>${esc(r.payStatus||'未提供')}</b></div>
           <div class="desktop-info-cell"><span>設備</span><b>${equipment}</b></div>
           <div class="desktop-info-cell"><span>付款時間</span><b>${dt(r.paidAt)}</b></div>
-          <div class="desktop-info-cell"><span>押金</span><b>${money(r.deposit||0)}｜${esc(r.depositRefunded||'未退押金')}</b></div>
+          <div class="desktop-info-cell"><span>押金</span><b>${onsiteMoneyValue(r.deposit)}${hasDeposit?'｜'+esc(r.depositRefunded||'未退押金'):''}</b></div>
           ${Number(r.pendingPartialRefund||0)>0?`<div class="desktop-info-cell"><span>部分退款待處理</span><b>${money(r.pendingPartialRefund)}${r.pendingPartialNote?`｜${esc(r.pendingPartialNote)}`:''}</b></div>`:''}
         </div>
         <div class="reg-custom-fields" style="line-height:1.7;margin:6px 0">${registrationAnswersHtml(r)}</div>
