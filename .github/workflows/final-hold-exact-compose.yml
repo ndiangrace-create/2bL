@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8e56fbad65c7af4210dd9f5d579eaac171422340
+          ref: 808638ba6f0f18cd5153acd8be73240803c7c21b
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -80,6 +80,10 @@ jobs:
            console.log('PASS exact active plus archived base fingerprints');
           }catch{console.error('READ_ONLY_HOLD_SOURCE_BLOCKED');process.exit(1)}
           JS
+      - name: Inspect only bounded generic held AST metadata
+        run: |
+          cp qa/final-submission-hold/generic-held-discover.mjs "$RUNNER_TEMP/hold-compose/"
+          env -i PATH="$PATH" node "$RUNNER_TEMP/hold-compose/generic-held-discover.mjs" "$RUNNER_TEMP/hold-compose/base.mjs"
       - name: Prove old byte identity and compose new held-only source
         run: |
           set -euo pipefail
