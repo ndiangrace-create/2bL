@@ -23,7 +23,7 @@ const semantics=(x,k)=>x[k]??(['compatibility_flags','bindings','containers','pa
 let phase='INITIAL';
 const readyNames=['AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY','COSER_DUO_REPRESENTATIVE_SCHEMA_READY','COSER_DUO_REPRESENTATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY','AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY'];
 const reviewedCandidateId='UNSET_REVIEWED_INACTIVE_ENABLED_UUID'; // Must be replaced in separately reviewed authorization commit after verified stage.
-const reviewedCandidateSha='6bd6bce283453c4b7997ef963c984563b0de2a68716d990e0186945c587a5a47';
+const reviewedCandidateSha='c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4';
 const fingerprint=bindings=>digest(JSON.stringify(bindings.map(x=>({name:x.name,type:x.type})).sort((a,b)=>a.name.localeCompare(b.name))));
 const normalizeBinding=x=>x.map(binding=>binding.type==='secret_text'||binding.type==='secret_key'?{name:binding.name,type:binding.type}:binding).sort((m,n)=>m.name.localeCompare(n.name));
 function metadataEqual(a,b){
