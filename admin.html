@@ -2975,7 +2975,7 @@ function openSubmissionReviewButton(btn,onUpdated){
  const registrationId=btn.dataset.submissionRegistration,sessionId=btn.dataset.submissionSession;
  if(!registrationId||!submissionReviewAllowed(sessionId))return;
  btn.disabled=true;
- import('./submission-review-ui.mjs').then(m=>m.openSubmissionReview({endpoint:API,getAuth:adminAttendanceAuth,registrationId,sessionId,opener:btn,onUpdated:onUpdated||(()=>refreshCurrentPage())})).catch(e=>toast(e.message||'無法核對簽署進度',7000)).finally(()=>btn.disabled=false);
+ import('./submission-review-ui.mjs?v=fccc517c').then(m=>m.openSubmissionReview({endpoint:API,getAuth:adminAttendanceAuth,registrationId,sessionId,opener:btn,onUpdated:onUpdated||(()=>refreshCurrentPage())})).catch(e=>toast(e.message||'無法核對簽署進度',7000)).finally(()=>btn.disabled=false);
 }
 function submissionItemProgress(r){const n=r?.itemRequiredCount,c=r?.itemConfirmedCount,rem=r?.itemRemainingCount;return Number.isSafeInteger(n)&&Number.isSafeInteger(c)&&Number.isSafeInteger(rem)&&n>0&&c>=0&&rem>=0&&n===c+rem?'本項已確認 '+c+'/'+n+' 位':'';}
 function submissionHoldHtml(r){const t=isAgreementSubmissionHeld(r)?submissionHoldText(r):r?.submissionState==='finalized'&&!verifiedDuoRepresentativeConsent(r)?submissionItemProgress(r):'';return manualConsentHtml(r)+duoRepresentativeConsentHtml(r)+(t?'<p class="tag '+(isAgreementSubmissionHeld(r)?'warn':'ok')+'" style="white-space:normal;line-height:1.5" role="status">'+safe(t)+'</p>':'');}
