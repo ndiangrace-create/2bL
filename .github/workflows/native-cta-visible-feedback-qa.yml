@@ -1,0 +1,21 @@
+name: Native CTA visible feedback browser QA
+on:
+  push:
+    branches: [qa/native-cta-visible-feedback-20261231]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/cta" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0 @sparticuz/chromium@131.0.1
+          cp qa/native-cta-visible-feedback.test.cjs "$RUNNER_TEMP/cta/"
+          FRONTEND_INDEX="$GITHUB_WORKSPACE/index.html" node "$RUNNER_TEMP/cta/native-cta-visible-feedback.test.cjs"
