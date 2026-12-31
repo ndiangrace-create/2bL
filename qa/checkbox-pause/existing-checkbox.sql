@@ -1,6 +1,6 @@
 -- Isolated candidate: only explicit authenticated owner reconfirmation of exact immutable scope document.
 BEGIN;
-ALTER TABLE bl_agreement_private.final_submission_readiness ADD COLUMN new_checkbox_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE bl_agreement_private.final_submission_readiness ADD COLUMN new_checkbox_enabled boolean NOT NULL DEFAULT false, ADD COLUMN existing_checkbox_enabled boolean NOT NULL DEFAULT false;
 CREATE TABLE bl_agreement_private.existing_checkbox_consents(
  scope_id uuid PRIMARY KEY REFERENCES bl_agreement_private.signing_scopes(id),
  group_id uuid NOT NULL REFERENCES bl_agreement_private.submission_groups(id),
@@ -11,7 +11,7 @@ CREATE TABLE bl_agreement_private.existing_checkbox_consents(
 ALTER TABLE bl_agreement_private.existing_checkbox_consents ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON bl_agreement_private.existing_checkbox_consents FROM public,anon,authenticated,service_role;
 CREATE FUNCTION public.bl_agreement_candidate_checkbox_pause_readiness(p_t text) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $f$
- SELECT jsonb_build_object('ready',exists(select 1 from bl_agreement_private.final_submission_readiness where tenant=p_t and new_checkbox_enabled),'tenant',p_t,'kind','new-registration-checkbox')
+ SELECT jsonb_build_object('ready',exists(select 1 from bl_agreement_private.final_submission_readiness where tenant=p_t and new_checkbox_enabled),'tenant',p_t,'kind','new-registration-checkbox','existingReady',exists(select 1 from bl_agreement_private.final_submission_readiness where tenant=p_t and existing_checkbox_enabled))
 $f$;
 REVOKE ALL ON FUNCTION public.bl_agreement_candidate_checkbox_pause_readiness(text) FROM public,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.bl_agreement_candidate_checkbox_pause_readiness(text) TO service_role;
@@ -49,13 +49,13 @@ begin
   if not found then return null;end if;
  end if;
  st:=case when g.cancelled_at is not null then 'cancelled' when g.finalized_at is not null then 'finalized' when c<n then 'awaiting-signatures' else 'awaiting-paper-review' end;
- return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionKind',g.source_kind,'submissionState',st,'state',st,'agreementSigningPending',st NOT IN ('finalized','cancelled'),'agreementSigningComplete',st='finalized' and cb=0,'registrationAgreementConsentAccepted',st='finalized' and cb>0,'checkboxConsentCount',cb,'ownState',own_state,'ownCompletionBasis',own_basis,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
+ return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionKind',g.source_kind,'submissionState',st,'state',st,'agreementSigningPending',st NOT IN ('finalized','cancelled'),'agreementSigningComplete',st='finalized' and cb=0,'registrationAgreementConsentAccepted',st='finalized' and cb>0,'checkboxConsentCount',cb,'pendingCheckboxConsentConfirmed',own_basis='member-checkbox-reconfirmation','ownState',own_state,'ownCompletionBasis',own_basis,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
 end $f$;
 CREATE FUNCTION public.bl_agreement_candidate_confirm_checkbox_existing(t text,s text,r text,k text,a uuid,rev text,confirmed boolean) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
 DECLARE sc bl_agreement_private.signing_scopes%ROWTYPE;gid uuid;g bl_agreement_private.submission_groups%ROWTYPE;
 BEGIN
  IF t IS DISTINCT FROM 'tuibile' OR a IS NULL OR rev IS NULL OR confirmed IS DISTINCT FROM true THEN RETURN jsonb_build_object('ok',false,'code','unavailable');END IF;
- PERFORM 1 FROM bl_agreement_private.final_submission_readiness WHERE tenant=t AND new_checkbox_enabled FOR SHARE;
+ PERFORM 1 FROM bl_agreement_private.final_submission_readiness WHERE tenant=t AND existing_checkbox_enabled FOR SHARE;
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','unavailable');END IF;
  SELECT x.* INTO sc FROM bl_agreement_private.signing_scopes x WHERE (x.tenant,x.session_id,x.registration_id,x.role,x.signer_id)=(t,s,r,k,a) AND x.enabled AND x.document->>'revision'=rev;
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','unavailable');END IF;
@@ -83,7 +83,7 @@ CREATE FUNCTION public.bl_agreement_candidate_existing_checkbox_status(t text,s 
  JOIN public.registrations z ON (z.tenant_id,z.session_id,z.id)=(sc.tenant,sc.session_id,sc.registration_id)
  WHERE (sc.tenant,sc.session_id,sc.registration_id,sc.role,sc.signer_id)=(t,s,r,k,a) AND sc.enabled AND g.finalized_at IS NULL AND g.cancelled_at IS NULL AND z.final_submission_pending IS TRUE AND z.review_status='待審核' AND z.payment_status IN ('未繳費','免費')
  AND bl_agreement_private.effective_paper_reason(sc) IS DISTINCT FROM 'guardian'
- AND EXISTS(SELECT 1 FROM bl_agreement_private.final_submission_readiness WHERE tenant=t AND new_checkbox_enabled)))
+ AND EXISTS(SELECT 1 FROM bl_agreement_private.final_submission_readiness WHERE tenant=t AND existing_checkbox_enabled)))
 $f$;
 REVOKE ALL ON FUNCTION public.bl_agreement_candidate_existing_checkbox_status(text,text,text,text,uuid) FROM public,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.bl_agreement_candidate_existing_checkbox_status(text,text,text,text,uuid) TO service_role;
