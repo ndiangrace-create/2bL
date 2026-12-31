@@ -1,0 +1,18 @@
+name: Actual enabled registration checkbox-only pause GET only
+on:
+  push:
+    branches: [qa/pause-new-registration-live-enabled-20261231]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/pause" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/pause-new-public-verifier.mjs "$RUNNER_TEMP/pause/"
+          PAUSE_PHASE=new node "$RUNNER_TEMP/pause/pause-new-public-verifier.mjs"
