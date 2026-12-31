@@ -124,7 +124,7 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
   edit('native-descriptor',response.anchor,'replace',prefix+(tail.includes(',')?'':',')+expr+suffix);
   keep('native-food-stall-photo-write','hRegister','saveRegistrationStallPhotos',3);
   keep('native-rejected-photo-compensation','hRegister','cleanupRejectedRegistrationPhotos',4);
-  for(const [key,owner,variable] of [['native-finalize','hRegister',single.variable],['bundle-finalize','hRegisterBundle',bundle.variable]]){const x=exact(key,owner,'finalizeRegistrationSafely',7);edit(key,x.anchor,'replace',`(__blIsHeldSubmission(${variable})?Promise.resolve():${source.slice(x.node.start,x.node.end)})`);const at=retainedAnchors.findIndex(a=>a.id===key);if(at>=0)retainedAnchors.splice(at,1);}
+  for(const [key,owner,variable] of [['native-finalize','hRegister',single.variable],['bundle-finalize','hRegisterBundle',bundle.variable]]){const x=exact(key,owner,'finalizeRegistrationSafely',7);replacements.push(R(key,owner,x.anchor,'replace',`(__blIsHeldSubmission(${variable})?Promise.resolve():${source.slice(x.node.start,x.node.end)})`));const at=retainedAnchors.findIndex(a=>a.id===key);if(at>=0)retainedAnchors.splice(at,1);}
  }
  const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...(fixturePreview?[]:[...FOOD_RELEASE_OWNERS,...VENDOR_EMAIL_RELEASE_OWNERS]),...protectedOwners])];
  return {beforeSha,replacements,retainedAnchors,preserveOwners,ownerWrapperCallees:['__name']};
