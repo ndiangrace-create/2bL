@@ -21,6 +21,11 @@ const sec=one(find(tree,n=>n.type==='VariableDeclarator'&&id(n.id)==='secured2')
 if(sha(txt(sec))!=='0dc77fa8ef0f80f842bab2bfb4a80b009f8910d181dd1c22b15df39b833d37e3')throw Error('PHOTO_SCOPE_OWNER');
 const allowed=one(find(sec,n=>n.type==='CallExpression'&&key(n.callee?.property)==='has'&&id(n.callee?.object)==='kinds8'&&key(n.arguments[0]?.property)==='kind'),'native_photo_scope_kind').n;
 add('photo-scope-allow-new-kind',allowed.start,allowed.end,`(${txt(allowed)}||${txt(allowed.arguments[0])}==='photographer')`);
+// Preserve the existing decoder, dimensions, and metadata-stripping JPEG encoder; supply its standard typed-array result only in runtimes without Node Buffer.
+for(const encoder of ['require_encoder2','require_encoder']){
+ const en=one(find(tree,(n,p)=>n.type==='ReturnStatement'&&n.argument?.type==='CallExpression'&&id(n.argument.callee?.object)==='Buffer'&&key(n.argument.callee?.property)==='from'&&id(n.argument.arguments[0])==='byteout'&&p.some(x=>x.type==='VariableDeclarator'&&id(x.id)===encoder)&&sha(txt(n))==='bd041391f2158199cff04646912aa8d734bf16e16d64839abcb4a49b7d8c5aa9'),encoder+'_byteout').n;
+ add('photo-edge-jpeg-'+encoder,en.argument.start,en.argument.end,'(typeof Buffer==="undefined"?Uint8Array.from(byteout):Buffer.from(byteout))');
+}
 const native=owner('nativeTeamOnceBindings2','f2ae9a6baa4c9eb053d4cb6097e09575f8046e8346fc9bf1519d1d35a167b755');
 const stor=one(find(native,(n,p)=>n.type==='VariableDeclarator'&&id(n.id)==='storage'&&p.at(-1)?.type==='VariableDeclaration'),'native_storage').n;
 const c=one(find(native,n=>n.type==='CallExpression'&&id(n.callee)==='makeNativePhotoStorage2'),'native_storage_call').n;
