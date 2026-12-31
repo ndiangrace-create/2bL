@@ -3167,6 +3167,14 @@ const _urlParams = new URLSearchParams(window.location.search);
   }
 })();
 const TENANT_ID = sessionStorage.getItem('2bl_tenant') || _urlParams.get('tenant') || _urlParams.get('tenantId') || 'tuibile';
+// Current activity notices only: these are display supplements, not part of persisted agreement/version evidence.
+const RB_ACTIVITY_SUPPLEMENT='主辦單位保留因天候、場地、安全或其他必要情況，合理調整活動時間、地點及流程的權利。若有重大變更，將另行通知並依法保障參加者權益。';
+const RB_COSER_PHOTO_SUPPLEMENT='請上傳一張清楚的本人正面照，僅供製作攝影證及現場核對。領證後不必交作品，想參加攝影比賽再投稿即可。拍攝請採移動方式，不架設腳架或大型燈具。';
+function rbNewRegistrationSupplement(s){return TENANT_ID==='tuibile'&&s?.registrationOpen===true&&!!s.id;}
+function rbActivitySupplementHtml({photo=false,reading=false}={}){
+ const type=photo?'攝影參加補充說明':'活動補充說明',text=photo?RB_COSER_PHOTO_SUPPLEMENT:RB_ACTIVITY_SUPPLEMENT;
+ return '<aside data-rb-activity-supplement="'+(photo?'photographer':'general')+'" style="margin:12px 0;padding:12px 14px;border:1px solid #d7e4d5;border-radius:10px;background:#f5faf4;color:#36573a;line-height:1.7;overflow-wrap:anywhere"><strong style="display:block;font-size:16px;margin-bottom:4px">'+type+'</strong><div>'+text+'</div>'+(reading?'<small style="display:block;color:#455a48;margin-top:6px">此為活動說明，不變更合約原文及版本。</small>':'')+'</aside>';
+}
 // 兔彼樂共同告知：內容只在合約視窗及會員告知視窗內，不改舊合約原文或版本。
 function rbCloneNotice(target){
   const t=document.getElementById('rbPrivacyNoticeTemplate');
@@ -3193,6 +3201,7 @@ function rbOpenNoticeOnly(coserShared){
         body.append(note);
       }
     }
+    if(coserShared&&rbNewRegistrationSupplement(ST.currentSession)){const additional=document.createElement('div');additional.innerHTML=rbActivitySupplementHtml({reading:true});body.append(additional);}
     const notice=document.createElement('div');
     rbCloneNotice(notice);
     body.append(notice);
@@ -6714,6 +6723,7 @@ function buildFormHero(s, cover){
       ${dateStr?`<div class="act-meta-row"><span class="act-meta-icon">📅</span><span>${escHtml(dateStr)}</span></div>`:''}
       ${s.venue?`<div class="act-meta-row"><span class="act-meta-icon">📍</span><span>${escHtml(s.venue+(s.region&&s.region!==s.venue?' · '+s.region:''))}</span></div>`:''}
       ${visibleDescription?`<div class="act-desc">${escHtml(visibleDescription)}</div>`:''}
+      ${rbNewRegistrationSupplement(s)&&!visibleDescription.includes(RB_ACTIVITY_SUPPLEMENT)?rbActivitySupplementHtml():''}
       ${fengleInfo}
     </div>`;
   }
@@ -7907,6 +7917,9 @@ async function openAgreementModal({preview=false}={}) {
   const modal=$('agreementModal'),session=ST.currentSession,body=$('agreementContractText'),section=$('agreementContractSection'),title=$('agreementModalTitle'),mode=$('agreementModalMode'),version=$('agreementModalVersion'),confirm=$('agreementModalConfirm'),accept=$('agreementModalAccept'),close=$('agreementModalPreviewClose');
   if(!modal||!session?.id||!body||!confirm)return;
   const n=++agreementModalRun,id=String(session.id);agreementModalContext={id,preview,exact:null};
+  // Separate informational notice; never append to agreementContractText or the exact version-bound consent payload.
+  const oldSupplement=$('agreementModalBody')?.querySelector('[data-rb-agreement-supplement]');oldSupplement?.remove();
+  if(rbNewRegistrationSupplement(session)){const notice=document.createElement('div');notice.dataset.rbAgreementSupplement='';notice.innerHTML=rbActivitySupplementHtml({reading:true});$('agreementModalBody')?.prepend(notice);}
   modal.style.display='flex';document.body.style.overflow='hidden';$('agreementModalBody')?.scrollTo(0,0);
   title.textContent=preview?'活動合約預覽':'報名合約';mode.textContent=preview?'僅供查看，尚未同意或簽署。':'閱讀完整合約與個資告知後，可直接確認同意，或返回勾選。';version.textContent='';section.hidden=false;section.open=true;body.textContent='正在取得本場正確合約…';
   confirm.hidden=preview;confirm.disabled=true;if(accept){accept.hidden=preview;accept.disabled=true;}close.hidden=!preview;
@@ -10171,7 +10184,7 @@ async function mountPublic(root,api){
  [data-coser-native] [data-coser-privacy-notice] [data-final-rule-link]{margin:4px 0;max-width:100%;white-space:normal;}
  @media(max-width:360px){[data-coser-native] [data-final-review]>summary{font-size:16px;padding:14px 12px;}[data-coser-native] [data-final-scroll]{padding:10px;}}
  </style><p>${escape(api.activityLine||'')}</p><form autocomplete="off" novalidate>
- <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀、達人秀及已開放的攝影參加登記可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+'</div></details>').join('')}
+ <section><h2>選擇報名項目</h2><p>全國大賽單人組與雙人組擇一；亮相秀、達人秀及已開放的攝影參加登記可另外選擇。</p><label><input type="radio" name="contest_choice" value="" checked> 本次不報名全國大賽</label>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+(k==='photographer'&&rbNewRegistrationSupplement(ST.currentSession)&&!published[k].rule.includes(RB_COSER_PHOTO_SUPPLEMENT)?rbActivitySupplementHtml({photo:true}):'')+'</div></details>').join('')}
  </section>
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k])).join('')}
  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
@@ -10201,6 +10214,11 @@ async function mountPublic(root,api){
  const sharedPrivacy=document.createElement('div');
  if(TENANT_ID==='tuibile'){
   sharedPrivacy.setAttribute('data-coser-privacy-notice','');
+  if(rbNewRegistrationSupplement(ST.currentSession)){
+   const additional=document.createElement('div');additional.dataset.coserReadingSupplements='';additional.innerHTML=rbActivitySupplementHtml({reading:true})+(keys.includes('photographer')&&!String(config.photographer?.rule||'').includes(RB_COSER_PHOTO_SUPPLEMENT)?rbActivitySupplementHtml({photo:true,reading:true}):'');
+   const photoNote=additional.querySelector('[data-rb-activity-supplement="photographer"]');if(photoNote)photoNote.hidden=true;
+   sharedPrivacy.append(additional);
+  }
   const common=presentation.contract?.body;
   if(common){
    const section=document.createElement('section');section.dataset.coserCommonContract='';const heading=document.createElement('h3');heading.textContent=presentation.contract.title||'共同活動合約全文';
@@ -10315,6 +10333,7 @@ async function mountPublic(root,api){
  function refresh(){
   const picked=selected(), has=k=>picked.includes(k);
   if(TENANT_ID==='tuibile')for(const rule of sharedPrivacy.querySelectorAll('[data-final-rule]'))rule.hidden=!picked.includes(rule.dataset.finalRule);
+  const photoNotice=sharedPrivacy.querySelector('[data-rb-activity-supplement="photographer"]');if(photoNotice)photoNotice.hidden=!has('photographer');
   const teammateNotice=sharedPrivacy.querySelector('[data-teammate-privacy-share]');if(teammateNotice)teammateNotice.hidden=!has('duo');
   const needsElectronic=getSigningCapabilityState()==='on'&&!coserCheckboxMode()&&picked.some(k=>!(k==='duo'&&representativeOnly));
   if(!sent)submit.textContent=needsElectronic?'核對資料並開始手寫簽名':coserCheckboxMode()||representativeOnly&&picked.length===1&&has('duo')?'送出報名':SAVE;
