@@ -17,3 +17,5 @@ export function validSubmissionProjection(v,{owner=false}={}){
 }
 
 export function projectHeldSubmission(v){const x={ok:true,...v};if(!validSubmissionProjection(x))return {};const out={submissionState:x.submissionState,agreementSigningPending:x.agreementSigningPending,agreementSigningComplete:x.agreementSigningComplete};if(x.submissionState!=='legacy')Object.assign(out,{submissionGroupId:x.submissionGroupId,requiredCount:x.requiredCount,confirmedCount:x.confirmedCount,remainingCount:x.remainingCount,paperPendingCount:x.paperPendingCount});return out;}
+
+export function projectOwnedSubmission(v){if(!validSubmissionProjection(v,{owner:true}))return {};const out=projectHeldSubmission(v);if(v.submissionState!=='legacy'){out.ownState=v.ownState;out.ownCompletionBasis=['signer-final','organizer-physical-paper'].includes(v.ownCompletionBasis)?v.ownCompletionBasis:null;}return out;}
