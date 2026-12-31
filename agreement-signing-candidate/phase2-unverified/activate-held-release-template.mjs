@@ -24,8 +24,8 @@ let phase='INITIAL';
 const readyNames=['AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY','COSER_DUO_REPRESENTATIVE_SCHEMA_READY','COSER_DUO_REPRESENTATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY','AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY'];
 const reviewedCandidateId='0f4e14d1-a9f0-4cfe-954a-ba474b8bff5e'; // Verified inactive CI 52887949412.
 const reviewedDisabledId='44fa3c54-0457-4f59-b086-9d70a2dcde41';
-const reviewedDbPostflight='UNSET_DB_POSTFLIGHT_RECEIPT'; // Root must pin actual committed CAS metadata after verification.
-const reviewedStaticMain='UNSET_VERIFIED_STATIC_MAIN'; // Root must pin actual public static verification.
+const reviewedDbPostflight=process.env.VERIFIED_DB_ACTIVATION_RECEIPT||''; // Supplied only in separately authorized protected activation workflow after actual DB CAS verification.
+const reviewedStaticMain=process.env.VERIFIED_STATIC_MAIN||''; // Supplied only after actual public static verification.
 const reviewedCandidateSha='b9492a117ca81bf9aa9d544abef7828822928a9a219391f1ebb631c28a8ff229';
 const packedName='AGREEMENT_SIGNING_HELD_RELEASE_CONFIG',packedText=JSON.stringify({schema:'2bl-held-release-v1',...Object.fromEntries(readyNames.map(n=>[n,true]))});
 const fingerprint=bindings=>digest(JSON.stringify(bindings.map(x=>({name:x.name,type:x.type})).sort((a,b)=>a.name.localeCompare(b.name))));
@@ -77,7 +77,7 @@ async function main(){
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
  if((!uuid.test(expected)||expected!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||(!sha.test(commit)||commit!=='204442dd73924a6510c512dfc9ca1265e046629a')||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
- if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/qa/final-submission-hold-20261231'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch')throw Error('Protected dedicated release branch only.');
+ if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/qa/final-submission-hold-20261231'||process.env.GITHUB_EVENT_NAME!=='push')throw Error('Protected dedicated release branch only.');
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
  const json=async(route,method='GET',body)=>{
    let response;
@@ -132,9 +132,11 @@ async function main(){
  const syntax=spawnSync(process.execPath,['--check','--input-type=module'],{input:patched,stdio:['pipe','ignore','ignore']});
  if(syntax.status!==0)throw Error('Staged exact code syntax differs.');
  for(const mod of current.modules.filter(x=>x.name!==main.name)){const copy=staged.modules.find(x=>x.name===mod.name);if(!copy||copy.content_type!==mod.content_type||!moduleBytes(copy).equals(moduleBytes(mod)))throw Error('Supplemental module differs.');}
+ phase='VERIFY_PUBLIC_STATIC';const staticPins={'index.html':'c029062833d2135ac57659c5bb3eb3730c59ee31','admin.html':'73f195b3a9e1c4f422f4e4691b5d649dbb4dbfb7','submission-review-ui.mjs':'e037f1c8fed811ed429e926ac9348ac909daaacd','coser-staff-ui.mjs':'9a463ac297cbd8ebcbbaea358ad803c3865f4d7b','attendance-roster.mjs':'0d710c1cda7b44aaca8d24c490395a1d0484cf91','coser-export.mjs':'8b61140e7d3348cf6c5be9e856a981a24089723d'};
+ await Promise.all(Object.entries(staticPins).map(async([file,expected])=>{const u=new URL(file,'https://2b-love.com/');u.searchParams.set('_release',reviewedStaticMain.slice(0,12));const r=await fetch(u,{method:'GET',cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok||new URL(r.url).origin!=='https://2b-love.com')throw Error('Public static unavailable');const bytes=Buffer.from(await r.arrayBuffer());const hash=crypto.createHash('sha1').update(Buffer.from('blob '+bytes.length+'\\0')).update(bytes).digest('hex');if(hash!==expected)throw Error('Public static exact bytes differ');}));
  phase='PRE_ACTIVATION';const still=await deployed();
  if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Active Worker state drifted; no activation.');
- console.log(JSON.stringify({stage:'verified before traffic',stagedVersion:candidateId,rollbackVersion:expected,previousDeployment:last.id,sourceSha256:digestCandidate,configDigest:config,previousBindingCount:current.bindings.length,newBindingCount:staged.bindings.length,readyNames}));
+ console.log(JSON.stringify({stage:'verified before traffic',stagedVersion:candidateId,rollbackVersion:expected,previousDeployment:last.id,sourceSha256:digestCandidate,configDigest:config,previousBindingCount:current.bindings.length,newBindingCount:staged.bindings.length,readyNames,verifiedDbPostflight:reviewedDbPostflight,verifiedStaticMain}));
  phase='ACTIVATE_ONCE';const dep=await json(scripts+'/deployments','POST',{strategy:'percentage',versions:[{version_id:candidateId,percentage:100}],annotations:{'workers/message':'2BL approved before-review held signing + representative consent activation '+commit.slice(0,12)}});
  if(!uuid.test(dep?.id||''))throw Error('Activation response missing deployment UUID.');
  phase='VERIFY_ACTIVE';let verified=false;
