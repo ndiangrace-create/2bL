@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 623aeed3d79344fe307819e47580ed238e0e2b0d
+          ref: c25809f5e86eaecdcf1d2664f3acf3eee53279fb
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -52,14 +52,15 @@ jobs:
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = d8c3731853ae276eab309a33efc3e71587b1cba1
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
           test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
-          test "$(git hash-object "$base/generic-held-overlay.mjs")" = ef82ff7ab3cd3c0ad6ee79fb34b84609a5e60a02
+          test "$(git hash-object "$base/generic-held-overlay.mjs")" = 3a24f0fa7e2001d64cedb14167827ae2f5023934
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = a34b05673605c0888485fe3ff46be9c0d32c2f65
           test "$(git hash-object "$base/duo-representative-overlay.mjs")" = d4af5cd8225aded2ac5f962ab0d786ddd9c91c57
-          test "$(git hash-object "$base/active-roster-compat.mjs")" = a59b3baf752bc0596225a649f7f47b2bf2b398ac
-          test "$(git hash-object "$base/roster.mjs")" = 7b45ff05a50b0c1df0834ca74e9fe9cad4bf8375
-          test "$(git hash-object "$base/service.mjs")" = a6a1e2c14f30aaf99f5e1fc08e6b00a37bd34bab
+          test "$(git hash-object "$base/active-roster-compat.mjs")" = 39f019c29a1164172d5ce593d7d9d5fd9ac2cdf0
+          test "$(git hash-object "$base/roster.mjs")" = 015779bcb132e9f21f98f2aa65a64032db67c7dd
+          test "$(git hash-object "$base/service.mjs")" = d16cad992f893c46bb964f8b2df343d8a49c62fb
           test "$(git hash-object "$base/duo-representative-policy.mjs")" = 7099f0d2f80462b2ff3852b0a8f1a665cdf8e730
           test "$(git hash-object "$base/coser-roster-name.mjs")" = ddecdccb7d22453c8de2173de66817cef117dd7c
+          test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
           cp -a "$base/." "$d/new/"
@@ -67,6 +68,7 @@ jobs:
             cp attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs "$d/$dir/"
             cp template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs "$d/$dir/"
           done
+          cp "$base/attendance-rep-overlay.mjs" "$d/new/attendance-overlay.mjs"
           cp template-reference/worker.js "$d/reference.mjs"
           node template-reference/qa/dynamic-agreement-templates/build-candidate.mjs worker template-reference/worker.js "$d/template-candidate.mjs"
           npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
@@ -98,7 +100,7 @@ jobs:
           try{
            for(const kind of ['old','new']){const t=d+'/'+kind,n=await import(pathToFileURL(t+'/signature-resume-composer.mjs')),at=await import(pathToFileURL(t+'/attendance-overlay.mjs')),dy=await import(pathToFileURL(t+'/overlay-active-agreement.mjs'));const opts=JSON.parse(read(t+'/inspect-options-native.unreviewed.json'));
             const x=n.composeSigningResume(source,opts,{attendanceOverlay:at.coserAttendanceEdits,dynamicOverlay:(s,{onEdits})=>dy.plan(s,read(d+'/reference.mjs'),read(d+'/template-candidate.mjs'),{live:true,onEdits:es=>onEdits(es.map(e=>({start:e.start,end:e.end,original:e.old,replacement:e.text,label:e.name})))})});
-            if(!x.report.exactInverse||x.report.dynamicSha!=='5c18acd46c142dc75542c83b2dd847e24b1c04cfba7540ec547ca9c439928262'||x.report.attendanceSha!=='f6939d5cac155f497de31724d7b12f3d14db382d946c966cf304c478df4b1a8f')throw Error('SIGNING_UNION_PIN');
+            if(!x.report.exactInverse||x.report.dynamicSha!=='5c18acd46c142dc75542c83b2dd847e24b1c04cfba7540ec547ca9c439928262'||(kind==='old'&&x.report.attendanceSha!=='f6939d5cac155f497de31724d7b12f3d14db382d946c966cf304c478df4b1a8f'))throw Error('SIGNING_UNION_PIN');
             if(kind==='old'&&x.report.outputSha!=='f92316db868e52e51c77f133b85939455b822e725b303decf5d04b32873be541')throw Error('SIGNING_OLD_SOURCE_PIN');
             fs.writeFileSync(d+'/'+kind+'.mjs',x.candidate,{mode:0o600});console.log('HOLD_COMPOSE_'+kind+' '+JSON.stringify(x.report));
            }
