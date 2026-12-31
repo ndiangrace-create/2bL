@@ -1,0 +1,59 @@
+name: Exact active public venue configuration synthetic native regression
+on:
+  push:
+    branches: [qa/post-correction-native-regression-20261231]
+    paths: [.github/workflows/actual-public-venue-regression.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b48f6178237dc80fe47a5d3bc029906615d8c5d2
+          persist-credentials: false
+      - name: Prepare isolated dependencies and read exact current public venue configuration
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/public-venue-qa"
+          mkdir -m 700 "$d"
+          cp -a agreement-signing-candidate/phase2-unverified/. "$d/"
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const out=process.env.RUNNER_TEMP+'/public-venue-qa/cases.json',base='https://2bl-v7.ndiangrace.workers.dev';
+          const ids=['SES_2a3b25f33d1c4419a8c9','SES_5c1f464a6844423b9bc3','SES_283ad4d2f6054181845a','SES_81b3d68384cb4711918a','SES_35bbf878ba6f4e81919c','SES_bf847a1e79114d31a87d'];
+          async function get(action,id){const u=new URL(base);u.searchParams.set('action',action);u.searchParams.set('tenant','tuibile');u.searchParams.set('id',id);const r=await fetch(u,{method:'GET',headers:{origin:'https://2b-love.com'},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Public read failed');const p=await r.json();return p?.data??p;}
+          const cases=[];for(const id of ids){const [session,agreement]=await Promise.all([get('getSession',id),get('getSessionAgreement',id)]);if(session.id!==id||session.registrationOpen!==true||agreement.agreementRequired!==true||typeof agreement.content!=='string'||!agreement.content||session.agreementVersion!==agreement.version||session.agreementTitle!==agreement.title)throw Error('Public agreement unavailable');cases.push({session,agreement});}
+          fs.writeFileSync(out,JSON.stringify(cases),{mode:0o600});console.log('PUBLIC_CASES_READY '+cases.length);
+          JS
+      - name: Protected exact active executable GET only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const hash='90059e0d37b02846b602282cf93f4aa9c39bc31f2cf8be810da38ea38bbf7321',id='e8d3f46e-30d0-4e27-a29d-78709c28d0c2',d=process.env.RUNNER_TEMP+'/public-venue-qa';
+          async function get(path){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+path,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const p=await r.json();if(p.success!==true||!p.result)throw Error('GET rejected');return p.result;}
+          try{if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('wrong account');const dep=(await get('/scripts/2bl-v7/deployments')).deployments[0];if(dep.id!=='9d2e9cd0-ed1c-441d-bffc-7c27d0f4f7fe'||dep.versions.length!==1||dep.versions[0].version_id!==id||Number(dep.versions[0].percentage)!==100)throw Error('current differs');const wk=await get('/workers/2bl-v7');const v=await get('/workers/'+encodeURIComponent(wk.id)+'/versions/'+id+'?include=modules,sourcemaps');if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory differs');const b=Buffer.from(v.modules[0].content_base64,'base64');if(crypto.createHash('sha256').update(b).digest('hex')!==hash)throw Error('digest mismatch');fs.writeFileSync(d+'/active.mjs',b,{mode:0o600,flag:'wx'});console.log('EXACT_CURRENT_SOURCE_READY');}catch{console.error('EXACT_CURRENT_GET_BLOCKED');process.exit(1);}
+          JS
+      - name: Isolated synthetic direct native Worker no egress
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/public-venue-qa"
+          set +e
+          env -i PATH="$PATH" HOME="$HOME" PACKED_HELD_TEST=true BL_PUBLIC_CASES_FILE="$d/cases.json" node --experimental-vm-modules "$d/actual-public-venue-regression.mjs" "$d/active.mjs" 90059e0d37b02846b602282cf93f4aa9c39bc31f2cf8be810da38ea38bbf7321 >"$d/result.json" 2>"$d/error.log"
+          rc=$?
+          set -e
+          node --input-type=module - "$d" "$rc" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/result.json','utf8').trim().split('\n').at(-1))}catch{};console.log('PUBLIC_NATIVE_REGRESSION '+JSON.stringify({rc:+process.argv[3],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,publicCases:x.stats?.publicCaseChecks,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected,signatures:x.stats?.signatureProofs,providerFinal:x.providerFinal,providerOther:x.providerOther}));
+          JS
+          test "$rc" -eq 0
+      - name: Remove all private ephemeral fixtures
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/public-venue-qa"
