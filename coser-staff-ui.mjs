@@ -90,7 +90,7 @@ export async function readCoserReviewQueue(options){
    ...(row.kind==='photographer'?{photographerRegistrationMode:photoAttendance(row)?'attendance-registration':undefined,experience:photoAttendance(row)?'':typeof row.experience==='string'?row.experience:''}:{})};
  });
 }
-export async function readCoserReviewAttachment({endpoint,session,receipt,kind,signal}){
+export async function readCoserReviewAttachment({endpoint,session,receipt,kind,signal,badgePhoto=false}){
  const auth=session();
  if(!authForMode({...auth,mode:'admin'})||typeof receipt!=='string'||!receiptId.test(receipt)||!Object.hasOwn(names,kind))throw Error('目前無法讀取這筆報名');
  const url=new URL(endpoint);url.searchParams.set('action','coserReviewPhoto');
@@ -100,11 +100,12 @@ export async function readCoserReviewAttachment({endpoint,session,receipt,kind,s
   throw Error(res.status===401||res.status===403?'登入或場次權限已變更，請重新登入。':'暫時讀不到附件，請再試一次。');
  }
  if(res.headers.get('content-type')?.startsWith('application/json')){
+  if(badgePhoto)throw Error('攝影證照片必須由私密附件讀取');
   const data=await res.json(),link=data?.ok===true?httpsPhotoLink(data.externalPhotoUrl):'';
   if(!link)throw Error('附件連結格式不正確。');
   return {link};
  }
- if(kind==='photographer')throw Error('攝影歷史附件格式不正確。');
+ if(kind==='photographer'&&!badgePhoto)throw Error('攝影歷史附件格式不正確。');
  const photo=await res.blob();
  if(!['image/jpeg','image/png'].includes(photo.type)||!photo.size||photo.size>2097152)throw Error('照片格式不正確。');
  return {photo};
@@ -394,20 +395,21 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   }
  }
 
- async function openPhoto(target){
+ async function openPhoto(target,badgePhoto=false){
   if(!safe())throw Error('目前登入沒有這個場次的權限');
   const auth=session(),u=new URL(endpoint);u.searchParams.set('action','coserReviewPhoto');
   const res=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenant:'tuibile',sessionId:COSER_WORKSPACE,email:auth.email,token:auth.token,...target}),cache:'no-store',redirect:'error'});
   if(!res.ok){const result=await res.json().catch(()=>null);throw Error(result?.error||'暫時無法讀取照片');}
   if(res.headers.get('content-type')?.startsWith('application/json')){
+   if(badgePhoto)throw Error('攝影證照片必須由私密附件讀取');
    const data=await res.json(), url=data?.ok===true?httpsPhotoLink(data.externalPhotoUrl):'';
    if(!url)throw Error('照片連結格式不正確');
    if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{external:url});}
    return;
   }
   const img=await res.blob();
-  if(!['image/jpeg','image/png'].includes(img.type)||img.size>2097152)throw Error('照片格式不正確');
-  if(!closed){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{blob:URL.createObjectURL(img)});}
+  if(!['image/jpeg','image/png'].includes(img.type)||!img.size||img.size>2097152)throw Error('照片格式不正確');
+  if(!closed&&safe()&&(!badgePhoto||session().token===auth.token&&session().email===auth.email&&session().authorization===auth.authorization)){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{blob:URL.createObjectURL(img)});}
  }
  async function download(kind){await task(async()=>{
   await downloadCoserStaffWorkbook({mode,endpoint,session,kind});
@@ -468,7 +470,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
 
    }else card.append(node('p',row.stageOrder?'上台順序 '+row.stageOrder:'上台順序尚未安排'));
    const preferences=coserAvailabilityDates(row.availability),assigned=row.kind!=='photographer'&&validCoserDate(row.assignedDate)?row.assignedDate:null;
-   card.append(node('p','本人可參與日期：'+(preferences?.length?preferences.join('、'):'舊件未提供／待確認')),...(photoAttendance(row)?[node('p','此為免費參加日期登記，投稿方式及時間另公告。')]:[node('p','主辦已安排日期：'+(row.kind==='photographer'?'攝影歷史安排':assigned||'尚未安排'))]));
+   card.append(node('p','本人可參與日期：'+(preferences?.length?preferences.join('、'):'舊件未提供／待確認')),...(photoAttendance(row)?[node('p','此為免費參加日期登記，請核對製證用本人照片；投稿方式及時間另公告。')]:[node('p','主辦已安排日期：'+(row.kind==='photographer'?'攝影歷史安排':assigned||'尚未安排'))]));
    if(row.kind==='photographer')card.append(node('p',(photoAttendance(row)?'主辦確認到場日期：':'歷史攝影安排日期：')+(coserAvailabilityDates(row.workDates)?.join('、')||'尚未確認')));
    const target={receipt:row.receipt,kind:row.kind};
    if(!onsite&&duoRepresentativeConsentValid(row))card.append(node('p','代表人已勾選同意（非電子簽署）｜隊友基本資料由代表人填寫，活動現場由本人核對及親簽。不另寄簽署邀請。'));
@@ -551,12 +553,12 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     card.append(checkin);
    }else{
     const photo=photoViews.get(target.kind+':'+target.receipt);
-    if(!photoAttendance(row)&&['pending','supplement','accepted'].includes(row.status))card.append(button(row.kind==='photographer'?(photo?'關閉歷史附件':'查看攝影歷史附件'):(photo?'關閉出角照':'查看出角照'),()=>task(async()=>{
+    if(['pending','supplement','accepted'].includes(row.status))card.append(button(photoAttendance(row)?(photo?'關閉攝影證照片':'查看製證用本人照片'):row.kind==='photographer'?(photo?'關閉歷史附件':'查看攝影歷史附件'):(photo?'關閉出角照':'查看出角照'),()=>task(async()=>{
      if(photo){revokePhotos();notice('');return;}
-     await openPhoto(target);notice('');
+     await openPhoto(target,photoAttendance(row));notice('');
     })));
     if(photo?.external){const a=node('a',row.kind==='photographer'?'開啟攝影歷史附件':'開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
-    if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt='本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
+    if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt=photoAttendance(row)?'攝影證製作用本人照片（限授權主辦查看）':'本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
     if(!nativeLinked){card.append(node('p','尚未連結原系統報名，僅供查看。'));list.append(card);continue;}
     const edit=select('更新此項審核狀態',Object.entries(photoAttendance(row)?{pending:'待確認',supplement:'待補件',accepted:'已確認',rejected:'未確認',cancelled:'已取消'}:statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
     edit.value=row.status;note.maxLength=300;note.placeholder='審核備註（勿填個資）';note.setAttribute('aria-label','審核備註');
