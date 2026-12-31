@@ -1,0 +1,44 @@
+name: Verify live Coser guardian static assets
+on:
+  push:
+    branches: [qa/coser-guardian-static-public-check-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact 3 public assets and pinned module with GET only
+        shell: bash
+        run: |
+          set -euo pipefail
+          admin=ed157133562e3e25ab733262d12505d68e3efebe
+          onsite=bc3fcd78010abd684f9f9c4f431b54b8d2ca5672
+          staff=14856c25bc69cc6232791cf797520836fd6dcc3c
+          verify() {
+            local name="$1" expected="$2" qs="$3" dest="/tmp/$1"
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control: no-cache' "https://2b-love.com/${name}?${qs}release=ac852fb5&attempt=${attempt}" -o "$dest"; then
+                actual=$(git hash-object "$dest")
+                echo "$name attempt $attempt $actual"
+                if [ "$actual" = "$expected" ]; then break; fi
+              fi
+              sleep 6
+            done
+            test "$(git hash-object "$dest")" = "$expected"
+            curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control: no-cache' "https://2b-love.com/${name}${qs:+?${qs%&}}" -o "$dest.direct"
+            test "$(git hash-object "$dest.direct")" = "$expected"
+            echo "PASS DIRECT $name $expected"
+          }
+          verify admin.html "$admin" 'tenant=tuibile&'
+          verify onsite.html "$onsite" ''
+          verify coser-staff-ui.mjs "$staff" ''
+          grep -Fq "import('./coser-staff-ui.mjs?v=14856c25')" /tmp/admin.html.direct
+          grep -Fq "import('./coser-staff-ui.mjs?v=14856c25')" /tmp/onsite.html.direct
+          curl -fsSL --connect-timeout 8 --max-time 20 'https://2b-love.com/coser-staff-ui.mjs?v=14856c25' -o /tmp/staff-pin.mjs
+          test "$(git hash-object /tmp/staff-pin.mjs)" = "$staff"
+          node --check /tmp/staff-pin.mjs
+          grep -Fq 'guardianRequired=r.guardianRequiredForRole===true' /tmp/staff-pin.mjs
+          grep -Fq 'guardianVerified:r.checkedIn?r.guardianPaperVerified===true:guardianRequired&&guardianBox.checked' /tmp/staff-pin.mjs
+          echo "PASS PINNED guardian module $staff; no authenticated request or writes"
