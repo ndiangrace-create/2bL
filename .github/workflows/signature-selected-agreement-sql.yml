@@ -1,0 +1,26 @@
+name: Synthetic native selected agreement SQL guard
+on:
+  push:
+    branches: [qa/signature-production-capable-20261231]
+    paths: [.github/workflows/signature-selected-agreement-sql.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 16dedf73c7ef87ad052d20430f30a0fcc222ed5b
+          persist-credentials: false
+      - name: Execute exact guard on entirely synthetic PGlite
+        run: |
+          set -euo pipefail
+          base=agreement-signing-candidate/phase2-unverified
+          test "$(git hash-object "$base/production-native-agreement-gate.sql")" = 7d350b6792da7129a00d7a7ba5381ab5edb77ce9
+          test "$(git hash-object "$base/selected-native-agreement.test.mjs")" = 315fe70e0f673c2bd49b2d0b0baf8d262bcf2b76
+          mkdir "$RUNNER_TEMP/selected-test"
+          cp "$base/production-native-agreement-gate.sql" "$base/selected-native-agreement.test.mjs" "$RUNNER_TEMP/selected-test/"
+          npm install --prefix "$RUNNER_TEMP/selected-test" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.3.14
+          env -i PATH="$PATH" node "$RUNNER_TEMP/selected-test/selected-native-agreement.test.mjs"
