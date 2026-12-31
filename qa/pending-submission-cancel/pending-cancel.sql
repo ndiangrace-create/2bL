@@ -34,13 +34,16 @@ BEGIN
  RETURN NEW;
 END $f$;
 CREATE TRIGGER bl_guard_cancelled_scope_confirmation BEFORE UPDATE ON bl_agreement_private.submission_group_scopes FOR EACH ROW EXECUTE FUNCTION bl_agreement_private.guard_cancelled_scope_confirmation();
-CREATE FUNCTION bl_agreement_private.guard_cancelled_scope_reenable() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
+CREATE FUNCTION bl_agreement_private.reject_cancelled_scope_child() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
 BEGIN
- IF NEW.enabled AND NOT OLD.enabled AND EXISTS(SELECT 1 FROM bl_agreement_private.submission_group_scopes h JOIN bl_agreement_private.submission_groups g ON g.id=h.group_id WHERE h.scope_id=OLD.id AND g.cancelled_at IS NOT NULL)
- THEN RAISE EXCEPTION 'Cancelled submission scope cannot be enabled' USING ERRCODE='55000'; END IF;
+ IF EXISTS(SELECT 1 FROM bl_agreement_private.submission_group_scopes h JOIN bl_agreement_private.submission_groups g ON g.id=h.group_id WHERE h.scope_id=NEW.scope_id AND g.cancelled_at IS NOT NULL)
+ THEN RAISE EXCEPTION 'Cancelled submission cannot start new signing activity' USING ERRCODE='55000'; END IF;
  RETURN NEW;
 END $f$;
-CREATE TRIGGER bl_guard_cancelled_scope_reenable BEFORE UPDATE OF enabled ON bl_agreement_private.signing_scopes FOR EACH ROW EXECUTE FUNCTION bl_agreement_private.guard_cancelled_scope_reenable();
+CREATE TRIGGER bl_cancelled_proof_insert BEFORE INSERT ON bl_agreement_private.signed_proofs FOR EACH ROW EXECUTE FUNCTION bl_agreement_private.reject_cancelled_scope_child();
+CREATE TRIGGER bl_cancelled_pending_challenge BEFORE INSERT OR UPDATE ON bl_agreement_private.pending_challenges FOR EACH ROW EXECUTE FUNCTION bl_agreement_private.reject_cancelled_scope_child();
+CREATE TRIGGER bl_cancelled_verified_challenge BEFORE INSERT OR UPDATE ON bl_agreement_private.verified_challenges FOR EACH ROW EXECUTE FUNCTION bl_agreement_private.reject_cancelled_scope_child();
+CREATE TRIGGER bl_cancelled_invite BEFORE INSERT OR UPDATE ON bl_agreement_private.signing_invites FOR EACH ROW EXECUTE FUNCTION bl_agreement_private.reject_cancelled_scope_child();
 
 -- Keep the prior held/finance guards unchanged for every non-cancellation update. Only the exact internal marker permits
 -- the two reviewed terminal transitions: pending review->cancelled; then pending marker true->false.
@@ -53,7 +56,7 @@ begin
    if old.final_submission_pending=true and new.final_submission_pending=false and old.review_status='已取消'
       and (to_jsonb(new)-'updated_at'-'final_submission_pending') is not distinct from (to_jsonb(old)-'updated_at'-'final_submission_pending') then return new;end if;
    if old.final_submission_pending=true and new.final_submission_pending=true and old.review_status='待審核' and new.review_status='已取消' then
-    if source_kind='coser' and new.payment_status=case when old.total_amount=0 then '免費' else '免收' end
+    if source_kind='coser' and new.payment_status=(case when old.total_amount=0 then '免費' else '免收' end)
        and (to_jsonb(new)-'updated_at'-'review_status'-'payment_status') is not distinct from (to_jsonb(old)-'updated_at'-'review_status'-'payment_status') then return new;end if;
     if source_kind in ('ordinary','bundle') and new.stall_number is null and new.seat_choice_status='released' and new.seat_choice_type is null and new.seat_hold_expires_at is null
        and (to_jsonb(new)-array['updated_at','review_status','stall_number','seat_choice_status','seat_choice_type','seat_hold_expires_at']) is not distinct from (to_jsonb(old)-array['updated_at','review_status','stall_number','seat_choice_status','seat_choice_type','seat_hold_expires_at']) then return new;end if;
@@ -92,10 +95,10 @@ BEGIN
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','unavailable');END IF;
  SELECT array_agg(DISTINCT m.session_id ORDER BY m.session_id),count(*)::int INTO ses,members FROM bl_agreement_private.submission_group_members m WHERE m.group_id=g.id AND m.tenant=p_t;
  SELECT count(*)::int,count(*) FILTER(WHERE x.confirmed_at IS NOT NULL)::int,count(q.scope_id)::int INTO scopes,confirmed,signed FROM bl_agreement_private.submission_group_scopes x LEFT JOIN bl_agreement_private.signed_proofs q ON q.scope_id=x.scope_id WHERE x.group_id=g.id;
- RETURN jsonb_build_object('ok',true,'groupId',g.id,'sessionIds',ses,'memberCount',members,'requiredCount',scopes,'confirmedCount',confirmed,'signedCount',signed,'state',CASE WHEN g.cancelled_at IS NOT NULL THEN 'cancelled' WHEN g.finalized_at IS NOT NULL THEN 'finalized' WHEN confirmed<scopes THEN 'awaiting-signatures' ELSE 'awaiting-paper-review' END,'canCancel',g.cancelled_at IS NULL AND g.finalized_at IS NULL AND scopes>0 AND confirmed=0 AND signed=0 AND EXISTS(SELECT 1 FROM bl_agreement_private.final_submission_readiness r WHERE r.tenant=p_t AND r.cancel_enabled));
+ RETURN jsonb_build_object('ok',true,'groupId',g.id,'sessionIds',ses,'memberCount',members,'requiredCount',scopes,'confirmedCount',confirmed,'signedCount',signed,'state',CASE WHEN g.cancelled_at IS NOT NULL THEN 'cancelled' WHEN g.finalized_at IS NOT NULL THEN 'finalized' WHEN confirmed<scopes THEN 'awaiting-signatures' ELSE 'awaiting-paper-review' END,'canCancel',g.cancelled_at IS NULL AND g.finalized_at IS NULL AND scopes>0 AND EXISTS(SELECT 1 FROM bl_agreement_private.final_submission_readiness r WHERE r.tenant=p_t AND r.cancel_enabled));
 END $f$;
 
-CREATE FUNCTION public.bl_agreement_candidate_cancel_pending_submission(p_t text,p_s text,p_r text,p_group uuid,p_sessions text[],p_expected_members integer,p_expected_scopes integer,p_actor uuid,p_confirm boolean)
+CREATE FUNCTION public.bl_agreement_candidate_cancel_pending_submission(p_t text,p_s text,p_r text,p_group uuid,p_sessions text[],p_expected_members integer,p_expected_scopes integer,p_expected_confirmed integer,p_expected_signed integer,p_actor uuid,p_confirm boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
 DECLARE g bl_agreement_private.submission_groups%rowtype;ses text[];members int;scopes int;z public.registrations%rowtype;k record;result jsonb;affected int;released int:=0;before_count int;
 BEGIN
@@ -111,7 +114,11 @@ BEGIN
  SELECT count(*)::int INTO scopes FROM bl_agreement_private.submission_group_scopes x WHERE x.group_id=g.id;
  IF ses IS DISTINCT FROM p_sessions OR members IS DISTINCT FROM p_expected_members OR scopes IS DISTINCT FROM p_expected_scopes OR EXISTS(SELECT 1 FROM bl_agreement_private.submission_group_members m WHERE m.group_id=g.id AND m.tenant IS DISTINCT FROM p_t) THEN RETURN jsonb_build_object('ok',false,'code','stale');END IF;
  IF g.cancelled_at IS NOT NULL THEN RETURN bl_agreement_private.submission_group_projection(g.id)||jsonb_build_object('alreadyCancelled',true);END IF;
- IF g.finalized_at IS NOT NULL OR EXISTS(SELECT 1 FROM bl_agreement_private.submission_group_scopes x JOIN bl_agreement_private.signing_scopes sc ON sc.id=x.scope_id LEFT JOIN bl_agreement_private.signed_proofs q ON q.scope_id=x.scope_id WHERE x.group_id=g.id AND (x.confirmed_at IS NOT NULL OR x.paper_reviewed_at IS NOT NULL OR q.scope_id IS NOT NULL OR NOT sc.enabled)) THEN RETURN jsonb_build_object('ok',false,'code','signed-or-finalized');END IF;
+ IF g.finalized_at IS NOT NULL THEN RETURN jsonb_build_object('ok',false,'code','finalized');END IF;
+ IF p_expected_confirmed IS DISTINCT FROM (SELECT count(*)::int FROM bl_agreement_private.submission_group_scopes WHERE group_id=g.id AND confirmed_at IS NOT NULL) OR p_expected_signed IS DISTINCT FROM (SELECT count(*)::int FROM bl_agreement_private.submission_group_scopes h JOIN bl_agreement_private.signed_proofs q ON q.scope_id=h.scope_id WHERE h.group_id=g.id) THEN RETURN jsonb_build_object('ok',false,'code','stale-signing-state');END IF;
+ PERFORM 1 FROM bl_agreement_private.pending_challenges o JOIN bl_agreement_private.submission_group_scopes x ON x.scope_id=o.scope_id WHERE x.group_id=g.id FOR UPDATE OF o;
+ PERFORM 1 FROM bl_agreement_private.verified_challenges o JOIN bl_agreement_private.submission_group_scopes x ON x.scope_id=o.scope_id WHERE x.group_id=g.id FOR UPDATE OF o;
+ PERFORM 1 FROM bl_agreement_private.signing_invites o JOIN bl_agreement_private.submission_group_scopes x ON x.scope_id=o.scope_id WHERE x.group_id=g.id FOR UPDATE OF o;
  -- Do not race a provider delivery that already owns a lease. Queue rows are retained, disabled scope prevents new delivery.
  PERFORM 1 FROM bl_agreement_private.otp_delivery_outbox o JOIN bl_agreement_private.submission_group_scopes x ON x.scope_id=o.scope_id WHERE x.group_id=g.id ORDER BY o.challenge_id FOR UPDATE OF o;
  PERFORM 1 FROM bl_agreement_private.signing_invite_outbox o JOIN bl_agreement_private.submission_group_scopes x ON x.scope_id=o.scope_id WHERE x.group_id=g.id ORDER BY o.invite_id FOR UPDATE OF o;
@@ -141,8 +148,8 @@ BEGIN
  UPDATE bl_agreement_private.submission_groups SET cancelled_at=clock_timestamp(),cancelled_by=p_actor WHERE id=g.id AND finalized_at IS NULL AND cancelled_at IS NULL;
  IF NOT FOUND THEN RAISE EXCEPTION 'Held cancellation lost' USING ERRCODE='23514';END IF;
  PERFORM set_config('bl.final_submission_marker',g.id::text||':cancel',true);
- UPDATE bl_agreement_private.signing_scopes x SET enabled=false FROM bl_agreement_private.submission_group_scopes h WHERE h.group_id=g.id AND x.id=h.scope_id AND x.enabled;
- GET DIAGNOSTICS affected=ROW_COUNT;IF affected<>scopes THEN RAISE EXCEPTION 'Held scope cancellation mismatch' USING ERRCODE='23514';END IF;
+ UPDATE bl_agreement_private.otp_delivery_outbox o SET state='dead',envelope=null,lease_id=null,lease_until=null,completed_at=clock_timestamp() FROM bl_agreement_private.submission_group_scopes h WHERE h.group_id=g.id AND o.scope_id=h.scope_id AND o.state IN ('queued','retry');
+ UPDATE bl_agreement_private.signing_invite_outbox o SET status='expired',envelope=null,lease_id=null,lease_until=null,completed_at=clock_timestamp() FROM bl_agreement_private.submission_group_scopes h WHERE h.group_id=g.id AND o.scope_id=h.scope_id AND o.status='pending';
  IF g.source_kind='coser' THEN
   FOR z IN SELECT r.* FROM public.registrations r JOIN bl_agreement_private.submission_group_members m ON (r.tenant_id,r.session_id,r.id)=(m.tenant,m.session_id,m.registration_id) WHERE m.group_id=g.id ORDER BY r.id LOOP
    result:=public.coser_native_review(p_t,z.session_id,z.coser_native_core_receipt_id,z.coser_native_core_kind,'pending','cancelled',p_actor::text,'主辦明確取消未完成報名',null,null);
@@ -166,7 +173,7 @@ BEGIN
  PERFORM set_config('bl.final_submission_marker','',true);
  RETURN bl_agreement_private.submission_group_projection(g.id)||jsonb_build_object('alreadyCancelled',false,'releasedStalls',released);
 END $f$;
-REVOKE ALL ON FUNCTION bl_agreement_private.guard_cancelled_scope_confirmation(),bl_agreement_private.guard_cancelled_scope_reenable() FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.bl_agreement_candidate_pending_cancel_scope(text,text,text),public.bl_agreement_candidate_cancel_pending_submission(text,text,text,uuid,text[],integer,integer,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.bl_agreement_candidate_pending_cancel_scope(text,text,text),public.bl_agreement_candidate_cancel_pending_submission(text,text,text,uuid,text[],integer,integer,uuid,boolean) TO service_role;
+REVOKE ALL ON FUNCTION bl_agreement_private.guard_cancelled_scope_confirmation(),bl_agreement_private.reject_cancelled_scope_child() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.bl_agreement_candidate_pending_cancel_scope(text,text,text),public.bl_agreement_candidate_cancel_pending_submission(text,text,text,uuid,text[],integer,integer,integer,integer,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.bl_agreement_candidate_pending_cancel_scope(text,text,text),public.bl_agreement_candidate_cancel_pending_submission(text,text,text,uuid,text[],integer,integer,integer,integer,uuid,boolean) TO service_role;
 COMMIT;
