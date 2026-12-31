@@ -51,6 +51,14 @@ export function genericHeldEdits(source,{onEdits=null,fixture=false}={}){
  const loop=one(nodes(f.body,n=>n.type==='ForOfStatement'&&n.body===m.p),'todo-loop').n;
  const r=id(loop.left?.declarations?.[0]?.id),k=m.n.declarations.find(d=>/^kind\d*$/.test(d.id.name)).id.name,l=m.n.declarations.find(d=>/^label\d*$/.test(d.id.name)).id.name;if(!r)throw Error('GENERIC_HELD_TODO_ROW');
  insert('held-todo-classification',first.start,`if(${r}?.${marker}===true){${k}='signaturePending';${l}='待簽署';}else `);}
- // Manual vendor mail scope guard is a separate exact owner edit, added after reviewed AST evidence.
+ // Actual vendorEmailContext is used by both preview and send; scope/tenant/role check precedes recipient extraction.
+ {const f=fn('vendorEmailContext'),env=param(f,0),row=one(nodes(f.body,n=>n.type==='VariableDeclarator'&&/^rows\\d*$/.test(id(n.id)||'')&&n.init?.type==='AwaitExpression'&&cal(n.init.argument)==='dbGet'),'vendor-mail-rows');
+ const a=row.n.init.argument.arguments;if(a.length!==3||a[1]?.value!=='registrations')throw Error('GENERIC_HELD_VENDOR_QUERY');const q=a[2],rows=row.n.id.name;
+ replace('held-manual-mail-read-marker',q,`((__blQuery)=>${env}.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true'?__blQuery.replace(/(^|&)select=([^&]+)(?=&|$)/,(__blAll,__blPrefix,__blFields)=>__blFields==='*'?__blAll:__blPrefix+'select='+__blFields+',${marker}'):__blQuery)(${source.slice(q.start,q.end)})`);
+ const to=one(nodes(f.body,(n,p)=>n.type==='VariableDeclarator'&&/^to\\d*$/.test(id(n.id)||'')&&cal(n.init)==='vendorEmailRecipient'&&p?.type==='VariableDeclaration'),'vendor-mail-recipient');
+ if(!f.body.body.includes(to.p))throw Error('GENERIC_HELD_VENDOR_SCOPE');const prev=f.body.body[f.body.body.indexOf(to.p)-1];if(prev?.type!=='IfStatement')throw Error('GENERIC_HELD_VENDOR_SCOPE');
+ const checks=nodes(prev.test,n=>n.type==='MemberExpression').map(x=>key(x.n.property));if(!['id','tenant_id','session_id','length'].every(k=>checks.includes(k)))throw Error('GENERIC_HELD_VENDOR_SCOPE');
+ insert('held-manual-mail-deny',to.p.start,`if(${rows}[0]?.${marker}===true)return {error:'${msg}',status:409};\\n`);
+ }
  const sorted=edits.sort((a,b)=>a.start-b.start||a.end-b.end);let out='',p=0,shift=0,back=[];for(const e of sorted){if(e.start<p||source.slice(e.start,e.end)!==e.original||back.length&&e.start===back.at(-1).origStart)throw Error('GENERIC_HELD_OVERLAP');out+=source.slice(p,e.start)+e.replacement;back.push({origStart:e.start,start:e.start+shift,end:e.start+shift+e.replacement.length,original:e.original});shift+=e.replacement.length-e.original.length;p=e.end;}out+=source.slice(p);parse(out,opts);let inv=out;for(const e of back.reverse())inv=inv.slice(0,e.start)+e.original+inv.slice(e.end);if(inv!==source)throw Error('GENERIC_HELD_INVERSE');onEdits?.(sorted);return {candidate:out,edits:sorted,outputSha:sha(out),exactInverse:true};
 }
