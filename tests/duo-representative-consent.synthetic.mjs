@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import {chromium} from 'playwright';import {buildAttendanceRosterHtml} from '../attendance-roster.mjs';
 const admin=fs.readFileSync('admin.html','utf8'),onsite=fs.readFileSync('onsite.html','utf8'),staff=fs.readFileSync('coser-staff-ui.mjs','utf8'),exporter=fs.readFileSync('coser-export.mjs','utf8'),roster=fs.readFileSync('attendance-roster.mjs','utf8');
-const sid='SES_46f5567c897d42a181d6',receipt='11111111-2222-4333-8444-555555555555',reg='REG-COSER-'+receipt.replaceAll('-','')+'-duo',day='2027-03-13',consent={version:'duo-representative-v1-20261231',accepted:true,acceptedAt:'2026-12-31T01:00:00Z'};
-const make=(role,checkedIn=false)=>({tenant:'tuibile',sessionId:sid,activityDate:day,registrationId:reg,registrationNumber:null,role,signer:{label:role==='duo-1'?'合成代表人':null},agreementState:'unsigned',checkedIn,duoRepresentativeConsent:consent,...(role==='duo-2'?{onsiteParticipantSlot:true}:{}),paperRequiredReason:null});
+const sid='SES_46f5567c897d42a181d6',receipt='11111111-2222-4333-8444-555555555555',reg='REG-COSER-'+receipt.replaceAll('-','')+'-duo',day='2027-03-13',consent={version:'duo-representative-v3-20261231',accepted:true,acceptedAt:'2026-12-31T01:00:00Z',guardianPaperRequired:true};
+const make=(role,checkedIn=false)=>({tenant:'tuibile',sessionId:sid,activityDate:day,registrationId:reg,registrationNumber:null,role,signer:{label:role==='duo-1'?'合成代表人':'合成隊友'},agreementState:'unsigned',checkedIn,duoRepresentativeConsent:consent,paperRequiredReason:role==='duo-2'?'guardian':null,character:'合成角色',age:17,phone:'0900000000',email:'private-fixture@example.invalid'});
 const opts={tenant:'tuibile',sessionId:sid,sessionName:'合成場次',activityDate:day,printedAt:'2026-12-31T01:00:00Z'};
 assert.throws(()=>buildAttendanceRosterHtml([make('duo-1'),{...make('duo-2'),duoRepresentativeConsent:null}],opts));
 assert.throws(()=>buildAttendanceRosterHtml([make('duo-1'),{...make('duo-2'),agreementState:'signed'}],opts));
-assert.throws(()=>buildAttendanceRosterHtml([make('duo-1'),{...make('duo-2'),signer:{label:'冒稱隊友'}}],opts));
+assert.throws(()=>buildAttendanceRosterHtml([make('duo-1'),{...make('duo-2'),signer:{label:null}}],opts));
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{for(const width of [390,1280]){
  const p=await browser.newPage({viewport:{width,height:850}}),calls=[];
@@ -33,16 +33,16 @@ try{for(const width of [390,1280]){
  await dialog.getByRole('button',{name:'返回 2BL'}).click();entries[0].status='accepted';entries[0].assignedDate=day;
  await p.goto('https://2b-love.com/onsite.html',{waitUntil:'domcontentloaded'});await p.evaluate(async sid=>{const role='onsite_staff';me={normalized_role:role,authorization:{role,allowedSessionIds:[sid],capabilities:{canManageOnsite:true}}};email='onsite@example.invalid';token='fixture.fixture.fixture';currentSession={id:sid,name:'合成場次',dates:[{date:'2027-03-13'}]};currentActivityDate='2027-03-13';const n=document.createElement('div');n.id='print-fixture';n.innerHTML=onsiteAttendanceButtonHtml(sid,currentActivityDate);document.body.append(n);await openCoserOps('onsite',coserOnsiteSession);},sid);
  await dialog.getByRole('button',{name:'實際活動日報到'}).click();await dialog.getByRole('button',{name:'讀取本日實際名單'}).click();await dialog.getByText('本日 2 人｜已報到 0 人').waitFor();
- const first=dialog.locator('article').filter({hasText:'合成代表人'}),second=dialog.locator('article').filter({hasText:'隊友（現場核對及親簽）'});
+ const first=dialog.locator('article').filter({hasText:'合成代表人'}),second=dialog.locator('article').filter({hasText:'合成隊友'});
  assert.equal(await first.getByRole('button',{name:'確認本日報到'}).isDisabled(),true);assert.equal(await second.getByRole('button',{name:'確認本日報到'}).isDisabled(),true);
  await first.getByLabel('已當面核對本人身分').check();await first.getByLabel('已當面核對本人親簽').check();await first.getByRole('button',{name:'確認本日報到'}).click();await dialog.getByText('本日 2 人｜已報到 1 人').waitFor();
  assert.equal(calls.length,1);assert.equal(calls[0].role,'duo-1');assert.ok(!arrivals[1].checkedIn);
- await second.getByLabel('已當面核對本人身分').check();await second.getByLabel('已當面核對本人親簽').check();await second.getByRole('button',{name:'確認本日報到'}).click();await dialog.getByText('本日 2 人｜已報到 2 人').waitFor();
+ await second.getByLabel('已當面核對本人身分').check();await second.getByLabel('已當面核對本人親簽及家長／法定代理人同意文件').check();await second.getByRole('button',{name:'確認本日報到'}).click();await dialog.getByText('本日 2 人｜已報到 2 人').waitFor();
  assert.equal(calls.length,2);assert.equal(calls[1].role,'duo-2');assert.ok(arrivals.every(r=>r.overallCheckedIn));
  await dialog.getByRole('button',{name:'返回 2BL'}).click();
  await p.locator('#print-fixture').getByRole('button',{name:'列印本日簽到表'}).click();await p.waitForFunction(()=>window.__printCount===1);
  const f=p.frameLocator('#print-frame'),trs=f.locator('tbody tr');assert.equal(await trs.count(),2);assert.equal(await f.locator('td.group-id[rowspan="2"]').count(),1);await f.getByText('合成代表人').waitFor();
- assert.equal(await trs.nth(0).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await trs.nth(1).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await f.locator('td.sign').allTextContents().then(x=>x.join('')),'');await f.getByText('隊友（現場填寫）').waitFor();
- assert.ok(!await trs.nth(1).innerText().then(x=>x.includes('合成代表人')));assert.equal(await f.locator('[aria-label="姓名由本人現場填寫"]').count(),1);
- await p.close();console.log(width+'px one NT400 representative checkbox only, physical two-role attendance, blank second name and signature, no forged electronic proof PASS');
+ assert.equal(await trs.nth(0).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await trs.nth(1).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await f.locator('td.sign').allTextContents().then(x=>x.join('')),'');await f.getByText('隊友（本人親簽）').waitFor();await f.getByText('合成隊友',{exact:true}).waitFor();
+ assert.ok(!await trs.nth(1).innerText().then(x=>x.includes('合成代表人')));assert.ok(!await f.locator('body').innerText().then(x=>/0900000000|private-fixture@example\.invalid|合成角色/.test(x))); assert.ok(!await dialog.innerText().then(x=>/0900000000|private-fixture@example\.invalid|合成角色/.test(x)));
+ await p.close();console.log(width+'px one NT400 representative checkbox only, physical two-role attendance, actual teammate name and blank physical signatures; age/character/phone/email absent from print, no forged electronic proof PASS');
 }}finally{await browser.close();}
