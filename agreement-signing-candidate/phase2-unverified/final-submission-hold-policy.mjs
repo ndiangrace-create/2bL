@@ -10,12 +10,16 @@ export function validSubmissionProjection(v,{owner=false}={}){
  if(v?.ok!==true)return false;
  if(v.submissionState==='legacy')return v.agreementSigningPending===false&&v.agreementSigningComplete===false;
  if(!['awaiting-signatures','awaiting-paper-review','finalized'].includes(v.submissionState)||v.agreementSigningPending!==(v.submissionState!=='finalized')||v.agreementSigningComplete!==(v.submissionState==='finalized')||
- !/^[a-f0-9-]{36}$/i.test(v.submissionGroupId??'')||![v.requiredCount,v.confirmedCount,v.remainingCount,v.paperPendingCount].every(x=>Number.isInteger(x)&&x>=0&&x<=6)||v.requiredCount<1||v.confirmedCount+v.remainingCount!==v.requiredCount||v.paperPendingCount>v.confirmedCount)return false;
+ !/^[a-f0-9-]{36}$/i.test(v.submissionGroupId??'')||![v.requiredCount,v.confirmedCount,v.remainingCount,v.paperPendingCount].every(x=>Number.isInteger(x)&&x>=0&&x<=40)||v.requiredCount<1||v.confirmedCount+v.remainingCount!==v.requiredCount||v.paperPendingCount>v.confirmedCount)return false;
  if(v.submissionState==='finalized'&&(v.remainingCount!==0||v.paperPendingCount!==0))return false;
  if(owner&&!['unsigned','ready-to-finalize','confirmed'].includes(v.ownState))return false;
  return true;
 }
 
-export function projectHeldSubmission(v){const x={ok:true,...v};if(!validSubmissionProjection(x))return {};const out={submissionState:x.submissionState,agreementSigningPending:x.agreementSigningPending,agreementSigningComplete:x.agreementSigningComplete};if(x.submissionState!=='legacy')Object.assign(out,{submissionGroupId:x.submissionGroupId,requiredCount:x.requiredCount,confirmedCount:x.confirmedCount,remainingCount:x.remainingCount,paperPendingCount:x.paperPendingCount});return out;}
+export function projectHeldSubmission(v){const x={ok:true,...v};if(!validSubmissionProjection(x))return {};const out={submissionState:x.submissionState,agreementSigningPending:x.agreementSigningPending,agreementSigningComplete:x.agreementSigningComplete};if(x.submissionState!=='legacy')Object.assign(out,{submissionKind:x.submissionKind,submissionGroupId:x.submissionGroupId,requiredCount:x.requiredCount,confirmedCount:x.confirmedCount,remainingCount:x.remainingCount,paperPendingCount:x.paperPendingCount});return out;}
 
 export function projectOwnedSubmission(v){if(!validSubmissionProjection(v,{owner:true}))return {};const out=projectHeldSubmission(v);if(v.submissionState!=='legacy'){out.ownState=v.ownState;out.ownCompletionBasis=['signer-final','organizer-physical-paper'].includes(v.ownCompletionBasis)?v.ownCompletionBasis:null;}return out;}
+
+export const nativeSubmissionHoldRequested=(env,k)=>k==='ordinary'?env?.AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY==='true':k==='bundle'?env?.AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY==='true':false;
+export async function nativeSubmissionHoldReady(env,dbRpc,k){if(env?.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||(!productionAttested(env)&&!isSigningFixture(env))||!['ordinary','bundle'].includes(k)||typeof dbRpc!=='function')return false;try{const v=await dbRpc(env,'bl_agreement_candidate_native_hold_readiness',{p_t:HOLD_TENANT,p_kind:k});return v?.ready===true&&v.tenant===HOLD_TENANT&&v.kind===k;}catch{return false;}}
+export const isHeldSubmission=v=>validSubmissionProjection(v)&&v.submissionState!=='legacy';
