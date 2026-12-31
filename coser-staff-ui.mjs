@@ -46,19 +46,24 @@ async function readOriginalCoserRoster(options){
   return true;
  });
 }
+const submissionHeld=r=>r?.agreementSigningPending===true||['awaiting-signatures','awaiting-paper-review'].includes(r?.submissionState);
+const submissionHoldText=r=>{const valid=['requiredCount','confirmedCount','remainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.requiredCount===r.confirmedCount+r.remainingCount;return (r.submissionState==='awaiting-paper-review'?'待紙本合約核對':'待完成簽署')+(valid?'｜已確認 '+r.confirmedCount+'/'+r.requiredCount+' 位':'')+'｜尚未進入正式審核，不可付款或報到';};
 export async function readCoserReviewCounts(options){
  const entries=await readOriginalCoserRoster(options);
  const receiptKeys=new Set(entries.map(row=>row.receipt.toLowerCase()));
- const activeKeys=new Set(entries.filter(row=>['pending','supplement','accepted'].includes(row.status)).map(row=>row.receipt.toLowerCase()));
- return {receipts:receiptKeys.size,activeReceipts:activeKeys.size,historicalReceipts:[...receiptKeys].filter(k=>!activeKeys.has(k)).length,
-   pending:entries.filter(row=>row.status==='pending').length,
-   accepted:entries.filter(row=>row.status==='accepted').length};
+ const liveKeys=new Set(entries.filter(row=>['pending','supplement','accepted'].includes(row.status)).map(row=>row.receipt.toLowerCase()));
+ const activeKeys=new Set(entries.filter(row=>['pending','supplement','accepted'].includes(row.status)&&!submissionHeld(row)).map(row=>row.receipt.toLowerCase()));
+ return {receipts:receiptKeys.size,activeReceipts:activeKeys.size,historicalReceipts:[...receiptKeys].filter(k=>!liveKeys.has(k)).length,
+   heldEntries:entries.filter(row=>['pending','supplement','accepted'].includes(row.status)&&submissionHeld(row)).length,
+   pending:entries.filter(row=>row.status==='pending'&&!submissionHeld(row)).length,
+   accepted:entries.filter(row=>row.status==='accepted'&&!submissionHeld(row)).length};
 }
 export async function readCoserReviewQueue(options){
  const entries=await readOriginalCoserRoster(options);
- return entries.filter(row=>row.status==='pending').map(row=>{
+ return entries.filter(row=>row.status==='pending'||(['supplement','accepted'].includes(row.status)&&submissionHeld(row))).map(row=>{
   const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
-  return {id,todoSource:'coser',receipt,registrationId:typeof row.registrationId==='string'?row.registrationId:'',coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:'pending',reviewStatus:'待審核',
+  return {id,todoSource:'coser',receipt,registrationId:typeof row.registrationId==='string'?row.registrationId:'',coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:submissionHeld(row)?'signaturePending':'pending',reviewStatus:submissionHeld(row)?'待簽署':'待審核',
+   submissionState:row.submissionState,agreementSigningPending:submissionHeld(row),agreementSigningComplete:row.agreementSigningComplete===true,requiredCount:row.requiredCount,confirmedCount:row.confirmedCount,remainingCount:row.remainingCount,paperPendingCount:row.paperPendingCount,
    registeredAt:typeof row.registeredAt==='string'?row.registeredAt:'',
    ...(['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000?{contestFeeTwd:row.contestFeeTwd}:{}),
    availability:coserAvailabilityDates(row.availability),
@@ -121,7 +126,7 @@ export async function readCoserOrganizerSettings({endpoint,session}){
  if(!res.ok||g?.ok!==true)throw Error(g?.error||'無法讀取四項設定');
  return g;
 }
-export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved,resolveNativeId,onRegistrationMail}){
+export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved,resolveNativeId,onRegistrationMail,onSubmissionReview,canReviewSubmission}){
  const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
  if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
  const css=node('style',`.coser-ops,.coser-ops *{box-sizing:border-box;min-width:0}.coser-ops{max-width:980px;margin:auto;overflow-wrap:anywhere}.coser-ops button,.coser-ops input,.coser-ops select,.coser-ops textarea{max-width:100%;min-height:44px}.coser-ops .co-flow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.55rem 0}.coser-ops article{padding:.8rem;border:1px solid #d7d2de;border-radius:.5rem;margin:.55rem 0;background:#fff;color:#202538}.coser-ops h3,.coser-ops p{margin:.45rem 0}.coser-ops .co-state{font-weight:700}.coser-ops [data-error=true]{color:#a20f25}.coser-ops .co-btn{width:100%}.coser-ops .co-notes{width:100%}`);
@@ -129,7 +134,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  pane.append(css);
  if(!settingsOnly)pane.append(node('p',onsite?'只顯示錄取名單；同一人參加多項，分項報到。':'同一筆收件可有多項；每項單獨審核、排上台順序。一般名單不顯示證件與聯絡資料。'));
  const list=node('div'),bar=node('div','','co-flow'),header=node('div','','co-flow'),msg=node('p','','co-state');msg.setAttribute('role','status');
- const kinds=select('篩選報名項目',[['all','全部項目'],...Object.entries(names)]), states=select('篩選審核狀態',[['all','全部狀態'],...Object.entries(statuses)]);
+ const kinds=select('篩選報名項目',[['all','全部項目'],...Object.entries(names)]), states=select('篩選審核狀態',[['all','全部狀態'],['signaturePending','待完成簽署'],...Object.entries(statuses)]);
  const availabilityFilter=select('依可參與日期篩選',[['all','全部可參與日期']]);
  const assignmentFilter=select('依主辦安排日期篩選',[['all','全部安排日期'],['unassigned','尚未安排']]);
  const search=node('input');search.type='search';search.placeholder='搜尋收件編號或演出';search.setAttribute('aria-label','搜尋收件編號或演出');
@@ -380,13 +385,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   if(closed)return;
   total.textContent=onsite?'錄取 '+rows.length+' 項｜已報到 '+rows.filter(x=>x.checkedInAt).length+' 項':Object.entries(names).map(([k,v])=>v+' '+rows.filter(x=>x.kind===k).length+' 筆').join('｜');
   const q=search.value.trim().toLowerCase();
-  const show=rows.filter(e=>(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||states.value===e.status)&&(onsite||availabilityFilter.value==='all'||(availabilityFilter.value==='missing'?!(coserAvailabilityDates(e.availability)||[]).length:(coserAvailabilityDates(e.availability)||[]).includes(availabilityFilter.value)))&&(assignmentFilter.value==='all'||(assignmentFilter.value==='not-applicable'?e.kind==='photographer':e.kind!=='photographer'&&(assignmentFilter.value==='unassigned'?!validCoserDate(e.assignedDate):e.assignedDate===assignmentFilter.value)))&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
+  const show=rows.filter(e=>(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||(states.value==='signaturePending'?submissionHeld(e):!submissionHeld(e)&&states.value===e.status))&&(onsite||availabilityFilter.value==='all'||(availabilityFilter.value==='missing'?!(coserAvailabilityDates(e.availability)||[]).length:(coserAvailabilityDates(e.availability)||[]).includes(availabilityFilter.value)))&&(assignmentFilter.value==='all'||(assignmentFilter.value==='not-applicable'?e.kind==='photographer':e.kind!=='photographer'&&(assignmentFilter.value==='unassigned'?!validCoserDate(e.assignedDate):e.assignedDate===assignmentFilter.value)))&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
   if(onsite)show.sort((a,b)=>(a.stageOrder??Infinity)-(b.stageOrder??Infinity)||(a.sequence??Infinity)-(b.sequence??Infinity));
   list.replaceChildren();
   if(!show.length)list.append(node('p','沒有符合條件的名單。'));
   for(const row of show){
    const card=node('article');card.dataset.coserKind=row.kind;
-   const meta=names[row.kind]+'｜'+statuses[row.status]+(onsite?(row.checkedInAt?'｜已報到':'｜未報到'):'');
+   const meta=names[row.kind]+'｜'+(submissionHeld(row)?submissionHoldText(row):statuses[row.status])+(onsite?(row.checkedInAt?'｜已報到':'｜未報到'):'');
    card.append(node('div',meta),node('h3',row.summary||(row.kind==='photographer'?'攝影師申請':'未填演出摘要')),node('p','收件編號 '+row.receipt));
    if(!onsite&&['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000)
     card.append(node('p',row.contestFeeTwd===0?'報名費：免費':'報名費：NT$ '+row.contestFeeTwd.toLocaleString('zh-TW')+'（收件金額，不代表已付款）'));
@@ -401,6 +406,12 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    const nativeLinked=typeof resolveNativeId!=='function'||(typeof row.registrationId==='string'&&!!row.registrationId&&resolveNativeId(target.receipt,target.kind)===row.registrationId);
    if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
     const mail=button('寄信／補件',()=>{if(safe()&&mail.isConnected)onRegistrationMail(mail,target.receipt,target.kind,row.registrationId);});card.append(mail);
+   }
+   if(submissionHeld(row)){
+    if(!onsite&&safe()&&nativeLinked&&typeof onSubmissionReview==='function'&&typeof canReviewSubmission==='function'&&canReviewSubmission()&&typeof row.registrationId==='string'&&row.registrationId){
+      const review=button('查看簽署進度／核對紙本',()=>{if(!safe()||!review.isConnected||!canReviewSubmission())return;onSubmissionReview(review,target.receipt,target.kind,row.registrationId,async()=>{rows=[];await load();notice('簽署進度已重新讀取。');});});card.append(review);
+    }
+    card.append(node('p','簽署全部確認後才可審核、付款、排程或報到。'));list.append(card);continue;
    }
    if(onsite){
     if(datedReady){card.append(node('p','請由「實際活動日報到」辦理本日報到；舊整筆狀態不能當作本日報到。'));list.append(card);continue;}
