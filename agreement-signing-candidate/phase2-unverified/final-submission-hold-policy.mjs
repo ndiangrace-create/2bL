@@ -9,7 +9,7 @@ export async function coserSubmissionHoldReady(env,dbRpc){
 export function validSubmissionProjection(v,{owner=false}={}){
  if(v?.ok!==true)return false;
  if(v.submissionState==='legacy')return v.agreementSigningPending===false&&v.agreementSigningComplete===false;
- if(!['awaiting-signatures','awaiting-paper-review','finalized'].includes(v.submissionState)||v.agreementSigningPending!==(v.submissionState!=='finalized')||v.agreementSigningComplete!==(v.submissionState==='finalized')||
+ if(!['awaiting-signatures','awaiting-paper-review','finalized','cancelled'].includes(v.submissionState)||v.agreementSigningPending!==(['awaiting-signatures','awaiting-paper-review'].includes(v.submissionState))||v.agreementSigningComplete!==(v.submissionState==='finalized')||
  !['coser','ordinary','bundle'].includes(v.submissionKind)||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v.submissionGroupId??''))||![v.requiredCount,v.confirmedCount,v.remainingCount,v.paperPendingCount].every(x=>Number.isInteger(x)&&x>=0&&x<=40)||v.requiredCount<1||v.confirmedCount+v.remainingCount!==v.requiredCount||v.paperPendingCount>v.confirmedCount)return false;
  if(v.submissionState==='finalized'&&(v.remainingCount!==0||v.paperPendingCount!==0))return false;
  if(owner&&!['unsigned','ready-to-finalize','confirmed'].includes(v.ownState))return false;
