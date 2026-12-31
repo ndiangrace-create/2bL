@@ -4,7 +4,7 @@ import {createAgreementSigningService,capacityConfirmed} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const ROLE=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
-const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningAdminIndividualExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine','agreementSigningSubmissionStatus','agreementSigningFinalizeRegistration','agreementSigningVerifySubmissionPaper','agreementSigningSubmissionAdminStatus']);
+const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningAdminIndividualExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine','agreementSigningSubmissionStatus','agreementSigningFinalizeRegistration','agreementSigningVerifySubmissionPaper','agreementSigningSubmissionAdminStatus','agreementSigningPendingCancelScope','agreementSigningCancelPendingSubmission']);
 const fail=code=>({ok:false,code});
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -93,6 +93,20 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
       out=await rpc('finalize_submission',{...args,rev:p.revision});if(out?.ok===false&&out.code==='mixed-bundle-conflict')return cors(fail('mixed-bundle-conflict'),409);
     }else out=await rpc('submission_status',args);
     if(out?.ok&&!validSubmissionProjection(out,{owner:true}))return cors(fail('temporarily-unavailable'),503);
+   }else if(action==='agreementSigningPendingCancelScope'||action==='agreementSigningCancelPendingSubmission'){
+    if(p.tenant!==HOLD_TENANT||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||env.AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY!=='true'||!ID.test(p.registrationId??'')||!await staff(p,'document'))return cors(fail('unavailable'),403);
+    const valid=v=>v?.ok===true&&UUID.test(v.groupId??'')&&Array.isArray(v.sessionIds)&&v.sessionIds.length>=1&&v.sessionIds.length<=60&&v.sessionIds.every(x=>ID.test(x))&&v.sessionIds.includes(p.sessionId)&&new Set(v.sessionIds).size===v.sessionIds.length&&v.sessionIds.every((x,i)=>i===0||v.sessionIds[i-1]<x)&&['memberCount','requiredCount','confirmedCount','signedCount'].every(k=>Number.isSafeInteger(v[k])&&v[k]>=0&&v[k]<=200)&&v.memberCount>=1&&v.requiredCount>=1&&v.confirmedCount<=v.requiredCount&&v.signedCount<=v.requiredCount&&['awaiting-signatures','awaiting-paper-review','finalized','cancelled'].includes(v.state)&&typeof v.canCancel==='boolean';
+    const prior=await rpc('pending_cancel_scope',{p_t:p.tenant,p_s:p.sessionId,p_r:p.registrationId});
+    if(!valid(prior))return cors(fail('unavailable'),403);
+    let actor=null;for(const sessionId of prior.sessionIds){const a=await staff({...p,sessionId},'document');if(!a||actor&&actor!==a.actorId)return cors(fail('unavailable'),403);actor=a.actorId;}
+    if(action==='agreementSigningPendingCancelScope'){out={ok:true,groupId:prior.groupId,sessionIds:prior.sessionIds,memberCount:prior.memberCount,requiredCount:prior.requiredCount,confirmedCount:prior.confirmedCount,signedCount:prior.signedCount,state:prior.state,canCancel:prior.canCancel};}
+    else{
+      if(p.confirm!==true||p.groupId!==prior.groupId||JSON.stringify(p.sessionIds)!==JSON.stringify(prior.sessionIds)||['memberCount','requiredCount','confirmedCount','signedCount'].some(k=>p[k]!==prior[k]))return cors(fail('stale'),409);
+      if(!prior.canCancel&&prior.state!=='cancelled')return cors(fail('unavailable'),409);
+      out=await rpc('cancel_pending_submission',{p_t:p.tenant,p_s:p.sessionId,p_r:p.registrationId,p_group:prior.groupId,p_sessions:prior.sessionIds,p_expected_members:p.memberCount,p_expected_scopes:p.requiredCount,p_expected_confirmed:p.confirmedCount,p_expected_signed:p.signedCount,p_actor:actor,p_confirm:true});
+      if(out?.ok===false)return cors(fail(['disabled','stale','stale-signing-state','finalized','delivery-in-progress','not-pristine','finance-review-required','daily-seat-review-required','stall-review-required','capacity-review-required'].includes(out.code)?out.code:'unavailable'),409);
+      if(!validSubmissionProjection(out)||out.submissionState!=='cancelled'||out.submissionGroupId!==prior.groupId||typeof out.alreadyCancelled!=='boolean')return cors(fail('temporarily-unavailable'),503);
+    }
    }else if(action==='agreementSigningSubmissionAdminStatus'){
     if(p.tenant!==HOLD_TENANT||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||!ID.test(p.registrationId??'')||!await staff(p,'document'))return cors(fail('unavailable'),403);
     out=await rpc('submission_admin_status',{t:p.tenant,s:p.sessionId,r:p.registrationId});
