@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ed284155b5d6f0d109ebfbd8ba86c12c88047caf
+          ref: d734492a5f53a53f85bebf81cd2ceb5bc5ddd0d1
           path: front-reference
           persist-credentials: false
       - name: Verify fixture pins and install isolated browser
@@ -29,12 +29,12 @@ jobs:
           set -euo pipefail
           base=agreement-signing-candidate/phase2-unverified
           test "$(git hash-object "$base/production-browser-vm-smoke.mjs")" = 776de83c04ecf8d4dbfc4ff660a3bf932709319f
-          test "$(git hash-object front-reference/qa/signing-final-step-20261231/index.candidate.html)" = 75f59c78e01e02d7be0a3b5b0f51b8bb125adc06
-          test "$(git hash-object front-reference/qa/signing-final-step-20261231/exact-production-browser.mjs)" = 2c7d94d13fd79b05cad29b74bfb8de6a9fac3c85
+          test "$(git hash-object front-reference/index.html)" = ec1d37aad7c6bd860c681be5860a36fce3f0a0e6
+          test "$(git hash-object front-reference/qa/signing-final-step-ui-only-20261231/exact-production-browser.mjs)" = a394928cab1c5d964ed62651dd02847cf9c9c6b8
           mkdir -m 700 "$RUNNER_TEMP/ui-signing"
           cp -a "$base/." "$RUNNER_TEMP/ui-signing/"
-          cp front-reference/qa/signing-final-step-20261231/exact-production-browser.mjs "$RUNNER_TEMP/ui-signing/"
-          cp front-reference/qa/signing-final-step-20261231/index.candidate.html "$RUNNER_TEMP/ui-signing/index.html"
+          cp front-reference/qa/signing-final-step-ui-only-20261231/exact-production-browser.mjs "$RUNNER_TEMP/ui-signing/"
+          cp front-reference/index.html "$RUNNER_TEMP/ui-signing/index.html"
           npm install --prefix "$RUNNER_TEMP/ui-signing" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 playwright@1.57.0
       - name: Read only exact current active Worker, no code or credentials logged
         env:
