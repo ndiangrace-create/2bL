@@ -28,10 +28,27 @@ export function canonicalCoserDateSigningEdits(source,{onEdits=null}={}){
  if(reviewDecl.init?.type!=='ObjectExpression')throw Error('SIG_COSER_REVIEWED');
  add('canonical-date-receipt-hook',call.start,call.end,`(typeof deps.blAgreementNativeDateReceive==='function'?deps.blAgreementNativeDateReceive({binding:${txt(args)},reviewed,memberToken:identity?.memberToken}):${txt(call)})`);
  const projection=one(find(block,x=>x.type==='ExpressionStatement'&&x.expression?.type==='AssignmentExpression'&&member(x.expression.left?.object,'__blNativeProjected','body')&&id(x.expression.left.property,'registrations')),'NATIVE_RESULT').node;
- insert('canonical-signing-own-descriptors',projection.end,`\nif(typeof deps.blAgreementNativeDateReceive==='function'&&Array.isArray(__blNativeResult.agreementSigning)){__blNativeProjected.body.agreementSigning=__blNativeResult.agreementSigning;__blNativeProjected.body.agreementSigningState=__blNativeResult.agreementSigningState;}\n`);
+ insert('canonical-signing-own-descriptors',projection.end,`\nif(typeof deps.blAgreementNativeDateReceive==='function'&&Array.isArray(__blNativeResult.agreementSigning)){__blNativeProjected.body.agreementSigning=__blNativeResult.agreementSigning;__blNativeProjected.body.agreementSigningState=__blNativeResult.agreementSigningState;Object.assign(__blNativeProjected.body,__blHeldProjection(__blNativeResult));}\n`);
  const result=one(find(fetch,x=>x.type==='VariableDeclaration'&&x.declarations.some(d=>id(d.id,'result')&&d.init?.type==='AwaitExpression'&&id(d.init.argument?.callee,'adapter'))),'WIRE_RESULT').node;
  insert('canonical-owner-mine-descriptors',result.end,`\nif(action==='mine'&&result?.status===200&&result?.body)result.body=await __blCoserSigningMine(${env},p,result.body,{dbRpc,verifyMemberSessionToken});\n`);
- insert('isolated-coser-signature-import',source.length,"\nimport {createCanonicalCoserDateSigningReceive as __blCoserNativeSign,enrichCoserSigningMine as __blCoserSigningMine} from './coser-native-dates-signing.mjs';\n");
+ // Current verified Coser scoped data source and sanitizers: additive hold fields only.
+ for(const [label,name,rpc] of [['staff','wireCoserStaffStaging2','coser_native_staff_roster'],['mine','candidateRpcBindings2','coser_native_read_mine']]){
+  const f=owner(name),hit=one(find(f,(x,p)=>x.type==='Literal'&&x.value===rpc&&p.at(-1)?.type==='ConditionalExpression'&&p.at(-1).consequent===x),'HOLD_RPC_'+label);
+  const c=hit.parents.at(-1),e=c.test?.type==='BinaryExpression'&&c.test.left?.type==='MemberExpression'&&id(c.test.left.property,'COSER_NATIVE_REGISTRATION_READY')&&id(c.test.left.object)?c.test.left.object.name:null;
+  if(!e)throw Error('SIG_COSER_HOLD_RPC_ENV_'+label);
+  add('held-'+label+'-rpc',hit.node.start,hit.node.end,`(${e}.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==="true"?"${rpc}_held":"${rpc}")`);
+ }
+ for(const name of ['safeRows2','ownMine2']){
+  const fn=owner(name),hit=one(find(fn,(x,p)=>x.type==='SpreadElement'&&x.argument?.type==='CallExpression'&&id(x.argument.callee,'__blNativeCoserDateProjection')&&x.argument.arguments.length===1&&id(x.argument.arguments[0])),'HOLD_PROJECT_'+name);
+  const obj=hit.parents.at(-1),entry=hit.node.argument.arguments[0].name;if(obj?.type!=='ObjectExpression')throw Error('SIG_COSER_HOLD_PROJECTION');
+  append('held-roster-projection-'+name,obj,`...__blHeldProjection(${entry})`);
+ }
+ // Shared status/money helpers consume only stored DB marker. Existing no-hold rows unchanged.
+ for(const [name,value] of [['_reviewStatus','"待簽署"'],['_payStatus','"待簽署"'],['_regFinanceAmounts','({cashTotal:0,revenueTotal:0,depositTotal:0,source:"pending-signature-quote-only",depositSource:"none",itemRows:[]})']]){
+  const fn=owner(name),row=fn.params[0];if(!id(row)||fn.body?.type!=='BlockStatement')throw Error('SIG_COSER_HOLD_STATUS_'+name);
+  insert('held-status-'+name,fn.body.start+1,`if(${row.name}?.final_submission_pending===true)return ${value};\n`);
+ }
+ insert('isolated-coser-signature-import',source.length,"\nimport {createCanonicalCoserDateSigningReceive as __blCoserNativeSign,enrichCoserSigningMine as __blCoserSigningMine} from './coser-native-dates-signing.mjs';\nimport {projectHeldSubmission as __blHeldProjection} from './final-submission-hold-policy.mjs';\n");
  edits.sort((a,b)=>a.start-b.start);let out='',pos=0,shift=0,inv=[];
  for(const e of edits){if(e.start<pos||source.slice(e.start,e.end)!==e.original)throw Error('SIG_COSER_OVERLAP');out+=source.slice(pos,e.start)+e.replacement;inv.push({...e,start:e.start+shift,end:e.start+shift+e.replacement.length});shift+=e.replacement.length-(e.end-e.start);pos=e.end;}out+=source.slice(pos);parse(out,AST);let back=out;for(const e of inv.reverse())back=back.slice(0,e.start)+e.original+back.slice(e.end);if(back!==source)throw Error('SIG_COSER_INVERSE');
  if(onEdits)onEdits(edits);return {candidate:out,edits,report:{beforeSha:sha(source),afterSha:sha(out),editCount:edits.length,exactInverse:true}};
