@@ -269,7 +269,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    if(!Array.isArray(x.rows)||x.rows.length>100)throw Error('無法取得實際報名姓名');
    for(const row of x.rows){
     if(row.tenant!=='tuibile'||row.sessionId!==COSER_WORKSPACE||row.activityDate!==day||typeof row.registrationId!=='string'||typeof row.role!=='string'||!['signed','paper','unsigned'].includes(row.agreementState))continue;
-    const rep=duoRepresentativeConsentValid(row),blank=rep&&row.role==='duo-2'&&row.onsiteParticipantPending===true&&row.signer?.label===null&&row.agreementState==='unsigned';
+    const rep=duoRepresentativeConsentValid(row),blank=rep&&row.role==='duo-2'&&(row.onsiteParticipantPending===true||row.onsiteParticipantSlot===true)&&row.signer?.label===null&&row.agreementState==='unsigned';
     if(!blank&&(typeof row.signer?.label!=='string'||!row.signer.label.trim()))continue;
     if(rep&&row.agreementState!=='unsigned')continue;
     const key=row.registrationId+'\0'+row.role;
