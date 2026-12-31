@@ -23,7 +23,7 @@ const semantics=(x,k)=>x[k]??(['compatibility_flags','bindings','containers','pa
 let phase='INITIAL';
 const readyNames=['AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY','COSER_DUO_REPRESENTATIVE_SCHEMA_READY','COSER_DUO_REPRESENTATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY','AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY'];
 const reviewedCandidateId='UNSET_REVIEWED_INACTIVE_ENABLED_UUID'; // Must be replaced in separately reviewed authorization commit after verified stage.
-const reviewedCandidateSha='UNSET_PACKED_EXACT_SHA';
+const reviewedCandidateSha='b9492a117ca81bf9aa9d544abef7828822928a9a219391f1ebb631c28a8ff229';
 const packedName='AGREEMENT_SIGNING_HELD_RELEASE_CONFIG',packedText=JSON.stringify({schema:'2bl-held-release-v1',...Object.fromEntries(readyNames.map(n=>[n,true]))});
 const fingerprint=bindings=>digest(JSON.stringify(bindings.map(x=>({name:x.name,type:x.type})).sort((a,b)=>a.name.localeCompare(b.name))));
 const normalizeBinding=x=>x.map(binding=>binding.type==='secret_text'||binding.type==='secret_key'?{name:binding.name,type:binding.type}:binding).sort((m,n)=>m.name.localeCompare(n.name));
