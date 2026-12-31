@@ -48,7 +48,9 @@ async function readOriginalCoserRoster(options){
 }
 export async function readCoserReviewCounts(options){
  const entries=await readOriginalCoserRoster(options);
- return {receipts:new Set(entries.map(row=>row.receipt.toLowerCase())).size,
+ const receiptKeys=new Set(entries.map(row=>row.receipt.toLowerCase()));
+ const activeKeys=new Set(entries.filter(row=>['pending','supplement','accepted'].includes(row.status)).map(row=>row.receipt.toLowerCase()));
+ return {receipts:receiptKeys.size,activeReceipts:activeKeys.size,historicalReceipts:[...receiptKeys].filter(k=>!activeKeys.has(k)).length,
    pending:entries.filter(row=>row.status==='pending').length,
    accepted:entries.filter(row=>row.status==='accepted').length};
 }
