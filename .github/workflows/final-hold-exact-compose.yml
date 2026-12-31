@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a5d9f4933e247b8c4c29355472e7c1382ea782d2
+          ref: 8e56fbad65c7af4210dd9f5d579eaac171422340
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -40,15 +40,18 @@ jobs:
           d="$RUNNER_TEMP/hold-compose"
           base=agreement-signing-candidate/phase2-unverified
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = b8c9df243e1be4d3fcb3f98130ac0230f6b6b72a
-          test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = 0227b6c5b92d9157214442e6e43fc9291264f135
-          test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 6c63ed4d7fb2e09359864d816c0454a1b5e66a4c
-          test "$(git hash-object "$base/worker-adapter.mjs")" = 7b0da543ab7bcc4a7470952fd1f615c3e3487523
-          test "$(git hash-object "$base/production-signing-runtime.mjs")" = 7f3a45e49b319ee6d1ae4f3473cc480dc64bc6f9
-          test "$(git hash-object "$base/build-production-executable.mjs")" = 94c422d35601431c6c7a085dff2edb63aeca2a0c
+          test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = d7ec8f87297ef75d4c00710f760d9c43140404c3
+          test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = eb63f9e7bebcf9de07baeb9c6d3c76cdd83dc533
+          test "$(git hash-object "$base/worker-adapter.mjs")" = ae805c0fcfda069004b1cc925b95ff779a5d42c9
+          test "$(git hash-object "$base/production-signing-runtime.mjs")" = 1ba3783abcce7846df955d0fb8fa90a8895397a0
+          test "$(git hash-object "$base/build-production-executable.mjs")" = 3728f4f4b2c001d1567269c338f44e0679bc7414
           test "$(git hash-object live-reference/$base/build-production-executable.mjs)" = 43673ababa12480dcb6b6ea9bca9ba16658ffd19
           test "$(git hash-object attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs)" = 4e57a07545f8ddf6535b1bf957347f547e916b3f
           test "$(git hash-object template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs)" = bd7c3d6da3d36873c4e3f4a9477e96e54c41ce82
           test "$(git hash-object template-reference/qa/dynamic-agreement-templates/build-candidate.mjs)" = fb0fac4bdc09bce8a5528b9e7e5ce9d91ce398c2
+          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = d8c3731853ae276eab309a33efc3e71587b1cba1
+          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
+          test "$(git hash-object "$base/final-submission-notice.mjs")" = f02c5ff95aacafa076a18b1a861cc9b85d8c8c42
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
           cp -a "$base/." "$d/new/"
