@@ -1,5 +1,6 @@
 // Exact native eligible roster + current dedicated canonical Coser dated attendance source.
 import {makeDateRoster} from './roster.mjs';
+import {duoRepresentativeProjection} from './duo-representative-policy.mjs';
 const iso=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
 const label=x=>typeof x==='string'&&x.trim()&&x.trim().length<=160?x.trim():null;
 export function projectNativeDay(o,{row,dayOp}){
@@ -23,7 +24,7 @@ export function makeCoserDateEligibleLoader({dbRpc,readApprovedLabels}){
  if(typeof dbRpc!=='function')throw Error('Scoped RPC required');
  return async(env,o)=>{
   if(env.COSER_NATIVE_ATTENDANCE_READY!=='true'||o.tenant!=='tuibile'||o.sessionId!=='SES_46f5567c897d42a181d6'||!iso(o.activityDate))return null;
-  const result=await dbRpc(env,'coser_native_date_roster',{p_t:o.tenant,p_s:o.sessionId,p_date:o.activityDate});
+  const result=await dbRpc(env,env.COSER_DUO_REPRESENTATIVE_SCHEMA_READY==='true'?'coser_native_date_roster_rep':'coser_native_date_roster',{p_t:o.tenant,p_s:o.sessionId,p_date:o.activityDate});
   if(!result?.ok||!Array.isArray(result.rows)||result.rows.length>5000||result.personCount!==result.rows.length||
    !Number.isInteger(result.unassignedRegistrationCount)||result.unassignedRegistrationCount<0)return null;
   const keys=new Set(),ids=[];
@@ -38,6 +39,10 @@ export function makeCoserDateEligibleLoader({dbRpc,readApprovedLabels}){
    if(!Array.isArray(st))return null;for(const v of st){const key=v.registrationId+'__'+v.role;if(!batch.includes(v.registrationId)||!keys.has(key)||states.has(key)||!['signed','unsigned','paper'].includes(v.agreementState))return null;states.set(key,v);}}
   const rows=[];let unknown=0;
   for(const x of result.rows){
+   const rep=duoRepresentativeProjection(x),decl=rep.duoRepresentativeConsent;
+   if(x.duoRepresentativeConsent&&!decl)return null;
+   if(decl){if(x.kind!=='duo'||!['duo-1','duo-2'].includes(x.role)||states.has(x.registrationId+'__'+x.role))return null;const slot=x.role==='duo-2';if(slot?x.onsiteParticipantSlot!==true||x.representativeName!=null:!label(x.representativeName))return null;rows.push({tenant:o.tenant,sessionId:o.sessionId,activityDate:o.activityDate,registrationId:x.registrationId,registrationNumber:label(x.registrationNumber)??null,role:x.role,signer:{label:slot?null:label(x.representativeName)},checkedIn:x.checkedIn,...rep,onsiteParticipantSlot:slot,onsiteParticipantPending:slot&&!x.checkedIn});continue;}
+   if(x.onsiteParticipantSlot===true)return null;
    let name=label(states.get(x.registrationId+'__'+x.role)?.signer?.label);
    if(!name&&typeof readApprovedLabels==='function')name=label(await readApprovedLabels(env,{...o,registrationId:x.registrationId,receipt:x.receipt,kind:x.kind,role:x.role}));
    if(!name)unknown++;
