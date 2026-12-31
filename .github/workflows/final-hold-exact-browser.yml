@@ -1,0 +1,139 @@
+name: Isolated held submission exact Worker browser and admin projection
+on:
+  push:
+    branches: [qa/final-submission-hold-20261231]
+    paths: [.github/workflows/final-hold-exact-browser.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  compose:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/final-submission-hold-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bbb03f14e5f5cad206d171ced4ff9e9e9e26b5c7
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1deb02d2ec10eb035ecccd1a2c980daa9e6d8dac
+          path: live-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b0cb7b171e78f238b79b6dbe603bec169531bdc7
+          path: attendance-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f64438a2814c5bbe5f75b4be48f3e972df02223
+          path: template-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ed284155b5d6f0d109ebfbd8ba86c12c88047caf
+          path: front-reference
+          persist-credentials: false
+      - name: Pin exact old/new source modules and preserve private workspace
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          base=agreement-signing-candidate/phase2-unverified
+          test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = b8c9df243e1be4d3fcb3f98130ac0230f6b6b72a
+          test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = 0227b6c5b92d9157214442e6e43fc9291264f135
+          test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 6c63ed4d7fb2e09359864d816c0454a1b5e66a4c
+          test "$(git hash-object "$base/worker-adapter.mjs")" = 7b0da543ab7bcc4a7470952fd1f615c3e3487523
+          test "$(git hash-object "$base/production-signing-runtime.mjs")" = 7f3a45e49b319ee6d1ae4f3473cc480dc64bc6f9
+          test "$(git hash-object "$base/build-production-executable.mjs")" = 94c422d35601431c6c7a085dff2edb63aeca2a0c
+          test "$(git hash-object live-reference/$base/build-production-executable.mjs)" = 43673ababa12480dcb6b6ea9bca9ba16658ffd19
+          test "$(git hash-object attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs)" = 4e57a07545f8ddf6535b1bf957347f547e916b3f
+          test "$(git hash-object template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs)" = bd7c3d6da3d36873c4e3f4a9477e96e54c41ce82
+          test "$(git hash-object template-reference/qa/dynamic-agreement-templates/build-candidate.mjs)" = fb0fac4bdc09bce8a5528b9e7e5ce9d91ce398c2
+          mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
+          cp -a "live-reference/$base/." "$d/old/"
+          test "$(git hash-object "$base/held-production-browser-vm-smoke.mjs")" = ef1d08a2aefb7825f1c411661834de98a3b86c20
+          test "$(git hash-object front-reference/qa/signing-final-step-20261231/exact-production-browser.mjs)" = 2c7d94d13fd79b05cad29b74bfb8de6a9fac3c85
+          test "$(git hash-object front-reference/qa/signing-final-step-20261231/index.candidate.html)" = 75f59c78e01e02d7be0a3b5b0f51b8bb125adc06
+          cp -a "$base/." "$d/new/"
+          cp front-reference/qa/signing-final-step-20261231/exact-production-browser.mjs "$d/new/"
+          cp front-reference/qa/signing-final-step-20261231/index.candidate.html "$d/index.html"
+          for dir in old new; do
+            cp attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs "$d/$dir/"
+            cp template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs "$d/$dir/"
+          done
+          cp template-reference/worker.js "$d/reference.mjs"
+          node template-reference/qa/dynamic-agreement-templates/build-candidate.mjs worker template-reference/worker.js "$d/template-candidate.mjs"
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5 playwright@1.57.0
+      - name: Read only current active and exact archived underlying base
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/hold-compose';
+          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{
+           if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('not reviewed');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep.id!=='161d64ed-45e0-42f5-8106-88a89cec942e'||dep.versions.length!==1||dep.versions[0].version_id!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||Number(dep.versions[0].percentage)!==100)throw Error('active differs');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('worker mismatch');
+           for(const [id,hash,file] of [['27df1911-1a7a-4b85-b86d-5cd2d80c0f75','c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294','active.mjs'],['e2293602-1619-4474-aca5-f400b784f615','792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165','base.mjs']]){const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory differs');const b=Buffer.from(v.modules[0].content_base64,'base64');if(sha(b)!==hash)throw Error('source differs');fs.writeFileSync(d+'/'+file,b,{mode:0o600,flag:'wx'});}
+           console.log('PASS exact active plus archived base fingerprints');
+          }catch{console.error('READ_ONLY_HOLD_SOURCE_BLOCKED');process.exit(1)}
+          JS
+      - name: Prove old byte identity and compose new held-only source
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          env -i PATH="$PATH" node --input-type=module - "$d" <<'JS'
+          import fs from 'node:fs';import {pathToFileURL} from 'node:url';const d=process.argv[2],source=fs.readFileSync(d+'/base.mjs','utf8');
+          const read=x=>fs.readFileSync(x,'utf8');
+          try{
+           for(const kind of ['old','new']){const t=d+'/'+kind,n=await import(pathToFileURL(t+'/signature-resume-composer.mjs')),at=await import(pathToFileURL(t+'/attendance-overlay.mjs')),dy=await import(pathToFileURL(t+'/overlay-active-agreement.mjs'));const opts=JSON.parse(read(t+'/inspect-options-native.unreviewed.json'));
+            const x=n.composeSigningResume(source,opts,{attendanceOverlay:at.coserAttendanceEdits,dynamicOverlay:(s,{onEdits})=>dy.plan(s,read(d+'/reference.mjs'),read(d+'/template-candidate.mjs'),{live:true,onEdits:es=>onEdits(es.map(e=>({start:e.start,end:e.end,original:e.old,replacement:e.text,label:e.name})))})});
+            if(!x.report.exactInverse||x.report.dynamicSha!=='5c18acd46c142dc75542c83b2dd847e24b1c04cfba7540ec547ca9c439928262'||x.report.attendanceSha!=='f6939d5cac155f497de31724d7b12f3d14db382d946c966cf304c478df4b1a8f')throw Error('SIGNING_UNION_PIN');
+            if(kind==='old'&&x.report.outputSha!=='f92316db868e52e51c77f133b85939455b822e725b303decf5d04b32873be541')throw Error('SIGNING_OLD_SOURCE_PIN');
+            fs.writeFileSync(d+'/'+kind+'.mjs',x.candidate,{mode:0o600});console.log('HOLD_COMPOSE_'+kind+' '+JSON.stringify(x.report));
+           }
+          }catch(e){const c=String(e?.message??'');console.error('HOLD_COMPOSE_BLOCKED '+(/^(SIG_COSER|SIGNING|Anchor not unique)[A-Za-z0-9_() :.-]{0,140}$/.test(c)?c:'bounded-unclassified'));process.exit(1)}
+          JS
+          oldsha="$(sha256sum "$d/old.mjs"|cut -d' ' -f1)"
+          newsha="$(sha256sum "$d/new.mjs"|cut -d' ' -f1)"
+          env -i PATH="$PATH" node "$d/old/build-production-executable.mjs" "$d/old.mjs" "$d/old" "$d/old.bundle.mjs" "$oldsha" '["* * * * *","0 1 * * *","0 2 * * *"]' >"$d/old.json" 2>"$d/old.err" || { echo HOLD_OLD_BUILD_BLOCKED; exit 1; }
+          cmp -s "$d/old.bundle.mjs" "$d/active.mjs" || { echo LIVE_RECONSTRUCTION_MISMATCH;exit 1; }
+          echo LIVE_RECONSTRUCTED_BYTE_EXACT
+          env -i PATH="$PATH" node "$d/new/build-production-executable.mjs" "$d/new.mjs" "$d/new" "$d/new.bundle.mjs" "$newsha" '["* * * * *","0 1 * * *","0 2 * * *"]' >"$d/new.json" 2>"$d/new.err" || { echo HOLD_NEW_BUILD_BLOCKED; exit 1; }
+          env -i PATH="$PATH" node "$d/new/build-production-executable.mjs" "$d/new.mjs" "$d/new" "$d/new.repeat.mjs" "$newsha" '["* * * * *","0 1 * * *","0 2 * * *"]' >/dev/null 2>/dev/null
+          cmp -s "$d/new.bundle.mjs" "$d/new.repeat.mjs" || { echo HOLD_NONDETERMINISTIC;exit 1; }
+          node --check "$d/new.bundle.mjs" >/dev/null
+          node --input-type=module - "$d" <<'JS'
+          import fs from 'node:fs';console.log('HELD_EXECUTABLE '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2]+'/new.json','utf8'))));
+          JS
+      - name: Actual candidate Worker 390/1280 held browser and scoped admin roster with synthetic RPC/provider
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
+          test "$sha" = 009b59f42603691ea33141d52dbf9516936a95bf040e75224293b415e21c4c4e
+          failed=0
+          for width in 390 1280; do
+            set +e
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome node --experimental-vm-modules "$d/new/held-production-browser-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/held-browser.json" 2>"$d/held-browser.err"
+            rc=$?
+            set -e
+            node --input-type=module - "$d" "$rc" "$width" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/held-browser.json','utf8'))}catch{}
+          console.log('HELD_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,heldExpected:x.heldExpected,authoritativeCapabilities:x.authoritativeCapabilities,adultIndependent:x.adultIndependent,minorPaperOnly:x.minorPaperOnly,existingMineReopen:x.existingMineReopen,registrationFeePreserved:x.registrationFeePreserved,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,stage:x.stage,browserDiagnostics:x.browserDiagnostics,errorType:x.errorType}));
+          JS
+            if [ "$rc" -ne 0 ]; then failed=1; fi
+          done
+          test "$failed" -eq 0
+      - name: Remove all private ephemeral source
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/hold-compose"
