@@ -1,9 +1,10 @@
+import {HOLD_SESSION,HOLD_TENANT,coserSubmissionHoldReady,validSubmissionProjection} from './final-submission-hold-policy.mjs';
 import {productionAttested,signingAddressAllowed} from './production-signing-policy.mjs';
 import {createAgreementSigningService,capacityConfirmed} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/;
 const ROLE=new Set(['registrant','solo','duo-1','duo-2','guardian','talent','debut','photographer']);
-const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningAdminIndividualExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine']);
+const A=new Set(['agreementSigningRead','agreementSigningSubmit','agreementSigningChallengeStart','agreementSigningChallengeVerify','agreementSigningAdminAvailability','agreementSigningAdminExport','agreementSigningAdminIndividualExport','agreementSigningOnsiteRoster','agreementSigningInviteClaim','agreementSigningMine','agreementSigningSubmissionStatus','agreementSigningFinalizeRegistration','agreementSigningVerifySubmissionPaper']);
 const fail=code=>({ok:false,code});
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -80,6 +81,21 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     out=await service.read(p);
     if(out.ok)out.verificationAvailable=canVerify&&out.electronicAllowed!==false;
    }else if(action==='agreementSigningSubmit')out=await service.submit(p);
+   else if(action==='agreementSigningSubmissionStatus'||action==='agreementSigningFinalizeRegistration'){
+    const auth=await member(p);
+    if(!auth||p.tenant!==HOLD_TENANT||p.sessionId!==HOLD_SESSION||auth.scope.sessionId!==p.sessionId)return cors(fail('unavailable'),403);
+    const args={t:p.tenant,s:p.sessionId,r:auth.scope.registrationId,k:auth.scope.role,a:auth.actor.id};
+    if(action==='agreementSigningFinalizeRegistration'){
+      if(p.revision!==auth.scope.agreement.revision||!await coserSubmissionHoldReady(env,dbRpc))return cors(fail('unavailable'),503);
+      out=await rpc('finalize_submission',{...args,rev:p.revision});
+    }else out=await rpc('submission_status',args);
+    if(out?.ok&&!validSubmissionProjection(out,{owner:true}))return cors(fail('temporarily-unavailable'),503);
+   }else if(action==='agreementSigningVerifySubmissionPaper'){
+    if(p.tenant!==HOLD_TENANT||p.sessionId!==HOLD_SESSION||p.paperVerified!==true||!ID.test(p.registrationId??'')||!ROLE.has(p.role)||!await coserSubmissionHoldReady(env,dbRpc))return cors(fail('unavailable'),403);
+    const pre=await staff(p,'document');if(!pre)return cors(fail('unavailable'),403);
+    out=await rpc('verify_submission_paper',{t:p.tenant,s:p.sessionId,r:p.registrationId,k:p.role,admin_actor:pre.actorId,paper_verified:true});
+    if(out?.ok&&(!validSubmissionProjection(out,{owner:true})||!await staff(p,'document')))return cors(fail('unavailable'),403);
+   }
    else if(action==='agreementSigningAdminAvailability'){
     const [doc,roster]=await Promise.all([staff(p,'document'),staff(p,'roster')]);
     let activityDates=[];if(roster&&typeof loadActivityDates==='function'){const d=await loadActivityDates(env,{tenant:p.tenant,sessionId:p.sessionId});if(Array.isArray(d)&&d.length<=31&&d.every(x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x))&&new Set(d).size===d.length)activityDates=d;}
@@ -95,12 +111,13 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
     const mine=await rpc('mine',{t:p.tenant,s:p.sessionId,a:actor});
     if(!mine||typeof mine.complete!=='boolean'||!Array.isArray(mine.records)||mine.records.length>100||
       mine.records.some(r=>!ID.test(r.registrationId??'')||r.agreementSigningAvailable!==true||!ROLE.has(r.agreementSigningRole)||!['signed','paper','unsigned'].includes(r.agreementSigningState)))return cors(fail('temporarily-unavailable'),503);
-    out={ok:true,complete:mine.complete,records:mine.records.map(r=>({registrationId:r.registrationId,agreementSigningAvailable:true,agreementSigningRole:r.agreementSigningRole,agreementSigningState:r.agreementSigningState,electronicAllowed:r.electronicAllowed!==false,requiresGuardian:r.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null}))};
+    out={ok:true,complete:mine.complete,records:mine.records.map(r=>({registrationId:r.registrationId,sessionId:p.sessionId,agreementSigningAvailable:true,agreementSigningRole:r.agreementSigningRole,agreementSigningState:r.agreementSigningState,electronicAllowed:r.electronicAllowed!==false,requiresGuardian:r.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null}))};
    }else if(action==='agreementSigningInviteClaim'){
     if(typeof claimPartnerInvite!=='function')return cors(fail('unavailable'),503);
     const d=await claimPartnerInvite(env,p,{verifyMemberSessionToken,dbRpc});
     if(!d||d.agreementSigningAvailable!==true||!ID.test(d.registrationId??'')||!['duo-1','duo-2','talent','debut','photographer'].includes(d.agreementSigningRole))return cors(fail('unavailable'),403);
-    out={ok:true,registrationId:d.registrationId,agreementSigningAvailable:true,agreementSigningRole:d.agreementSigningRole,electronicAllowed:d.electronicAllowed!==false,requiresGuardian:d.requiresGuardian===true,paperRequiredReason:d.paperRequiredReason??null};
+    const linked=await member({...p,registrationId:d.registrationId,role:d.agreementSigningRole});if(!linked)return cors(fail('unavailable'),403);
+    out={ok:true,registrationId:d.registrationId,sessionId:linked.scope.sessionId,agreementSigningAvailable:true,agreementSigningRole:d.agreementSigningRole,electronicAllowed:d.electronicAllowed!==false,requiresGuardian:d.requiresGuardian===true,paperRequiredReason:d.paperRequiredReason??null};
    }
    else {
     if(!canVerify)return cors(fail('unavailable'),503);
