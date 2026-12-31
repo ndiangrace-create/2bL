@@ -22,6 +22,11 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
+          ref: 7d28bd5caa67168c2a700bd89984a0245b5ed8b0
+          path: qa-admin-old-fixtures
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           ref: d7cbb7fec421df276edd41f739b56ea32097fe63
           path: qa-front-source
           persist-credentials: false
@@ -47,7 +52,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p qa-run
-          cp qa-admin-source/tests/{individual-proof-view,unified-attendance-print,coser-dated-arrival,vendor-email-ui,coser-remove-redundant-settings}.synthetic.mjs qa-run/
+          cp qa-admin-old-fixtures/tests/{individual-proof-view,unified-attendance-print,coser-dated-arrival,vendor-email-ui}.synthetic.mjs qa-run/
+          cp qa-admin-source/tests/coser-remove-redundant-settings.synthetic.mjs qa-run/
           for f in individual-proof-view unified-attendance-print coser-dated-arrival vendor-email-ui coser-remove-redundant-settings; do node "qa-run/$f.synthetic.mjs"; done
       - name: Exact member capabilities, ordinary/bundle receipts, privacy and consent
         run: |
