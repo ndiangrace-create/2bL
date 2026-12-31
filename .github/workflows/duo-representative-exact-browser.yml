@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1205c91331976c23c63685797894ac13ef527470
+          ref: 98f405d384a2c0940c8d328aa821b988977bc2ac
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 45f3dd4449bfdd27aaee600588a8036d4e8ff5c5
+          ref: fbd5c90f255d7aa90fa9af2f4f209b952d59c12f
           path: front-reference
           persist-credentials: false
       - name: Pin exact old/new source modules and preserve private workspace
@@ -68,10 +68,10 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = c8eb4ded77acd4aed6e31a2ce2d1750fd24a6968
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 552161c2d502760f86398e9b1e24ceaa07ec109e
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = 5235db64c4865c7057ef4207c4d091e5485a8069
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 97ccf018158030bdb95aac4b9255d78d3908b9d7
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = ac1d33ca82cc0e7bc8f3d598d66305d5c969595f
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 880e1c76e8fa5b6cf3830a31a32d76b4f7a5d72e
           cp -a "$base/." "$d/new/"
           cp front-reference/qa/duo-representative-common-contract-20261231/{exact-representative-browser.mjs,exact-native-held-browser.mjs} "$d/new/"
           cp front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html "$d/index.html"
@@ -129,20 +129,13 @@ jobs:
           node --input-type=module - "$d" <<'JS'
           import fs from 'node:fs';console.log('HELD_EXECUTABLE '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2]+'/new.json','utf8'))));
           JS
-      - name: Identify fixed synthetic validation failure by literal hash without source logging
-        run: |
-          d="$RUNNER_TEMP/hold-compose"
-          env -i PATH="$PATH" node --input-type=module - "$d" <<'JS'
-          import fs from 'node:fs';import crypto from 'node:crypto';import {createRequire} from 'node:module';const d=process.argv[2],{parse}=createRequire(d+'/package.json')('acorn'),src=fs.readFileSync(d+'/new.bundle.mjs','utf8'),ast=parse(src,{ecmaVersion:'latest',sourceType:'module'}),hits=[],sha=x=>crypto.createHash('sha256').update(x).digest('hex'),known='30757c5cf781ce31be9769ae72bd20f6d3d0d3f5f85b4175fa7699d7d3ca4488';
-          function walk(n,parents=[]){if(!n?.type)return;if(n.type==='Literal'&&typeof n.value==='string'&&sha(n.value)===known){hits.push({owners:parents.filter(x=>/Function|Arrow/.test(x.type)).map(x=>x.id?.name||'anonymous'),shapes:parents.slice(-8).map(x=>x.type),literalHash:known,length:n.value.length});}for(const[k,v]of Object.entries(n)){if(k==='start'||k==='end')continue;if(Array.isArray(v))v.forEach(x=>walk(x,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}}walk(ast);console.log('FIXED_VALIDATOR '+JSON.stringify(hits));
-          JS
       - name: Actual v3 representative duo browser with encrypted private five fields and no partner mail
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
           failed=0
-          for width in 390; do
+          for width in 390 1280; do
             set +e
             env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome node --experimental-vm-modules "$d/new/duo-representative-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/rep.json" 2>"$d/rep.err"
             rc=$?
