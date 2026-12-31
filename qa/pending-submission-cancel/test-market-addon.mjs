@@ -1,0 +1,32 @@
+// Append within the exact synthetic actual-mixed-hold.test.mjs fixture try/finally scope.
+// Caller supplies CANCEL_SQL, existing synthetic fixture bindings; no network or customer data.
+
+// Hold cancellation regression, exact current held market core fixture.
+await db.exec("alter table public.coser_entry add column if not exists session_id text,add column if not exists receipt_id uuid,add column if not exists kind text,add column if not exists status text,add column if not exists contest_transfer_request jsonb,add column if not exists stage_order integer,add column if not exists checked_in_at timestamptz; alter table public.coser_native_review_outbox add column if not exists session_id text; alter table public.registrations add column if not exists seat_choice_type text,add column if not exists seat_hold_expires_at timestamptz,add column if not exists coser_native_core_kind text; alter table public.stalls add column if not exists seat_hold_expires_at timestamptz,add column if not exists updated_at timestamptz; create table if not exists public.registration_day_seats(tenant_id text,session_id text,registration_id text); create table if not exists bl_agreement_private.signing_invite_outbox(invite_id uuid primary key,scope_id uuid,status text,envelope jsonb,lease_id uuid,lease_until timestamptz,completed_at timestamptz); create table if not exists bl_agreement_private.signing_invites(id uuid primary key,scope_id uuid,claimed_at timestamptz)");
+await db.exec(readFileSync('/workspace/scratch/c655dfcfc8cf/hold_release_qa/release_session_slot.sql','utf8'));await db.exec(CANCEL_SQL);
+const cancelScope=async r=>dbRpc(env,'bl_agreement_candidate_pending_cancel_scope',{p_t:t,p_s:r.session_id,p_r:r.id});
+const doCancel=async(r,x,over={})=>dbRpc(env,'bl_agreement_candidate_cancel_pending_submission',{p_t:t,p_s:r.session_id,p_r:r.id,p_group:x.groupId,p_sessions:'{'+x.sessionIds.join(',')+'}',p_expected_members:x.memberCount,p_expected_scopes:x.requiredCount,p_expected_confirmed:x.confirmedCount,p_expected_signed:x.signedCount,p_actor:randomUUID(),p_confirm:true,...over});
+const rc={...row('REG_PENDING_CANCEL','SES_I'),review_status:'已錄取',stall_number:'A1',seat_choice_status:'pending',seat_choice_type:'paid'};
+await q("insert into stalls(id,tenant_id,session_id,stall_no,status) values('STALL_CANCEL', $1,$2,'A1','空閒')",[t,rc.session_id]);
+const pc=await plan(rc),ec={...await marketEntry(rc),stallNumber:'A1'};
+const held=await callMarketHeld([ec],[],[pc],'ordinary','HOLD-CANCEL',{[rc.id]:{approval:true}});assert(held.ok&&held.agreementSigningPending);
+const cs=await cancelScope(rc);assert.equal(cs.groupId,held.submissionGroupId);assert.equal(cs.canCancel,false);assert.equal((await doCancel(rc,cs)).code,'disabled');
+await q("update bl_agreement_private.final_submission_readiness set cancel_enabled=true where tenant=$1",[t]);
+const beforeCancel=(await q('select current_count from sessions where id=$1',[rc.session_id])).rows[0].current_count;assert.equal(beforeCancel,1);
+assert.equal((await q("select status from stalls where id='STALL_CANCEL'")).rows[0].status,'預留');
+const ready=await cancelScope(rc);assert.equal(ready.canCancel,true);assert.equal((await doCancel(rc,ready,{p_confirm:false})).code,'unavailable');assert.equal((await doCancel(rc,ready,{p_sessions:'{OTHER}'})).code,'stale');
+const oldProofCount=await count('bl_agreement_private.signed_proofs'),oldNoticeCount=await outCount(),oldPaymentCount=await count('public.payments'),oldFinanceCount=await count('public.registration_items');
+const oldPaid=(await q('select to_jsonb(x) v from registrations x where id=$1',[historical.id])).rows[0].v;
+const cancelled=await doCancel(rc,ready);assert(cancelled.ok&&cancelled.submissionState==='cancelled'&&!cancelled.agreementSigningPending&&!cancelled.agreementSigningComplete);assert.equal(cancelled.releasedStalls,1);
+assert.deepEqual(await pendingMarker(rc.id),{final_submission_pending:false,review_status:'已取消',paid:0});
+assert.equal((await q('select current_count from sessions where id=$1',[rc.session_id])).rows[0].current_count,0);
+assert.deepEqual((await q("select status,reg_id,registration_id,email,hold_time from stalls where id='STALL_CANCEL'")).rows[0],{status:'空閒',reg_id:null,registration_id:null,email:null,hold_time:null});
+assert.equal((await doCancel(rc,ready)).alreadyCancelled,true);assert.equal((await q('select current_count from sessions where id=$1',[rc.session_id])).rows[0].current_count,0);
+assert.equal(await count('bl_agreement_private.signed_proofs'),oldProofCount);assert.equal(await outCount(),oldNoticeCount);assert.equal(await count('public.payments'),oldPaymentCount);assert.equal(await count('public.registration_items'),oldFinanceCount);assert.deepEqual((await q('select to_jsonb(x) v from registrations x where id=$1',[historical.id])).rows[0].v,oldPaid);
+assert.equal((await doCancel(r1,await cancelScope(r1))).code,'finalized'); const partial=await cancelScope(n2); assert(partial.canCancel&&partial.signedCount>0); assert.equal((await doCancel(n2,partial,{p_expected_signed:0})).code,'stale-signing-state'); assert((await doCancel(n2,partial)).ok); assert.equal(await count('bl_agreement_private.signed_proofs'),oldProofCount);
+const retained=await authCall('agreementSigningRead',{registrationId:n2.id,sessionId:n2.session_id});assert(retained.ok&&retained.state==='signed');
+const d=await authCall('agreementSigningRead',{registrationId:rc.id,sessionId:rc.session_id});assert(d.ok); const started=await authCall('agreementSigningChallengeStart',{registrationId:rc.id,sessionId:rc.session_id,revision:d.agreement.revision,capacityDeclaration:true,capacityDeclarationVersion:'capacity-v1-20261231'});assert(!started.ok);
+await assert.rejects(()=>q("update bl_agreement_private.submission_group_scopes set confirmed_at=now(),confirmation_source='signer-final' where group_id=$1",[held.submissionGroupId]),/Cancelled submission cannot be confirmed/);
+assert.equal((await q('select enabled from bl_agreement_private.signing_scopes where registration_id=$1',[rc.id])).rows[0].enabled,true);
+await assert.rejects(()=>q("delete from registrations where id=$1",[rc.id]),e=>e.code==='55000');
+console.log('PASS actual native market pending held cancellation: capacity/stall exactly once, stale/disabled/false confirm blocked, partial signed cancel allowed, stale proof CAS and finalized blocked, historic paid/financial/proof/outbox unchanged, proof read retained and no new challenge or deletion');
