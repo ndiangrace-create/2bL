@@ -1,0 +1,40 @@
+name: Held rollout inactive stage readback only
+on:
+  push:
+    branches: [qa/final-submission-hold-20261231]
+    paths: [.github/workflows/held-stage-readback.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  readback:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/final-submission-hold-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET-only current traffic and recent inactive version inventory
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'',base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers',candidate='c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4',prior='27df1911-1a7a-4b85-b86d-5cd2d80c0f75',priorDep='161d64ed-45e0-42f5-8106-88a89cec942e';
+          const sha=b=>crypto.createHash('sha256').update(b).digest('hex'),uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+          const flags=['AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY','COSER_DUO_REPRESENTATIVE_SCHEMA_READY','COSER_DUO_REPRESENTATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY','AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY'];
+          let phase='identity';
+          const get=async(route)=>{const r=await fetch(base+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});const j=await r.json().catch(()=>null);if(!r.ok||j?.success!==true||j.result==null)throw Error('GET_'+r.status);return j.result;};
+          try{
+           if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('account');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep?.id!==priorDep||dep.versions?.length!==1||dep.versions[0].version_id!==prior||Number(dep.versions[0].percentage)!==100)throw Error('active_changed');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('worker_changed');const route='/workers/'+encodeURIComponent(worker.id)+'/versions';
+           phase='inventory';const result=await get(route+'?per_page=15');const list=Array.isArray(result)?result:Array.isArray(result?.versions)?result.versions:Array.isArray(result?.items)?result.items:null;if(!list)throw Error('inventory_shape');
+           const summaries=[];let found=0;
+           for(const v of list.slice(0,12)){if(!uuid.test(v.id??''))throw Error('version_id');const x=await get(route+'/'+v.id+'?include=modules,sourcemaps');if(x.id!==v.id||x.modules?.length!==1)throw Error('version_shape');const h=sha(Buffer.from(x.modules[0].content_base64,'base64')),newFlags=flags.map(n=>x.bindings?.find(b=>b.name===n&&b.type==='plain_text')?.text??null);const item={id:x.id,equalsCandidate:h===candidate,active:x.id===prior,bindingCount:x.bindings?.length,flagValues:newFlags.map(x=>x==='true'?true:x==='false'?false:null)};if(item.equalsCandidate)found++;summaries.push(item);}
+           const still=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(still?.id!==priorDep||still.versions?.length!==1||still.versions[0].version_id!==prior||Number(still.versions[0].percentage)!==100)throw Error('active_changed');
+           console.log('HELD_STAGE_READBACK '+JSON.stringify({activeVersion:prior,activeDeployment:priorDep,activePercentage:100,candidateMatches:found,recent:summaries}));
+          }catch(e){console.error('HELD_STAGE_READBACK_BLOCKED '+phase+' '+(/^(GET_[0-9]{3}|account|active_changed|worker_changed|inventory_shape|version_id|version_shape)$/.test(e.message)?e.message:'bounded'));process.exit(1);}
+          JS
