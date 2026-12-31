@@ -1,5 +1,5 @@
 import {duoRepresentativeRequested,validDuoRepresentativeDeclaration,validRepresentativeTeammate,duoRepresentativeProjection} from './duo-representative-policy.mjs';
-import {coserSubmissionHoldRequested,coserSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
+import {coserSubmissionHoldRequested,coserSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission,coserNewCheckboxRequested,newRegistrationCheckboxReady} from './final-submission-hold-policy.mjs';
 // Isolated canonical native Coser date signing hook. No real email or production registration.
 import {agreementSignerId} from './worker-adapter.mjs';
 import {agreementRevision} from './service.mjs';
@@ -40,7 +40,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
  if(!nativeSigningStageEnabled(env)||env.AGREEMENT_SIGNING_COSER_READY!=='true')return undefined;
  if(env.AGREEMENT_SIGNING_MAIL_MODE!==signingMailMode(env))return async()=>invalid('signing-invitation-unavailable');
  if(typeof dbRpc!=='function'||typeof verifyMemberSessionToken!=='function'||typeof readPublicSettings!=='function')throw Error('Verified Coser signing dependencies missing');
- return async ({binding,reviewed,memberToken})=>{
+ return async ({binding,reviewed,memberToken,agreementSelections})=>{
   try{
    if(binding?.tenant!=='tuibile'||binding?.sessionId!=='SES_46f5567c897d42a181d6'||!binding.nativeRegistration||!binding.nativeDateAvailability||!binding.entries||!reviewed)return invalid('signing-source-mismatch');
    const auth=await verifyMemberSessionToken(env,binding.tenant,memberToken),who=email(auth?.email);
@@ -49,7 +49,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
    if(!formal)return invalid('signing-agreement-unavailable');
    const agreement={title:formal.title,content:formal.content,version:formal.version,privacyDisclosure:signingDisclosure};agreement.revision=await agreementRevision(agreement);
    if(!agreement.revision)return invalid('signing-agreement-unavailable');
-   const plans=[],deliveries=[],duo=reviewed.duo?.players;
+   const plans=[],deliveries=[],checkboxPlans=[],duo=reviewed.duo?.players,checkboxMode=coserNewCheckboxRequested(env);if(checkboxMode){const keys=Object.keys(binding.entries);if(!await newRegistrationCheckboxReady(env,dbRpc)||!agreementSelections||typeof agreementSelections!=='object'||Array.isArray(agreementSelections)||Object.keys(agreementSelections).length!==keys.length||keys.some(k=>agreementSelections[k]!==formal.sources[k]?.version))return invalid('signing-agreement-changed');}
    const repRequested=duoRepresentativeRequested(env)&&Object.hasOwn(binding.entries,'duo'),repDeclaration=reviewed.duo?.duoRepresentativeDeclaration,repDuo=repRequested&&validDuoRepresentativeDeclaration(repDeclaration)&&Array.isArray(duo)&&duo.length===2&&email(duo[0]?.email)===who&&validRepresentativeTeammate(duo[1]);
    if(repRequested!==!!repDuo||repDeclaration&&!repDuo||repDuo&&(env.COSER_DUO_REPRESENTATIVE_SCHEMA_READY!=='true'||repDeclaration.agreement.revision!==agreement.revision||repDeclaration.actorId!==await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,who)))return invalid('signing-representative-declaration-invalid');
    const exactSolo=reviewed.solo?.privatePlayer,exactDuo=Array.isArray(duo)?duo.find(x=>email(x?.email)===who):null;
@@ -57,6 +57,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
    for(const [kind,entry] of Object.entries(binding.entries)){
     if(!kinds.includes(kind)||entry.rule_version!==formal.sources[kind].version)return invalid('signing-agreement-changed');
     if(kind==='duo'&&repDuo)continue; // representative consent is not a signature scope
+    if(checkboxMode&&kind==='duo')return invalid('signing-representative-declaration-invalid');
     const roles=roleSet(kind),selected=reviewed[kind];if(repDuo&&selected?.performer==='partner')return invalid('signing-representative-partner-not-authenticated');let people;
     if(kind==='duo')people=Array.isArray(duo)&&duo.length===2?duo:null;
     else if(kind==='solo')people=exactSolo&&email(exactSolo.email)===who?[exactSolo]:null;
@@ -70,7 +71,9 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
      let reason=coserAgePolicy(person.birth);
      if(shared)reason=reason==='guardian'?'guardian':'shared-contact';else if(!valid(address)||(kind==='duo'&&!independent))reason=reason??'identity-unverified';
      const canMapActor=valid(address)&&!shared,signerId=canMapActor?await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,binding.tenant,address):crypto.randomUUID();
-     const isRepresentative=canMapActor&&address===who,scopeId=crypto.randomUUID(),plan={kind,role,scopeId,signerId,signerLabel:realLabel(person.name),agreement,sourceRuleVersion:entry.rule_version,paperRequiredReason:reason,adultEligibleOn:reason==='guardian'&&canMapActor&&(!shared)&&valid(address)?adultEligibleOn(person.birth):null,isRepresentative};
+     const isRepresentative=canMapActor&&address===who;
+     if(checkboxMode){if(!isRepresentative)return invalid('signing-identity-unconfirmed');checkboxPlans.push({kind,role,actorId:signerId,agreement,sourceRuleVersion:entry.rule_version,source:'member-checkbox-agreement',confirmed:true,guardianPaperRequired:reason==='guardian',guardianAgeUnconfirmed:reason==='identity-unverified'});continue;}
+     const scopeId=crypto.randomUUID(),plan={kind,role,scopeId,signerId,signerLabel:realLabel(person.name),agreement,sourceRuleVersion:entry.rule_version,paperRequiredReason:reason,adultEligibleOn:reason==='guardian'&&canMapActor&&(!shared)&&valid(address)?adultEligibleOn(person.birth):null,isRepresentative};
      plans.push(plan);
      if(!reason&&!isRepresentative){
       if(!signingAddressAllowed(env,address))return invalid('signing-identity-unconfirmed');
@@ -78,6 +81,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
      }
     }
    }
+   if(checkboxMode){const saved=await dbRpc(env,'bl_agreement_candidate_coser_native_dates_checkbox',{p_t:binding.tenant,p_s:binding.sessionId,p_m:binding.memberId,p_req:binding.requestId,p_h:binding.hmac,p_entries:binding.entries,p_price_revision:binding.priceRevision??null,p_availability:binding.nativeDateAvailability,p_contract_sources:formal.sources,p_checkbox_consent:checkboxPlans});if(saved?.ok!==true)return saved??invalid('signing-receipt-unconfirmed');if(saved.registrationAgreementConsentAccepted!==true||saved.agreementSigningPending!==false||saved.agreementSigningComplete!==false||saved.submissionState!=='legacy')return invalid('signing-receipt-unconfirmed');if(repDuo&&(saved.duoRepresentativeAccepted!==true||duoRepresentativeProjection(saved).duoRepresentativeConsent?.guardianPaperRequired!==repDeclaration.guardianPaperRequired))return invalid('signing-representative-receipt-unconfirmed');for(const kind of Object.keys(binding.entries)){const id=canonicalRegistrationId(saved.receipt,kind);if(!id||!saved.registrations?.some(x=>x.kind===kind&&x.registrationId===id))return invalid('signing-receipt-unconfirmed');}return {...saved,agreementSigning:[],agreementSigningState:'checkbox-consent'};}
    const hold=coserSubmissionHoldRequested(env);if(repDuo&&!hold)return invalid('final-submission-hold-unavailable');if(hold&&!await coserSubmissionHoldReady(env,dbRpc))return invalid('final-submission-hold-unavailable');
    const saved=await dbRpc(env,repDuo?'bl_agreement_candidate_coser_native_dates_rep':hold?'bl_agreement_candidate_coser_native_dates_hold':'bl_agreement_candidate_coser_native_dates',{p_t:binding.tenant,p_s:binding.sessionId,p_m:binding.memberId,p_req:binding.requestId,p_h:binding.hmac,p_entries:binding.entries,p_price_revision:binding.priceRevision??null,p_availability:binding.nativeDateAvailability,p_contract_sources:formal.sources,p_signing_plans:plans,p_deliveries:deliveries});
    if(saved?.ok!==true)return saved??invalid('signing-receipt-unconfirmed');
