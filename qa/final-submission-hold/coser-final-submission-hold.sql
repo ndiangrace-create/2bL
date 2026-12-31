@@ -125,7 +125,7 @@ begin
  select group_id into gid from bl_agreement_private.submission_group_members where (tenant,session_id,registration_id)=(t,s,r);
  if not found then return jsonb_build_object('ok',true,'submissionState','legacy','agreementSigningPending',false,'agreementSigningComplete',false,'roles','[]'::jsonb);end if;
  v:=bl_agreement_private.submission_group_projection(gid);
- select coalesce(jsonb_agg(jsonb_build_object('role',x.role,'signerLabel',x.signer_label,'paperRequiredReason',x.paper_required_reason,'proofState',case q.mode when 'electronic' then 'signed' when 'paper' then 'paper' else 'unsigned' end,'confirmed',h.confirmed_at is not null,'confirmationSource',h.confirmation_source,'paperVerified',h.paper_reviewed_at is not null) order by x.role),'[]'::jsonb) into people
+ select coalesce(jsonb_agg(jsonb_build_object('role',x.role,'sessionId',x.session_id,'registrationId',x.registration_id,'signerLabel',x.signer_label,'revision',x.document->>'revision','paperRequiredReason',bl_agreement_private.effective_paper_reason(x),'proofState',case q.mode when 'electronic' then 'signed' when 'paper' then 'paper' else 'unsigned' end,'confirmed',h.confirmed_at is not null,'confirmationSource',h.confirmation_source,'paperVerified',h.paper_reviewed_at is not null,'canVerifyPaper',h.paper_reviewed_at is null and ((q.mode='paper' and h.confirmed_at is not null) or (q.scope_id is null and bl_agreement_private.effective_paper_reason(x) is not null))) order by x.role),'[]'::jsonb) into people
  from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id left join bl_agreement_private.signed_proofs q on q.scope_id=x.id where (x.tenant,x.session_id,x.registration_id)=(t,s,r) and h.group_id=gid and x.enabled;
  return v||jsonb_build_object('roles',people);
 end $f$;
@@ -145,18 +145,19 @@ begin
 end $f$;
 -- Worker must fresh-verify exact organizer owner/superadmin session scope before and after this private mutation.
 -- Paper review records actual organizer verification, never creates an electronic or guardian signature.
-create function public.bl_agreement_candidate_verify_submission_paper(t text,s text,r text,k text,admin_actor uuid,paper_verified boolean) returns jsonb language plpgsql security definer set search_path='' as $f$
+create function public.bl_agreement_candidate_verify_submission_paper(t text,s text,r text,k text,admin_actor uuid,paper_verified boolean,expected_revision text,expected_proof_state text) returns jsonb language plpgsql security definer set search_path='' as $f$
 declare sc uuid;gid uuid;
 begin
  perform bl_agreement_private.assert_submission_hold_ready(t);
- if admin_actor is null or paper_verified is distinct from true then return jsonb_build_object('ok',false,'code','unavailable');end if;
- select x.id,h.group_id into sc,gid from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id where (x.tenant,x.session_id,x.registration_id,x.role)=(t,s,r,k) and x.enabled;
+ if admin_actor is null or paper_verified is distinct from true or expected_proof_state not in ('paper','unsigned') or expected_revision is null then return jsonb_build_object('ok',false,'code','unavailable');end if;
+ select x.id,h.group_id into sc,gid from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id where (x.tenant,x.session_id,x.registration_id,x.role)=(t,s,r,k) and x.enabled and x.document->>'revision'=expected_revision for update of x;
  if not found then return jsonb_build_object('ok',false,'code','unavailable');end if;
  perform 1 from bl_agreement_private.submission_groups where id=gid for update;
+ if (case when exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc and q.mode='paper') then 'paper' when exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc and q.mode='electronic') then 'signed' else 'unsigned' end) is distinct from expected_proof_state then return jsonb_build_object('ok',false,'code','stale');end if;
  if exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc and q.mode='electronic') then return jsonb_build_object('ok',false,'code','paper-proof-required');end if;
  if exists(select 1 from bl_agreement_private.signed_proofs q join bl_agreement_private.submission_group_scopes h on h.scope_id=q.scope_id where q.scope_id=sc and q.mode='paper' and h.confirmed_at is not null) then
   update bl_agreement_private.submission_group_scopes set paper_reviewed_at=coalesce(paper_reviewed_at,clock_timestamp()),paper_review_actor=coalesce(paper_review_actor,admin_actor) where scope_id=sc;
- elsif not exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc) and exists(select 1 from bl_agreement_private.signing_scopes x where x.id=sc and x.paper_required_reason in ('guardian','identity-unverified','shared-contact')) then
+ elsif not exists(select 1 from bl_agreement_private.signed_proofs q where q.scope_id=sc) and exists(select 1 from bl_agreement_private.signing_scopes x where x.id=sc and bl_agreement_private.effective_paper_reason(x) in ('guardian','identity-unverified','shared-contact')) then
   -- Actual verified physical paper from paper-required person / guardian, never represented as an electronic proof.
   update bl_agreement_private.submission_group_scopes set confirmed_at=coalesce(confirmed_at,clock_timestamp()),confirmation_source=coalesce(confirmation_source,'organizer-physical-paper'),paper_reviewed_at=coalesce(paper_reviewed_at,clock_timestamp()),paper_review_actor=coalesce(paper_review_actor,admin_actor) where scope_id=sc;
  else return jsonb_build_object('ok',false,'code','paper-proof-required');end if;
@@ -234,6 +235,6 @@ revoke all on function bl_agreement_private.project_coser_submission_rows(text,t
 revoke all on function public.coser_native_staff_roster_held(text,text,boolean),public.coser_native_read_mine_held(text,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.coser_native_staff_roster_held(text,text,boolean),public.coser_native_read_mine_held(text,text,text) to service_role;
 revoke all on function bl_agreement_private.assert_submission_hold_ready(text),bl_agreement_private.submission_group_projection(uuid,uuid),bl_agreement_private.maybe_finalize_submission(uuid),bl_agreement_private.open_coser_submission_hold(text,text,uuid,jsonb,jsonb),bl_agreement_private.assert_registration_released(text,text),bl_agreement_private.guard_held_registration(),bl_agreement_private.guard_held_coser_entry() from public,anon,authenticated,service_role;
-revoke all on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean) from public,anon,authenticated,service_role;
-grant execute on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean) to service_role;
+revoke all on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean,text,text) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_coser_native_dates_hold(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb,jsonb),public.bl_agreement_candidate_submission_status(text,text,text,text,uuid),public.bl_agreement_candidate_finalize_submission(text,text,text,text,uuid,text),public.bl_agreement_candidate_verify_submission_paper(text,text,text,text,uuid,boolean,text,text) to service_role;
 commit;
