@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cc3ff840ae3b26a01e7ee9fc5c9368972664e620
+          ref: 4025d4e59417398ee401ad64d2c5784d335865ab
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -68,7 +68,7 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 64ec2952c8b6bdd9b6dc9684a490895e92ab3296
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = f5208079a4a50dfc3857999df466cfa74ac1fa84
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = e7c392a83a0af6ddb402c9d22344f4aaea034cff
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = fd29966f4afcffd2485be2ad02dfb5bad38fdfa6
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a524bdcb5e97a14be1f016f1d596bbe87caa9955
@@ -111,6 +111,14 @@ jobs:
           if(/Function|Arrow/.test(n.type)&&n.id?.name==='handle'&&names.includes('makeCoserAdapter2'))hits.push({kind:'params',names:n.params.map(p=>p.name||p.type)});
           if(n.type==='CallExpression'&&n.arguments?.some(x=>x?.value==='commit_market_registration')&&names.includes('hAdminCreateRegistration'))hits.push({kind:'manualRpc',argTypes:n.arguments.map(x=>x.type),argumentKeys:n.arguments[2]?.properties?.map(p=>p.key?.name||p.key?.value||'spread')||[]});
           for(const[k,v]of Object.entries(n)){if(k==='start'||k==='end')continue;if(Array.isArray(v))v.forEach(x=>walk(x,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}}walk(ast);console.log('SAFE_BINDINGS '+JSON.stringify(hits.slice(0,30)));
+          JS
+      - name: Bounded actual manual create call ordering
+        run: |
+          d="$RUNNER_TEMP/hold-compose"
+          env -i PATH="$PATH" node --input-type=module - "$d" <<'JS'
+          import fs from 'node:fs';import {createRequire} from 'node:module';const d=process.argv[2],{parse}=createRequire(d+'/package.json')('acorn'),ast=parse(fs.readFileSync(d+'/base.mjs','utf8'),{ecmaVersion:'latest',sourceType:'module'}),hits=[];
+          const call=n=>n?.callee?.name||n?.callee?.property?.name;let f=null;
+          function walk(n,p=[]){if(!n?.type)return;if(n.type==='FunctionDeclaration'&&n.id?.name==='hAdminCreateRegistration')f=n;const owner=p.findLast(x=>x.type==='FunctionDeclaration'&&x.id?.name==='hAdminCreateRegistration');if(owner&&n.type==='CallExpression'){const name=call(n),literal=n.arguments?.find(x=>x?.value==='commit_market_registration')?.value||null;if(literal||['commitRegistrationAtomic','_adminManualPreview','verifyStaff','dbGet','dbRpc','jsonOk','jsonErr'].includes(name))hits.push({name,relative:n.start-owner.start,literal,parents:p.slice(-5).map(x=>x.type),argKeys:n.arguments?.find(x=>x.type==='ObjectExpression')?.properties?.map(x=>x.key?.name||x.key?.value||'spread')||[]});}for(const[k,v]of Object.entries(n)){if(k==='start'||k==='end')continue;if(Array.isArray(v))v.forEach(x=>walk(x,[...p,n]));else if(v?.type)walk(v,[...p,n]);}}walk(ast);console.log('MANUAL_CALL_ORDER '+JSON.stringify({statements:f?.body?.body?.map(x=>({type:x.type,relative:x.start-f.start})),hits:hits.slice(0,40)}));
           JS
       - name: Prove old byte identity and compose new held-only source
         run: |
