@@ -1,0 +1,99 @@
+{
+  "schema": "2bl-held-release-evidence-v1",
+  "state": "both-inactive-verified-no-db-or-traffic",
+  "activeBaseline": {
+    "version": "27df1911-1a7a-4b85-b86d-5cd2d80c0f75",
+    "deployment": "161d64ed-45e0-42f5-8106-88a89cec942e",
+    "percentage": 100,
+    "sha256": "c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294",
+    "bindingCount": 61,
+    "nameTypeFingerprint": "d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7",
+    "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d"
+  },
+  "candidate": {
+    "sourceRef": "204442dd73924a6510c512dfc9ca1265e046629a",
+    "exportRef": "75e5dbbfe4ededc9d1e16abc222fbd906b4f435e",
+    "prebundleSha256": "4a8aea51c0f33ae6dcbdab2dfa98709d4de59b4c2c883b1deb2f545da0cb2c43",
+    "sha256": "b9492a117ca81bf9aa9d544abef7828822928a9a219391f1ebb631c28a8ff229",
+    "bytes": 1547023,
+    "editCounts": {
+      "native": 14,
+      "generic": 26,
+      "coser": 27,
+      "attendance": 3,
+      "export": 7,
+      "dynamic": 10
+    },
+    "exactInverse": true,
+    "oldReconstructedByteExact": true,
+    "externalImports": 0,
+    "cron": [
+      "* * * * *",
+      "0 1 * * *",
+      "0 2 * * *"
+    ],
+    "bindingCount": 62,
+    "bindingName": "AGREEMENT_SIGNING_HELD_RELEASE_CONFIG",
+    "bindingSchema": "2bl-held-release-v1",
+    "nameTypeFingerprint": "c30d976dd60600d70bfca179eaf4ccc418f95e7aba3062df9be19aeaa567ef2c",
+    "allPriorBindingsInherited": true,
+    "inheritedSecretCount": 19,
+    "inheritedSigningSecretCount": 5
+  },
+  "staged": {
+    "disabled": "44fa3c54-0457-4f59-b086-9d70a2dcde41",
+    "disabledVerifiedAt": "2026-12-31T02:41:14.5188298Z",
+    "enabled": "0f4e14d1-a9f0-4cfe-954a-ba474b8bff5e",
+    "enabledVerifiedAt": "2026-12-31T02:41:19.5153674Z",
+    "bothInactive": true,
+    "workflowRunId": 52887949412,
+    "jobId": 163732673964,
+    "workflowCommit": "250a13b651d6b3333f25b33cdc9c00423bfe8a85"
+  },
+  "tests": {
+    "packedCombinedRun": 52887703594,
+    "job": 163731858984,
+    "manualExactReplayRun": 52886707081,
+    "oldSignedReadPreserved": true,
+    "allWidths": [
+      390,
+      1280
+    ],
+    "noEgress": true,
+    "actualSqlVendorRef": "7d7462c7648db01587b74099eccbfa2bf7c6f4b6"
+  },
+  "sql": {
+    "ref": "7d7462c7648db01587b74099eccbfa2bf7c6f4b6",
+    "inactiveBlob": "7fab675a41b4a050aeff3a19dde334d5922a548e",
+    "activationBlob": "6741e2dfe3a9382559c8bc54ef0722e5ecc7c684",
+    "status": "not-authorized-or-applied-by-this-agent"
+  },
+  "static": {
+    "candidateHead": "5082a5105cf84447fdd312b02e5774d8d1341f9f",
+    "assets": {
+      "index.html": "c029062833d2135ac57659c5bb3eb3730c59ee31",
+      "admin.html": "73f195b3a9e1c4f422f4e4691b5d649dbb4dbfb7",
+      "submission-review-ui.mjs": "e037f1c8fed811ed429e926ac9348ac909daaacd",
+      "coser-staff-ui.mjs": "9a463ac297cbd8ebcbbaea358ad803c3865f4d7b",
+      "attendance-roster.mjs": "0d710c1cda7b44aaca8d24c490395a1d0484cf91",
+      "coser-export.mjs": "8b61140e7d3348cf6c5be9e856a981a24089723d"
+    },
+    "publicVerification": "pending_root"
+  },
+  "activation": {
+    "scriptRef": "bfa2e0b09ae6184a8d26cf490b759559d8931f53",
+    "scriptBlob": "9fca012686bb7fba673778b2e12534e30158436e",
+    "workflowTemplateRef": "6495d0c8cb96d1135ff661805b9b77d6a86d3626",
+    "status": "not_triggered",
+    "requires": [
+      "explicit root verified committed DB CAS postflight digest",
+      "exact actual public static main and six hashes",
+      "root activation authorization"
+    ]
+  },
+  "limits": {
+    "confirmedError": 10055,
+    "official": "https://developers.cloudflare.com/workers/observability/errors/",
+    "upgrade": false
+  }
+}
