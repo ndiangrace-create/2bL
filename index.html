@@ -8,18 +8,18 @@ const NS='2bl-signing';
 // Capabilities come only from the tenant's authoritative public Worker GET.
 // No localStorage, query string, mutable global flags or test-time override.
 const {getSigningCapabilityState,getSigningHoldCapabilities,refreshSigningCapabilities}=(()=>{
- let state='unknown',pending=null,holds=Object.freeze({coser:false,native:false,bundle:false});
+ let state='unknown',pending=null,holds=Object.freeze({coser:false,native:false,bundle:false,checkboxBundle:false});
  async function refreshSigningCapabilities(){
   if(pending)return pending;
   const task=(async()=>{
-   let ctrl;holds=Object.freeze({coser:false,native:false,bundle:false});try{
+   let ctrl;holds=Object.freeze({coser:false,native:false,bundle:false,checkboxBundle:false});try{
     ctrl=new AbortController();const url=new URL(API_BASE);url.searchParams.set('action','agreementSigningCapabilities');url.searchParams.set('tenant',TENANT_ID);
     const timer=setTimeout(()=>ctrl.abort(),8000);
     try{
      const response=await fetch(url,{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal});
      if(!response.ok){state='unknown';return state;}
      const data=await response.json(),flags=[data?.agreementSigningMineEnabled,data?.agreementSigningNativeEnabled,data?.agreementSigningNativeBundleEnabled];
-     state=data?.ok===true&&flags.every(x=>x===true)?'on':data?.ok===true&&flags.every(x=>x===false)?'off':'unknown';if(state==='on')holds=Object.freeze({coser:data.agreementSigningSubmissionHoldCoserEnabled===true,native:data.agreementSigningSubmissionHoldNativeEnabled===true,bundle:data.agreementSigningSubmissionHoldBundleEnabled===true});return state;
+     state=data?.ok===true&&flags.every(x=>x===true)?'on':data?.ok===true&&flags.every(x=>x===false)?'off':'unknown';if(state==='on')holds=Object.freeze({coser:data.agreementSigningSubmissionHoldCoserEnabled===true,native:data.agreementSigningSubmissionHoldNativeEnabled===true,bundle:data.agreementSigningSubmissionHoldBundleEnabled===true,checkboxBundle:data.agreementSigningBundleCheckboxEnabled===true&&data.agreementSigningSubmissionHoldBundleEnabled!==true});return state;
     }finally{clearTimeout(timer);}
    }catch{state='unknown';return state;}
   })();pending=task;try{return await task;}finally{if(pending===task)pending=null;}
@@ -5948,6 +5948,8 @@ window.saveMemberProfileToDb=saveMemberProfileToDb;
 let bundleAgreementView=null;
 function bundleSigningEnabled(){return getSigningCapabilityState()==='on';}
 function nativeSigningEnabled(){return getSigningCapabilityState()==='on';}
+function bundleCheckboxMode(){return !!ST.bundleAddon&&getSigningCapabilityState()==='on'&&getSigningHoldCapabilities().checkboxBundle===true;}
+function syncBundleCheckboxMode(){const checkboxOnly=bundleCheckboxMode();const next=$('registrationSigningNext'),badge=$('contractDoneBadge');if(next)next.hidden=!nativeSigningEnabled()||checkboxOnly;if(badge)badge.textContent=checkboxOnly?'已確認閱讀同意':'已確認閱讀同意（尚未簽名）';if($('submitBtn'))$('submitBtn').textContent=registrationSubmitLabel();}
 function bundleAgreementLegs(session){
  const b=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon||''));
  if(!b||!session?.id||!Array.isArray(b.sessions)||b.sessions.length<2||b.sessions.length>30)return null;
@@ -6019,7 +6021,7 @@ function bundleAgreementVersions(session){
  return versions;
 }
 
-function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; if($('submitBtn'))$('submitBtn').textContent=registrationSubmitLabel();renderBundleAgreementTerms(ST.currentSession); updateStallPhotoPolicy(ST.currentSession); renderStallCategoryFields(ST.currentSession); updateRegistrationProductsPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
+function onBundleAddonChange(cb){ document.querySelectorAll('.bundleAddonChk').forEach(x=>{ if(x!==cb) x.checked=false; }); ST.bundleAddon = cb.checked ? cb.value : ''; syncBundleCheckboxMode();renderBundleAgreementTerms(ST.currentSession); updateStallPhotoPolicy(ST.currentSession); renderStallCategoryFields(ST.currentSession); updateRegistrationProductsPolicy(ST.currentSession); if(typeof updateFee==='function') updateFee(); }
 function renumberRegistrationCards(){
   let step=2;
   for(const badge of $('dynForm')?.querySelectorAll('.form-card-num')||[]){
@@ -6065,7 +6067,7 @@ function restoreStandardGuestOptions(s,flow){
   }else{
     const bundles=Array.from(host?.querySelectorAll('.bundleAddonChk')||[]);
     const bundle=bundles.find(x=>x.value===d.bundleId&&!x.disabled);
-    if(bundle){bundle.checked=true;ST.bundleAddon=bundle.value;renderBundleAgreementTerms(s,d.bundleAgreements);}
+    if(bundle){bundle.checked=true;ST.bundleAddon=bundle.value;syncBundleCheckboxMode();renderBundleAgreementTerms(s,d.bundleAgreements);}
     for(const [i,row] of (s.dates||[]).entries()){
       const cb=$('dp_'+i);
       if(cb&&!cb.disabled)cb.checked=d.dates.includes(frontSessionDateSelectionKey(row));
@@ -6912,8 +6914,8 @@ function closeRegFormModal(opts){
   return true;
 }
 
-function showRegisterSuccess(res, ses, email, needsSigning=false){
-  try{const held=heldSubmissionState(res),hasOwnSlots=signingSlots(res?.agreementSigning).length>0;needsSigning=needsSigning||hasOwnSlots||held;
+function showRegisterSuccess(res, ses, email, needsSigning=false, bundleCheckboxExpected=false){
+  try{const held=heldSubmissionState(res),hasOwnSlots=signingSlots(res?.agreementSigning).length>0;const checkboxConfirmed=bundleCheckboxExpected&&res?.bundleAgreementConsentAccepted===true&&!held&&!hasOwnSlots;const checkboxUnconfirmed=bundleCheckboxExpected&&!checkboxConfirmed;needsSigning=!bundleCheckboxExpected&&(needsSigning||hasOwnSlots||held);
     const deferredMergeCount=held&&Number.isSafeInteger(res?.deferredMergeCount)&&res.deferredMergeCount>0&&res.deferredMergeCount<=100?res.deferredMergeCount:0;
     const regNo = String((res&&(res.regId||res.registrationId||res.id))||'').trim();
     const sesName = String((ses&&(ses.name||ses.title))||'').trim();
@@ -6924,11 +6926,11 @@ function showRegisterSuccess(res, ses, email, needsSigning=false){
     d.style.cssText='position:fixed;inset:0;z-index:9200;background:rgba(20,20,20,.55);display:flex;align-items:center;justify-content:center;padding:16px';
     d.innerHTML='<div style="background:#fff;border-radius:20px;padding:22px 18px;width:min(460px,94vw);max-height:92vh;overflow:auto;text-align:center">'
       +'<div style="font-size:44px;line-height:1">'+(needsSigning?'✍️':'✅')+'</div>'
-      +'<div style="font-size:22px;font-weight:900;margin:8px 0 4px">'+(needsSigning?(held?'已建立待簽收件':hasOwnSlots?'已收件，接著完成簽署':'已收件，簽署狀態待確認'):isFengleCooperation(ses)?'已收到合作意願':'報名已送出成功')+'</div>'
+      +'<div style="font-size:22px;font-weight:900;margin:8px 0 4px">'+(needsSigning?(held?'已建立待簽收件':hasOwnSlots?'已收件，接著完成簽署':'已收件，簽署狀態待確認'):checkboxConfirmed?'套組報名已送出，等候主辦審核':checkboxUnconfirmed?'已收件，套組同意狀態待確認':isFengleCooperation(ses)?'已收到合作意願':'報名已送出成功')+'</div>'
       +(sesName?'<div style="font-size:17px;color:#444;margin-bottom:6px">'+esc(sesName)+'</div>':'')
       +(regNo?'<div style="font-size:16px;color:#666">報名編號：<b>'+esc(regNo)+'</b></div>':'')
       +'<div style="background:#DDEAD1;border-radius:14px;padding:14px;margin:14px 0;font-size:16px;line-height:1.8;text-align:left">'
-        +(needsSigning?(hasOwnSlots?'下一步請完成本人驗證及手寫電子簽名。尚未簽署不代表已完成簽署。':'收件已確認。簽署狀態請到我的紀錄核對，請勿重複送出。'):isFengleCooperation(ses)?'謝謝您的回覆。我們會與您聯繫確認合作細節。':'接下來：<br>1. 主辦會進行審核，結果將寄到您的 Email<br>2. 錄取後會收到繳費通知<br>3. 隨時可到「我的紀錄」查看進度')
+        +(needsSigning?(hasOwnSlots?'下一步請完成本人驗證及手寫電子簽名。尚未簽署不代表已完成簽署。':'收件已確認。簽署狀態請到我的紀錄核對，請勿重複送出。'):checkboxUnconfirmed?'收件已確認，請到我的紀錄或聯絡主辦核對套組狀態，請勿重複送出。':isFengleCooperation(ses)?'謝謝您的回覆。我們會與您聯繫確認合作細節。':'接下來：<br>1. 主辦會進行審核，結果將寄到您的 Email<br>2. 錄取後會收到繳費通知<br>3. 隨時可到「我的紀錄」查看進度')
       +(deferredMergeCount?'<p>已有 '+deferredMergeCount+' 筆報名將於簽齊後合併；現有付款紀錄尚未變更。尚未完成簽署前，不需進行新的合併付款。</p>':'')
       +'</div>'
       +(email?'<div style="font-size:16px;color:#666;margin-bottom:14px">'+(isFengleCooperation(ses)?'聯絡信箱：':'通知信會寄到：')+esc(email)+'</div>':'')
@@ -6936,7 +6938,7 @@ function showRegisterSuccess(res, ses, email, needsSigning=false){
       +'<button onclick="var m=document.getElementById(\'regSuccessModal\');if(m)m.remove();document.body.style.overflow=\'\';" style="width:100%;font-size:17px;font-weight:800;padding:13px;border:0;border-radius:14px;background:#eee;cursor:pointer">關閉</button>'
       +'</div>';
     document.body.appendChild(d);
-    const slotSection=document.createElement('section');appendAgreementSigningContinuation(slotSection,res?.agreementSigning);if(slotSection.childElementCount){d.firstElementChild.querySelector('button')?.before(slotSection);activateSigningQueue(slotSection,{expectedCount:slotSection.childElementCount,held});}else if(needsSigning){const p=node(document,'p','尚無法開啟本次簽署，請到我的紀錄繼續；不要重複送出。');d.firstElementChild.querySelector('button')?.before(p);}
+    const slotSection=document.createElement('section');if(!bundleCheckboxExpected)appendAgreementSigningContinuation(slotSection,res?.agreementSigning);if(slotSection.childElementCount){d.firstElementChild.querySelector('button')?.before(slotSection);activateSigningQueue(slotSection,{expectedCount:slotSection.childElementCount,held});}else if(needsSigning){const p=node(document,'p','尚無法開啟本次簽署，請到我的紀錄繼續；不要重複送出。');d.firstElementChild.querySelector('button')?.before(p);}
     document.body.style.overflow='hidden';
   }catch(e){ console.warn('[showRegisterSuccess]',e); }
 }
@@ -7876,7 +7878,7 @@ async function initAgreementArea(session) {
 }
 
 
-function registrationSubmitLabel(session=ST.currentSession){return nativeSigningEnabled()&&(ST._agreementRequired!==false||!!ST.bundleAddon)?'核對資料並開始手寫簽名':isFengleCooperation(session)?'送出合作意願':'送出報名';}
+function registrationSubmitLabel(session=ST.currentSession){return bundleCheckboxMode()?'送出套組報名':nativeSigningEnabled()&&(ST._agreementRequired!==false||!!ST.bundleAddon)?'核對資料並開始手寫簽名':isFengleCooperation(session)?'送出合作意願':'送出報名';}
 function setRegistrationAgreementConsent(cb){
  const a=ST._agreementData,exact=ST._agreementViewed===true&&String(ST._agreementSessionId)===String(ST.currentSession?.id||'')&&!!a?.version&&ST._bundlePrimaryRead===JSON.stringify([a.title,a.version,a.content]);
  ST._agreementAccepted=exact&&cb?.checked===true;if(cb&&!exact)cb.checked=false;
@@ -8019,11 +8021,12 @@ async function submitReg(ev){
       }
     }
     ST.__submitting=true;if(btn)btn.disabled=true;
-    const previousSigningState=getSigningCapabilityState();
+    const previousSigningState=getSigningCapabilityState(),previousBundleCheckbox=bundleCheckboxMode();
     const currentSigningState=await refreshSigningCapabilities();
     if(ST.currentSession!==s){restoreBtn();return false;}
     if(currentSigningState==='unknown'&&(ST._agreementRequired!==false||ST.bundleAddon)){showFormError(signatureReadinessMessage);restoreBtn();return false;}
     if(currentSigningState==='on'&&previousSigningState!=='on'&&ST.bundleAddon)renderBundleAgreementTerms(s);
+    const bundleCheckboxExpected=bundleCheckboxMode();if(ST.bundleAddon&&previousBundleCheckbox!==bundleCheckboxExpected){syncBundleCheckboxMode();showFormError('套組同意方式剛更新，已填資料保留。請核對合約及送出方式後再自行送出。');restoreBtn();return false;}
     let bundleSigningVersions=null;
     try{bundleSigningVersions=bundleAgreementVersions(s);}catch(e){showFormError(e.message);$('rbBundleAgreementTerms')?.scrollIntoView({block:'center'});restoreBtn();return false;}
     const nativeSigningScope=nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
@@ -8061,7 +8064,7 @@ async function submitReg(ev){
       body.productText=String($('f_productText')?.value||'').trim();
       body.productPhotoLink=String($('f_productPhotoLink')?.value||'').trim();
     }
-    if(ST.bundleAddon){ body.action='registerBundle'; body.bundleId=ST.bundleAddon; if(bundleSigningVersions)body.agreementVersions=bundleSigningVersions; }
+    if(ST.bundleAddon){ body.action='registerBundle'; body.bundleId=ST.bundleAddon; if(bundleSigningVersions)body.agreementVersions=bundleSigningVersions; if(bundleCheckboxExpected)body.agreementConsent=Object.fromEntries(Object.entries(bundleSigningVersions||{}).filter(([,version])=>!!version).map(([id])=>[id,true])); }
     else if(ST.earlyBirdShownFee?.id===s.id)body.earlyBirdShownFee=ST.earlyBirdShownFee.fee;
     // 送出前最後防線：同一場次已有有效報名就擋下，避免卡住兩個名額
     try{
@@ -8175,11 +8178,11 @@ async function submitReg(ev){
         }
       }).catch(e=>console.warn('[background getMember failed]', e));
     },0);
-    const sessionSnapshot = {...s};const receiptNeedsSigning=nativeSigningScope&&(ST._agreementRequired!==false||!!bundleSigningVersions&&Object.values(bundleSigningVersions).some(Boolean));
+    const sessionSnapshot = {...s};const receiptNeedsSigning=!bundleCheckboxExpected&&nativeSigningScope&&(ST._agreementRequired!==false||!!bundleSigningVersions&&Object.values(bundleSigningVersions).some(Boolean));
     if(btn){ btn.disabled=true; btn.textContent='報名成功'; btn.style.display='none'; }
     closeRegFormToSessionListAfterSubmit(sessionSnapshot, email);
     try{ if(typeof navToTab==='function') navToTab('member'); }catch(_e){}
-    showRegisterSuccess(res, sessionSnapshot, email,receiptNeedsSigning);
+    showRegisterSuccess(res, sessionSnapshot, email,receiptNeedsSigning,bundleCheckboxExpected);
     ST.__submitting=false;
     scheduleMemberRecordsSync('after-register-success',150);
     return false;
