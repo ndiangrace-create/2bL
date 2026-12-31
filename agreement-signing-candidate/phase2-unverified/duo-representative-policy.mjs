@@ -10,7 +10,7 @@ const mail=x=>typeof x==='string'?x.trim().normalize('NFKC').toLowerCase():'';
 const phone=x=>{const d=String(x??'').replace(/[^0-9]/g,'');return d.startsWith('886')?'0'+d.slice(3):d;};
 export const duoRepresentativeRequested=env=>env?.COSER_DUO_REPRESENTATIVE_READY==='true';
 export async function duoRepresentativeReady(env,{dbRpc,readPublicSettings,canonical}){
- if(!duoRepresentativeRequested(env)||env.COSER_DUO_REPRESENTATIVE_SCHEMA_READY!=='true'||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||(!productionAttested(env)&&!isSigningFixture(env))||[dbRpc,readPublicSettings,canonical].some(x=>typeof x!=='function'))return false;
+ if(!duoRepresentativeRequested(env)||env.COSER_DUO_REPRESENTATIVE_SCHEMA_READY!=='true'||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY!=='true'||env.AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY!=='true'||(!productionAttested(env)&&!isSigningFixture(env))||[dbRpc,readPublicSettings,canonical].some(x=>typeof x!=='function'))return false;
  try{const r=await dbRpc(env,'bl_agreement_candidate_duo_rep_readiness',{p_t:T,p_s:S});if(r?.ready!==true||r.tenant!==T||r.sessionId!==S||r.version!==DUO_REP_VERSION)return false;const f=canonical(await readPublicSettings({tenant:T,sessionId:S}));return f?.version===DUO_REP_COMMON;}catch{return false;}
 }
 export async function prepareDuoRepresentative(env,{scope,body,memberToken,config},{verifyMemberSessionToken,canonical}){
