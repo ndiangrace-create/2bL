@@ -1,0 +1,17 @@
+name: Actual public cooperation and Coser GET-only health
+on:
+  push:
+    branches: [qa/public-cooperation-coser-health-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --prefix "$RUNNER_TEMP/public-health" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+      - name: Actual public click-through, no non-GET requests admitted
+        run: |
+          cp qa/public-cooperation-coser-health/actual-ui-get-only.mjs "$RUNNER_TEMP/public-health/"
+          node "$RUNNER_TEMP/public-health/actual-ui-get-only.mjs"
