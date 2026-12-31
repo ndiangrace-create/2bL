@@ -17,6 +17,10 @@ append('photo-readiness-dep',wa.arguments[0],'blPhotoAttendanceReady:__blPhotoAt
 const ro=one(find(fetch,n=>n.type==='ObjectExpression'&&prop(n,'duoRepresentativeRegistrationEnabled')&&prop(n,'photoLinks')),'wire_readiness').n;
 append('photo-public-readiness',ro,'photographerAttendanceRegistrationEnabled:__blPhotoAttendanceReady');
 // Restore the original private photo storage solely for the explicit new photographer path.
+const sec=one(find(tree,n=>n.type==='VariableDeclarator'&&id(n.id)==='secured2'),'native_photo_scope_guard').n;
+if(sha(txt(sec))!=='0dc77fa8ef0f80f842bab2bfb4a80b009f8910d181dd1c22b15df39b833d37e3')throw Error('PHOTO_SCOPE_OWNER');
+const allowed=one(find(sec,n=>n.type==='CallExpression'&&key(n.callee?.property)==='has'&&id(n.callee?.object)==='kinds8'&&key(n.arguments[0]?.property)==='kind'),'native_photo_scope_kind').n;
+add('photo-scope-allow-new-kind',allowed.start,allowed.end,`(${txt(allowed)}||${txt(allowed.arguments[0])}==='photographer')`);
 const native=owner('nativeTeamOnceBindings2','f2ae9a6baa4c9eb053d4cb6097e09575f8046e8346fc9bf1519d1d35a167b755');
 const stor=one(find(native,(n,p)=>n.type==='VariableDeclarator'&&id(n.id)==='storage'&&p.at(-1)?.type==='VariableDeclaration'),'native_storage').n;
 const c=one(find(native,n=>n.type==='CallExpression'&&id(n.callee)==='makeNativePhotoStorage2'),'native_storage_call').n;
