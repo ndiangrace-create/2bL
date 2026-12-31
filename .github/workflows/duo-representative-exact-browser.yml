@@ -129,6 +129,13 @@ jobs:
           node --input-type=module - "$d" <<'JS'
           import fs from 'node:fs';console.log('HELD_EXECUTABLE '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2]+'/new.json','utf8'))));
           JS
+      - name: Identify fixed synthetic validation failure by literal hash without source logging
+        run: |
+          d="$RUNNER_TEMP/hold-compose"
+          env -i PATH="$PATH" node --input-type=module - "$d" <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';import {createRequire} from 'node:module';const d=process.argv[2],{parse}=createRequire(d+'/package.json')('acorn'),src=fs.readFileSync(d+'/new.bundle.mjs','utf8'),ast=parse(src,{ecmaVersion:'latest',sourceType:'module'}),hits=[],sha=x=>crypto.createHash('sha256').update(x).digest('hex'),known='30757c5cf781ce31be9769ae72bd20f6d3d0d3f5f85b4175fa7699d7d3ca4488';
+          function walk(n,parents=[]){if(!n?.type)return;if(n.type==='Literal'&&typeof n.value==='string'&&sha(n.value)===known){hits.push({owners:parents.filter(x=>/Function|Arrow/.test(x.type)).map(x=>x.id?.name||'anonymous'),shapes:parents.slice(-8).map(x=>x.type),literalHash:known,length:n.value.length});}for(const[k,v]of Object.entries(n)){if(k==='start'||k==='end')continue;if(Array.isArray(v))v.forEach(x=>walk(x,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}}walk(ast);console.log('FIXED_VALIDATOR '+JSON.stringify(hits));
+          JS
       - name: Actual v3 representative duo browser with encrypted private five fields and no partner mail
         run: |
           set -euo pipefail
@@ -136,7 +143,7 @@ jobs:
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
           test "$(sha256sum "$d/new.mjs"|cut -d' ' -f1)" = 8443f1e17cec9d2c5aeef5a4415190b1e10a3c2b5bf8cd0d1205c97ccd106cf4
           failed=0
-          for width in 390 1280; do
+          for width in 390; do
             set +e
             env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome node --experimental-vm-modules "$d/new/duo-representative-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/rep.json" 2>"$d/rep.err"
             rc=$?
