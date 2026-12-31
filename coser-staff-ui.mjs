@@ -318,7 +318,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
       if(!r.checkedIn&&required&&!(idBox.checked&&paperBox.checked&&(!guardianRequired||guardianBox.checked)))return;
       mark.disabled=true;
       try{
-       const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked,...(repSlot?{guardianVerified:r.checkedIn?r.guardianVerified===true:guardianRequired&&guardianBox.checked}:{})});
+       const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked,...(repSlot?{guardianVerified:r.checkedIn?r.guardianPaperVerified===true:guardianRequired&&guardianBox.checked}:{})});
        if(out.checkedIn!==!r.checkedIn)throw Error('未取得明確報到確認；請重新讀取。');
        if(current===generation&&sameOwner())await loadDay(day);
       }catch(e){if(current===generation)notice(e.message,true);}
