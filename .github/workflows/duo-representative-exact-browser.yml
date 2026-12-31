@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 98f405d384a2c0940c8d328aa821b988977bc2ac
+          ref: 831c18b1e41d3d953f9d23ab88c11e6dde3fed0d
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -68,7 +68,7 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 552161c2d502760f86398e9b1e24ceaa07ec109e
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 144609a32ad9a25b9e78e22a23cbc571003873f2
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = ac1d33ca82cc0e7bc8f3d598d66305d5c969595f
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 880e1c76e8fa5b6cf3830a31a32d76b4f7a5d72e
@@ -143,7 +143,7 @@ jobs:
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/rep.json','utf8').trim().split('\n').at(-1))}catch{}
           const err=fs.readFileSync(process.argv[2]+'/rep.err','utf8'),safe=(err.match(/REPRESENTATIVE_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
-          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
+          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
           JS
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
