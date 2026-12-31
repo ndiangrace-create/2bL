@@ -10,15 +10,18 @@ const sameAuth=(a,b,sid)=>canReviewSubmission(b,sid)&&a.tenant===b.tenant&&a.ema
 function validateStatus(j,scope){
  if(j?.ok!==true||!Object.hasOwn(states,j.submissionState)||!Array.isArray(j.roles)||j.roles.length>100)throw Error('簽署進度格式異常，未進行任何確認。');
  const count=['requiredCount','confirmedCount','remainingCount','paperPendingCount'];
- if(j.submissionState!=='legacy'&&(!validId(j.submissionGroupId)||!count.every(k=>Number.isSafeInteger(j[k])&&j[k]>=0)||j.requiredCount!==j.confirmedCount+j.remainingCount||j.paperPendingCount>j.remainingCount||j.roles.length>j.requiredCount))throw Error('簽署進度資料不完整，未進行任何確認。');
+ if(j.submissionState!=='legacy'&&(!validId(j.submissionGroupId)||!count.every(k=>Number.isSafeInteger(j[k])&&j[k]>=0)||j.requiredCount!==j.confirmedCount+j.remainingCount||j.paperPendingCount>j.confirmedCount||j.roles.length>j.requiredCount))throw Error('簽署進度資料不完整，未進行任何確認。');
  const seen=new Set();
  for(const r of j.roles){const k=r.registrationId+'\\0'+r.sessionId+'\\0'+r.role;
   if(!validId(r.registrationId)||!validId(r.sessionId)||!Object.hasOwn(roles,r.role)||typeof r.signerLabel!=='string'||!r.signerLabel.trim()||r.signerLabel.length>200||!['signed','paper','unsigned'].includes(r.proofState)||typeof r.confirmed!=='boolean'||!['signer-final','organizer-physical-paper',null].includes(r.confirmationSource)||typeof r.paperVerified!=='boolean'||typeof r.canVerifyPaper!=='boolean'||seen.has(k))throw Error('無法核對個別簽署資料。');
-  const physical=r.confirmationSource==='organizer-physical-paper';
-  if(physical&&(r.paperVerified!==true||!r.confirmed)||r.confirmationSource==='signer-final'&&(r.proofState!=='signed'||!r.confirmed)||r.confirmed&&!r.confirmationSource||r.canVerifyPaper===true&&(!validRevision(r.revision)||!['paper','unsigned'].includes(r.proofState)||r.confirmed))throw Error('個別簽署狀態不一致。');
+  // The applicant final click and organizer paper review are independent persisted facts.
+  const physical=r.confirmationSource==='organizer-physical-paper',final=r.confirmationSource==='signer-final';
+  const unresolvedPaper=r.proofState==='paper'&&r.confirmed&&final&&!r.paperVerified;
+  const unresolvedReason=r.proofState==='unsigned'&&!r.confirmed&&!r.confirmationSource&&!r.paperVerified&&typeof r.paperRequiredReason==='string'&&!!r.paperRequiredReason.trim();
+  if(physical&&(r.paperVerified!==true||!r.confirmed||r.proofState!=='unsigned')||final&&(!['signed','paper'].includes(r.proofState)||!r.confirmed)||r.confirmed&&!r.confirmationSource||!r.confirmed&&r.confirmationSource!==null||r.paperVerified&&!(physical||final&&r.proofState==='paper')||r.canVerifyPaper===true&&(!validRevision(r.revision)||!(unresolvedPaper||unresolvedReason)))throw Error('個別簽署狀態不一致。');
   seen.add(k);
  }
- if(j.submissionState!=='legacy'&&(!j.roles.length||j.roles.some(r=>r.registrationId!==scope.registrationId||r.sessionId!==scope.sessionId)||j.roles.filter(r=>r.confirmed).length>j.confirmedCount))throw Error('資料不屬於指定報名或簽署數目不一致。');
+ if(j.submissionState!=='legacy'&&(!j.roles.length||j.roles.some(r=>r.registrationId!==scope.registrationId||r.sessionId!==scope.sessionId)||j.roles.filter(r=>r.confirmed).length>j.confirmedCount||j.roles.filter(r=>r.confirmed&&r.proofState==='paper'&&!r.paperVerified).length>j.paperPendingCount))throw Error('資料不屬於指定報名或簽署數目不一致。');
  return j;
 }
 export async function openSubmissionReview({endpoint,getAuth,registrationId,sessionId,opener,onUpdated=()=>{}}){
@@ -71,13 +74,13 @@ export async function openSubmissionReview({endpoint,getAuth,registrationId,sess
   content.replaceChildren();notice.textContent='正在核對簽署進度…';
   if(!await allowed()){notice.textContent='簽署進度／紙本核對尚未開放，或你沒有權限。';return;}
   const status=await read();if(!current(sessionId))return;
-  notice.textContent=states[status.submissionState]+(status.submissionState==='legacy'?'':'｜整組已確認 '+status.confirmedCount+'/'+status.requiredCount+' 位');
+  notice.textContent=states[status.submissionState]+(status.submissionState==='legacy'?'':'｜整組已確認 '+status.confirmedCount+'/'+status.requiredCount+' 位'+(status.paperPendingCount?'｜紙本待核 '+status.paperPendingCount+' 位':''));
   if(status.submissionState!=='legacy')content.append(e('p','本項已確認 '+status.roles.filter(x=>x.confirmed).length+'/'+status.roles.length+' 位'));
   if(status.submissionState!=='legacy'&&status.roles.length<status.requiredCount)content.append(e('p','下方只顯示本筆報名的人員；同組其他報名請由其原報名資料查看及確認。'));
   for(const r of status.roles){
    const group=e('fieldset');group.style.cssText='margin:8px 0;padding:10px;overflow-wrap:anywhere';
    group.append(e('legend',roles[r.role]+'｜'+r.signerLabel));
-   const type=r.confirmationSource==='organizer-physical-paper'?'主辦已確認紙本證據（非電子簽署）':r.proofState==='signed'?(r.confirmed?'本人電子簽署已確認':'本人已電子簽名，尚待最後確認'):r.proofState==='paper'?'已選紙本簽署，尚未核對':'尚未簽署';
+   const type=r.paperVerified===true?'主辦已確認紙本證據（非電子簽署）':r.proofState==='signed'?(r.confirmed?'本人電子簽署已確認':'本人已電子簽名，尚待最後確認'):r.proofState==='paper'?'已選紙本簽署，尚未核對':'尚未簽署';
    group.append(e('p',type));if(r.paperRequiredReason)group.append(e('p',reasons[r.paperRequiredReason]||'需要核對紙本資料'));
    const can=cancellable(status)&&r.canVerifyPaper===true&&r.sessionId===sessionId&&r.registrationId===registrationId&&current(r.sessionId);
    if(can){
@@ -90,9 +93,9 @@ export async function openSubmissionReview({endpoint,getAuth,registrationId,sess
      try{
       if(!await allowed())throw Error('紙本核對權限已變更。');
       const fresh=await read(),exact=fresh.roles.find(x=>x.registrationId===r.registrationId&&x.sessionId===r.sessionId&&x.role===r.role);
-      if(fresh.submissionGroupId!==status.submissionGroupId||!exact||exact.confirmed||!exact.canVerifyPaper||exact.revision!==r.revision||exact.proofState!==r.proofState)throw Error('本人的簽署狀態已變更，請重新開啟確認。');
+      if(!cancellable(fresh)||fresh.submissionGroupId!==status.submissionGroupId||!exact||exact.paperVerified||!exact.canVerifyPaper||exact.confirmed!==r.confirmed||exact.confirmationSource!==r.confirmationSource||exact.revision!==r.revision||exact.proofState!==r.proofState)throw Error('本人的簽署狀態已變更，請重新開啟確認。');
       const changed=validateStatus(await request('agreementSigningVerifySubmissionPaper',{registrationId:r.registrationId,sessionId:r.sessionId,role:r.role,expectedRevision:r.revision,expectedProofState:r.proofState,paperVerified:true}),{registrationId,sessionId});
-      if(changed.submissionGroupId!==status.submissionGroupId||!changed.roles.some(x=>x.role===r.role&&x.registrationId===r.registrationId&&x.sessionId===r.sessionId&&x.confirmed&&x.paperVerified===true&&x.confirmationSource==='organizer-physical-paper'))throw Error('未取得明確紙本核對證據，請先查證，不要重複提交。');
+      if(changed.submissionGroupId!==status.submissionGroupId||!changed.roles.some(x=>x.role===r.role&&x.registrationId===r.registrationId&&x.sessionId===r.sessionId&&x.confirmed&&x.paperVerified===true&&x.canVerifyPaper===false&&x.proofState===r.proofState&&x.confirmationSource===(r.proofState==='paper'?'signer-final':'organizer-physical-paper')))throw Error('未取得明確紙本核對證據，請先查證，不要重複提交。');
       await show();await onUpdated();
      }catch(err){content.replaceChildren();notice.textContent=err.message||'核對結果尚未確認，請關閉後重新查證，不要重複提交。';}
      finally{busy=false;close.disabled=false;}
