@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2fabdf86355a152d7f67004123408589a33cd9c4
+          ref: e130970ac86da2f7a0b843ff8dfe2bd122ad65a3
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -51,8 +51,8 @@ jobs:
           test "$(git hash-object template-reference/qa/dynamic-agreement-templates/build-candidate.mjs)" = fb0fac4bdc09bce8a5528b9e7e5ce9d91ce398c2
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = d8c3731853ae276eab309a33efc3e71587b1cba1
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
-          test "$(git hash-object "$base/final-submission-notice.mjs")" = f02c5ff95aacafa076a18b1a861cc9b85d8c8c42
-          test "$(git hash-object "$base/generic-held-overlay.mjs")" = e60794407eb59541f44a8038895c6008bb59ae07
+          test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
+          test "$(git hash-object "$base/generic-held-overlay.mjs")" = 3125b74bd8fa14c336848cacf656bbb99e13fdef
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = a34b05673605c0888485fe3ff46be9c0d32c2f65
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
