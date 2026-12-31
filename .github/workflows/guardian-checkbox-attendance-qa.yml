@@ -1,0 +1,63 @@
+name: Exact active guardian projection GET-only
+on:
+  push:
+    branches: [qa/guardian-checkbox-attendance-fix-20261231]
+    paths: [.github/workflows/guardian-checkbox-attendance-qa.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/guardian-checkbox-attendance-fix-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e8086d57e27332457c90d40cad63978f5ce4fd4b
+          persist-credentials: false
+      - name: Prepare private exact audit
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/guardian"
+          mkdir -m 700 "$d"
+          cp qa/guardian-attendance-fix/patch-and-test.mjs "$d/"
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+      - name: Verify current sole active version and read exact module only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const a=process.env.CLOUDFLARE_ACCOUNT_ID||'',t=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/guardian';
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+a+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+t},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const j=await r.json();if(j.success!==true||j.result==null)throw Error('GET rejected');return j.result;}
+          try{
+           if(!/^[a-f0-9]{32}$/.test(a)||!a.endsWith('925c44')||!t)throw Error('scope mismatch');
+           const id='e4357585-7ed9-4a1b-8039-fdd6f2803c52',dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];
+           if(dep.id!=='8dac0b5c-8751-4158-95af-77d8bb4fcd69'||dep.versions.length!==1||dep.versions[0].version_id!==id||Number(dep.versions[0].percentage)!==100)throw Error('active mismatch');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('scope mismatch');
+           const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');
+           if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory mismatch');
+           const b=Buffer.from(v.modules[0].content_base64,'base64');if(crypto.createHash('sha256').update(b).digest('hex')!=='f4814d82c785eb3a918c8e6682b85b43091c5c6e66ed9991316381010e23fd33')throw Error('digest mismatch');
+           fs.writeFileSync(d+'/active.mjs',b,{mode:0o600,flag:'wx'});console.log('PASS reviewed active source');
+          }catch{console.error('GUARDIAN_READ_ONLY_ACTIVE_BLOCKED');process.exit(1)}
+          JS
+      - name: Exact inverse and synthetic no-egress regression
+        run: |
+          d="$RUNNER_TEMP/guardian"
+          set +e
+          env -i PATH="$PATH" node --experimental-vm-modules "$d/patch-and-test.mjs" "$d/active.mjs" "$d/patched.mjs" >"$d/out" 2>"$d/err"
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "GUARDIAN_TEST_FAILED"
+            grep -oE 'OWNER_UNIQUE|ROWS_LOOP_UNIQUE|ROW_PROJECTION_UNIQUE|EXACT_INVERSE|ACTIVE_DIGEST_MISMATCH|ERR_ASSERTION|SyntaxError|ReferenceError|TypeError' "$d/err" | sort -u || true
+            exit "$rc"
+          fi
+          cat "$d/out"
+      - name: Destroy protected source and candidate
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/guardian"
