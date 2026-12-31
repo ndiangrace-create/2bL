@@ -157,13 +157,13 @@ async function main(){
  if(config!=='9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d')throw Error('Active configuration changed from reviewed digest.');
  phase='BINDING_CONFIG';intendedBindings(current.bindings);
  phase='CANDIDATE';const patched=fs.readFileSync(path.join(privateDir,'worker.bundle.mjs'));
- if(digest(patched)!=='ecfc86f94f472b6ab349c09d6a69e0b424355074a16e715f2ce6b25e6f350ced')throw Error('Candidate differs from exact runtime validated fingerprint.');
+ if(digest(patched)!=='c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294')throw Error('Candidate differs from exact runtime validated fingerprint.');
  const syntax=spawnSync(process.execPath,['--check','--input-type=module'],{input:patched,stdio:['pipe','ignore','ignore']});
  if(syntax.status!==0)throw Error('Exact active Worker candidate does not parse.');
  const digestCandidate = digest(patched);
  console.log(JSON.stringify({mode,previousVersion:expected,candidateSha256:digestCandidate,onlyChanges:'exact signing runtime, all 6 new readiness flags false, 5 independent server secret bindings and 9 config values; existing scope preserved',configDigest:config,readyNames,previousBindingCount:current.bindings.length,intendedBindingCount:intendedBindings(current.bindings).length}));
  if(mode==='audit')return;
- if('ecfc86f94f472b6ab349c09d6a69e0b424355074a16e715f2ce6b25e6f350ced'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
+ if('c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
  phase='STAGE_ONLY';const candidate=await json(versions,'POST',versionInput(current,patched,commit));
  const candidateId=confirmId(candidate);
  if(candidateId===expected)throw Error('Cloudflare did not stage a distinct version.');
