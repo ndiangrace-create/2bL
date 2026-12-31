@@ -1,0 +1,62 @@
+name: Exact active Worker generator read-only candidate verification
+on:
+  push:
+    branches: [qa/fengle-generator-lite-20261231]
+    paths: [.github/workflows/fengle-generator-exact-active-20261231.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/fengle-generator-lite-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b577e1784dae392ab8922adde9d88df870d3c371
+          persist-credentials: false
+      - name: Pin reviewed isolated code
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/generator-exact"
+          mkdir -m 700 "$d"
+          test "$(git hash-object qa/fengle-generator-lite/overlay.mjs)" = da9cb4d19588b82fcd1ac388cc39d8dd7e9ea310
+          test "$(git hash-object qa/fengle-generator-lite/exact-active-generator-smoke.mjs)" = a529b9816fafbe3645e8dc3b0600a4c9fd7ad1fd
+          cp qa/fengle-generator-lite/{overlay.mjs,exact-active-generator-smoke.mjs} "$d/"
+      - name: Read only pinned current active compiled Worker source
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/generator-exact';
+          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{
+           if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('not reviewed');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep.id!=='161d64ed-45e0-42f5-8106-88a89cec942e'||dep.versions.length!==1||dep.versions[0].version_id!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||Number(dep.versions[0].percentage)!==100)throw Error('active differs');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('worker mismatch');
+           const id='27df1911-1a7a-4b85-b86d-5cd2d80c0f75';const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory differs');const b=Buffer.from(v.modules[0].content_base64,'base64');if(sha(b)!=='c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294')throw Error('source differs');fs.writeFileSync(d+'/active.mjs',b,{mode:0o600,flag:'wx'});
+           console.log('PASS exact current active source fingerprint, GET only');
+          }catch{console.error('READ_ONLY_GENERATOR_SOURCE_BLOCKED');process.exit(1)}
+          JS
+      - name: Compose and exercise exact native registration with synthetic data only
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/generator-exact"
+          set +e
+          env -i PATH="$PATH" node --experimental-vm-modules "$d/exact-active-generator-smoke.mjs" "$d/active.mjs" >"$d/result.json" 2>"$d/errors.txt"
+          rc=$?
+          set -e
+          node --input-type=module - "$d" "$rc" <<'JS'
+          import fs from 'node:fs';const d=process.argv[2],rc=+process.argv[3];const lines=fs.readFileSync(d+'/result.json','utf8').trim().split('\n');let x={};try{x=JSON.parse(lines.at(-1))}catch{};console.log('GENERATOR_EXACT '+JSON.stringify({status:rc,passed:x.passed,stage:x.stage,anchor:x.anchor,candidateSha:x.candidateSha,coverage:x.coverage,stats:x.stats?{blockedExternal:x.stats.blockedExternal,unexpected:x.stats.unexpected,unexpectedLabels:x.stats.unexpectedLabels,commit:x.stats.commit,signingCommit:x.stats.signingCommit,storage:x.stats.storage,foodRef:x.stats.foodRef,truckFields:x.stats.truckFields,photoRef:x.stats.photoRef,generatorRefs:x.stats.generatorRefs,tokenVerified:x.stats.tokenVerified,canonicalProbe:x.stats.canonicalProbe}:null,lastResponse:x.lastResponse,errorType:x.errorType}));
+          JS
+          test "$rc" -eq 0
+      - name: Remove all private ephemeral source
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/generator-exact"
