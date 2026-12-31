@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 808638ba6f0f18cd5153acd8be73240803c7c21b
+          ref: 2fabdf86355a152d7f67004123408589a33cd9c4
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -52,6 +52,8 @@ jobs:
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = d8c3731853ae276eab309a33efc3e71587b1cba1
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
           test "$(git hash-object "$base/final-submission-notice.mjs")" = f02c5ff95aacafa076a18b1a861cc9b85d8c8c42
+          test "$(git hash-object "$base/generic-held-overlay.mjs")" = e60794407eb59541f44a8038895c6008bb59ae07
+          test "$(git hash-object "$base/signature-resume-composer.mjs")" = a34b05673605c0888485fe3ff46be9c0d32c2f65
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
           cp -a "$base/." "$d/new/"
@@ -80,10 +82,6 @@ jobs:
            console.log('PASS exact active plus archived base fingerprints');
           }catch{console.error('READ_ONLY_HOLD_SOURCE_BLOCKED');process.exit(1)}
           JS
-      - name: Inspect only bounded generic held AST metadata
-        run: |
-          cp qa/final-submission-hold/generic-held-discover.mjs "$RUNNER_TEMP/hold-compose/"
-          env -i PATH="$PATH" node "$RUNNER_TEMP/hold-compose/generic-held-discover.mjs" "$RUNNER_TEMP/hold-compose/base.mjs"
       - name: Prove old byte identity and compose new held-only source
         run: |
           set -euo pipefail
@@ -98,7 +96,7 @@ jobs:
             if(kind==='old'&&x.report.outputSha!=='f92316db868e52e51c77f133b85939455b822e725b303decf5d04b32873be541')throw Error('SIGNING_OLD_SOURCE_PIN');
             fs.writeFileSync(d+'/'+kind+'.mjs',x.candidate,{mode:0o600});console.log('HOLD_COMPOSE_'+kind+' '+JSON.stringify(x.report));
            }
-          }catch(e){const c=String(e?.message??'');console.error('HOLD_COMPOSE_BLOCKED '+(/^(SIG_COSER|SIGNING|Anchor not unique)[A-Za-z0-9_() :.-]{0,140}$/.test(c)?c:'bounded-unclassified'));process.exit(1)}
+          }catch(e){const c=String(e?.message??'');console.error('HOLD_COMPOSE_BLOCKED '+(/^(SIG_COSER|SIGNING|GENERIC_HELD|Anchor not unique)[A-Za-z0-9_() :.-]{0,140}$/.test(c)?c:'bounded-unclassified'));process.exit(1)}
           JS
           oldsha="$(sha256sum "$d/old.mjs"|cut -d' ' -f1)"
           newsha="$(sha256sum "$d/new.mjs"|cut -d' ' -f1)"
