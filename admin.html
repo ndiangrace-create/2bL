@@ -5097,8 +5097,8 @@ function registrationFormSettingsHtml(session) {
   AdminState.registrationFormSession=session;
   if(isFengleCooperationSettings(session))return fengleCooperationSettingsHtml(session);
   if(activeTenant()==='tuibile'&&sessionId(session)===coserOpsSid){
-    const body=currentUserCanEditCoserSettings()?'<div id="coserSessionSettingsPanel"><div class="loading">正在讀取四項報名設定…</div></div>':'<div class="sub">這四項報名規則需由主辦或總管理員調整。</div>';
-    return '<div class="report-card" id="coser-native-form-settings"><div class="report-title">報名表設定｜幻日祭四項</div><p class="sub">對外活動日期、地點、封面與場次說明沿用這一頁上方的場次基本設定。這裡只調整四項收件規則；攝影師出勤日期不會改變活動日期。</p>'+body+'</div>';
+    const body=currentUserCanEditCoserSettings()?'<div id="coserSessionSettingsPanel"><div class="loading">正在讀取報名設定…</div></div>':'<div class="sub">報名規則需由主辦或總管理員調整。</div>';
+    return '<div class="report-card" id="coser-native-form-settings"><div class="report-title">報名表設定｜幻日祭</div><p class="sub">對外活動日期、地點、封面與場次說明沿用這一頁上方的場次基本設定。這裡調整各項收件設定；攝影參加登記日期不會改變活動日期。</p>'+body+'</div>';
   }
   const form=registrationFormSettings(session),active=!!form?.enabled;
   const fields=registrationFormFieldDefinitions(session);
@@ -5321,7 +5321,7 @@ async function downloadProtectedCoserWorkbook(btn){
  if(!btn||btn.disabled)return;
  const prior=btn.textContent;btn.disabled=true;btn.textContent='正在驗證權限及下載…';
  try{
-  const m=await import('./coser-staff-ui.mjs');
+  const m=await import('./coser-staff-ui.mjs?v=ae4d3004');
   const result=await m.downloadCoserFullStaffWorkbook({endpoint:API,session:coserAdminSession,kind:'all'});
   toast('已下載完整可取得的報名資料（'+result.total+' 項'+(result.partialCount?'；'+result.partialCount+' 筆舊件缺漏已標示':'')+'）',8000);
  }catch(e){toast('完整報名資料未下載：'+(e.message||'請重試'),8000);}
@@ -5456,7 +5456,7 @@ async function refreshCoserTodoCounts(){
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=coser-signing-held-v1');
+    const m=await import('./coser-staff-ui.mjs?v=ae4d3004');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
     if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted,n.heldEntries].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
@@ -5545,7 +5545,7 @@ async function loadTodos(){
   $('todoThemeFilterBar').replaceChildren();
   AdminTodoAllRows=[];
   const coser=ownerCanReadCoserQueue(owner)
-    ? import('./coser-staff-ui.mjs?todo=coser-signing-held-v1').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
+    ? import('./coser-staff-ui.mjs?v=ae4d3004').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
     : Promise.resolve({rows:[]});
   try{
     let rows=await api({action:'getTodos'}).catch(()=>null);
@@ -5569,7 +5569,7 @@ async function reviewCoserTodo(id,status,btn){
   const card=btn.closest('article');
   card?.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=coser-signing-held-v1');
+    const m=await import('./coser-staff-ui.mjs?v=ae4d3004');
     const current=coserAdminSession();
     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
     const result=await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
@@ -5590,23 +5590,23 @@ async function toggleCoserTodoAttachment(id,details){
     const current=coserAdminSession();
     return ownerCanReadCoserQueue(current)&&current.email===owner.email&&current.token===owner.token&&current.authorization===owner.authorization;
   };
-  if(!row||AdminState.currentPage!=='todos'||!sameOwner())return;
+  if(!row||row.photographerRegistrationMode==='attendance-registration'||AdminState.currentPage!=='todos'||!sameOwner())return;
   const controller=new AbortController();
   coserTodoAttachmentRequests.set(details,controller);
   const current=()=>!controller.signal.aborted&&details.isConnected&&details.open&&AdminState.currentPage==='todos'&&sameOwner();
   pane.textContent='正在讀取附件…';
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=coser-signing-held-v1');
+    const m=await import('./coser-staff-ui.mjs?v=ae4d3004');
     if(!current())return;
     const result=await m.readCoserReviewAttachment({endpoint:API,session:()=>owner,receipt:row.receipt,kind:row.coserKind,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
     if(!current())return;
     const portfolio=row.coserKind==='photographer';
     if(!result){
-      pane.textContent=portfolio?'這筆報名沒有可讀取的作品集連結。':'這筆報名沒有可讀取的出角照片或連結。';
+      pane.textContent=portfolio?'這筆歷史紀錄沒有可讀取的攝影附件。':'這筆報名沒有可讀取的出角照片或連結。';
     }else if(result.link){
       const link=document.createElement('a');
       link.href=result.link;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';
-      link.textContent=portfolio?'開啟攝影作品集 ↗':'開啟出角照片 ↗';
+      link.textContent=portfolio?'開啟攝影歷史附件 ↗':'開啟出角照片 ↗';
       pane.replaceChildren(link);
     }else{
       const img=document.createElement('img'),objectUrl=URL.createObjectURL(result.photo);
@@ -5625,26 +5625,27 @@ async function toggleCoserTodoAttachment(id,details){
   }
 }
 function renderCoserTodoRow(r){
+  const isPhotoRegistration=r.coserKind==='photographer'&&r.photographerRegistrationMode==='attendance-registration';
   const action=(status,label)=>'<button type="button" class="btn small secondary" onclick="reviewCoserTodo(\''+attr(r.id)+'\',\''+status+'\',this)">'+label+'</button>';
   return '<article class="reg-card todo-card todo-card-lite unified-reg-card">'
-    +'<div class="todo-card-top"><span class="todo-stage-badge pending">'+safe(isAgreementSubmissionHeld(r)?submissionHoldText(r):'待審核')+'</span><span class="todo-next-mini">體驗活動</span></div>'
+    +'<div class="todo-card-top"><span class="todo-stage-badge pending">'+safe(isAgreementSubmissionHeld(r)?submissionHoldText(r):isPhotoRegistration?'待確認':'待審核')+'</span><span class="todo-next-mini">體驗活動</span></div>'
     +'<div class="todo-session-title">'+safe(r.sessionName)+'</div>'
     +'<div class="todo-brand-row"><span class="todo-brand-name">'+safe(r.brandName)+'</span></div>'
     +duoRepresentativeConsentHtml(r)
     +'<div class="todo-contact-line">收件編號 '+safe(r.receipt)+'</div>'
     +(r.nativeRegistrationId?'<div class="todo-contact-line">原系統報名編號 '+safe(r.nativeRegistrationId)+'</div>':'')
     +(['solo','duo'].includes(r.coserKind)&&Number.isSafeInteger(r.contestFeeTwd)&&r.contestFeeTwd>=0&&r.contestFeeTwd<=1000000?'<div class="todo-contact-line">'+(r.contestFeeTwd===0?'報名費：免費':'報名費：NT$ '+r.contestFeeTwd.toLocaleString('zh-TW')+'（不代表已付款）')+'</div>':'')
-    +'<details style="margin:.6rem 0;overflow-wrap:anywhere" ontoggle="toggleCoserTodoAttachment(\''+attr(r.id)+'\',this)">'
-    +'<summary style="cursor:pointer;color:#254471;font-weight:700;padding:.55rem 0">查看報名資料與'+(r.coserKind==='photographer'?'作品集':'照片')+'</summary>'
+    +('<details style="margin:.6rem 0;overflow-wrap:anywhere"'+(isPhotoRegistration?'':' ontoggle="toggleCoserTodoAttachment(\''+attr(r.id)+'\',this)"')+'>')
+    +'<summary style="cursor:pointer;color:#254471;font-weight:700;padding:.55rem 0">查看'+(isPhotoRegistration?'攝影參加日期':r.coserKind==='photographer'?'歷史報名資料與附件':'報名資料與照片')+'</summary>'
     +'<div>報名內容：'+safe(r.brandName)+'</div>'
     +(r.registeredAt&&Number.isFinite(Date.parse(r.registeredAt))?'<div>送件時間：'+safe(new Date(r.registeredAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}))+'</div>':'')
     +'<div>可參與日期（本人勾選）：'+safe(Array.isArray(r.availability)&&r.availability.length?r.availability.join('、'):'舊件未提供／待確認')+'</div>'
-    +'<div>主辦已安排日期：'+safe(r.coserKind==='photographer'?'不適用（攝影可出勤多日）':r.assignedDate||'尚未安排')+'</div>'
-    +(r.coserKind==='photographer'&&r.experience?String(r.experience).startsWith('【攝影合作】')?(()=>{const [head,...rest]=String(r.experience).split('\n');return '<div style="white-space:pre-wrap">合作方式／報價：'+safe(head.slice('【攝影合作】'.length))+'</div>'+(rest.join('\n').trim()?'<div style="white-space:pre-wrap">攝影經歷：'+safe(rest.join('\n'))+'</div>':'');})():'<div style="white-space:pre-wrap">攝影經歷：'+safe(r.experience)+'</div>':'')
-    +'<div class="coser-todo-attachment" aria-live="polite" style="margin:.5rem 0"></div>'
+    +(isPhotoRegistration?'<div>此為免費攝影參加登記；投稿方式及時間另公告。</div>':'<div>主辦已安排日期：'+safe(r.coserKind==='photographer'?'不適用（攝影登記）':r.assignedDate||'尚未安排')+'</div>')
+    +(r.coserKind==='photographer'&&!isPhotoRegistration&&r.experience?String(r.experience).startsWith('【攝影合作】')?(()=>{const [head,...rest]=String(r.experience).split('\n');return '<div style="white-space:pre-wrap">攝影歷史附註：'+safe(head.slice('【攝影合作】'.length))+'</div>'+(rest.join('\n').trim()?'<div style="white-space:pre-wrap">攝影歷史資料：'+safe(rest.join('\n'))+'</div>':'');})():'<div style="white-space:pre-wrap">攝影歷史資料：'+safe(r.experience)+'</div>':'')
+    +(isPhotoRegistration?'':'<div class="coser-todo-attachment" aria-live="polite" style="margin:.5rem 0"></div>')
     +'</details>'
     +(isAgreementSubmissionHeld(r)?'':'<textarea class="form-input" rows="2" maxlength="300" aria-label="審核備註" placeholder="審核備註（選填）"></textarea>')
-    +'<div class="todo-action-row">'+(r.nativeRegistrationId?(isAgreementSubmissionHeld(r)?submissionReviewButtonHtml({...r,id:r.nativeRegistrationId})+coserCanonicalMailTodo(r):action('accepted','錄取')+action('rejected','不錄取')+action('supplement','待補件')+coserCanonicalMailTodo(r)):'<span class="tag">尚未連結原系統報名，僅供查看</span>')+'</div>'
+    +'<div class="todo-action-row">'+(r.nativeRegistrationId?(isAgreementSubmissionHeld(r)?submissionReviewButtonHtml({...r,id:r.nativeRegistrationId})+coserCanonicalMailTodo(r):action('accepted',isPhotoRegistration?'確認登記':'錄取')+action('rejected',isPhotoRegistration?'不確認':'不錄取')+action('supplement','待補件')+coserCanonicalMailTodo(r)):'<span class="tag">尚未連結原系統報名，僅供查看</span>')+'</div>'
     +'</article>';
 }
 function hasTodoRegId(r){ return !!(r && (r.id||r.regId||r.registrationId||r.registration_id)); }
@@ -8707,7 +8708,7 @@ window.downloadSupplierOrders=async function(sessionId){try{const d=await api({a
 
 let coserOpsDialog;
 async function openCoserOps(mode,session){
-  const m=await import('./coser-staff-ui.mjs?v=011ad744');
+  const m=await import('./coser-staff-ui.mjs?v=ae4d3004');
   if(!m.authForMode({...session(),mode}))return;
   if(!coserOpsDialog){
     const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';
@@ -8743,7 +8744,7 @@ async function refreshCoserOverview(){
   const host=$('coser-native-overview-status');
   if(!host||!currentUserCanEditCoserSettings())return;
   try{
-    const m=await import('./coser-staff-ui.mjs');
+    const m=await import('./coser-staff-ui.mjs?v=ae4d3004');
     const g=await m.readCoserOrganizerSettings({endpoint:API,session:coserAdminSession});
     if(!host.isConnected||!currentUserCanEditCoserSettings())return;
     const fmt=v=>v?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
@@ -8762,12 +8763,12 @@ async function mountCoserSettingsInSession(sid){
   const host=$('coserSessionSettingsPanel');
   if(!host||sid!==coserOpsSid||!currentUserCanEditCoserSettings())return;
   try{
-    const m=await import('./coser-staff-ui.mjs?v=011ad744');
+    const m=await import('./coser-staff-ui.mjs?v=ae4d3004');
     if(!host.isConnected||AdminState.currentSessionId!==sid||AdminState.currentLayer!=='sessionSettings'||!currentUserCanEditCoserSettings())return;
     await m.mountStaffWorkspace({root:host,mode:'settings',endpoint:API,session:coserAdminSession,onSettingsSaved:refreshCoserOverview});
   }catch(e){
     if(!host.isConnected)return;
-    host.textContent='四項報名設定無法載入。請關閉場次設定後再開，既有資料不受影響。';
+    host.textContent='報名設定無法載入。請關閉場次設定後再開，既有資料不受影響。';
   }
 }
 function openCoserAdmin(){return openCoserOps('admin',coserAdminSession);}
