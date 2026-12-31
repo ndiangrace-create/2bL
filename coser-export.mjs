@@ -143,7 +143,7 @@ function validDuoTeammate(t){
 }
 const detailBase=[
  ['報名編號',e=>scalar(e.receipt),34],['報名項目',e=>TYPES[e.kind],26],
- ['審核狀態',e=>STATUS[e.status],15],['報名時間（台灣）',e=>timestamp(e.registeredAt),24],
+ ['審核狀態',e=>e.submissionPending===true?'待簽署／未正式送出':STATUS[e.status],24],['報名時間（台灣）',e=>timestamp(e.registeredAt),24],
  ['可配合日期（報名意願）',exportAvailability,28],['主辦安排日期',exportAssignedDate,23],
  ['上台順序',e=>numberOrBlank(e.stageOrder),12],['報到狀態',e=>checkIn(e),15],
  ['收件報名費（非實收）',e=>['solo','duo'].includes(e.kind)&&Number.isSafeInteger(e.contestFeeTwd)?e.contestFeeTwd:'',20],
@@ -203,6 +203,7 @@ export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
  const seen=new Set();
  const rows=snapshot.entries.map(e=>{
   if(!e||!Object.hasOwn(TYPES,e.kind)||!Object.hasOwn(STATUS,e.status)||typeof e.receipt!=='string'||!e.receipt||!e.contact||typeof e.contact!=='object'||!e.data||typeof e.data!=='object'||!['complete','legacy_partial'].includes(e.dataState))throw Error('完整名單資料格式不符，不輸出。');
+  if(e.submissionPending!=null&&typeof e.submissionPending!=='boolean')throw Error('送出狀態格式不符，不輸出。');
   if(e.availability!=null&&!validExportAvailability(e.availability))throw Error('可配合日期格式不符，不輸出。');
   if(e.assignedDate!=null&&(e.kind==='photographer'||!CONTEST_EXPORT_DATES.has(e.assignedDate)||!e.availability?.includes(e.assignedDate)))throw Error('主辦安排日期不在已核實可配合日期中，不輸出。');
   if(e.dataState==='complete'&&!validExportAvailability(e.availability))throw Error('可配合日期缺漏，不下載不完整名單。');
@@ -223,7 +224,7 @@ export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
  }).sort(byRegistration);
  const sel=kind==='all'?rows:rows.filter(e=>e.kind===kind);
  const fieldsFor=k=>[...detailBase,...detailedCols[k]];
- let sheets=kind==='all'?[['總覽',rawWorksheet(['項目','報名項數','錄取項數','舊件缺漏（筆）'],[30,14,14,20],TYPES_CN.map(([k,label])=>[label,sel.filter(e=>e.kind===k).length,sel.filter(e=>e.kind===k&&e.status==='accepted').length,sel.filter(e=>e.kind===k&&e.dataState==='legacy_partial').length]),[[],['不重複收件份數',new Set(sel.map(e=>e.receipt)).size],['報名項數',sel.length],['日期說明','可配合日期為報名意願，主辦安排日期為排定結果；未有核實資料留白，不代表未錄取。'],['雙人組說明','「代表人先報名」由代表人代填隊友姓名、角色、年齡、手機及Email。其他隊友個資（出生日期等）未蒐集，留白；代表人同意為伺服器紀錄，不等同第二位選手電子簽名。'],['注意','本檔含必要報名聯絡資料，限有權限主辦管理及活動用途；請妥善保存。']])],
+ let sheets=kind==='all'?[['總覽',rawWorksheet(['項目','正式報名項數','錄取項數','資料缺漏（筆）','待簽署／未正式送出'],[30,18,14,20,26],TYPES_CN.map(([k,label])=>[label,sel.filter(e=>e.kind===k&&e.submissionPending!==true).length,sel.filter(e=>e.kind===k&&e.status==='accepted'&&e.submissionPending!==true).length,sel.filter(e=>e.kind===k&&e.dataState==='legacy_partial').length,sel.filter(e=>e.kind===k&&e.submissionPending===true).length]),[[],['不重複收件份數（含待簽署）',new Set(sel.map(e=>e.receipt)).size],['正式報名項數',sel.filter(e=>e.submissionPending!==true).length],['待簽署／未正式送出項數',sel.filter(e=>e.submissionPending===true).length],['送出狀態說明','待簽署項目僅供主辦追蹤，未正式送出，不列入正式報名或錄取項數。'],['日期說明','可配合日期為報名意願，主辦安排日期為排定結果；未有核實資料留白，不代表未錄取。'],['雙人組說明','「代表人先報名」由代表人代填隊友姓名、角色、年齡、手機及Email。其他隊友個資（出生日期等）未蒐集，留白；代表人同意為伺服器紀錄，不等同第二位選手電子簽名。'],['注意','本檔含必要報名聯絡資料，限有權限主辦管理及活動用途；請妥善保存。']])],
  ['完整總表',detailSheet([...detailBase,...detailUnionCols()],sel)],...TYPES_CN.map(([k,title])=>[title,detailSheet(fieldsFor(k),sel.filter(e=>e.kind===k))])]:[[TYPES[kind],detailSheet(fieldsFor(kind),sel)]];
  return pack(sheets);
 }
