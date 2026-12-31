@@ -1,5 +1,4 @@
-import {manualConsentAtomicArgs} from './manual-consent.mjs';
-import {nativeSubmissionHoldRequested,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
+import {nativeSubmissionHoldRequested,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission,nativeBundleCheckboxRequested,nativeBundleCheckboxReady} from './final-submission-hold-policy.mjs';
 // Production-signature-compatible candidate, isolated only; no active Worker code replacement.
 import {nativeSigningStageEnabled,afterNativeHook} from './native-integration.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
@@ -36,14 +35,43 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
  * enabled only change RPC name and append p_signing_plans. No old RPC replacement,
  * no global trigger queue left across network calls. Do not call after a write.
  */
+// Native bundle checkbox evidence is not an online signature. Authenticated member + exact per-leg documents,
+// including merge legs, are validated again transactionally by the authoritative DB wrapper.
+export async function planBundleCheckbox(env,args,context){
+ const b=context?.input,deps=context?.deps,t=args?.p_tenant_id;
+ if(t!=='tuibile'||b?._tenantId!==t||!deps||typeof b.memberToken!=='string'||!Array.isArray(args.p_entries)||!Array.isArray(args.p_merges)||!args.p_group_id)throw Error('套組合約資料無法確認，請重新讀取後再報名');
+ const member=await deps.verifyMemberSessionToken(env,t,b.memberToken);
+ if(!member?.member||!signingAddressAllowed(env,member.email)||member.email.trim().toLowerCase()!==String(args.p_email??'').trim().toLowerCase())throw Error('套組報名身分無法確認，請重新登入');
+ const versions=b.agreementVersions,consents=b.agreementConsent;
+ if(!versions||typeof versions!=='object'||Array.isArray(versions)||!consents||typeof consents!=='object'||Array.isArray(consents))throw Error('請先閱讀並勾選各場次合約');
+ const legs=[...args.p_entries.map(e=>{if(e?.row?.tenant_id!==t||String(e.row.email??'').trim().toLowerCase()!==member.email.trim().toLowerCase()||e.manual)throw Error('套組報名資料無法確認');return {registrationId:e.row.id,sessionId:e.row.session_id};}),...args.p_merges.map(e=>({registrationId:e.id,sessionId:e._sessionId}))];
+ if(!legs.length||legs.length>40||new Set(legs.map(x=>x.registrationId)).size!==legs.length||legs.some(x=>typeof x.registrationId!=='string'||!x.registrationId||typeof x.sessionId!=='string'||!x.sessionId))throw Error('套組報名資料無法確認');
+ const sessions=new Set(legs.map(x=>x.sessionId));
+ if(Object.keys(versions).some(x=>!sessions.has(x))||Object.keys(consents).some(x=>!sessions.has(x)))throw Error('套組合約已更新，請重新閱讀');
+ const actorId=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,t,member.email),out=[];
+ for(const leg of legs){
+  const response=await deps.hGetSessionAgreement(env,{_tenantId:t,id:leg.sessionId}),raw=await response.json(),a=raw?.data??raw;
+  if(a?.agreementRequired===false){if((Object.hasOwn(versions,leg.sessionId)&&versions[leg.sessionId]!=='')||Object.hasOwn(consents,leg.sessionId))throw Error('套組合約已更新，請重新閱讀');continue;}
+  if(a?.agreementRequired!==true||typeof a.version!=='string'||!a.version.trim()||typeof a.title!=='string'||!a.title.trim()||typeof a.content!=='string'||!a.content.trim()||versions[leg.sessionId]!==a.version||consents[leg.sessionId]!==true)throw Error('請重新閱讀並勾選各場次最新合約');
+  const agreement={title:a.title,content:a.content,version:a.version,privacyDisclosure:deps.disclosure};agreement.revision=await agreementRevision(agreement);if(!agreement.revision)throw Error('套組合約版本無法確認');
+  out.push({tenant:t,sessionId:leg.sessionId,registrationId:leg.registrationId,actorId,agreement,source:'member-checkbox-agreement',confirmed:true});
+ }
+ return out;
+}
 export async function commitAtomicNativeSigning(env,{originalRpc,args,pending,dbRpc,holdContext=null}){
  const wrappers={'commit_market_registration':'bl_agreement_candidate_commit_market','create_bundle_registrations_atomic':'bl_agreement_candidate_commit_bundle'};
  if(!Object.hasOwn(wrappers,originalRpc)||!Array.isArray(pending)||pending.some(x=>x?.error))throw Error('Invalid signing commit');
- if(holdContext?.kind==='manual'){if(originalRpc!=='commit_market_registration'||pending.length!==0||!holdContext.manualConsent)throw Error('Invalid organizer manual consent scope');if(!holdContext.manualConsent.required)return dbRpc(env,originalRpc,args);if(env.AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY!=='true'||holdContext.manualConsent.enabled!==true)throw Error('Organizer manual consent unavailable');return dbRpc(env,'bl_agreement_candidate_commit_market_manual',manualConsentAtomicArgs(args,holdContext.manualConsent));}
+ const k=holdContext?.kind;
+ if(k==='bundle'&&nativeBundleCheckboxRequested(env)){
+  if(originalRpc!=='commit_market_registration'||pending.some(x=>x?.enabled)||!await nativeBundleCheckboxReady(env,dbRpc))throw Error('套組合約確認暫時無法使用，請重試');
+  const p_checkbox_consent=await planBundleCheckbox(env,args,holdContext),result=await dbRpc(env,'bl_agreement_candidate_commit_market_bundle_checkbox',{...args,p_checkbox_consent});
+  if(result?.ok===true&&(result.bundleCheckboxConsentConfirmed!==true||!Number.isInteger(result.checkboxConsentCount)||result.agreementSigningPending!==false||result.agreementSigningComplete!==false))throw Error('套組合約確認結果無法確認');
+  return result?.ok===true?{...result,bundleAgreementConsentAccepted:true}:result;
+ }
  const plans=pending.filter(x=>x?.enabled).map(x=>x.plan);
  if(!nativeSigningStageEnabled(env)||!plans.length)return dbRpc(env,originalRpc,args);
  if(plans.some(x=>!x))throw Error('Missing atomic signing plan');
- const k=holdContext?.kind;if(originalRpc==='commit_market_registration'&&nativeSubmissionHoldRequested(env,k)){if(!await nativeSubmissionHoldReady(env,dbRpc,k))throw Error('Final signature submission hold unavailable');const result=await dbRpc(env,'bl_agreement_candidate_commit_market_hold',{...args,p_signing_plans:plans,p_hold_kind:k,p_deferred_notices:holdContext.notices});if(result?.ok===true&&!validSubmissionProjection(result))throw Error('Final submission receipt status invalid');return result;}
+ if(originalRpc==='commit_market_registration'&&nativeSubmissionHoldRequested(env,k)){if(!await nativeSubmissionHoldReady(env,dbRpc,k))throw Error('Final signature submission hold unavailable');const result=await dbRpc(env,'bl_agreement_candidate_commit_market_hold',{...args,p_signing_plans:plans,p_hold_kind:k,p_deferred_notices:holdContext.notices});if(result?.ok===true&&!validSubmissionProjection(result))throw Error('Final submission receipt status invalid');return result;}
  return dbRpc(env,wrappers[originalRpc],{...args,p_signing_plans:plans});
 }
 export async function atomicSigningDescriptors(env,pending,dbRpc,result=null){
