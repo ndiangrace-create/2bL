@@ -1,0 +1,21 @@
+name: Verify activity information supplement remains outside agreement evidence
+on:
+  push:
+    branches: [qa/activity-information-supplements-20261231]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [ordinary, coser]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node qa/activity-information-supplements/${{ matrix.suite }}.cjs
