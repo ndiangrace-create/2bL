@@ -4,7 +4,7 @@ begin;
 alter table bl_agreement_private.final_submission_readiness add column native_enabled boolean not null default false,add column bundle_enabled boolean not null default false;
 alter table bl_agreement_private.submission_group_members add column desired_review_status text check(desired_review_status in ('待審核','已錄取')),add column deferred_notice boolean not null default false,add column deferred_approval_notice boolean not null default false;
 create table bl_agreement_private.submission_final_notice_outbox(
- id uuid primary key default gen_random_uuid(),group_id uuid not null references bl_agreement_private.submission_groups(id),tenant text not null,session_id text not null,registration_id text not null,kind text not null check(kind in ('registration','fastpass-approval')),created_at timestamptz not null default clock_timestamp(),state text not null default 'pending' check(state in ('pending','leased','sent','dead')),unique(tenant,registration_id,kind),
+ id uuid primary key default gen_random_uuid(),group_id uuid not null references bl_agreement_private.submission_groups(id),tenant text not null,session_id text not null,registration_id text not null,kind text not null check(kind in ('registration','fastpass-approval')),created_at timestamptz not null default clock_timestamp(),state text not null default 'pending' check(state in ('pending','leased','sent','dead','skipped')),lease_id uuid,lease_until timestamptz,attempts integer not null default 0 check(attempts between 0 and 8),next_at timestamptz not null default clock_timestamp(),finished_at timestamptz,envelope jsonb,check((state='leased')=(lease_id is not null and lease_until is not null)),check(state not in ('sent','dead','skipped') or (finished_at is not null and envelope is null)),unique(tenant,registration_id,kind),
  foreign key(group_id,session_id,registration_id) references bl_agreement_private.submission_group_members(group_id,session_id,registration_id)
 );
 alter table bl_agreement_private.submission_final_notice_outbox enable row level security;
@@ -137,6 +137,44 @@ begin
 end $f$;
 create trigger bl_guard_held_registration_item before insert or update or delete on public.registration_items for each row execute function bl_agreement_private.guard_held_finance_detail();
 create trigger bl_guard_held_invoice before insert or update or delete on public.invoices for each row execute function bl_agreement_private.guard_held_finance_detail();
+-- Retry window bounded below existing provider's 24-hour idempotency horizon. Stored retry payload is encrypted only.
+create function public.bl_agreement_candidate_final_notice_lease(p_t text,p_lease uuid) returns jsonb language plpgsql security definer set search_path='' as $f$
+declare o bl_agreement_private.submission_final_notice_outbox%rowtype;now_at timestamptz:=clock_timestamp();
+begin
+ if p_t<>'tuibile' or p_lease is null then return null;end if;
+ perform 1 from bl_agreement_private.final_submission_readiness where tenant=p_t and (native_enabled or bundle_enabled) for share;
+ if not found then return null;end if;
+ update bl_agreement_private.submission_final_notice_outbox set state='dead',lease_id=null,lease_until=null,finished_at=now_at,envelope=null where tenant=p_t and state in ('pending','leased') and (created_at<=now_at-interval '20 hours' or attempts>=8) and (lease_until is null or lease_until<=now_at);
+ select n.* into o from bl_agreement_private.submission_final_notice_outbox n join bl_agreement_private.submission_groups g on g.id=n.group_id join public.registrations r on (r.tenant_id,r.session_id,r.id)=(n.tenant,n.session_id,n.registration_id)
+ where n.tenant=p_t and g.finalized_at is not null and r.final_submission_pending=false and n.attempts<8 and n.created_at>now_at-interval '20 hours'
+ and ((n.state='pending' and n.next_at<=now_at) or (n.state='leased' and n.lease_until<=now_at)) order by n.next_at,n.id for update of n skip locked limit 1;
+ if not found then return null;end if;
+ update bl_agreement_private.submission_final_notice_outbox set state='leased',lease_id=p_lease,lease_until=now_at+interval '120 seconds',attempts=attempts+1 where id=o.id;
+ return jsonb_build_object('id',o.id,'groupId',o.group_id,'tenant',o.tenant,'sessionId',o.session_id,'registrationId',o.registration_id,'kind',o.kind,'leaseId',p_lease,'createdAt',o.created_at,'envelope',o.envelope);
+end $f$;
+create function public.bl_agreement_candidate_final_notice_bind(p_t text,p_id uuid,p_lease uuid,p_envelope jsonb) returns boolean language plpgsql security definer set search_path='' as $f$
+declare o bl_agreement_private.submission_final_notice_outbox%rowtype;
+begin
+ if p_t<>'tuibile' or jsonb_typeof(p_envelope) is distinct from 'object' or not (p_envelope?'keyId' and p_envelope?'iv' and p_envelope?'cipher') or (select count(*) from jsonb_object_keys(p_envelope))<>3 or coalesce(p_envelope->>'keyId','') !~ '^[A-Za-z0-9_-]{8,80}$' or coalesce(p_envelope->>'iv','') !~ '^[a-f0-9]{24}$' or coalesce(length(p_envelope->>'cipher'),0) not between 1 and 350000 or (p_envelope->>'cipher') !~ '^[A-Za-z0-9+/]+={0,2}$' then return false;end if;
+ select * into o from bl_agreement_private.submission_final_notice_outbox where (tenant,id,lease_id)=(p_t,p_id,p_lease) and state='leased' and lease_until>clock_timestamp() for update;
+ if not found then return false;end if;
+ if o.envelope is not null then return o.envelope=p_envelope;end if;
+ update bl_agreement_private.submission_final_notice_outbox set envelope=p_envelope where id=o.id;
+ return true;
+end $f$;
+create function public.bl_agreement_candidate_final_notice_finish(p_t text,p_id uuid,p_lease uuid,p_outcome text) returns boolean language plpgsql security definer set search_path='' as $f$
+declare o bl_agreement_private.submission_final_notice_outbox%rowtype;outcome text:=p_outcome;
+begin
+ if p_t<>'tuibile' or p_outcome not in ('sent','retry','dead','skipped') then return false;end if;
+ select * into o from bl_agreement_private.submission_final_notice_outbox where (tenant,id,lease_id)=(p_t,p_id,p_lease) and state='leased' for update;
+ if not found then return false;end if;
+ if outcome='sent' and o.envelope is null then return false;end if;
+ if outcome='retry' and (o.attempts>=8 or o.created_at<=clock_timestamp()-interval '20 hours') then outcome:='dead';end if;
+ update bl_agreement_private.submission_final_notice_outbox set state=case when outcome='retry' then 'pending' else outcome end,lease_id=null,lease_until=null,next_at=case when outcome='retry' then clock_timestamp()+interval '1 minute' else next_at end,finished_at=case when outcome='retry' then null else clock_timestamp() end,envelope=case when outcome='retry' then envelope else null end where id=o.id;
+ return true;
+end $f$;
+revoke all on function public.bl_agreement_candidate_final_notice_lease(text,uuid),public.bl_agreement_candidate_final_notice_bind(text,uuid,uuid,jsonb),public.bl_agreement_candidate_final_notice_finish(text,uuid,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_final_notice_lease(text,uuid),public.bl_agreement_candidate_final_notice_bind(text,uuid,uuid,jsonb),public.bl_agreement_candidate_final_notice_finish(text,uuid,uuid,text) to service_role;
 revoke all on function bl_agreement_private.assert_native_submission_hold_ready(text,text),bl_agreement_private.open_native_submission_hold(text,text,text,jsonb,jsonb,jsonb),bl_agreement_private.normalize_held_native_row(jsonb),bl_agreement_private.guard_held_finance_detail() from public,anon,authenticated,service_role;
 revoke all on function public.bl_agreement_candidate_native_hold_readiness(text,text),public.bl_agreement_candidate_commit_market_hold(text,jsonb,jsonb,text,text,jsonb,text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.bl_agreement_candidate_native_hold_readiness(text,text),public.bl_agreement_candidate_commit_market_hold(text,jsonb,jsonb,text,text,jsonb,text,jsonb) to service_role;
