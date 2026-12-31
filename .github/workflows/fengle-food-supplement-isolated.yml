@@ -1,0 +1,33 @@
+name: Fengle four-session supplemental contract isolated draft
+on:
+  push:
+    branches: [qa/fengle-food-supplement-20261231]
+    paths: [.github/workflows/fengle-food-supplement-isolated.yml]
+permissions:
+  contents: read
+jobs:
+  draft:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/fengle-food-supplement-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 26d22c9f142fba6f6d1f35ac176fe9dfa1fbe6cb
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 231975bee154f02590eae1e683d38f5b09beb34d
+          path: exact-dynamic
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reviewed supplemental draft and isolated PostgreSQL fixture
+        run: |
+          set -euo pipefail
+          d=qa/fengle-food-supplement
+          test "$(git hash-object "$d/supplement.txt")" = 0c4105401361d514a605c0ccc1f2e46cb53de7c2
+          test "$(git hash-object "$d/prepare-four-session-supplement.mjs")" = 72e1de09d01bc94ed9b3f13212f5f86bb22aa973
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock @electric-sql/pglite@0.6.4
+          node "$d/prepare-four-session-supplement.mjs" exact-dynamic/qa/dynamic-agreement-templates/create-template-v2.sql
