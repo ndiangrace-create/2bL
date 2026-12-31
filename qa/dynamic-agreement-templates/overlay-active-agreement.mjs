@@ -58,7 +58,7 @@ function verifyRetained(a,edits){
 }
 function plan(source,reference,candidate,{live=false,onEdits=null}={}){
  at('REFERENCE_PIN');assert.equal(gitBlob(reference),'8e7d23a56a3a33f51d929d5e09b7bb236ca551a3','tracked source');
- at('CANDIDATE_PIN');assert.equal(gitBlob(candidate),'0f87f149663b36ae7dd457812bfa1af316131dbe','reviewed candidate');
+ at('CANDIDATE_PIN');assert.equal(gitBlob(candidate),'f99aa7056a81053049d376520cac20eb4c9c1e3e','reviewed candidate');
  at('ACTIVE_SHA');if(live)assert.equal(sha(source),activeHash,'active source fingerprint');
  at('PARSE_INPUTS');const a=parse(source),r=parse(reference),c=parse(candidate),edits=[];
  const replace=(n,text,name)=>edits.push({start:n.start,end:n.end,old:snippet(source,n),text,name});
@@ -227,7 +227,25 @@ function plan(source,reference,candidate,{live=false,onEdits=null}={}){
  const snap=matched(fn(c,'hUpdateSession'),n=>n.type==='IfStatement'&&all(n.test,x=>x.type==='MemberExpression'&&x.property?.name==='AGREEMENT_TEMPLATE_V2_ENABLED').length===1,'snapshot guard');
  at('SESSION_SNAPSHOT_INSERTION');insert(aw.start,candidateMapped([snap],['TENANT','patch'])+'\n','snapshot');
  at('PUBLIC_FALLBACK_ANCHOR');const fallback=t=>matched(fn(t,'hGetSessionAgreement'),n=>n.type==='CallExpression'&&n.callee?.property?.name==='find','public fallback');
- at('PUBLIC_FALLBACK_SEMANTICS');same(fallback(a),fallback(r),'existing public fallback');replace(fallback(a).arguments[0],snippet(candidate,fallback(c).arguments[0]),'public-fallback');
+ // The previous finder ignored an explicitly stored session contract when its content was absent.
+ // Replace only that reviewed direct declaration, preserve the scoped read, existing session fields and all unrelated response code.
+ aliases.clear();const af=fn(a,'hGetSessionAgreement'),rf=fn(r,'hGetSessionAgreement'),cf=fn(c,'hGetSessionAgreement');
+ at('PUBLIC_FALLBACK_BINDINGS');
+ for(const name of ['TENANT','id','rows','s']){const x=declIn(af,name,true),y=declIn(rf,name);localKindEquivalent(x,y,af,name);}
+ const tryBlock=(t,found)=>matched(fn(t,'hGetSessionAgreement'),n=>n.type==='TryStatement'&&n.block.start<found.start&&n.block.end>found.end,'public fallback try').block;
+ const ablock=tryBlock(a,fallback(a)),rblock=tryBlock(r,fallback(r)),cblock=tryBlock(c,fallback(c));
+ for(const name of ['templates','t']){const x=declIn(ablock,name,true),y=declIn(rblock,name);localKindEquivalent(x,y,af,name);}
+ at('PUBLIC_FALLBACK_SEMANTICS');
+ const oldDecl=declIn(ablock,'t',true),refDecl=declIn(rblock,'t');
+ sameLocal(oldDecl,refDecl,'reviewed finder statement');
+ assert.ok(oldDecl.declarations[0].init.type==='LogicalExpression');
+ for(const name of ['storedVersion','storedTitle','explicitSelection','matched'])assert.equal(all(af,n=>n.type==='Identifier'&&n.name===name).length,0,'selected resolver local collision');
+ const begin=cblock.body.findIndex(n=>n.type==='VariableDeclaration'&&n.declarations[0]?.id?.name==='storedVersion');
+ const end=cblock.body.findIndex(n=>n.type==='IfStatement'&&n.test?.name==='explicitSelection');
+ assert.ok(begin>=0&&end===begin+4);
+ const selected=cblock.body.slice(begin,end+1);
+ assert.ok(selected.at(-1).alternate?.type==='BlockStatement');
+ replace(oldDecl,candidateMapped(selected,['s','templates','t']),'public-fallback');
  at('CLEANUP_PRESERVATION');if(live)verifyRetained(a,edits);
  at('EDIT_ORDER');edits.sort((x,y)=>x.start-y.start||x.end-y.end);
  let out='',cursor=0;const reverse=[];
