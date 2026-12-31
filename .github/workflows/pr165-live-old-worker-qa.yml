@@ -1,0 +1,26 @@
+name: PR165 actual live old Worker verification GET only
+on:
+  push:
+    branches: [qa/pr165-live-old-worker-20261231]
+permissions:
+  contents: read
+jobs:
+  raw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node qa/duo-representative-common-contract-20261231/public-static-pins-get-only.mjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/compat" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/duo-representative-common-contract-20261231/public-old-worker-get-only.mjs "$RUNNER_TEMP/compat/"
+          FINAL_STATIC_PINS='{"index.html":"179e1df6b8e47dfc323d144234e126bd717c25cb","admin.html":"73f195b3a9e1c4f422f4e4691b5d649dbb4dbfb7","attendance-roster.mjs":"0d710c1cda7b44aaca8d24c490395a1d0484cf91","coser-export.mjs":"8b61140e7d3348cf6c5be9e856a981a24089723d","coser-staff-ui.mjs":"9a463ac297cbd8ebcbbaea358ad803c3865f4d7b","submission-review-ui.mjs":"e037f1c8fed811ed429e926ac9348ac909daaacd"}' VERIFY_PHASE=live-old-worker node "$RUNNER_TEMP/compat/public-old-worker-get-only.mjs"
