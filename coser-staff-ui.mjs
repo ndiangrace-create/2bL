@@ -186,9 +186,9 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   if(shared){
    const details=node('details');details.dataset.coserSharedAgreement='';details.append(node('summary','共同活動合約｜'+shared.version+'（唯讀，全部項目共用）'));
    const full=node('pre',shared.body);full.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:.7rem 0';details.append(full);
-   box.append(node('p','以下各項只顯示專屬規則；儲存時保留原共同合約，不會變更合約正文。'),details);
+   box.append(node('p','以下各項只顯示專屬規則，暫供唯讀確認。規則與合約須同步更新版本，請由系統管理員協助。儲存其他設定時保留原規則與共同合約。'),details);
   }else{
-   const warning=node('p','共同合約未能確認為完全一致；以下保留各項原始全文（唯讀），避免誤覆蓋。仍可修改名稱、名額及收件設定。');warning.dataset.error='true';warning.setAttribute('role','status');box.append(warning);
+   const warning=node('p','共同合約未能確認為完全一致；以下保留各項原始全文（唯讀），避免誤覆蓋。規則與合約須同步更新版本，請由系統管理員協助。仍可修改名稱、名額及收件設定。');warning.dataset.error='true';warning.setAttribute('role','status');box.append(warning);
   }
   const row=(label,input)=>{const l=node('label',label,'co-flow');l.append(input);return l;};
   const accept=node('input');accept.type='checkbox';accept.checked=config.accepting===true;
@@ -217,10 +217,10 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    capacity.placeholder='留白不限';
    const part=shared?.parts[k],originalRule=option.rule??null;
    rule.maxLength=part?Math.max(0,50000-part.suffix.length):50000;
-   rule.value=part?part.intro:(originalRule??'');rule.rows=5;rule.readOnly=!part;
+   rule.value=part?part.intro:(originalRule??'');rule.rows=5;rule.readOnly=true;
    if(part)rule.dataset.coserRuleIntro=k;else rule.dataset.coserRuleOriginal=k;
    const initialRuleValue=rule.value;
-   section.append(legend,row('公開名稱（留白使用原名稱）',displayName),row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row(part?'此項專屬報名規則':'此項完整原始規則（唯讀）',rule));
+   section.append(legend,row('公開名稱（留白使用原名稱）',displayName),row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row(part?'此項專屬報名規則（唯讀）':'此項完整原始規則（唯讀）',rule));
    let dates=null;
    if(k==='photographer'){
     dates=node('textarea','','co-notes');dates.rows=3;dates.maxLength=350;dates.placeholder='YYYY-MM-DD，每行一天';dates.value=(Array.isArray(option.availableDates)?option.availableDates:[]).join('\n');
@@ -233,12 +233,8 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    const options={};
    for(const [k,f] of Object.entries(fields)){
     const capacity=f.capacity.value===''?null:Number(f.capacity.value);
-    let rule=f.originalRule;
-    if(f.rule.value!==f.initialRuleValue){
-     if(!f.part||!f.rule.value.trim()||f.rule.value.includes('【幻日祭活動規範合約｜'))throw Error(names[k]+'：只能修改專屬規則；共同合約不得由此覆蓋。');
-     rule=f.rule.value+f.part.suffix;
-     if(rule.length>50000)throw Error(names[k]+'：規則長度超過上限，請精簡專屬規則。');
-    }
+    const rule=f.originalRule;
+    if(f.rule.value!==f.initialRuleValue)throw Error(names[k]+'：規則與合約須同步更新版本，請由系統管理員協助。');
     if(capacity!==null&&(!Number.isSafeInteger(capacity)||capacity<1||capacity>10000)||f.on.checked&&!(typeof rule==='string'&&rule.trim()))throw Error(names[k]+'：如有設定名額，請填正整數；開放前請填報名規則。');
     options[k]={accepting:f.on.checked,capacity,rule,displayName:f.displayName.value.trim()||null};
     if(f.dates){
