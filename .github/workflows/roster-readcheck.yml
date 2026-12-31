@@ -1,4 +1,4 @@
-name: Read roster parameter compatibility only
+name: Fixed tenant compatibility test
 on:
   push:
     branches: [qa/roster-20270101]
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6c38395590baddae58b63db64b32d00ef5b792b5
+          ref: 9ee1466ebb2838639cde56a5104697976955ed9b
           persist-credentials: false
       - name: Prepare private exact audit
         run: |
@@ -35,16 +35,27 @@ jobs:
           const a=process.env.CLOUDFLARE_ACCOUNT_ID||'',t=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/guardian';
           async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+a+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+t},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const j=await r.json();if(j.success!==true||j.result==null)throw Error('GET rejected');return j.result;}
           try{
-           if(!a.endsWith('925c44'))throw Error();
-           for(const name of ['2bl-v7','lottery-site']){
-            const dep=(await get('/scripts/'+name+'/deployments')).deployments[0],id=dep.versions[0].version_id;
-            const w=await get('/workers/'+name),v=await get('/workers/'+w.id+'/versions/'+id+'?include=modules');
-            const b=Buffer.from(v.modules[0].content_base64,'base64'),src=b.toString();
-            console.log('ACTIVE',name,dep.id,id,dep.versions.length,v.bindings.length,v.bindings.some(x=>x.name==='ROSTER_INTEGRATION_KEY'&&x.type==='secret_text'),crypto.createHash('sha256').update(b).digest('hex'));
-            if(name==='lottery-site')for(const m of src.matchAll(/getRosterForIntegration/g)){
-             const x=src.slice(m.index-240,m.index+440);
-             console.log('CHECK',x.match(/(?:tenantId|tenant_id|_tenantId|tenant|tuibile|action|sessionId|session_id|timestamp|cacheBust|_ts|_t=|&_=|X-Integration-Key|ROSTER_INTEGRATION_KEY|URLSearchParams|\.searchParams|\.set\(|\.append\(|no-store|GET|POST|2bl-v7|Date\.now|[?&][a-zA-Z_]{1,20}=)/gi)?.join(' '));
-            }
-           }
-          }catch{process.exit(1)}
+           if(!/^[a-f0-9]{32}$/.test(a)||!a.endsWith('925c44')||!t)throw Error('scope mismatch');
+           const id='923ea682-4f77-4330-b9e3-cae74e7fb964',dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];
+           if(dep.id!=='b710c6be-90d6-4ff4-9423-84e7d41ad910'||dep.versions.length!==1||dep.versions[0].version_id!==id||Number(dep.versions[0].percentage)!==100)throw Error('active mismatch');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('scope mismatch');
+           const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');
+           if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory mismatch');
+           const b=Buffer.from(v.modules[0].content_base64,'base64');if(crypto.createHash('sha256').update(b).digest('hex')!=='9dc2ee976f1264f7ee17fe92a05327a1fadd0f4f747b52d47908662b3d9280c9')throw Error('digest mismatch');
+           fs.writeFileSync(d+'/active.mjs',b,{mode:0o600,flag:'wx'});console.log('PASS reviewed active source',v.bindings.length,v.bindings.some(b=>b.name==='ROSTER_INTEGRATION_KEY'));
+          }catch{console.error('GUARDIAN_READ_ONLY_ACTIVE_BLOCKED');process.exit(1)}
           JS
+      - name: No egress synthetic regression against patched active module
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/guardian"
+          env -i PATH="$PATH" node integrate.mjs active.mjs patched.mjs
+          if ! env -i PATH="$PATH" node test.mjs ./patched.mjs >out 2>err; then
+            grep -oE 'ERR_ASSERTION|SyntaxError|ReferenceError|TypeError' err | sort -u || true
+            exit 1
+          fi
+          echo PASS
+          sha256sum patched.mjs
+      - name: Clean
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/guardian"
