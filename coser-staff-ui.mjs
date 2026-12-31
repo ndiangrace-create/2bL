@@ -274,7 +274,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(rep&&(!['duo-1','duo-2'].includes(row.role)||row.agreementState!=='unsigned'))continue;
     const key=row.registrationId+'\0'+row.role;
     if(namesByRow.has(key))throw Error('人員名單有重複，未顯示操作');
-    namesByRow.set(key,{name:row.signer.label,state:row.agreementState,physicalOnly,representativeConsent:rep&&row.role==='duo-1',requiresGuardian:row.paperRequiredReason==='guardian'||row.requiresGuardian===true,groupGuardian:rep&&row.duoRepresentativeConsent.guardianPaperRequired===true});
+    namesByRow.set(key,{name:row.signer.label,state:row.agreementState,physicalOnly,representativeConsent:rep&&row.role==='duo-1',requiresGuardian:row.paperRequiredReason==='guardian'||row.requiresGuardian===true||row.guardianRequiredForRole===true,groupGuardian:rep&&row.duoRepresentativeConsent.guardianPaperRequired===true});
    }
    cursor=x.nextCursor??null;
    if(cursor!==null){if(typeof cursor!=='string'||!cursor||seen.has(cursor)||seen.size>100)throw Error('姓名分頁異常');seen.add(cursor);}
@@ -318,7 +318,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
       if(!r.checkedIn&&required&&!(idBox.checked&&paperBox.checked&&(!guardianRequired||guardianBox.checked)))return;
       mark.disabled=true;
       try{
-       const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked,...(repSlot?{guardianVerified:r.checkedIn?r.guardianVerified===true:guardianRequired&&guardianBox.checked}:{})});
+       const out=await call('coserNativeMarkArrival',{registrationId:r.registrationId,role:r.role,activityDate:day,checked:!r.checkedIn,expectedRevision:r.attendanceRevision,identityVerified:r.checkedIn?r.identityVerified===true:required&&idBox.checked,onsiteSignatureVerified:r.checkedIn?r.onsiteSignatureVerified===true:required&&paperBox.checked,...(repSlot?{guardianVerified:r.checkedIn?r.guardianPaperVerified===true:guardianRequired&&guardianBox.checked}:{})});
        if(out.checkedIn!==!r.checkedIn)throw Error('未取得明確報到確認；請重新讀取。');
        if(current===generation&&sameOwner())await loadDay(day);
       }catch(e){if(current===generation)notice(e.message,true);}

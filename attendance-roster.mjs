@@ -40,7 +40,7 @@ export function buildAttendanceRosterHtml(records,{tenant,sessionId,sessionName,
   if(rep&&r.agreementState!=='unsigned')throw Error('代表人勾選同意不能當作電子簽署，無法列印');
   const name=req(r.signer?.label,'報名人姓名');
   const key=rawId+'\0'+role;if(ids.has(key))throw Error('報名人重複');ids.add(key);
-  return {rawId,providedNo:typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?reg:null,reg,roleKey:role,role:physicalOnly?'隊友（本人親簽）':rep&&role==='duo-1'?'代表人':roleNames[role]||'參與者',name,representativeConsent:rep&&role==='duo-1',physicalOnly,consentAt:rep?c.acceptedAt:null,groupGuardian:rep&&c.guardianPaperRequired===true,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper',paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null};
+  return {rawId,providedNo:typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?reg:null,reg,roleKey:role,role:physicalOnly?'隊友（本人親簽）':rep&&role==='duo-1'?'代表人':roleNames[role]||'參與者',name,representativeConsent:rep&&role==='duo-1',physicalOnly,consentAt:rep?c.acceptedAt:null,groupGuardian:rep&&c.guardianPaperRequired===true,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper',paperRequiredReason:r.guardianRequiredForRole===true||r.requiresGuardian===true?'guardian':['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null};
  });
  // Preserve one team/registration block. Never split a team across pages.
  const grouped=new Map();
