@@ -30,7 +30,17 @@ if(target==='admin'){
   }
 `;
  s=s.slice(0,j)+preservation+s.slice(j);
- replace("const t = (templates||[]).find(x => String(x.content||'').trim()) || null;","const t = (templates||[]).find(x => (env.AGREEMENT_TEMPLATE_V2_ENABLED!=='true'||x.slot_no==null||(Number(x.slot_no)>=1&&Number(x.slot_no)<=3)) && String(x.content||'').trim()) || null;");
+ replace("const t = (templates||[]).find(x => String(x.content||'').trim()) || null;",`const storedVersion=String(s.agreement_version??'');
+      const storedTitle=String(s.agreement_title??'');
+      const explicitSelection=storedVersion!==''||(storedTitle!==''&&storedTitle!=='報名合約／活動細則與攤商規範');
+      let t=null;
+      if(explicitSelection){
+        const matched=(templates||[]).filter(x=>(storedVersion===''||x.version===storedVersion)&&(storedTitle===''||x.title===storedTitle)&&String(x.content||'').trim());
+        if(matched.length!==1)return jsonErr('所選合約版本無法核實，請聯繫主辦',409);
+        t=matched[0];
+      }else{
+        t=(templates||[]).find(x=>(x.slot_no==null||(Number(x.slot_no)>=1&&Number(x.slot_no)<=3))&&String(x.content||'').trim())||null;
+      }`);
 }else throw Error('target admin or worker required');
 fs.writeFileSync(out,s,{flag:'wx'});console.log('created isolated candidate from',hash);
 
