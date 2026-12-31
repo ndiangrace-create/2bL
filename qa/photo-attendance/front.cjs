@@ -46,7 +46,7 @@ try{
     const rule=form.locator('details[data-option-rules='+k+']');if(await rule.evaluate(x=>x.open))await rule.locator('summary').click();
     const link=final.getByRole('button',{name:'回看'+labels[k],exact:true});await link.click();assert.equal(await rule.evaluate(x=>x.open),true);
     assert.equal(await p.evaluate(()=>document.activeElement.textContent),labels[k]);
-    assert.equal(count(await form.textContent(),intro[k]),1);assert.equal(await form.locator('[name=agree_'+k+']').isChecked(),false);
+    assert.equal(count(await form.textContent(),k==='photographer'?'【公開票選】':intro[k]),1);assert.equal(await form.locator('[name=agree_'+k+']').isChecked(),false);
    }
    assert.equal(await final.getByRole('button',{name:'回看'+labels.solo,exact:true}).count(),0);
    assert.equal(await form.locator('[name=agree_duo]').isChecked(),false);
