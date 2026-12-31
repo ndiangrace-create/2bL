@@ -1,0 +1,17 @@
+name: Verify photo attendance stats copy
+on:
+  push:
+    branches: [qa/coser-photo-stats-copy-20261231]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - run: node qa/photo-stats-copy/admin.cjs
