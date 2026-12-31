@@ -58,6 +58,7 @@ async function run(source){assert(/^[a-f0-9]{64}$/.test(EXACT_SHA));assert.equal
    if(fn==='bl_agreement_candidate_challenge_verify_queued'){stats.challengeVerify++;const old=pendingChallenges.get(p.s);if(!old||['a','r','c','h'].some(k=>old[k]!==p[k]))return body(false);
     verifications.set(p.s,{id:p.c,purpose:'agreement-signing',scopeId:p.s,actorId:p.a,revision:p.r,verifiedAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+120000).toISOString()});return body(true);}
    if(fn==='bl_agreement_candidate_commit'){const proof=p.p,check=verifications.get(proof.scopeId);assert.equal(proof.agreement.privacyDisclosure.version,'2026-12-31-signing-v3');assert.equal(proof.agreement.privacyDisclosure.content,signingDisclosure.content);assert.equal(proof.capacityDeclaration.version,'capacity-v1-20261231');assert.equal(proof.capacityDeclaration.declaredAt,proof.createdAt);assert.ok(check&&check.id===proof.verificationId);if(proofs.has(proof.scopeId))return body({status:'conflict'});proofs.set(proof.scopeId,clone(proof));stats.signatureProofs++;return body({status:'inserted',proof});}
+   if(fn==='claim_due_social_posts'||fn==='bl_agreement_candidate_invite_mail_lease_ready')return body([]);
    stats.unexpected++;stats.unexpectedLabels.push('rpc:'+(/^[A-Za-z0-9_]{1,70}$/.test(fn)?fn:'unknown'));throw Error('unknown fixture rpc');
   }
   if(u.pathname.startsWith('/rest/v1/')){
