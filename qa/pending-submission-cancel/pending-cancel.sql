@@ -97,7 +97,7 @@ END $f$;
 
 CREATE FUNCTION public.bl_agreement_candidate_cancel_pending_submission(p_t text,p_s text,p_r text,p_group uuid,p_sessions text[],p_expected_members integer,p_expected_scopes integer,p_actor uuid,p_confirm boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$
-DECLARE g bl_agreement_private.submission_groups%rowtype;ses text[];members int;scopes int;z public.registrations%rowtype;k record;result jsonb;affected int;released int:=0;
+DECLARE g bl_agreement_private.submission_groups%rowtype;ses text[];members int;scopes int;z public.registrations%rowtype;k record;result jsonb;affected int;released int:=0;before_count int;
 BEGIN
  IF p_t IS DISTINCT FROM 'tuibile' OR p_group IS NULL OR p_actor IS NULL OR p_confirm IS DISTINCT FROM true OR p_expected_members<1 OR p_expected_scopes<1 THEN RETURN jsonb_build_object('ok',false,'code','unavailable');END IF;
  PERFORM 1 FROM bl_agreement_private.final_submission_readiness r WHERE r.tenant=p_t AND r.cancel_enabled FOR SHARE;
@@ -150,8 +150,10 @@ BEGIN
   END LOOP;
  ELSE
   FOR k IN SELECT r.session_id,sum(r.stall_count)::int amount FROM public.registrations r JOIN bl_agreement_private.submission_group_members m ON (r.tenant_id,r.session_id,r.id)=(m.tenant,m.session_id,m.registration_id) WHERE m.group_id=g.id GROUP BY r.session_id ORDER BY r.session_id LOOP
-   UPDATE public.sessions SET current_count=current_count-k.amount,updated_at=clock_timestamp() WHERE tenant_id=p_t AND id=k.session_id AND current_count>=k.amount;
+   SELECT current_count INTO before_count FROM public.sessions WHERE tenant_id=p_t AND id=k.session_id AND current_count>=k.amount;
    IF NOT FOUND THEN RAISE EXCEPTION 'Held capacity release mismatch' USING ERRCODE='23514';END IF;
+   result:=public.release_session_slot(p_t,k.session_id,k.amount);
+   IF result->>'ok' IS DISTINCT FROM 'true' OR (result->>'released')::int IS DISTINCT FROM k.amount OR (result->>'new_count')::int IS DISTINCT FROM before_count-k.amount THEN RAISE EXCEPTION 'Held capacity release mismatch' USING ERRCODE='23514';END IF;
   END LOOP;
   UPDATE public.stalls st SET status='空閒',reg_id=null,registration_id=null,email=null,hold_time=null,seat_hold_expires_at=null,updated_at=clock_timestamp()
    FROM bl_agreement_private.submission_group_members m WHERE m.group_id=g.id AND (st.tenant_id,st.session_id)=(m.tenant,m.session_id) AND (st.reg_id=m.registration_id OR st.registration_id=m.registration_id) AND st.status='預留';
