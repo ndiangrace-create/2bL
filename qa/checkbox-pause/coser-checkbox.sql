@@ -9,7 +9,7 @@ REVOKE ALL ON bl_agreement_private.coser_checkbox_receipts FROM public,anon,auth
 CREATE TABLE bl_agreement_private.coser_checkbox_consents(
  tenant text NOT NULL,session_id text NOT NULL,receipt_id uuid NOT NULL,registration_id text NOT NULL,
  kind text NOT NULL CHECK(kind IN ('solo','talent','debut','photographer')),actor_id uuid NOT NULL,document jsonb NOT NULL,
- source_rule_version text NOT NULL,source text NOT NULL CHECK(source='member-checkbox-agreement'),guardian_required boolean NOT NULL,
+ source_rule_version text NOT NULL,source text NOT NULL CHECK(source='member-checkbox-agreement'),guardian_required boolean NOT NULL,guardian_age_unconfirmed boolean NOT NULL,
  accepted_at timestamptz NOT NULL,PRIMARY KEY(tenant,session_id,receipt_id,kind),
  FOREIGN KEY(tenant,session_id,receipt_id) REFERENCES bl_agreement_private.coser_checkbox_receipts(tenant,session_id,receipt_id));
 ALTER TABLE bl_agreement_private.coser_checkbox_consents ENABLE ROW LEVEL SECURITY;
@@ -44,11 +44,11 @@ BEGIN
   k:=j->>'kind';actor:=(j->>'actorId')::uuid;
   IF k IS NULL OR NOT p_entries?k OR k NOT IN ('solo','talent','debut','photographer') OR j->>'role' IS DISTINCT FROM k
   OR actor IS NULL OR (common_actor IS NOT NULL AND common_actor<>actor) OR j->>'source' IS DISTINCT FROM 'member-checkbox-agreement'
-  OR j->'confirmed' IS DISTINCT FROM 'true'::jsonb OR jsonb_typeof(j->'guardianPaperRequired') IS DISTINCT FROM 'boolean'
+  OR j->'confirmed' IS DISTINCT FROM 'true'::jsonb OR jsonb_typeof(j->'guardianPaperRequired') IS DISTINCT FROM 'boolean' OR jsonb_typeof(j->'guardianAgeUnconfirmed') IS DISTINCT FROM 'boolean'
   OR j->>'sourceRuleVersion' IS DISTINCT FROM p_entries->k->>'rule_version' OR j->>'sourceRuleVersion' IS DISTINCT FROM p_contract_sources->k->>'version'
   OR NOT bl_agreement_private.duo_rep_doc_matches(p_t,p_s,j->'agreement')
   OR (has_duo AND j->'agreement' IS DISTINCT FROM staged.declaration->'agreement')
-  OR (j-array['kind','role','actorId','agreement','sourceRuleVersion','source','confirmed','guardianPaperRequired'])<>'{}'::jsonb THEN RAISE EXCEPTION 'Invalid exact Coser checkbox evidence' USING ERRCODE='23514';END IF;
+  OR (j-array['kind','role','actorId','agreement','sourceRuleVersion','source','confirmed','guardianPaperRequired','guardianAgeUnconfirmed'])<>'{}'::jsonb THEN RAISE EXCEPTION 'Invalid exact Coser checkbox evidence' USING ERRCODE='23514';END IF;
   common_actor:=actor;
  END LOOP;
  fingerprint:=encode(sha256(convert_to(jsonb_build_array(p_t,p_s,p_m,p_req,p_h,p_price_revision,p_entries,p_availability,p_contract_sources,coalesce((SELECT jsonb_agg(x ORDER BY x->>'kind') FROM jsonb_array_elements(p_checkbox_consent)x),'[]'::jsonb))::text,'UTF8')),'hex');
@@ -70,8 +70,8 @@ BEGIN
    IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(saved->'registrations') x WHERE x->>'kind'=k AND x->>'registrationId'=regid)
    OR NOT EXISTS(SELECT 1 FROM public.registrations r JOIN public.coser_entry e ON (r.tenant_id,r.session_id,r.coser_native_core_receipt_id,r.coser_native_core_kind)=(e.tenant_id,e.session_id,e.receipt_id,e.kind)
    WHERE (r.tenant_id,r.session_id,r.id,r.coser_native_core_receipt_id,r.coser_native_core_kind)=(p_t,p_s,regid,rid,k) AND r.final_submission_pending IS DISTINCT FROM true AND e.member_id=p_m AND e.rule_version=j->>'sourceRuleVersion' AND e.contest_native_reg_id=r.id) THEN RAISE EXCEPTION 'Missing exact canonical registration' USING ERRCODE='23514';END IF;
-   INSERT INTO bl_agreement_private.coser_checkbox_consents(tenant,session_id,receipt_id,registration_id,kind,actor_id,document,source_rule_version,source,guardian_required,accepted_at)
-   VALUES(p_t,p_s,rid,regid,k,common_actor,j->'agreement',j->>'sourceRuleVersion','member-checkbox-agreement',(j->>'guardianPaperRequired')::boolean,stamp);
+   INSERT INTO bl_agreement_private.coser_checkbox_consents(tenant,session_id,receipt_id,registration_id,kind,actor_id,document,source_rule_version,source,guardian_required,guardian_age_unconfirmed,accepted_at)
+   VALUES(p_t,p_s,rid,regid,k,common_actor,j->'agreement',j->>'sourceRuleVersion','member-checkbox-agreement',(j->>'guardianPaperRequired')::boolean,(j->>'guardianAgeUnconfirmed')::boolean,stamp);
   END LOOP;
   IF has_duo THEN
    regid:='REG-COSER-'||replace(rid::text,'-','')||'-duo';
@@ -86,4 +86,73 @@ BEGIN
 END $f$;
 REVOKE ALL ON FUNCTION public.bl_agreement_candidate_coser_native_dates_checkbox(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb) FROM public,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.bl_agreement_candidate_coser_native_dates_checkbox(text,text,text,uuid,text,jsonb,uuid,jsonb,jsonb,jsonb) TO service_role;
+create or replace function bl_agreement_private.guard_rep_guardian_arrival() returns trigger language plpgsql security definer set search_path='' as $f$
+declare d bl_agreement_private.duo_representative_receipt%rowtype;required boolean;provided boolean;
+begin
+ select * into d from bl_agreement_private.duo_representative_receipt x where (x.tenant,x.session_id,x.registration_id)=(new.tenant_id,new.session_id,new.registration_id);
+ if not found then
+  select (guardian_required or guardian_age_unconfirmed) into required from bl_agreement_private.coser_checkbox_consents c where (c.tenant,c.session_id,c.registration_id)=(new.tenant_id,new.session_id,new.registration_id);
+  if found then
+   provided:=current_setting('bl.duo_rep_guardian',true) is not distinct from jsonb_build_array(new.tenant_id,new.session_id,new.registration_id,new.activity_date,new.person_role,new.actor_id)::text;
+   if new.checked_in_at is not null and required and not provided then raise exception 'Actual age/guardian verification required' using errcode='42501';end if;
+   new.guardian_paper_verified:=case when new.checked_in_at is not null and required then true else null end;
+   return new;
+  end if;
+  if new.guardian_paper_verified is not null then raise exception 'Guardian verification only for representative-v3 records' using errcode='23514';end if;
+  return new;
+ end if;
+ required:=(d.declaration->'guardianRoles') ? new.person_role;
+ provided:=current_setting('bl.duo_rep_guardian',true) is not distinct from jsonb_build_array(new.tenant_id,new.session_id,new.registration_id,new.activity_date,new.person_role,new.actor_id)::text;
+ if new.checked_in_at is not null and required and not provided then raise exception 'Actual guardian-paper verification required' using errcode='42501';end if;
+ new.guardian_paper_verified:=case when new.checked_in_at is not null and required then true else null end;
+ return new;
+end $f$;
+create or replace function public.coser_native_mark_arrival_rep(p_t text,p_s text,p_reg text,p_role text,p_date text,p_checked boolean,p_expected uuid,p_actor text,p_identity boolean,p_onsite_signature boolean,p_guardian_verified boolean)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare d bl_agreement_private.duo_representative_receipt%rowtype;required boolean;result jsonb;
+begin
+ select * into d from bl_agreement_private.duo_representative_receipt x where (x.tenant,x.session_id,x.registration_id)=(p_t,p_s,p_reg);
+ required:=found and (d.declaration->'guardianRoles') ? p_role;
+ if not found then select (guardian_required or guardian_age_unconfirmed) into required from bl_agreement_private.coser_checkbox_consents c where (c.tenant,c.session_id,c.registration_id)=(p_t,p_s,p_reg); required:=coalesce(required,false);end if;
+ if p_guardian_verified is null then return jsonb_build_object('ok',false,'code','invalid');end if;
+ if p_checked and required and p_guardian_verified is distinct from true then return jsonb_build_object('ok',false,'code','guardian-paper-required');end if;
+ if p_checked and required and p_guardian_verified then perform set_config('bl.duo_rep_guardian',jsonb_build_array(p_t,p_s,p_reg,p_date,p_role,p_actor)::text,true);end if;
+ result:=public.coser_native_mark_arrival(p_t,p_s,p_reg,p_role,p_date,p_checked,p_expected,p_actor,p_identity,p_onsite_signature);
+ perform set_config('bl.duo_rep_guardian','',true);
+ if result->>'ok'='true' and required then
+  if p_checked and not exists(select 1 from public.coser_native_dated_arrivals a where (a.tenant_id,a.session_id,a.registration_id,a.activity_date,a.person_role)=(p_t,p_s,p_reg,p_date,p_role) and a.checked_in_at is not null and a.guardian_paper_verified is true) then raise exception 'Guardian evidence mismatch' using errcode='23514';end if;
+  result:=result||jsonb_build_object('guardianPaperVerified',p_checked);
+ end if;
+ return result;
+end $f$;
+create or replace function bl_agreement_private.project_duo_rep_rows(t text,s text,original jsonb,p_array text) returns jsonb language plpgsql stable security definer set search_path='' as $f$
+declare x jsonb;d bl_agreement_private.duo_representative_receipt%rowtype;out_rows jsonb:='[]'::jsonb;marker jsonb;guardian_verified boolean;c bl_agreement_private.coser_checkbox_consents%ROWTYPE;
+begin
+ if jsonb_typeof(original->p_array) is distinct from 'array' then return original;end if;
+ for x in select value from jsonb_array_elements(original->p_array) loop
+  if x->>'kind'='duo' then
+   select * into d from bl_agreement_private.duo_representative_receipt q where (q.tenant,q.session_id,q.registration_id)=(t,s,x->>'registrationId');
+   if found then
+    marker:=public.bl_agreement_candidate_duo_rep_status(t,s,d.receipt_id);
+    x:=x||jsonb_build_object('duoRepresentativeAccepted',true,'duoRepresentativeConsent',marker);
+    if p_array='rows' and x->>'role' in ('duo-1','duo-2') then
+     select a.guardian_paper_verified into guardian_verified from public.coser_native_dated_arrivals a where (a.tenant_id,a.session_id,a.registration_id,a.activity_date,a.person_role)=(t,s,d.registration_id,x->>'activityDate',x->>'role');
+     x:=x||jsonb_build_object('guardianRequiredForRole',(d.declaration->'guardianRoles') ? (x->>'role'),'guardianPaperVerified',coalesce(guardian_verified,false));
+    end if;
+   end if;
+  end if;
+  if x->>'kind'<>'duo' then
+   select * into c from bl_agreement_private.coser_checkbox_consents q where (q.tenant,q.session_id,q.registration_id)=(t,s,x->>'registrationId');
+   if found then
+    x:=x||jsonb_build_object('registrationAgreementConsentAccepted',true,'guardianPaperRequired',c.guardian_required,'guardianAgeUnconfirmed',c.guardian_age_unconfirmed);
+    if p_array='rows' then
+     select a.guardian_paper_verified into guardian_verified from public.coser_native_dated_arrivals a where (a.tenant_id,a.session_id,a.registration_id,a.activity_date,a.person_role)=(t,s,c.registration_id,x->>'activityDate',x->>'role');
+     x:=x||jsonb_build_object('guardianRequiredForRole',c.guardian_required or c.guardian_age_unconfirmed,'guardianPaperVerified',coalesce(guardian_verified,false));
+    end if;
+   end if;
+  end if;
+  out_rows:=out_rows||jsonb_build_array(x);
+ end loop;
+ return original||jsonb_build_object(p_array,out_rows);
+end $f$;
 COMMIT;
