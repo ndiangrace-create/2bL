@@ -1,3 +1,4 @@
+import {expandHeldReleaseConfig} from './held-release-config.mjs';
 import {deliverNextFinalSubmissionNotice} from './final-submission-notice.mjs';
 import {coserSubmissionHoldRequested,coserSubmissionHoldReady,nativeSubmissionHoldRequested,nativeSubmissionHoldReady} from './final-submission-hold-policy.mjs';
 // Production-capable wrapper. Exact-reviewed build and database readiness required; no live credentials or deployment here.
@@ -32,9 +33,11 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
  });
  const capability=(req,enabled,status=200,hold=false,holdUnavailable=false,native=false,bundle=false)=>new Response(JSON.stringify(status===200?{ok:true,agreementSigningMineEnabled:enabled,agreementSigningNativeEnabled:enabled,agreementSigningNativeBundleEnabled:enabled,agreementSigningSubmissionHoldCoserEnabled:hold,agreementSigningSubmissionHoldNativeEnabled:native,agreementSigningSubmissionHoldBundleEnabled:bundle,agreementSigningSubmissionHoldCoserUnavailable:holdUnavailable}:{ok:false,code:'unavailable'}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','access-control-allow-origin':'https://2b-love.com','vary':'Origin'}});
  return {...base,async fetch(req,env,ctx){
+  const heldConfig=expandHeldReleaseConfig(env);env=heldConfig.env;
   // Public booleans only. Production-ready is not inferred from config alone, cached state or caller flags.
   if(new URL(req.url).searchParams.get('action')==='agreementSigningCapabilities'){
    const u=new URL(req.url),o=req.headers.get('origin');
+   if(!heldConfig.valid)return capability(req,false,503);
    if(req.method!=='GET'||o!=='https://2b-love.com'||u.searchParams.getAll('tenant').length!==1||u.searchParams.get('tenant')!==T)return capability(req,false,400);
    if(isSigningFixture(env)){const asked=coserSubmissionHoldRequested(env),hold=asked&&await coserSubmissionHoldReady(env,dbRpc);return capability(req,true,200,hold,asked&&!hold,nativeSubmissionHoldRequested(env,'ordinary')&&await nativeSubmissionHoldReady(env,dbRpc,'ordinary'),nativeSubmissionHoldRequested(env,'bundle')&&await nativeSubmissionHoldReady(env,dbRpc,'bundle'));}
    if(!productionRequested(env))return capability(req,false);
@@ -52,6 +55,7 @@ export function createProductionSigningCandidate(base,deps,build,{vendorEmailSen
   if((action==='agreementSigningFinalizeRegistration'||action==='agreementSigningVerifySubmissionPaper')&&res?.ok)launchFinal(scoped,ctx);
   return res;
  },async scheduled(controller,env,ctx){
+  env=expandHeldReleaseConfig(env).env;
   // Preserve each verified existing cadence; never run existing social scheduler on unreviewed extra trigger.
   if(!RETAINED_CRON_PATTERNS.includes(controller?.cron))return;
   let originalError;
