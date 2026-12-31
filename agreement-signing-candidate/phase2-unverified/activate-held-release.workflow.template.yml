@@ -1,0 +1,46 @@
+# DO NOT place in .github/workflows or trigger until root explicitly confirms actual DB CAS postflight and exact public static verification.
+# Replace DB_POSTFLIGHT_SHA256_FROM_ROOT and STATIC_MAIN_SHA_FROM_ROOT with verified actual values.
+name: Authorized exact packed held release activation (100 percent)
+on:
+  push:
+    branches: [qa/final-submission-hold-20261231]
+    paths: [.github/workflows/activate-held-release.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/final-submission-hold-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bfa2e0b09ae6184a8d26cf490b759559d8931f53
+          persist-credentials: false
+      - name: Verify exact activation guard source
+        run: |
+          set -euo pipefail
+          script=agreement-signing-candidate/phase2-unverified/activate-held-release-template.mjs
+          test "$(git hash-object "$script")" = 9fca012686bb7fba673778b2e12534e30158436e
+          node --check "$script" >/dev/null
+      - name: Explicit approved exact enabled inactive version activation
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
+          EXPECTED_COMMIT: 204442dd73924a6510c512dfc9ca1265e046629a
+          EXPLICIT_HELD_ACTIVATION_APPROVAL: 0f4e14d1-a9f0-4cfe-954a-ba474b8bff5e
+          VERIFIED_DB_ACTIVATION_RECEIPT: DB_POSTFLIGHT_SHA256_FROM_ROOT
+          VERIFIED_STATIC_MAIN: STATIC_MAIN_SHA_FROM_ROOT
+        run: |
+          set -euo pipefail
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/held-activation"
+          mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
+          node agreement-signing-candidate/phase2-unverified/activate-held-release-template.mjs activate
+      - name: Remove temporary activation data
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/held-activation"
