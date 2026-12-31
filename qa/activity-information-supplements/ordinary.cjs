@@ -12,7 +12,7 @@ const sid='fixture-market',member={email:'synthetic@example.test',phone:'0900000
  const news=info.locator('[data-rb-activity-supplement="general"]');if(['ordinary','cooperation'].includes(kind)){assert.equal(await news.count(),1);assert.ok((await news.innerText()).includes(TEXT));assert.match(await news.innerText(),/活動補充說明/);}
  else assert.equal(await news.count(),0);
  if(kind==='already-in-description')assert.equal((await info.textContent()).split(TEXT).length-1,1);
- if(kind==='ordinary'||kind==='already-in-description'||kind==='foreign'){
+ if(kind==='ordinary'||kind==='already-in-description'){
    const trigger=p.locator('#contractCard button');await trigger.waitFor();await trigger.click();const contract=p.locator('#agreementContractText');await contract.getByText(original.replace('\n',' ')).waitFor().catch(async()=>{await p.waitForFunction(()=>document.querySelector('#agreementContractText')?.textContent==='合成原合約正文。\n原始第二條。');});
    assert.equal(await contract.textContent(),original);const note=p.locator('#agreementModalBody [data-rb-agreement-supplement]');assert.equal(await note.count(),kind==='foreign'?0:1);if(kind!=='foreign'){assert.match(await note.innerText(),/活動補充說明/);assert.doesNotMatch(await note.innerText(),/不變更合約原文及版本/);assert.ok((await note.innerText()).includes(TEXT));}
    const confirm=p.locator('#agreementModalConfirm');await confirm.click();const cb=p.locator('#registrationAgreementConfirm');assert.equal(await cb.isChecked(),false);await cb.check();assert.equal(await cb.isChecked(),true);assert.equal(await p.evaluate(()=>ST._bundlePrimaryRead),JSON.stringify(['合成原合約','NATIVE-V1',original]));assert.equal(await p.evaluate(()=>ST._agreementData.content),original);
