@@ -40,7 +40,7 @@ export function genericHeldEdits(source,{onEdits=null,fixture=false}={}){
  const call=one(nodes(f.body,n=>n.type==='CallExpression'&&n.arguments?.[1]?.value==='commit_market_registration'&&n.arguments.length===3),'manual-atomic-rpc').n;
  const arg=source.slice(call.arguments[2].start,call.arguments[2].end),callee=source.slice(call.callee.start,call.callee.end),argEnv=source.slice(call.arguments[0].start,call.arguments[0].end);
  replace('manual-consent-atomic-rpc',call,`((__blManualArgs)=>__blManualPlan.required?${callee}(${argEnv},'bl_agreement_candidate_commit_market_manual',__blManualConsentArgs(__blManualArgs,__blManualPlan)):${callee}(${argEnv},'commit_market_registration',__blManualArgs))(${arg})`);
- insert('manual-consent-import',source.length,"\\nimport {manualConsentPlan as __blPlanManualConsent,manualConsentPreview as __blManualConsentPreview,assertManualConsent as __blAssertManualConsent,manualConsentAtomicArgs as __blManualConsentArgs} from './manual-consent.mjs';\\n");
+ insert('manual-consent-import',source.length,"\nimport {manualConsentPlan as __blPlanManualConsent,manualConsentPreview as __blManualConsentPreview,assertManualConsent as __blAssertManualConsent,manualConsentAtomicArgs as __blManualConsentArgs} from './manual-consent.mjs';\n");
  }
  // Shared review mutation and email helpers: caller auth remains exactly as before; even a bypass can't send.
  atBody('held-review-guard','applyReviewStatusChange',2,throwDeny);
