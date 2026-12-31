@@ -17,14 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 576bca0dae80c83a7911e58ede7b57bba8878453
+          ref: 2f64438a2814c5bbe5f75b4be48f3e972df02223
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = ecd017ed3f6a33071fd14a9cecaebafa344424d3
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = bd7c3d6da3d36873c4e3f4a9477e96e54c41ce82
           test "$(git hash-object "$qa/test-active-overlay.mjs")" = 7bed6f628c1d474ab3a0e0957d8d0c41b36e04ef
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = ecd017ed3f6a33071fd14a9cecaebafa344424d3
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = bd7c3d6da3d36873c4e3f4a9477e96e54c41ce82
           env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; grep -E "^ACTIVE_OVERLAY_REJECTED:[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; grep -E "^(TEMPLATE_TENANT_DIAGNOSTIC|SESSION_WRITE_DIAGNOSTIC):" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
           cat "$dir/result.json"
