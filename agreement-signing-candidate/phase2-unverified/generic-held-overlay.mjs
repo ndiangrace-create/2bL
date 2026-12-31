@@ -58,7 +58,7 @@ export function genericHeldEdits(source,{onEdits=null,fixture=false}={}){
  const to=one(nodes(f.body,(n,p)=>n.type==='VariableDeclarator'&&/^to\d*$/.test(id(n.id)||'')&&cal(n.init)==='vendorEmailRecipient'&&p?.type==='VariableDeclaration'),'vendor-mail-recipient');
  if(!f.body.body.includes(to.p))throw Error('GENERIC_HELD_VENDOR_SCOPE');const prev=f.body.body[f.body.body.indexOf(to.p)-1];if(prev?.type!=='IfStatement')throw Error('GENERIC_HELD_VENDOR_SCOPE');
  const checks=nodes(prev.test,n=>n.type==='MemberExpression').map(x=>key(x.n.property));if(!['id','tenant_id','session_id','length'].every(k=>checks.includes(k)))throw Error('GENERIC_HELD_VENDOR_SCOPE');
- insert('held-manual-mail-deny',to.p.start,`if(${rows}[0]?.${marker}===true)return {error:'${msg}',status:409};\\n`);
+ insert('held-manual-mail-deny',to.p.start,`if(${rows}[0]?.${marker}===true)return {error:'${msg}',status:409};\n`);
  }
  const sorted=edits.sort((a,b)=>a.start-b.start||a.end-b.end);let out='',p=0,shift=0,back=[];for(const e of sorted){if(e.start<p||source.slice(e.start,e.end)!==e.original||back.length&&e.start===back.at(-1).origStart)throw Error('GENERIC_HELD_OVERLAP');out+=source.slice(p,e.start)+e.replacement;back.push({origStart:e.start,start:e.start+shift,end:e.start+shift+e.replacement.length,original:e.original});shift+=e.replacement.length-e.original.length;p=e.end;}out+=source.slice(p);parse(out,opts);let inv=out;for(const e of back.reverse())inv=inv.slice(0,e.start)+e.original+inv.slice(e.end);if(inv!==source)throw Error('GENERIC_HELD_INVERSE');onEdits?.(sorted);return {candidate:out,edits:sorted,outputSha:sha(out),exactInverse:true};
 }
