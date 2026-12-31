@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1b65244efc0dbd8e5df1bbb5e899883491df47fb
+          ref: ff7701e1d7b06010f9a5489c80425dd4f5c37189
           persist-credentials: false
       - name: Prepare private exact audit
         run: |
