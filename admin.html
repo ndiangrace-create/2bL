@@ -6466,7 +6466,7 @@ async function submitAdminManualRegistration(){
     const preview=state.preview.result;if(!manualConsentPreviewValid(preview)){invalidateAdminManualPreview();toast('尚未取得本場適用合約的確認，請重新試算');return;}
     const total=preview.total,consent=preview.manualConsentRequired===true?preview.manualConsentAgreement:null;
     const msg='確定建立正式報名並直接錄取？總應繳 '+money(total)+(p.paymentMode==='paid'?'，將同步記錄正式已確認收款。':'。')+(consent?'\n適用合約：'+consent.title+'｜版本 '+consent.version:'');
-    if(!await uiConfirm(msg,consent?{attestationText:'我已向本人說明活動規範，並確認本人同意由主辦代報名',okText:'確認代報名'}:undefined))return;
+    if(!await uiConfirm(msg,consent?{attestationText:'我已向報名者說明活動合約及個資告知，並確認本人同意由主辦代報名；如未滿18歲，已確認法定代理人同意。',okText:'確認代報名'}:undefined))return;
     if(AdminManualReg!==state||state.preview?.result!==preview||JSON.stringify(adminManualPayload())!==key){invalidateAdminManualPreview();toast('選項已變更，請重新試算');return;}
     const r=await apiPost({action:'adminCreateRegistration',...p,expectedTotal:total,...(consent?{manualConsentConfirmed:true,manualConsentAgreementVersion:consent.version,manualConsentAgreementRevision:consent.revision}:{})});
     const consentConfirmed=consent&&verifiedManualConsent(r)&&r.agreementVersion===consent.version&&r.agreementRevision===consent.revision;
@@ -6474,7 +6474,7 @@ async function submitAdminManualRegistration(){
     if(AdminState.currentPage==='finance')jobs.push(loadAccountingReport());
     await Promise.allSettled(jobs);panelBack();
     toast(`正式報名已建立｜已錄取｜${r.paymentStatus||'未繳費'}${r.financeLinked?'｜金流已同步':''}${r.historicalBackfill?'｜歷史補登':''}${consent?(consentConfirmed?'｜主辦代報名，已確認本人同意':'｜本人同意紀錄尚未回傳，請先查證，不要重複送出'):''}${r.id?`｜${r.id}`:''}`,9000);
-  }catch(e){toast('代報名失敗：'+e.message,9000);}finally{state.submitting=false;}
+  }catch(e){const msg=String(e?.message||'');const stale=['請先確認已取得報名者本人同意本活動合約及個資告知；若合約有更新，請重新預覽確認。','活動合約資料無法確認，請重新預覽','活動合約版本無法確認','場次資料無法確認，請重新預覽'].includes(msg);if(stale&&AdminManualReg===state)invalidateAdminManualPreview();toast(stale?'已保留填寫內容，請重新試算並核對最新合約。':'代報名未取得完成確認，已保留填寫內容；請先查證是否建立，勿重複送出。'+(msg?' '+msg:''),9000);}finally{state.submitting=false;}
 }
 
 
