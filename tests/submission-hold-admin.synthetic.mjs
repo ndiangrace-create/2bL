@@ -23,7 +23,7 @@ try{for(const width of [390,1280]){
  if(action==='agreementSigningSubmissionAdminStatus')return r.fulfill({headers,json:fixture(x.registrationId,x.sessionId)});
  if(action==='agreementSigningVerifySubmissionPaper'){assert.equal(x.paperVerified,true);assert.equal(x.expectedRevision,'fixture-2');assert.equal(x.expectedProofState,'paper');assert.equal(x.role,'duo-2');assert.equal(x.registrationId,id);assert.equal(x.sessionId,sid);verified=true;return r.fulfill({headers,json:fixture(id,sid)});}
  if(action==='coserAdminRoster')return r.fulfill({headers,json:{ok:true,entries:baseRows.map(r=>r.registrationId&&verified?{...r,submissionState:'finalized',agreementSigningPending:false,confirmedCount:2,remainingCount:0,paperPendingCount:0}:r)}});
- if(action==='getSessionRegistrations')return r.fulfill({headers,json:[{id,sessionId:sid,reviewStatus:verified?'待審核':'待簽署',agreementSigningPending:!verified}]});
+ if(action==='getSessionRegistrations')return r.fulfill({headers,json:x.sessionId===normalSid?[{id:normalId,sessionId:normalSid,brandName:'合成一般',reviewStatus:'待簽署',final_submission_pending:true,availableActions:['approve','confirmPayment']},{id:'REG-normal-finalized',sessionId:normalSid,brandName:'合成已完成',reviewStatus:'待審核',availableActions:['approve']}]:[{id,sessionId:sid,reviewStatus:verified?'待審核':'待簽署',agreementSigningPending:!verified}]});
  return r.fulfill({headers,json:{ok:true,entries:[]}});
  });
  await page.goto('https://2b-love.com/admin.html',{waitUntil:'domcontentloaded'});
@@ -31,6 +31,7 @@ try{for(const width of [390,1280]){
  await setup('organizer_admin');const host=page.locator('#fixture');
  await host.getByText(/尚未進入正式審核/).first().waitFor();assert.equal(await host.getByRole('button',{name:/確認付款|錄取|報到|查看簽署進度/}).count(),0);
  await setup('organizer_owner');assert.equal(await host.getByRole('button',{name:'查看簽署進度／核對紙本'}).count(),1);
+ await page.evaluate(({normalSid})=>{const session={id:normalSid,name:'合成一般場',status:'報名中',stats:{registrationTotal:1,pendingReview:1,signingPending:1}};AdminState.sessions=[session];document.getElementById('fixture').innerHTML=renderSessionCard(session);},{normalSid});await host.getByRole('button',{name:'待完成簽署 1'}).click();await page.getByRole('button',{name:'查看簽署進度／核對紙本'}).last().waitFor();assert.ok(calls.some(x=>x.action==='getSessionRegistrations'&&x.x.sessionId===normalSid&&x.x.filter==='all'));assert.equal(await page.locator('#panelCards').getByText('合成已完成',{exact:true}).count(),0);assert.equal(await page.locator('#panelCards').getByText('合成一般',{exact:true}).count(),1);await page.evaluate(()=>closeAllPanels());
  await page.evaluate(({id,sid})=>{const owner=coserAdminSession();const row={id:'coser:fixture',nativeRegistrationId:id,registrationId:id,sessionId:sid,receipt:'11111111-2222-4333-8444-555555555555',coserKind:'duo',todoSource:'coser',reviewStatus:'待簽署',submissionState:'awaiting-paper-review',agreementSigningPending:true,confirmedCount:1,requiredCount:2,remainingCount:1,paperPendingCount:1,brandName:'合成雙人',sessionName:'合成活動'};AdminState.currentList=[row];document.getElementById('fixture').innerHTML=renderCoserTodoRow(row);},{id,sid});
  assert.equal(await host.getByRole('button',{name:/^錄取$|^不錄取$|^待補件$|^確認付款$/}).count(),0);
  const open=()=>host.getByRole('button',{name:'查看簽署進度／核對紙本'}).click(),dialog=page.getByRole('dialog',{name:'簽署進度與紙本合約核對'});
