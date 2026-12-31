@@ -130,14 +130,17 @@ function validExportAvailability(v){return Array.isArray(v)&&v.length>0&&v.lengt
 const exportAvailability=e=>validExportAvailability(e.availability)?e.availability.join('、'):'';
 const exportAssignedDate=e=>e.kind==='photographer'?'不適用（攝影師）':CONTEST_EXPORT_DATES.has(e.assignedDate)?e.assignedDate:'';
 // Prospective representative-only duo rows must carry authoritative server consent.
-// They deliberately have one collected player, never a synthetic second identity.
-const DUO_REP_CONSENT_VERSION='duo-representative-v1-20261231';
+// They have one full representative identity and five explicitly supplied teammate fields; no synthetic teammate identity.
+const DUO_REP_CONSENT_VERSION='duo-representative-v3-20261231';
 function verifiedDuoRepresentative(e){
  const c=e?.duoRepresentativeConsent;
  return e?.kind==='duo'&&e?.dataState==='complete'&&c&&typeof c==='object'&&!Array.isArray(c)&&c.accepted===true&&c.version===DUO_REP_CONSENT_VERSION&&typeof c.acceptedAt==='string'&&/(?:Z|[-+]\d{2}:?\d{2})$/i.test(c.acceptedAt)&&Number.isFinite(Date.parse(c.acceptedAt))&&typeof c.guardianPaperRequired==='boolean';
 }
-const duoRepMode=e=>verifiedDuoRepresentative(e)?'代表人先報名（隊友現場填寫）':e.dataState==='legacy_partial'?'舊件部分資料未提供':'兩位選手報名（原流程）';
+const duoRepMode=e=>verifiedDuoRepresentative(e)?'代表人先報名（隊友基本資料代填）':e.dataState==='legacy_partial'?'舊件部分資料未提供':'兩位選手報名（原流程）';
 const duoRepEvidence=e=>verifiedDuoRepresentative(e)?e.duoRepresentativeConsent:null;
+function validDuoTeammate(t){
+ return !!t&&typeof t==='object'&&!Array.isArray(t)&&Object.keys(t).sort().join(',')==='age,character,email,name,phone'&&typeof t.name==='string'&&!!t.name.trim()&&typeof t.character==='string'&&!!t.character.trim()&&typeof t.phone==='string'&&!!t.phone.trim()&&typeof t.email==='string'&&/^\S+@\S+\.\S+$/.test(t.email.trim())&&((typeof t.age==='number'&&Number.isSafeInteger(t.age))||(typeof t.age==='string'&&/^\d{1,3}$/.test(t.age.trim())))&&Number(t.age)>=1&&Number(t.age)<=120;
+}
 const detailBase=[
  ['報名編號',e=>scalar(e.receipt),34],['報名項目',e=>TYPES[e.kind],26],
  ['審核狀態',e=>STATUS[e.status],15],['報名時間（台灣）',e=>timestamp(e.registeredAt),24],
@@ -149,20 +152,27 @@ const detailBase=[
  ['合約版本',e=>scalar(e.agreementVersion),20],
  ['原報名摘要',e=>scalar(e.summary),38],
  ['聯絡資料來源',e=>scalar(e.contactSource),32],
- ['資料來源狀態',e=>verifiedDuoRepresentative(e)?'完整（代表人先報名，隊友現場填寫）':e.dataState==='legacy_partial'?'舊件部分資料未提供':'完整',24],
+ ['資料來源狀態',e=>verifiedDuoRepresentative(e)?'完整（代表人先報名，隊友基本資料已提供）':e.dataState==='legacy_partial'?'舊件部分資料未提供':'完整',24],
  ['缺項原因',e=>Array.isArray(e.missing)?e.missing.filter(x=>typeof x==='string').join('；'):'',55]
 ];
 const playerFields=[['姓名','name',22],['暱稱','alias',22],['出生日期','birth',19],['手機','mobile',19],['Email','email',34],['作品名稱','work',30],['角色名稱','character',28],['公開稱呼','publicAs',16]];
-const playerColumns=i=>playerFields.map(([label,key,w])=>['選手'+i+label,e=>{const v=e.data.players?.[i-1]?.[key];return key==='publicAs'?({alias:'暱稱',name:'姓名'}[v]||scalar(v)):scalar(v);},w]);
+const playerColumns=i=>playerFields.map(([label,key,w])=>['選手'+i+label,e=>{
+ if(i===2&&verifiedDuoRepresentative(e)){
+  const keyMap={name:'name',character:'character',mobile:'phone',email:'email'};
+  return keyMap[key]?scalar(e.data.teammate?.[keyMap[key]]):'';
+ }
+ const v=e.data.players?.[i-1]?.[key];return key==='publicAs'?({alias:'暱稱',name:'姓名'}[v]||scalar(v)):scalar(v);
+},w]);
 const field=(label,key,w=32,transform=scalar)=>[label,e=>transform(e.data[key]),w];
 const enumLabel=labels=>v=>labels[v]||scalar(v);
 const duoCols=[
  ['雙人組報名方式',duoRepMode,36],
- ['隊友資料狀態',e=>verifiedDuoRepresentative(e)?'隊友未蒐集／現場填寫':e.dataState==='legacy_partial'?'舊件部分資料未提供':'兩位選手資料已提供',36],
+ ['隊友資料狀態',e=>verifiedDuoRepresentative(e)?'姓名、角色、年齡、手機、Email由代表人代填；未收隊友出生日期或第二人電子簽名':e.dataState==='legacy_partial'?'舊件部分資料未提供':'兩位選手資料已提供',55],
+ ['選手2年齡（代表人代填）',e=>verifiedDuoRepresentative(e)&&validDuoTeammate(e.data.teammate)?Number(e.data.teammate.age):'',25],
  ['代表人同意',e=>duoRepEvidence(e)?'已勾選同意（伺服器紀錄）':'',32],
  ['代表人同意版本',e=>scalar(duoRepEvidence(e)?.version),38],
  ['代表人同意時間（台灣）',e=>timestamp(duoRepEvidence(e)?.acceptedAt),27],
- ['代表人法定代理人紙本',e=>duoRepEvidence(e)?duoRepEvidence(e).guardianPaperRequired?'需現場補交':'不需補交':'',25],
+ ['法定代理人紙本需求',e=>duoRepEvidence(e)?duoRepEvidence(e).guardianPaperRequired?'需現場補交':'不需補交':'',25],
  field('隊名','team'),field('主要聯絡人','primary',17,enumLabel({'1':'選手1','2':'選手2'})),field('作品類型','workType',16,enumLabel({animation:'動畫',manga:'漫畫',game:'遊戲',tokusatsu:'特攝'})),
  field('演出名稱','performance',30),field('演出簡介','intro',55),
  ...[['布置定位秒數','setup'],['演出秒數','show'],['撤收離台秒數','clear']].map(([label,key])=>[label,e=>scalar(e.data.times?.[key]),17]),
@@ -200,6 +210,9 @@ export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
   const hasRepMarker=Object.hasOwn(e,'duoRepresentativeConsent')&&e.duoRepresentativeConsent!=null;
   const isRep=verifiedDuoRepresentative(e);
   if(hasRepMarker&&!isRep)throw Error('雙人組代表人同意憑證格式不符，不輸出。');
+  if(isRep&&!validDuoTeammate(e.data.teammate))throw Error('隊友五項基本資料缺漏或格式不符，不輸出。');
+  if(isRep&&Number(e.data.teammate.age)<18&&!e.duoRepresentativeConsent.guardianPaperRequired)throw Error('未成年隊友監護同意紙本需求不符，不輸出。');
+  if(!isRep&&Object.hasOwn(e.data,'teammate')&&e.data.teammate!=null)throw Error('隊友資料來源未經授權驗證，不輸出。');
   if(e.kind==='duo'&&Array.isArray(e.data.players)&&e.data.players.length===1&&!isRep)throw Error('雙人組單人資料缺少代表人同意憑證，不輸出。');
   if(e.dataState==='complete'&&['solo','duo'].includes(e.kind)){
    const expected=e.kind==='solo'||isRep?1:2;
@@ -210,7 +223,7 @@ export function buildCoserFullWorkbook(snapshot,{kind='all'}={}){
  }).sort(byRegistration);
  const sel=kind==='all'?rows:rows.filter(e=>e.kind===kind);
  const fieldsFor=k=>[...detailBase,...detailedCols[k]];
- let sheets=kind==='all'?[['總覽',rawWorksheet(['項目','報名項數','錄取項數','舊件缺漏（筆）'],[30,14,14,20],TYPES_CN.map(([k,label])=>[label,sel.filter(e=>e.kind===k).length,sel.filter(e=>e.kind===k&&e.status==='accepted').length,sel.filter(e=>e.kind===k&&e.dataState==='legacy_partial').length]),[[],['不重複收件份數',new Set(sel.map(e=>e.receipt)).size],['報名項數',sel.length],['日期說明','可配合日期為報名意願，主辦安排日期為排定結果；未有核實資料留白，不代表未錄取。'],['雙人組說明','「代表人先報名」為正式收件方式，第二位選手個資不事先蒐集；其姓名、手機等留白，活動現場填寫。代表人同意為伺服器紀錄，不等同第二位選手電子簽名。'],['注意','本檔含必要報名聯絡資料，限有權限主辦管理及活動用途；請妥善保存。']])],
+ let sheets=kind==='all'?[['總覽',rawWorksheet(['項目','報名項數','錄取項數','舊件缺漏（筆）'],[30,14,14,20],TYPES_CN.map(([k,label])=>[label,sel.filter(e=>e.kind===k).length,sel.filter(e=>e.kind===k&&e.status==='accepted').length,sel.filter(e=>e.kind===k&&e.dataState==='legacy_partial').length]),[[],['不重複收件份數',new Set(sel.map(e=>e.receipt)).size],['報名項數',sel.length],['日期說明','可配合日期為報名意願，主辦安排日期為排定結果；未有核實資料留白，不代表未錄取。'],['雙人組說明','「代表人先報名」由代表人代填隊友姓名、角色、年齡、手機及Email。其他隊友個資（出生日期等）未蒐集，留白；代表人同意為伺服器紀錄，不等同第二位選手電子簽名。'],['注意','本檔含必要報名聯絡資料，限有權限主辦管理及活動用途；請妥善保存。']])],
  ['完整總表',detailSheet([...detailBase,...detailUnionCols()],sel)],...TYPES_CN.map(([k,title])=>[title,detailSheet(fieldsFor(k),sel.filter(e=>e.kind===k))])]:[[TYPES[kind],detailSheet(fieldsFor(kind),sel)]];
  return pack(sheets);
 }
