@@ -2940,7 +2940,8 @@ function isAgreementSubmissionHeld(row){
 function submissionHoldText(r){
  const title=r?.submissionState==='awaiting-paper-review'?'待紙本合約核對':'待完成簽署';
  const valid=['requiredCount','confirmedCount','remainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.requiredCount===r.confirmedCount+r.remainingCount;
- return title+(valid?'｜已確認 '+r.confirmedCount+'/'+r.requiredCount+' 位':'')+'｜尚未進入正式審核，不可付款或報到';
+ const item=['itemRequiredCount','itemConfirmedCount','itemRemainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.itemRequiredCount===r.itemConfirmedCount+r.itemRemainingCount&&r.itemRequiredCount>0;
+ return title+(item?'｜本項已確認 '+r.itemConfirmedCount+'/'+r.itemRequiredCount+' 位':'')+(valid?'｜整組已確認 '+r.confirmedCount+'/'+r.requiredCount+' 位':'')+'｜尚未進入正式審核，不可付款或報到';
 }
 function submissionReviewAllowed(sid){
  const auth=adminAttendanceAuth(),scope=auth.authorization;
