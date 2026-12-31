@@ -46,7 +46,7 @@ begin
   if not found then return null;end if;
  end if;
  st:=case when g.finalized_at is not null then 'finalized' when c<n then 'awaiting-signatures' else 'awaiting-paper-review' end;
- return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionState',st,'state',st,'agreementSigningPending',st<>'finalized','agreementSigningComplete',st='finalized','ownState',own_state,'ownCompletionBasis',own_basis,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
+ return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionKind',g.source_kind,'submissionState',st,'state',st,'agreementSigningPending',st<>'finalized','agreementSigningComplete',st='finalized','ownState',own_state,'ownCompletionBasis',own_basis,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
 end $f$;
 create function bl_agreement_private.maybe_finalize_submission(gid uuid) returns void language plpgsql security definer set search_path='' as $f$
 begin
@@ -114,6 +114,16 @@ begin
  if not found then return jsonb_build_object('ok',true,'submissionState','legacy','state','legacy','agreementSigningPending',false,'agreementSigningComplete',false);end if;
  return bl_agreement_private.submission_group_projection(gid,sc);
 end $f$;
+-- Narrow group status by known authorized registration; caller must verify existing member owner/session or fresh admin.
+create function public.bl_agreement_candidate_registration_submission_state(t text,s text,r text) returns jsonb language plpgsql stable security definer set search_path='' as $f$
+declare gid uuid;
+begin
+ select group_id into gid from bl_agreement_private.submission_group_members where (tenant,session_id,registration_id)=(t,s,r);
+ if not found then return jsonb_build_object('ok',true,'submissionState','legacy','state','legacy','agreementSigningPending',false,'agreementSigningComplete',false);end if;
+ return bl_agreement_private.submission_group_projection(gid);
+end $f$;
+revoke all on function public.bl_agreement_candidate_registration_submission_state(text,text,text) from public,anon,authenticated,service_role;
+grant execute on function public.bl_agreement_candidate_registration_submission_state(text,text,text) to service_role;
 create function public.bl_agreement_candidate_submission_mine_status(t text,s text,a uuid) returns jsonb language sql stable security definer set search_path='' as $f$
  select coalesce(jsonb_agg(bl_agreement_private.submission_group_projection(h.group_id,x.id)||jsonb_build_object('registrationId',x.registration_id,'role',x.role,'sessionId',x.session_id) order by x.registration_id,x.role),'[]'::jsonb)
  from bl_agreement_private.signing_scopes x join bl_agreement_private.submission_group_scopes h on h.scope_id=x.id where (x.tenant,x.session_id,x.signer_id)=(t,s,a) and x.enabled
