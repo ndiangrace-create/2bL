@@ -85,8 +85,16 @@ export async function projectFullSnapshot(snapshot,{readKey,readContact=async()=
    if(!c.name||!c.phone||!c.email)missing.push('聯絡資料未核實');
   }
   if(!row.payload||row.payloadAvailable!==true)missing.push('原始填寫資料未保留或已逾期限');
+  
+  // Date preference and actual organizer assignment have distinct semantics. Never infer historical dates.
+  if(!Object.hasOwn(row,'availability')||!Object.hasOwn(row,'assignedDate'))throw Error('date snapshot unavailable');
+  const allowedDate=d=>d==='2027-03-13'||d==='2027-03-14';
+  const availability=Array.isArray(row.availability)&&row.availability.length>0&&row.availability.length<=2&&new Set(row.availability).size===row.availability.length&&row.availability.every(allowedDate)?[...row.availability].sort():null;
+  const assignedDate=row.assignedDate===null?null:row.assignedDate;
+  if(assignedDate!==null&&(row.kind==='photographer'||!allowedDate(assignedDate)||!availability?.includes(assignedDate)))throw Error('assigned date inconsistent');
+  if(!availability)missing.push('可配合日期未保留或無法核實');
   const agreementVersion=text(row.agreementVersion,100);if(!agreementVersion)missing.push('未有獨立總合約版本快照');
-  entries.push({receipt:row.receipt,kind:row.kind,status:row.status,registeredAt:text(row.registeredAt,50),stageOrder:int(row.stageOrder),checkedInAt:text(row.checkedInAt,50)||null,contestFeeTwd:int(row.contestFeeTwd),summary:text(row.summary,1000),agreementVersion,...(data.teammate?{duoRepresentativeConsent:copy(row.duoRepresentativeConsent,['accepted','version','acceptedAt','guardianPaperRequired'])}:{}),contact:c,contactSource,dataState:missing.length?'legacy_partial':'complete',missing:[...new Set(missing)],data});
+  entries.push({receipt:row.receipt,kind:row.kind,status:row.status,registeredAt:text(row.registeredAt,50),stageOrder:int(row.stageOrder),checkedInAt:text(row.checkedInAt,50)||null,contestFeeTwd:int(row.contestFeeTwd),summary:text(row.summary,1000),agreementVersion,...(data.teammate?{duoRepresentativeConsent:copy(row.duoRepresentativeConsent,['accepted','version','acceptedAt','guardianPaperRequired'])}:{}),contact:c,contactSource,dataState:missing.length?'legacy_partial':'complete',missing:[...new Set(missing)],data,availability,assignedDate});
  }
  return {ok:true,complete:true,total:snapshot.total,entries};
 }
