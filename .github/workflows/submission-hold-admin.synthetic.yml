@@ -1,7 +1,7 @@
-name: Pending submission admin isolated QA
+name: Representative-only duo and held admin isolated QA
 on:
   push:
-    branches: [qa/submission-hold-admin-20261231]
+    branches: [qa/duo-representative-consent-admin-20261231]
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.57.0
       - run: node --check submission-review-ui.mjs && node --check coser-staff-ui.mjs
       - run: node tests/submission-hold-admin.synthetic.mjs
+      - run: node tests/duo-representative-consent.synthetic.mjs
   regression:
     runs-on: ubuntu-latest
     steps:
