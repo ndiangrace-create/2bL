@@ -1,0 +1,39 @@
+name: Exact privacy edge email candidate and public static readback
+on:
+  push:
+    branches: [qa/privacy-v3-edge-email-20261231]
+    paths: [.github/workflows/privacy-edge-verify.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/privacy-v3-edge-email-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate and test-only browser harness
+        run: |
+          set -euo pipefail
+          test "$(git hash-object index.html)" = "c8b02cc618485e0d3eff26feab6dda5834f9c359"
+          mkdir -p "$RUNNER_TEMP/privacy-edge"
+          npm install --prefix "$RUNNER_TEMP/privacy-edge" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/privacy-edge/modal-browser.cjs "$RUNNER_TEMP/privacy-edge/"
+          cat > "$RUNNER_TEMP/privacy-edge/chrome.cjs" <<'JS'
+          module.exports={executablePath:async()=>'/usr/bin/google-chrome',args:['--no-sandbox']};
+          JS
+          INDEX="$PWD/index.html" CHROMIUM_MODULE="$RUNNER_TEMP/privacy-edge/chrome.cjs" PLAYWRIGHT_MODULE="$RUNNER_TEMP/privacy-edge/node_modules/playwright" node "$RUNNER_TEMP/privacy-edge/modal-browser.cjs"
+      - name: Read-only current disabled public asset check
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';import assert from 'node:assert/strict';
+          const site='https://2b-love.com',hash=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
+          const files={'admin.html':'ed789b0f0e12112f161c2bf5956ed20d48b46f08','onsite.html':'429a66389aafd53f4cffb54f9043fa8dda9efed7','coser-staff-ui.mjs':'5fa0f6ae9d7aa382f1aefbc7f039c095c8653505','attendance-roster.mjs':'d72a7947e8a422223bd2b9616ab55a75a9fa98d1','agreement-proof-view.mjs':'2bc84b200540ebc6858c6c9b092dc8605fc81437'};
+          for(const [f,expected] of Object.entries(files)){const r=await fetch(site+'/'+f+'?qa='+Date.now(),{method:'GET',cache:'no-store'});const observed=hash(Buffer.from(await r.arrayBuffer()));console.log('PUBLIC ASSET '+JSON.stringify({file:f,status:r.status,observed,expected,exact:observed===expected}));}
+          const r=await fetch(site+'/index.html?qa='+Date.now(),{method:'GET',cache:'no-store'});const raw=await r.text();let decoded=0,removed=0;
+          const normalized=raw.replace(/<a\b[^>]*data-cfemail="([0-9a-f]+)"[^>]*>[\s\S]*?<\/a>/gi,(all,h)=>{const bytes=Buffer.from(h,'hex');const addr=Buffer.from([...bytes.subarray(1)].map(v=>v^bytes[0])).toString('utf8');if(addr!=='ndiangrace'+'@'+'gmail.com')return all;decoded++;return addr;}).replace(/<script\b[^>]*src="[^"]*\/email-decode\.min\.js"[^>]*><\/script>/gi,()=>{removed++;return '';});
+          console.log('EDGE NORMALIZATION '+JSON.stringify({status:r.status,rawHash:hash(Buffer.from(raw)),normalizedHash:hash(Buffer.from(normalized)),expected:'1dcb0cc02084535931b5cea1af167d871dad1714',decoded,removed,normalizedExact:hash(Buffer.from(normalized))==='1dcb0cc02084535931b5cea1af167d871dad1714'}));
+          const u=new URL('https://2bl-v7.ndiangrace.workers.dev');u.searchParams.set('action','agreementSigningCapabilities');u.searchParams.set('tenant','tuibile');const c=await fetch(u,{method:'GET',headers:{origin:site},cache:'no-store'});const j=await c.json();assert.equal(c.status,200);assert.equal(j.ok,true);for(const k of ['agreementSigningMineEnabled','agreementSigningNativeEnabled','agreementSigningNativeBundleEnabled'])assert.equal(j[k],false);console.log('PASS signing remains disabled');
+          JS
