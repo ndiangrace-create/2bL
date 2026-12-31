@@ -2934,6 +2934,11 @@ function openVendorRegistrationMail(opener,coordinator=false){
 }
 
 // A prospective received row is held until all required independent signer confirmations finalize.
+function verifiedManualConsent(r){
+ const c=r?.manualConsent;return c?.confirmed===true&&c.source==='organizer-attested-applicant-consent'&&typeof c.agreementVersion==='string'&&c.agreementVersion.trim()&&typeof c.agreementRevision==='string'&&c.agreementRevision.trim()&&typeof c.confirmedAt==='string'&&Number.isFinite(Date.parse(c.confirmedAt));
+}
+function manualConsentHtml(r){return verifiedManualConsent(r)?'<p class="tag info" style="white-space:normal;line-height:1.5">主辦代報名，已確認本人同意（非電子簽名）｜合約版本 '+safe(r.manualConsent.agreementVersion)+'</p>':'';}
+function manualConsentPreviewValid(r){const a=r?.manualConsentAgreement;return r?.manualConsentRequired===false||r?.manualConsentRequired===true&&a&&['title','version','revision'].every(k=>typeof a[k]==='string'&&a[k].trim()&&a[k].length<=300);}
 function verifiedDuoRepresentativeConsent(r){const c=r?.duoRepresentativeConsent;return canonicalCoserTodoId({id:String(r?.nativeRegistrationId||r?.registrationId||r?.id||r?.regId||r?.registration_id||''),sessionId:String(r?.sessionId||r?.session_id||'')}).endsWith('-duo')&&c?.version==='duo-representative-v3-20261231'&&c.accepted===true&&typeof c.acceptedAt==='string'&&Number.isFinite(Date.parse(c.acceptedAt));}
 function duoRepresentativeConsentHtml(r){return verifiedDuoRepresentativeConsent(r)?'<p class="tag info" style="white-space:normal;line-height:1.5">代表人已勾選同意（非電子簽署）｜隊友基本資料由代表人填寫，活動現場由本人核對及親簽。不另寄簽署邀請。</p>':'';}
 function isAgreementSubmissionHeld(row){
@@ -2962,7 +2967,7 @@ function openSubmissionReviewButton(btn,onUpdated){
  import('./submission-review-ui.mjs').then(m=>m.openSubmissionReview({endpoint:API,getAuth:adminAttendanceAuth,registrationId,sessionId,opener:btn,onUpdated:onUpdated||(()=>refreshCurrentPage())})).catch(e=>toast(e.message||'無法核對簽署進度',7000)).finally(()=>btn.disabled=false);
 }
 function submissionItemProgress(r){const n=r?.itemRequiredCount,c=r?.itemConfirmedCount,rem=r?.itemRemainingCount;return Number.isSafeInteger(n)&&Number.isSafeInteger(c)&&Number.isSafeInteger(rem)&&n>0&&c>=0&&rem>=0&&n===c+rem?'本項已確認 '+c+'/'+n+' 位':'';}
-function submissionHoldHtml(r){const t=isAgreementSubmissionHeld(r)?submissionHoldText(r):r?.submissionState==='finalized'&&!verifiedDuoRepresentativeConsent(r)?submissionItemProgress(r):'';return duoRepresentativeConsentHtml(r)+(t?'<p class="tag '+(isAgreementSubmissionHeld(r)?'warn':'ok')+'" style="white-space:normal;line-height:1.5" role="status">'+safe(t)+'</p>':'');}
+function submissionHoldHtml(r){const t=isAgreementSubmissionHeld(r)?submissionHoldText(r):r?.submissionState==='finalized'&&!verifiedDuoRepresentativeConsent(r)?submissionItemProgress(r):'';return manualConsentHtml(r)+duoRepresentativeConsentHtml(r)+(t?'<p class="tag '+(isAgreementSubmissionHeld(r)?'warn':'ok')+'" style="white-space:normal;line-height:1.5" role="status">'+safe(t)+'</p>':'');}
 
 function actionButtons(r){
   if(isAgreementSubmissionHeld(r))return submissionReviewButtonHtml(r);
@@ -3039,14 +3044,20 @@ function uiConfirm(message, opts){
     var ok=document.createElement('button');
     ok.type='button'; ok.textContent=opts.okText||'確定';
     ok.style.cssText='flex:1;padding:13px;border-radius:12px;border:none;background:'+(opts.danger?'#C8645D':'#628E87')+';color:#fff;font-size:17px;font-weight:900;cursor:pointer;font-family:inherit';
-    var done=function(v){ try{ov.remove();}catch(e){} resolve(v); };
+    var attestation=null,attestationLabel=null;
+    if(typeof opts.attestationText==='string'&&opts.attestationText.trim()){
+      attestation=document.createElement('input');attestation.type='checkbox';attestation.checked=false;attestation.style.cssText='width:22px;height:22px;flex:0 0 22px;margin:0';
+      attestationLabel=document.createElement('label');attestationLabel.style.cssText='display:flex;align-items:flex-start;gap:10px;margin:0 0 16px;font-size:15px;line-height:1.5;font-weight:600';
+      attestationLabel.append(attestation,document.createTextNode(opts.attestationText));ok.disabled=true;attestation.onchange=function(){ok.disabled=!attestation.checked;};
+    }
+    var done=function(v){ if(v&&attestation&&!attestation.checked)return;try{ov.remove();}catch(e){} resolve(v); };
     cancel.onclick=function(){ done(false); };
     ok.onclick=function(){ done(true); };
     ov.onclick=function(e){ if(e.target===ov) done(false); };
     row.appendChild(cancel); row.appendChild(ok);
-    box.appendChild(msg); box.appendChild(row);
+    box.appendChild(msg); if(attestationLabel)box.appendChild(attestationLabel); box.appendChild(row);
     ov.appendChild(box); document.body.appendChild(ov);
-    setTimeout(function(){ try{ok.focus();}catch(e){} },30);
+    setTimeout(function(){ try{(attestation||ok).focus();}catch(e){} },30);
   });
 }
 async function openRefundPanel(regId, btn=null, sidOverride=''){
@@ -3331,7 +3342,7 @@ async function runRegAction(regId,regAction,btn,sidOverride=''){
 async function refreshCurrentSessionOnly(){ const sid=AdminState.currentSessionId; if(!sid) return; try{ const rows=await api({action:'getSessionDashboard',sessionId:sid}); if(Array.isArray(rows) && rows[0]){ let replaced=false; for(let i=0;i<AdminState.sessions.length;i++){ if(sessionId(AdminState.sessions[i])===sid){ AdminState.sessions[i]=rows[0]; replaced=true; } } if(!replaced) AdminState.sessions.push(rows[0]); } if(AdminState.currentLayer==='sessionList') await openSessionList(sid,AdminState.currentFilter,$('panelTitle').textContent.split('｜').pop()||'名單'); renderSessions(); }catch(e){toast('刷新本場失敗：'+e.message,6000);} }
 
 function individualProofButtonsHtml(r){
- if(verifiedDuoRepresentativeConsent(r))return '';
+ if(verifiedDuoRepresentativeConsent(r)||verifiedManualConsent(r))return '';
  const {regId,sessionId}=vendorMailIds(r),auth=adminAttendanceAuth(),scope=auth.authorization;
  if(!regId||!sessionId||!auth.email||!auth.token||scope?.role!==auth.role||!['platform_super_admin','organizer_owner'].includes(auth.role)||scope.capabilities?.canManageRegistrations!==true||!(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(sessionId)))return '';
  let roles=[['registrant','查看已簽合約／下載']];
@@ -6415,6 +6426,7 @@ async function previewAdminManualRegistration(){
     if(!state.session||state.session.id!==p.sessionId)throw Error('請先載入場次');
     const r=await apiPost({action:'adminPreviewRegistration',...p});
     if(AdminManualReg!==state||serial!==state.serial||JSON.stringify(adminManualPayload())!==key)return null;
+    if(!manualConsentPreviewValid(r))throw Error('尚未取得本場適用合約的確認，請重新試算。');
     state.preview={key,result:r};
     const payText=p.paymentMode==='paid'?'已繳費（建立後立即進正式金流）':(p.paymentMode==='free'?'免費':'未繳費');
     $('amrPreview').innerHTML='<div class="report-title">正式試算</div><div class="kv">'+
@@ -6425,7 +6437,7 @@ async function previewAdminManualRegistration(){
       '<div class="k">設備</div><div>'+money(r.equipment)+'</div>'+
       '<div class="k">加購</div><div>'+money(r.addon)+'</div>'+
       '<div class="k">總應繳</div><div><b>'+money(r.total)+'</b></div>'+
-      '<div class="k">錄取狀態</div><div><b>已錄取（主辦代報不審核）</b></div>'+
+      '<div class="k">錄取狀態</div><div><b>已錄取（主辦代報不審核）</b></div>'+(r.manualConsentRequired?'<div class="k">適用合約</div><div>'+safe(r.manualConsentAgreement.title)+'｜版本 '+safe(r.manualConsentAgreement.version)+'（送出時確認本人同意）</div>':'')+
       '<div class="k">金流狀態</div><div>'+safe(payText)+'</div>'+
       '<div class="k">歷史補登</div><div>'+(p.historicalBackfill?'是':'否')+'</div></div>';
     return r;
@@ -6439,15 +6451,17 @@ async function submitAdminManualRegistration(){
     const key=JSON.stringify(p);
     if(state.preview?.key!==key&&!await previewAdminManualRegistration())return;
     if(AdminManualReg!==state||state.preview?.key!==key)return;
-    const total=state.preview.result.total;
-    const msg='確定建立正式報名並直接錄取？總應繳 '+money(total)+(p.paymentMode==='paid'?'，將同步記錄正式已確認收款。':'。');
-    if(!await uiConfirm(msg))return;
-    if(AdminManualReg!==state||JSON.stringify(adminManualPayload())!==key){invalidateAdminManualPreview();toast('選項已變更，請重新試算');return;}
-    const r=await apiPost({action:'adminCreateRegistration',...p,expectedTotal:total});
+    const preview=state.preview.result;if(!manualConsentPreviewValid(preview)){invalidateAdminManualPreview();toast('尚未取得本場適用合約的確認，請重新試算');return;}
+    const total=preview.total,consent=preview.manualConsentRequired===true?preview.manualConsentAgreement:null;
+    const msg='確定建立正式報名並直接錄取？總應繳 '+money(total)+(p.paymentMode==='paid'?'，將同步記錄正式已確認收款。':'。')+(consent?'\n適用合約：'+consent.title+'｜版本 '+consent.version:'');
+    if(!await uiConfirm(msg,consent?{attestationText:'我已向本人說明活動規範，並確認本人同意由主辦代報名',okText:'確認代報名'}:undefined))return;
+    if(AdminManualReg!==state||state.preview?.result!==preview||JSON.stringify(adminManualPayload())!==key){invalidateAdminManualPreview();toast('選項已變更，請重新試算');return;}
+    const r=await apiPost({action:'adminCreateRegistration',...p,expectedTotal:total,...(consent?{manualConsentConfirmed:true,manualConsentAgreementVersion:consent.version,manualConsentAgreementRevision:consent.revision}:{})});
+    const consentConfirmed=consent&&verifiedManualConsent(r)&&r.manualConsent.agreementVersion===consent.version&&r.manualConsent.agreementRevision===consent.revision;
     const jobs=[refreshSessionsOverview(),loadMembers()];
     if(AdminState.currentPage==='finance')jobs.push(loadAccountingReport());
     await Promise.allSettled(jobs);panelBack();
-    toast(`正式報名已建立｜已錄取｜${r.paymentStatus||'未繳費'}${r.financeLinked?'｜金流已同步':''}${r.historicalBackfill?'｜歷史補登':''}${r.id?`｜${r.id}`:''}`,9000);
+    toast(`正式報名已建立｜已錄取｜${r.paymentStatus||'未繳費'}${r.financeLinked?'｜金流已同步':''}${r.historicalBackfill?'｜歷史補登':''}${consent?(consentConfirmed?'｜主辦代報名，已確認本人同意':'｜本人同意紀錄尚未回傳，請先查證，不要重複送出'):''}${r.id?`｜${r.id}`:''}`,9000);
   }catch(e){toast('代報名失敗：'+e.message,9000);}finally{state.submitting=false;}
 }
 
