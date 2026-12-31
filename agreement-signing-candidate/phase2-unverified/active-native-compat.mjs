@@ -1,3 +1,4 @@
+import {manualConsentAtomicArgs} from './manual-consent.mjs';
 import {nativeSubmissionHoldRequested,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission,nativeBundleCheckboxRequested,nativeBundleCheckboxReady} from './final-submission-hold-policy.mjs';
 // Production-signature-compatible candidate, isolated only; no active Worker code replacement.
 import {nativeSigningStageEnabled,afterNativeHook} from './native-integration.mjs';
@@ -61,6 +62,7 @@ export async function planBundleCheckbox(env,args,context){
 export async function commitAtomicNativeSigning(env,{originalRpc,args,pending,dbRpc,holdContext=null}){
  const wrappers={'commit_market_registration':'bl_agreement_candidate_commit_market','create_bundle_registrations_atomic':'bl_agreement_candidate_commit_bundle'};
  if(!Object.hasOwn(wrappers,originalRpc)||!Array.isArray(pending)||pending.some(x=>x?.error))throw Error('Invalid signing commit');
+ if(holdContext?.kind==='manual'){if(originalRpc!=='commit_market_registration'||pending.length!==0||!holdContext.manualConsent)throw Error('Invalid organizer manual consent scope');if(!holdContext.manualConsent.required)return dbRpc(env,originalRpc,args);if(env.AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY!=='true'||holdContext.manualConsent.enabled!==true)throw Error('Organizer manual consent unavailable');return dbRpc(env,'bl_agreement_candidate_commit_market_manual',manualConsentAtomicArgs(args,holdContext.manualConsent));}
  const k=holdContext?.kind;
  if(k==='bundle'&&nativeBundleCheckboxRequested(env)){
   if(originalRpc!=='commit_market_registration'||pending.some(x=>x?.enabled)||!await nativeBundleCheckboxReady(env,dbRpc))throw Error('套組合約確認暫時無法使用，請重試');
