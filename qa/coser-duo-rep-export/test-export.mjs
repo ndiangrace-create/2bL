@@ -4,7 +4,7 @@ import {buildCoserFullWorkbook} from './coser-export.candidate.mjs';
 const p=(n)=>({name:'合成選手'+n,alias:'合成暱稱'+n,birth:'2000-01-01',mobile:'090000000'+n,email:'synthetic'+n+'@example.invalid',work:'作品'+n,character:'角色'+n,publicAs:'alias'});
 const base=(kind,receipt,data)=>({kind,receipt,status:'accepted',contact:{name:'合成代表',nickname:'代表',phone:'0900000000',email:'fixture@example.invalid'},dataState:'complete',data,availability:['2027-03-13','2027-03-14'],assignedDate:kind==='photographer'?null:'2027-03-13',agreementVersion:'261230-2',contestFeeTwd:kind==='duo'?400:kind==='solo'?200:0,registeredAt:'2026-12-31T01:00:00Z'});
 const duoData={team:'合成隊伍',primary:'1',players:[p(1)],workType:'animation',performance:'雙人演出',intro:'合成',times:{setup:30,show:120,clear:30},props:'none',audio:'none',photoMode:'later',photoExpected:'2027-02-20',nonRestricted:true,acceptDoor:true};
-const rep={...base('duo','REP_FIXTURE',duoData),duoRepresentativeConsent:{accepted:true,version:'duo-representative-v1-20261231',acceptedAt:'2026-12-31T03:00:00Z',guardianPaperRequired:true}};
+const rep={...base('duo','REP_FIXTURE',{...duoData,teammate:{name:'合成隊友',character:'合成隊友角色',age:16,phone:'0912345678',email:'teammate@example.invalid'}}),duoRepresentativeConsent:{accepted:true,version:'duo-representative-v3-20261231',acceptedAt:'2026-12-31T03:00:00Z',guardianPaperRequired:true}};
 const historic=base('duo','HISTORY_FIXTURE',{...duoData,players:[p(3),p(4)],primary:'2'});
 const legacy={...base('duo','LEGACY_PARTIAL_FIXTURE',{...duoData,players:[]}),dataState:'legacy_partial',missing:['舊件未提供選手資料'],availability:null,assignedDate:null};
 const solo=base('solo','SOLO_FIXTURE',{players:[p(5)],performance:'單人演出',intro:'合成',photoUrl:'https://example.invalid/solo'});
@@ -19,5 +19,9 @@ for(const bad of [{accepted:false},{version:'other'},{acceptedAt:'not-a-date'},{
 assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,data:{...rep.data,players:[p(1),p(2)]}}])),/選手完整資料缺漏/);
 assert.throws(()=>buildCoserFullWorkbook(snap([{...solo,duoRepresentativeConsent:rep.duoRepresentativeConsent}])),/憑證格式不符/);
 assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,dataState:'legacy_partial'}])),/憑證格式不符/);
+for(const field of ['name','character','age','phone','email']){const teammate={...rep.data.teammate};delete teammate[field];assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,data:{...rep.data,teammate}}])),/隊友五項基本資料缺漏/);}
+for(const teammate of [{...rep.data.teammate,birth:'2000-01-01'},{...rep.data.teammate,age:121},{...rep.data.teammate,age:-1},{...rep.data.teammate,age:0},{...rep.data.teammate,phone:912345678},{...rep.data.teammate,email:'wrong'}])assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,data:{...rep.data,teammate}}])),/隊友五項基本資料缺漏/);
+assert.throws(()=>buildCoserFullWorkbook(snap([{...rep,duoRepresentativeConsent:{...rep.duoRepresentativeConsent,guardianPaperRequired:false}}])),/未成年隊友監護同意/);
+assert.throws(()=>buildCoserFullWorkbook(snap([{...historic,data:{...historic.data,teammate:rep.data.teammate}}])),/隊友資料來源未經授權/);
 assert.throws(()=>buildCoserFullWorkbook({ok:true,complete:false,entries,total:entries.length}),/完整名單尚未取得/);
 console.log('PASS synthetic full export rejects unverified representative, malformed consent, duplicate partner data, non-duo marker and incomplete snapshot');
