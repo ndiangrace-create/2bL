@@ -47,15 +47,16 @@ function eligibility(r){
 }
 async function snapshot(env){
  const sessions=await read(env,'sessions','id,type,status,dates_json',{type:'eq.市集場次'});
- const groups=new Map(),active=[],seen=new Set();
+ const groups=new Map(),active=[],seen=new Set(),sessionIds=new Set();
  const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
  for(const s of sessions){
-  if(s.type!=='市集場次'||!s.id||groups.has(s.id))throw Error();
+  if(s.type!=='市集場次'||!s.id||sessionIds.has(s.id))throw Error();
   const g={sessionId:s.id,registrations:[]};
-  groups.set(s.id,g);
+  sessionIds.add(s.id);
   if(!s.status||/取消|封存|結束|延期|暫停|停辦|cancel|archive/i.test(s.status))continue;
   const days=new Set(list(s.dates_json).filter(d=>d>=today));
   if(!days.size)continue;
+  groups.set(s.id,g);
   const regs=await read(env,'registrations','id,session_id,member_id,review_status,payment_status,transfer_status,total_amount,stall_count,stall_number,selected_dates_json',{session_id:'eq.'+s.id,review_status:'eq.已錄取'});
   for(const r of regs){
    if(r.session_id!==s.id||!r.id||seen.has(r.id))throw Error();
@@ -95,7 +96,9 @@ export function withRoster(original){
    if(url.origin!==endpoint||url.pathname!=='/'||!await valid(env.ROSTER_INTEGRATION_KEY,req.headers.get('X-Integration-Key')))return reply(403);
    if(req.method!=='GET')return reply(405);
    if([...url.searchParams].length!==1)return reply(400);
-   return reply(200,await snapshot(env));
+   const result=await snapshot(env);
+   if(req.headers.get('X-Roster-Check')==='counts')return reply(200,{sessions:result.sessions.length,registrations:result.sessions.reduce((n,s)=>n+s.registrations.length,0)});
+   return reply(200,result);
   }catch{return reply(503,{error:'roster_unavailable'})}
  }};
 }
