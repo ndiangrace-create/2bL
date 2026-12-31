@@ -103,7 +103,7 @@ async function main(){
    try{response=await fetch(api+route,{method,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});}
    catch{throw Error('Cloudflare '+method+' response unavailable; inspect active version before retrying.');}
    const payload=await response.json().catch(()=>null);
-   if(!response.ok||payload?.success!==true||payload.result==null)throw Error('Cloudflare '+method+' rejected the operation (HTTP '+response.status+').');
+   if(!response.ok||payload?.success!==true||payload.result==null){const codes=Array.isArray(payload?.errors)?payload.errors.map(x=>String(x.code??'')).filter(x=>/^\d{1,8}$/.test(x)).slice(0,8):[];throw Error('Cloudflare '+method+' rejected the operation (HTTP '+response.status+').'+(codes.length?' codes='+codes.join(','):''));}
    return payload.result;
  };
  phase='IDENTITY';const info=await json('/accounts/'+account+'/workers/workers/'+worker);
@@ -154,9 +154,9 @@ async function main(){
  if(syntax.status!==0)throw Error('Exact active Worker candidate does not parse.');
  const digestCandidate = digest(patched);
  console.log(JSON.stringify({mode,previousVersion:expected,candidateSha256:digestCandidate,onlyChanges:'exact before-review hold and export code, only 8 new plain readiness flags; all prior 61 bindings inherited',configDigest:config,readyNames,previousBindingCount:current.bindings.length,intendedBindingCount:intendedBindings(current.bindings).length}));
- if(mode==='audit')return;
+ phase='BUILD_INACTIVE_REQUEST';const upload=versionInput(current,patched,commit);if(upload.deploy!==false)throw Error('Inactive-only request required');if(mode==='audit'){console.log(JSON.stringify({stage:'request validated, GET-only',bindingCount:upload.bindings.length,inheritedSecretCount:upload.bindings.filter(x=>x.type==='inherit').length,moduleCount:upload.modules.length,deploy:upload.deploy}));return;}
  if('c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4'!==digestCandidate)throw Error('Candidate fingerprint does not match prior audit.');
- phase='STAGE_ONLY';const candidate=await json(versions,'POST',versionInput(current,patched,commit));
+ phase='STAGE_ONLY';const candidate=await json(versions,'POST',upload);
  const candidateId=confirmId(candidate);
  if(candidateId===expected)throw Error('Cloudflare did not stage a distinct version.');
  phase='STAGED_READ';let staged;
@@ -176,4 +176,4 @@ async function main(){
  if(still.id!==last.id||still.current!==expected||await snapshot()!==config)throw Error('Active Worker state changed. Candidate was not promoted.');
  console.log(JSON.stringify({stage:'verified inactive',stagedVersion:candidateId,rollbackVersion:expected,sourceSha256:digestCandidate,trafficChanged:false,activeDeployment:last.id,configDigest:config,bindingCount:staged.bindings.length,inheritedSigningSecretCount:staged.bindings.filter(b=>secretNames.includes(b.name)&&b.type==='secret_text').length,allNewFlagsDisabled:flagValue==='false',nameTypeFingerprint:digest(JSON.stringify(staged.bindings.map(b=>({name:b.name,type:b.type})).sort((a,b)=>a.name.localeCompare(b.name))))}));
 }
-main().catch(e=>{console.error('STAGE_REJECTED_NO_PROMOTE '+phase);process.exitCode=1;});
+main().catch(e=>{const s=String(e?.message||''),reason=/^Cloudflare (?:GET|POST) rejected the operation \(HTTP \d{3}\)\.(?: codes=\d{1,8}(?:,\d{1,8})*)?$/.test(s)?s:s==='Unrecognized binding requires explicit review.'?'UNRECOGNIZED_BINDING':s==='Inactive-only request required'?'INACTIVE_REQUEST_REQUIRED':s==='Cloudflare POST response unavailable; inspect active version before retrying.'?'UNKNOWN_POST_RESULT':'bounded';console.error('STAGE_REJECTED_NO_PROMOTE '+phase+' '+reason);process.exitCode=1;});
