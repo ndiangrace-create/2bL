@@ -5377,7 +5377,7 @@ function ownerCanReadCoserQueue(owner){
 }
 function coserTodoCountChips(s){
   const allowed=ownerCanReadCoserQueue(coserAdminSession()),placeholder=allowed?'讀取中…':'—';
-  return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">報名數</span><b id="coserReceiptCount">'+placeholder+'</b></button>'
+  return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">有效報名</span><b id="coserReceiptCount">'+placeholder+'</b><small id="coserHistoricalReceiptCount">歷史 —</small></button>'
     +'<button type="button" class="chip yellow click" onclick="openCoserPendingTodos()" '+(allowed?'':'disabled')+'><span class="m-label">待審核</span><b id="coserPendingCount">'+placeholder+'</b></button>'
     +'<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">已錄取</span><b id="coserAcceptedCount">'+placeholder+'</b></button>';
 }
@@ -5388,17 +5388,18 @@ function openCoserPendingTodos(){
   switchPage('todos');
 }
 async function refreshCoserTodoCounts(){
-  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount'].map($),owner=coserAdminSession();
+  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount','coserHistoricalReceiptCount'].map($),owner=coserAdminSession();
   if(elements.some(x=>!x)||!ownerCanReadCoserQueue(owner))return;
   const current=()=>{
     const auth=coserAdminSession();
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
+    const m=await import('./coser-staff-ui.mjs?todo=coser-effective-history-20261231');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
-    if(current())elements.forEach((el,i)=>el.textContent=[n.receipts+' 筆',n.pending+' 項',n.accepted+' 項'][i]);
+    if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
+    if(current())elements.forEach((el,i)=>el.textContent=[n.activeReceipts+' 筆',n.pending+' 項',n.accepted+' 項','歷史 '+n.historicalReceipts+' 筆'][i]);
   }catch{if(current())elements.forEach(el=>el.textContent='讀取失敗');}
 }
 // The five special registration forms are detail extensions of canonical native rows.
@@ -8666,15 +8667,10 @@ function makeCoserOpsButton(label,fn){
 const coserOpsSid='SES_46f5567c897d42a181d6';
 const coserAdminSession=()=>({tenant:activeTenant(),authorization:AdminState.authorization,nativeRole:AdminState.role,token:AdminState.token,email:AdminState.email});
 function coserOverviewCardHtml(s){
-  const d=sessionDateRows(s), id=attr(coserOpsSid);
+  const d=sessionDateRows(s);
   const dates=d.length?'活動日期｜'+d.map(weekdayLabelFromDate).join('、'):'已公告活動日｜2027/03/13–14（場次日期欄尚未另設）';
   return '<div class="sub" style="margin-top:6px"><strong>'+safe(dates)+'</strong></div>'
-    +'<div id="coser-native-overview-status" class="sub"></div>'
-    +'<button type="button" class="btn secondary small" onclick="openCoserFormSettings(\''+id+'\')">報名表設定</button>';
-}
-async function openCoserFormSettings(sid){
-  await openSessionSettings(sid);
-  if(AdminState.currentSessionId===sid)$('coser-native-form-settings')?.scrollIntoView({block:'start'});
+    +'<div id="coser-native-overview-status" class="sub"></div>';
 }
 async function refreshCoserOverview(){
   const host=$('coser-native-overview-status');
@@ -8685,9 +8681,11 @@ async function refreshCoserOverview(){
     if(!host.isConnected||!currentUserCanEditCoserSettings())return;
     const fmt=v=>v?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
     const now=Date.now(), global=g.accepting!==true?'收件已暫停':g.startAt&&Date.parse(g.startAt)>now?'收件尚未開始':g.endAt&&Date.parse(g.endAt)<=now?'收件已截止':'已設定開放收件';
-    const enabled=Object.values(g.options??{}).filter(o=>o?.accepting===true).length;
-    host.textContent=global+'｜四項中 '+enabled+' 項已開啟'+(g.startAt||g.endAt?'｜'+(fmt(g.startAt)||'不限開始')+' ～ '+(fmt(g.endAt)||'不限截止'):'');
-  }catch(e){if(host.isConnected)host.textContent='暫時無法讀取收件設定，可由「報名表設定」重新載入。';}
+    const opts=g.options??{},keys=['solo','duo','talent','debut','photographer'];
+    const enabled=keys.filter(k=>opts[k]?.accepting===true).length;
+    const activityEnabled=Number(opts.solo?.accepting===true||opts.duo?.accepting===true)+['talent','debut','photographer'].filter(k=>opts[k]?.accepting===true).length;
+    host.textContent=global+'｜四項活動中 '+activityEnabled+' 項設定啟用（五個報名選項中 '+enabled+' 個啟用）'+(g.startAt||g.endAt?'｜'+(fmt(g.startAt)||'不限開始')+' ～ '+(fmt(g.endAt)||'不限截止'):'');
+  }catch(e){if(host.isConnected)host.textContent='暫時無法讀取收件設定，可由「場次設定」重新載入。';}
 }
 function currentUserCanEditCoserSettings(){
   const a=coserAdminSession(),scope=a.authorization;
