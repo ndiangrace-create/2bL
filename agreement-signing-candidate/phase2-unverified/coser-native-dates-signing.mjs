@@ -1,4 +1,4 @@
-import {coserSubmissionHoldRequested,coserSubmissionHoldReady,validSubmissionProjection} from './final-submission-hold-policy.mjs';
+import {coserSubmissionHoldRequested,coserSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission} from './final-submission-hold-policy.mjs';
 // Isolated canonical native Coser date signing hook. No real email or production registration.
 import {agreementSignerId} from './worker-adapter.mjs';
 import {agreementRevision} from './service.mjs';
@@ -87,7 +87,7 @@ export function createCanonicalCoserDateSigningReceive(env,{dbRpc,verifyMemberSe
      const p=plans.find(x=>x.kind===kind&&x.role===role);
      if(!saved.replayed&&!p?.isRepresentative)continue;
      try{const scope=await dbRpc(env,'bl_agreement_candidate_scope',{t:binding.tenant,r:regid,k:role,a:actor});
-      if(scope?.signerId===actor&&scope.sessionId===binding.sessionId&&(saved.replayed||scope.id===p.scopeId&&scope.agreement?.revision===agreement.revision)){const d=ownDescriptor(scope,regid,role);if(d)descriptors.push(d);}
+      if(scope?.signerId===actor&&scope.sessionId===binding.sessionId&&(saved.replayed||scope.id===p.scopeId&&scope.agreement?.revision===agreement.revision)){const d=ownDescriptor(scope,regid,role);if(d){if(env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true'){const v=await dbRpc(env,'bl_agreement_candidate_submission_status',{t:binding.tenant,s:binding.sessionId,r:regid,k:role,a:actor});if(validSubmissionProjection(v,{owner:true}))Object.assign(d,projectOwnedSubmission(v));}descriptors.push(d);}}
      }catch{/* Receipt already committed; recover only from authenticated own scope lookup. */}
     }
    }
@@ -102,11 +102,12 @@ export async function enrichCoserSigningMine(env,p,body,{verifyMemberSessionToke
  try{const auth=await verifyMemberSessionToken(env,p.tenant,p.memberToken),e=email(auth?.email);if(!auth?.member||!valid(e)||!signingAddressAllowed(env,e))return body;
  const actor=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,p.tenant,e),mine=await dbRpc(env,'bl_agreement_candidate_mine',{t:p.tenant,s:p.sessionId,a:actor});
  if(!mine?.complete||!Array.isArray(mine.records)||mine.records.length>100)return body;
- return {...body,entries:await Promise.all(body.entries.map(async x=>{
+ const held=new Map();if(env.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true'){const hs=await dbRpc(env,'bl_agreement_candidate_submission_mine_status',{t:p.tenant,s:p.sessionId,a:actor});if(!Array.isArray(hs)||hs.length>100)return body;for(const h of hs){const key=h.registrationId+'__'+h.role;if(h.sessionId!==p.sessionId||held.has(key)||!mine.records.some(d=>d.registrationId===h.registrationId&&d.agreementSigningRole===h.role)||!validSubmissionProjection(h,{owner:true}))return body;held.set(key,projectOwnedSubmission(h));}}
+ return {...body,entries:body.entries.map(x=>{
   const id=canonicalRegistrationId(x.receipt,x.kind);if(!id||x.registrationId!==id)return x;
   const own=mine.records.filter(d=>d.registrationId===id&&roleSet(x.kind).includes(d.agreementSigningRole)&&d.agreementSigningAvailable===true&&['signed','paper','unsigned'].includes(d.agreementSigningState));
-  if(!own.length)return x;let holdState=null;try{const v=await dbRpc(env,'bl_agreement_candidate_submission_status',{t:p.tenant,s:p.sessionId,r:id,k:own[0].agreementSigningRole,a:actor});if(validSubmissionProjection(v,{owner:true}))holdState={submissionState:v.submissionState,submissionGroupId:v.submissionGroupId,agreementSigningPending:v.agreementSigningPending,agreementSigningComplete:v.agreementSigningComplete,requiredCount:v.requiredCount,confirmedCount:v.confirmedCount,remainingCount:v.remainingCount,paperPendingCount:v.paperPendingCount};}catch{}
-  return {...x,...(holdState??{}),agreementSigning:own.map(d=>({registrationId:id,sessionId:p.sessionId,agreementSigningAvailable:true,agreementSigningRole:d.agreementSigningRole,agreementSigningState:d.agreementSigningState,electronicAllowed:d.electronicAllowed!==false,requiresGuardian:d.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(d.paperRequiredReason)?d.paperRequiredReason:null}))};
- }))};
+  if(!own.length)return x;const holdState=held.get(id+'__'+own[0].agreementSigningRole);
+  return {...x,...(holdState?{submissionState:holdState.submissionState,submissionGroupId:holdState.submissionGroupId,agreementSigningPending:holdState.agreementSigningPending,agreementSigningComplete:holdState.agreementSigningComplete,requiredCount:holdState.requiredCount,confirmedCount:holdState.confirmedCount,remainingCount:holdState.remainingCount,paperPendingCount:holdState.paperPendingCount}:{}),agreementSigning:own.map(d=>({registrationId:id,sessionId:p.sessionId,...(held.get(id+'__'+d.agreementSigningRole)??{}),agreementSigningAvailable:true,agreementSigningRole:d.agreementSigningRole,agreementSigningState:d.agreementSigningState,electronicAllowed:d.electronicAllowed!==false,requiresGuardian:d.requiresGuardian===true,paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(d.paperRequiredReason)?d.paperRequiredReason:null}))};
+ })};
  }catch{return body;}
 }
