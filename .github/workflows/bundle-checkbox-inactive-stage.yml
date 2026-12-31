@@ -1,0 +1,276 @@
+name: Authorized corrected packed v2 exact inactive stage only
+on:
+  push:
+    branches: [qa/bundle-checkbox-backend-20261231]
+    paths: [.github/workflows/bundle-checkbox-inactive-stage.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  compose:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/bundle-checkbox-backend-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 47822276f998e9c2804c5d0bd4118158087caa00
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1deb02d2ec10eb035ecccd1a2c980daa9e6d8dac
+          path: live-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b0cb7b171e78f238b79b6dbe603bec169531bdc7
+          path: attendance-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f64438a2814c5bbe5f75b4be48f3e972df02223
+          path: template-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c3ba56030f65d405006ba4bf858af04afea14acd
+          path: front-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 75e5dbbfe4ededc9d1e16abc222fbd906b4f435e
+          path: export-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 5082a5105cf84447fdd312b02e5774d8d1341f9f
+          path: static-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 644f52cce659a1c42db789136b56b8e774b80355
+          path: admin-hook-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6c290e6088aea2935f555a73cb691cbf4680a261
+          path: checkbox-front-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 365cca16af2921928d04ed2f4a51c1e2aed0093d
+          path: stage-reference
+          persist-credentials: false
+      - name: Pin exact old/new source modules and preserve private workspace
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          base=agreement-signing-candidate/phase2-unverified
+          test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = a30d37530f183a4a0c0363367744fd9f15df150d
+          test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = 370108d473075ede6ee39079f7fe204ec66d1fe3
+          test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 4290110be90bb146e2a6e445597747973f64db0a
+          test "$(git hash-object "$base/worker-adapter.mjs")" = ae88ceba0d2fb563e6ba74a91e0ab0bb84af64c8
+          test "$(git hash-object "$base/production-signing-runtime.mjs")" = 6b91d3de280ad6fed8f3343395c1bdf989da4a56
+          test "$(git hash-object "$base/build-production-executable.mjs")" = 99a40987d81dfbac2f77c89081f3a439f248a86c
+          test "$(git hash-object live-reference/$base/build-production-executable.mjs)" = 43673ababa12480dcb6b6ea9bca9ba16658ffd19
+          test "$(git hash-object attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs)" = 4e57a07545f8ddf6535b1bf957347f547e916b3f
+          test "$(git hash-object template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs)" = bd7c3d6da3d36873c4e3f4a9477e96e54c41ce82
+          test "$(git hash-object template-reference/qa/dynamic-agreement-templates/build-candidate.mjs)" = fb0fac4bdc09bce8a5528b9e7e5ce9d91ce398c2
+          test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = 521040a95ebf4e5870644f6866e7a27bec2fa2f6
+          test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
+          test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
+          test "$(git hash-object "$base/active-native-compat.mjs")" = f07416b9a1d5d73ab04b43a0974fd18ba1d4504b
+          test "$(git hash-object "$base/manual-consent.mjs")" = 8ec937679eede88051d9a1b979139f8c93f60b29
+          test "$(git hash-object "$base/generic-held-overlay.mjs")" = 0e3cc2561da9441b4f469e9e263f70ff3539b152
+          test "$(git hash-object "$base/signature-resume-composer.mjs")" = ff93e85a72945c2ce99134abf022f74ef26ab0b9
+          test "$(git hash-object "$base/duo-representative-overlay.mjs")" = 51197346537667e569e2415ac18869af85229e2d
+          test "$(git hash-object "$base/active-roster-compat.mjs")" = 39f019c29a1164172d5ce593d7d9d5fd9ac2cdf0
+          test "$(git hash-object "$base/roster.mjs")" = 015779bcb132e9f21f98f2aa65a64032db67c7dd
+          test "$(git hash-object "$base/service.mjs")" = d16cad992f893c46bb964f8b2df343d8a49c62fb
+          test "$(git hash-object "$base/duo-representative-policy.mjs")" = 7099f0d2f80462b2ff3852b0a8f1a665cdf8e730
+          test "$(git hash-object "$base/coser-roster-name.mjs")" = ddecdccb7d22453c8de2173de66817cef117dd7c
+          test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
+          mkdir -m 700 "$d"; mkdir "$d/old" "$d/new" "$d/export"
+          exportdir=export-reference/qa/coser-duo-v3-native-export
+          test "$(git hash-object "$exportdir/duo-export-overlay.mjs")" = d89876f86c0204eae829790d6ce12ee83297f3ef
+          test "$(git hash-object "$exportdir/full-export.mjs")" = fcd1e9e5ed3ea879e242039251515e501cfa556a
+          test "$(git hash-object "$exportdir/native-binding.mjs")" = 9fa25cd6af27c11d66c86824f0ee9858defd3b45
+          test "$(git hash-object "$exportdir/active-export-smoke.mjs")" = 210be7a0ad6de7dc53ea7f469741d0330c80444e
+          test "$(git hash-object "$exportdir/workbook.mjs")" = 8b61140e7d3348cf6c5be9e856a981a24089723d
+          cp "$exportdir/"{duo-export-overlay.mjs,full-export.mjs,native-binding.mjs,active-export-smoke.mjs,test.mjs,workbook.mjs} "$d/export/"
+          cp -a "live-reference/$base/." "$d/old/"
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 8d84663a7c3afe0fddde096f9c5598e5b1226e8b
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = c029062833d2135ac57659c5bb3eb3730c59ee31
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = eeb14ddd13e475ae6d55fd08c22a1c3e34f01e5d
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = ac2b916c2bfc9a6febe87735ba9ee83966e99f02
+          cp -a "$base/." "$d/new/"
+          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = c8819746d7eb14c03382e75104e74dac6ca20117
+          test "$(git hash-object admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs)" = 052780c675b28c6c80efec850efabf179d9badb6
+          cp admin-hook-reference/tests/exact-admin-held-worker.fixture.mjs "$d/new/"
+          mkdir "$d/static"
+          for file in index.html admin.html attendance-roster.mjs coser-export.mjs coser-staff-ui.mjs submission-review-ui.mjs; do cp "static-reference/$file" "$d/static/$file"; done
+          test "$(git hash-object "$d/static/index.html")" = c029062833d2135ac57659c5bb3eb3730c59ee31
+          test "$(git hash-object "$d/static/admin.html")" = 73f195b3a9e1c4f422f4e4691b5d649dbb4dbfb7
+          test "$(git hash-object "$d/static/attendance-roster.mjs")" = 0d710c1cda7b44aaca8d24c490395a1d0484cf91
+          test "$(git hash-object "$d/static/coser-export.mjs")" = 8b61140e7d3348cf6c5be9e856a981a24089723d
+          test "$(git hash-object "$d/static/coser-staff-ui.mjs")" = 9a463ac297cbd8ebcbbaea358ad803c3865f4d7b
+          test "$(git hash-object "$d/static/submission-review-ui.mjs")" = e037f1c8fed811ed429e926ac9348ac909daaacd
+          cp front-reference/qa/duo-representative-common-contract-20261231/{exact-representative-browser.mjs,exact-native-held-browser.mjs} "$d/new/"
+          test "$(git hash-object checkbox-front-reference/index.html)" = 179e1df6b8e47dfc323d144234e126bd717c25cb
+          test "$(git hash-object checkbox-front-reference/qa/bundle-checkbox-only-20261231/exact-native-checkbox-browser.mjs)" = 1407cb7f6275b70cbb4ab476a29ccf9040be254a
+          sed -i "s/c029062833d2135ac57659c5bb3eb3730c59ee31/179e1df6b8e47dfc323d144234e126bd717c25cb/" "$d/new/exact-representative-browser.mjs"
+          cp checkbox-front-reference/index.html "$d/index.html"
+          cp checkbox-front-reference/index.html "$d/static/index.html"
+          cp checkbox-front-reference/qa/bundle-checkbox-only-20261231/exact-native-checkbox-browser.mjs "$d/new/"
+          test "$(git hash-object "$base/held-release-config.mjs")" = b1b9c8db9ac42a4e67e5bdfdcbde6e9e9ace3bb7
+          for dir in old new; do
+            cp attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs "$d/$dir/"
+            cp template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs "$d/$dir/"
+          done
+          cp "$base/attendance-rep-overlay.mjs" "$d/new/attendance-overlay.mjs"
+          cp template-reference/worker.js "$d/reference.mjs"
+          node template-reference/qa/dynamic-agreement-templates/build-candidate.mjs worker template-reference/worker.js "$d/template-candidate.mjs"
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5 playwright@1.57.0
+      - name: Read only current active and exact archived underlying base
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/hold-compose';
+          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{
+           if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('not reviewed');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep.id!=='161d64ed-45e0-42f5-8106-88a89cec942e'||dep.versions.length!==1||dep.versions[0].version_id!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||Number(dep.versions[0].percentage)!==100)throw Error('active differs');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('worker mismatch');
+           for(const [id,hash,file] of [['27df1911-1a7a-4b85-b86d-5cd2d80c0f75','c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294','active.mjs'],['e2293602-1619-4474-aca5-f400b784f615','792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165','base.mjs']]){const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory differs');const b=Buffer.from(v.modules[0].content_base64,'base64');if(sha(b)!==hash)throw Error('source differs');fs.writeFileSync(d+'/'+file,b,{mode:0o600,flag:'wx'});}
+           console.log('PASS exact active plus archived base fingerprints');
+          }catch{console.error('READ_ONLY_HOLD_SOURCE_BLOCKED');process.exit(1)}
+          JS
+      - name: Prove old byte identity and compose new held-only source
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          env -i PATH="$PATH" node --input-type=module - "$d" <<'JS'
+          import fs from 'node:fs';import {pathToFileURL} from 'node:url';const d=process.argv[2],source=fs.readFileSync(d+'/base.mjs','utf8');
+          const read=x=>fs.readFileSync(x,'utf8');
+          try{
+           for(const kind of ['old','new']){const t=d+'/'+kind,n=await import(pathToFileURL(t+'/signature-resume-composer.mjs')),at=await import(pathToFileURL(t+'/attendance-overlay.mjs')),dy=await import(pathToFileURL(t+'/overlay-active-agreement.mjs'));const opts=JSON.parse(read(t+'/inspect-options-native.unreviewed.json'));
+            const ex=kind==='new'?await import(pathToFileURL(d+'/export/duo-export-overlay.mjs')):null;
+            const x=n.composeSigningResume(source,opts,{...(ex?{exportOverlay:(s,{onEdits})=>ex.patchDuoFullExport(s,read(d+'/export/full-export.mjs'),read(d+'/export/native-binding.mjs'),{onEdits})}:{}),attendanceOverlay:at.coserAttendanceEdits,dynamicOverlay:(s,{onEdits})=>dy.plan(s,read(d+'/reference.mjs'),read(d+'/template-candidate.mjs'),{live:true,onEdits:es=>onEdits(es.map(e=>({start:e.start,end:e.end,original:e.old,replacement:e.text,label:e.name})))})});
+            if(!x.report.exactInverse||(kind==='new'&&(x.report.exportEdits!==7||x.report.exportSha!=='0f925a1847059cce4b836713354d0bc986a931bdf8966c8f6e5b65dd3458e16c'))||x.report.dynamicSha!=='5c18acd46c142dc75542c83b2dd847e24b1c04cfba7540ec547ca9c439928262'||x.report.attendanceSha!==(kind==='old'?'f6939d5cac155f497de31724d7b12f3d14db382d946c966cf304c478df4b1a8f':'fcd33ac2b11c408c591921fa2d2ac9726a2a31342b82a31b3995d06c81a99200'))throw Error('SIGNING_UNION_PIN');
+            if(kind==='old'&&x.report.outputSha!=='f92316db868e52e51c77f133b85939455b822e725b303decf5d04b32873be541')throw Error('SIGNING_OLD_SOURCE_PIN');
+            fs.writeFileSync(d+'/'+kind+'.mjs',x.candidate,{mode:0o600});console.log('HOLD_COMPOSE_'+kind+' '+JSON.stringify(x.report));
+           }
+          }catch(e){const c=String(e?.message??'');console.error('HOLD_COMPOSE_BLOCKED '+(/^(SIG_COSER|SIGNING|GENERIC_HELD|DUO_REP|Anchor not unique)[A-Za-z0-9_() :.-]{0,140}$/.test(c)?c:'bounded-unclassified'));process.exit(1)}
+          JS
+          oldsha="$(sha256sum "$d/old.mjs"|cut -d' ' -f1)"
+          newsha="$(sha256sum "$d/new.mjs"|cut -d' ' -f1)"
+          env -i PATH="$PATH" node "$d/old/build-production-executable.mjs" "$d/old.mjs" "$d/old" "$d/old.bundle.mjs" "$oldsha" '["* * * * *","0 1 * * *","0 2 * * *"]' >"$d/old.json" 2>"$d/old.err" || { echo HOLD_OLD_BUILD_BLOCKED; exit 1; }
+          cmp -s "$d/old.bundle.mjs" "$d/active.mjs" || { echo LIVE_RECONSTRUCTION_MISMATCH;exit 1; }
+          echo LIVE_RECONSTRUCTED_BYTE_EXACT
+          env -i PATH="$PATH" node "$d/new/build-production-executable.mjs" "$d/new.mjs" "$d/new" "$d/new.bundle.mjs" "$newsha" '["* * * * *","0 1 * * *","0 2 * * *"]' >"$d/new.json" 2>"$d/new.err" || { echo HOLD_NEW_BUILD_BLOCKED; exit 1; }
+          env -i PATH="$PATH" node "$d/new/build-production-executable.mjs" "$d/new.mjs" "$d/new" "$d/new.repeat.mjs" "$newsha" '["* * * * *","0 1 * * *","0 2 * * *"]' >/dev/null 2>/dev/null
+          cmp -s "$d/new.bundle.mjs" "$d/new.repeat.mjs" || { echo HOLD_NONDETERMINISTIC;exit 1; }
+          node --check "$d/new.bundle.mjs" >/dev/null
+          node --input-type=module - "$d" <<'JS'
+          import fs from 'node:fs';console.log('HELD_EXECUTABLE '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2]+'/new.json','utf8'))));
+          JS
+      - name: Exact packed config unit, manual and pending cancellation gates
+        run: |
+          d="$RUNNER_TEMP/hold-compose"
+          env -i PATH="$PATH" node "$d/new/test-held-release-config.mjs"
+          env -i PATH="$PATH" node "$d/new/test-pending-cancel-worker.mjs"
+          env -i PATH="$PATH" node "$d/new/test-manual-consent.mjs"
+      - name: Actual v3 representative duo browser with encrypted private five fields and no partner mail
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
+          failed=0
+          for width in 390 1280; do
+            set +e
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome PACKED_HELD_TEST=true node --experimental-vm-modules "$d/new/duo-representative-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/rep.json" 2>"$d/rep.err"
+            rc=$?
+            set -e
+            node --input-type=module - "$d" "$rc" "$width" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/rep.json','utf8').trim().split('\n').at(-1))}catch{}
+          const err=fs.readFileSync(process.argv[2]+'/rep.err','utf8'),safe=(err.match(/REPRESENTATIVE_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
+          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,nonDuoAllRolesHeld:x.nonDuoAllRolesHeld,historicalSignedUnchanged:x.historicalSignedUnchanged,historicalProofCount:x.historicalProofCount,packedConfig:x.packedConfig,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
+          JS
+            if [ "$rc" -ne 0 ]; then failed=1; fi
+          done
+          test "$failed" -eq 0
+      - name: Exact combined protected owner export VM smoke
+        run: |
+          d="$RUNNER_TEMP/hold-compose"
+          sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
+          env -i PATH="$PATH" HOME="$HOME" node --experimental-vm-modules "$d/export/active-export-smoke.mjs" "$d/new.bundle.mjs" "$sha" >"$d/export.json" 2>"$d/export.err" || { echo EXACT_EXPORT_SMOKE_BLOCKED; exit 1; }
+          grep -E '^PASS|^\{"' "$d/export.json" | tail -3
+      - name: Exact same executable native member and organizer browser at both widths
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
+          failed=0
+          for width in 390 1280; do
+            set +e
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome HELD_ADMIN_DIR="$d/static" MANUAL_EXACT=true PACKED_HELD_TEST=true node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/static/index.html" "$width" >"$d/native.json" 2>"$d/native.err"
+            rc=$?
+            set -e
+            node --input-type=module - "$d" "$rc" "$width" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/native.json','utf8').trim().split('\n').at(-1))}catch{}
+          console.log('NATIVE_ADMIN_UNION '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,stats:x.stats,browserDiagnostic:x.browserDiagnostics,providerFinal:x.providerFinal,providerOther:x.providerOther,providerLegacyBundle:x.providerLegacyBundle}));
+          JS
+            if [ "$rc" -ne 0 ];then failed=1;fi
+          done
+          test "$failed" -eq 0
+      - name: Verify pinned candidate exact and stage script without deployment
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          test "$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)" = 90059e0d37b02846b602282cf93f4aa9c39bc31f2cf8be810da38ea38bbf7321
+          test "$(sha256sum "$d/new.mjs"|cut -d' ' -f1)" = 013f556f42be3b0a9efb1876414a44cfbeb60e50153e23c440ad7c757548b18e
+          stage="stage-reference/agreement-signing-candidate/phase2-unverified/stage-held-release-inactive.mjs"
+          test "$(git hash-object "$stage")" = 7cf5481dce5903f0dec8cfbc86484255808da441
+          node --check "$stage" >/dev/null
+          cp "$stage" "$d/stage-held-release-inactive.mjs"
+          cp "$d/new.bundle.mjs" "$d/worker.bundle.mjs"
+          cmp -s "$d/new.bundle.mjs" "$d/worker.bundle.mjs"
+      - name: GET-only exact inactive request construction audit
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
+          EXPECTED_COMMIT: 47822276f998e9c2804c5d0bd4118158087caa00
+        run: |
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/hold-compose"
+          node "$OVERLAY_PRIVATE_DIR/stage-held-release-inactive.mjs" audit
+      - name: Authorized disabled candidate inactive upload (never traffic)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
+          EXPECTED_COMMIT: 47822276f998e9c2804c5d0bd4118158087caa00
+          EXPLICIT_HELD_STAGE_APPROVAL: stage-disabled
+        run: |
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/hold-compose"
+          node "$OVERLAY_PRIVATE_DIR/stage-held-release-inactive.mjs" stage-disabled
+      - name: Authorized enabled candidate inactive upload (never traffic)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
+          EXPECTED_COMMIT: 47822276f998e9c2804c5d0bd4118158087caa00
+          EXPLICIT_HELD_STAGE_APPROVAL: stage-enabled
+        run: |
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/hold-compose"
+          node "$OVERLAY_PRIVATE_DIR/stage-held-release-inactive.mjs" stage-enabled
+      - name: Remove all private ephemeral source
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/hold-compose"
