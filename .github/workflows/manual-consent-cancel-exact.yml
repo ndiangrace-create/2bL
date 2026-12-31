@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 32be5aace881d3635bb8d31d48689720f17decce
+          ref: 1c831b26af4e6c71afbf4ba7e9a9388be354436f
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -148,7 +148,7 @@ jobs:
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
           env -i PATH="$PATH" HOME="$HOME" MANUAL_EXACT=true node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" >"$d/manual.json" 2>"$d/manual.err" || rc=$?
           node --input-type=module - "$d" "${rc:-0}" <<'JS'
-          import fs from "node:fs";let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+"/manual.json","utf8").trim().split("\n").at(-1))}catch{}console.log("MANUAL_EXACT "+JSON.stringify({status:+process.argv[3],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,manualCommit:x.stats?.manualCommit,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected}));if(+process.argv[3]!==0)process.exit(1);
+          import fs from "node:fs";let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+"/manual.json","utf8").trim().split("\n").at(-1))}catch{}console.log("MANUAL_EXACT "+JSON.stringify({status:+process.argv[3],passed:x.passed,stage:x.stage,errorType:x.errorType,lastResponse:x.lastResponse,manualCommit:x.stats?.manualCommit,manualDateProbe:x.stats?.manualDateProbe,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected}));if(+process.argv[3]!==0)process.exit(1);
           JS
       - name: Remove all private ephemeral source
         if: always()
