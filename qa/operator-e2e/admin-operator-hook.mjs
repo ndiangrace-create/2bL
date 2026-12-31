@@ -91,10 +91,9 @@ export async function createOperatorE2E({worker,env,admin,staff,tenant='tuibile'
    const card=p.locator('[id="session-'+a.sessionId+'"]');const print=card.getByRole('button',{name:'列印簽到表',exact:true});await visible(print);
    const pop=ctx.waitForEvent('page');await print.click();
    const dialog=p.getByRole('dialog',{name:'選擇簽到日期'});
-   if(await dialog.isVisible().catch(()=>false)){
-    const button=dialog.getByRole('button',{name:new RegExp(a.day.replace(/^\\d{4}-/,''))});if(await button.count())await button.first().click();else{const select=dialog.locator('select');await select.selectOption(a.day);await dialog.getByRole('button',{name:/列印|確認/}).click();}
-   }
-   const sheet=await pop;await sheet.locator('h1').getByText('活動報到簽到表').waitFor({timeout:18000});
+   const race=await Promise.race([pop.then(sheet=>({sheet})),dialog.waitFor({state:'visible'}).then(()=>({dialog})).catch(()=>new Promise(()=>{}))]);
+   if(race.dialog)await dialog.getByRole('button',{name:'列印 '+a.day,exact:true}).click();
+   const sheet=race.sheet||await pop;await sheet.getByRole('heading',{name:'活動報到簽到表'}).waitFor({timeout:18000});
    assert.ok((await sheet.locator('td.group-id').allTextContents()).some(s=>s.includes(a.registrationId)||s.includes(String(a.registrationNumber||'__none__'))),'same registration not on actual print');
    assert.ok((await sheet.locator('body').innerText()).includes(a.day));assert.ok((await sheet.locator('td.sign').allTextContents()).every(s=>!s.trim()));
    results.push({phase:'admin-compact-roster',registrationId:a.registrationId,passed:true});await sheet.close();
