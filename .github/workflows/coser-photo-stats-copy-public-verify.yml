@@ -1,0 +1,35 @@
+name: Verify public photographer stats display files
+on:
+  push:
+    branches: [qa/coser-photo-stats-copy-public-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          verify(){
+           local file="$1" expected="$2" query="$3"
+           for i in $(seq 1 12);do
+            curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/$file?${query}qa=$i" -o "/tmp/$file" || true
+            if test -f "/tmp/$file" && test "$(git hash-object "/tmp/$file")" = "$expected"; then break;fi
+            sleep 6
+           done
+           test "$(git hash-object "/tmp/$file")" = "$expected"
+           curl -fsSL --max-time 20 "https://2b-love.com/$file${query:+?${query%&}}" -o "/tmp/$file.direct"
+           test "$(git hash-object "/tmp/$file.direct")" = "$expected"
+           echo "PASS $file $expected"
+          }
+          verify admin.html 6b81d8eb244821b8b4c5df11b17bd9a72496354c 'tenant=tuibile&'
+          verify onsite.html 592a029bcb7a3e17b4f4f3baf684136b1da4a1f4 'tenant=tuibile&'
+          verify coser-staff-ui.mjs 39ea2855709fef84298e2b337277610d51a893a8 'v=39ea2855&'
+          grep -Fq '攝影預計到場｜3/13 ' /tmp/coser-staff-ui.mjs.direct
+          grep -Fq '攝影歷史紀錄 ' /tmp/coser-staff-ui.mjs.direct
+          grep -Fq 'dataset.coserPhotoHistoryStats' /tmp/coser-staff-ui.mjs.direct
+          grep -Fq "filter(([k])=>k!=='photographer')" /tmp/coser-staff-ui.mjs.direct
+          curl -fsSL --max-time 20 'https://2bl-v7.ndiangrace.workers.dev/?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6' -o /tmp/settings.json
+          node -e "const a=require('node:assert/strict'),c=require('/tmp/settings.json');a.equal(c.readiness.photographerAttendanceRegistrationEnabled,true);a.equal(c.photographer.open,true);a.ok(['solo','duo','talent','debut'].every(k=>c[k].open===true));a.equal(c.competitionPricing.solo,200);a.equal(c.competitionPricing.duo,400);console.log('PASS no change to five open options/prices')"
+          echo 'PASS public files only; no login, no data access or mutation'
