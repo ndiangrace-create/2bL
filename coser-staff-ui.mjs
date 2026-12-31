@@ -46,7 +46,7 @@ async function readOriginalCoserRoster(options){
   return true;
  });
 }
-const duoRepresentativeConsentValid=r=>{const c=r?.duoRepresentativeConsent;return typeof r?.registrationId==='string'&&/^REG-COSER-[0-9a-f]{32}-duo$/i.test(r.registrationId)&&c?.version==='duo-representative-v1-20261231'&&c.accepted===true&&typeof c.acceptedAt==='string'&&Number.isFinite(Date.parse(c.acceptedAt));};
+const duoRepresentativeConsentValid=r=>{const c=r?.duoRepresentativeConsent;return typeof r?.registrationId==='string'&&/^REG-COSER-[0-9a-f]{32}-duo$/i.test(r.registrationId)&&c?.version==='duo-representative-v3-20261231'&&c.accepted===true&&typeof c.acceptedAt==='string'&&Number.isFinite(Date.parse(c.acceptedAt));};
 const submissionHeld=r=>r?.agreementSigningPending===true||['awaiting-signatures','awaiting-paper-review'].includes(r?.submissionState);
 const submissionHoldText=r=>{const valid=['requiredCount','confirmedCount','remainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.requiredCount===r.confirmedCount+r.remainingCount;const item=['itemRequiredCount','itemConfirmedCount','itemRemainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.itemRequiredCount===r.itemConfirmedCount+r.itemRemainingCount&&r.itemRequiredCount>0;return (r.submissionState==='awaiting-paper-review'?'待紙本合約核對':'待完成簽署')+(item?'｜本項已確認 '+r.itemConfirmedCount+'/'+r.itemRequiredCount+' 位':'')+(valid?'｜整組已確認 '+r.confirmedCount+'/'+r.requiredCount+' 位':'')+'｜尚未進入正式審核，不可付款或報到';};
 export async function readCoserReviewCounts(options){
@@ -274,7 +274,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(rep&&(!['duo-1','duo-2'].includes(row.role)||row.agreementState!=='unsigned'))continue;
     const key=row.registrationId+'\0'+row.role;
     if(namesByRow.has(key))throw Error('人員名單有重複，未顯示操作');
-    namesByRow.set(key,{name:row.signer.label,state:row.agreementState,physicalOnly,representativeConsent:rep&&row.role==='duo-1',requiresGuardian:row.paperRequiredReason==='guardian'||row.requiresGuardian===true});
+    namesByRow.set(key,{name:row.signer.label,state:row.agreementState,physicalOnly,representativeConsent:rep&&row.role==='duo-1',requiresGuardian:row.paperRequiredReason==='guardian'||row.requiresGuardian===true,groupGuardian:rep&&row.duoRepresentativeConsent.guardianPaperRequired===true});
    }
    cursor=x.nextCursor??null;
    if(cursor!==null){if(typeof cursor!=='string'||!cursor||seen.has(cursor)||seen.size>100)throw Error('姓名分頁異常');seen.add(cursor);}
@@ -308,9 +308,10 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
      item.append(node('h4',names[r.kind]+(r.role==='duo-1'?'｜選手 1':r.role==='duo-2'?'｜選手 2':'')),node('p','報名編號 '+r.registrationId),node('p',label?.name||'姓名尚未核實'),node('p','本日：'+(r.checkedIn?'已報到':'未報到')+'｜'+(label?.representativeConsent?'代表人已勾選同意（非電子簽署）':label?.physicalOnly?'隊友由代表填寫；本人現場核對親簽':'電子合約：'+(label?.state==='signed'?'已簽署':label?.state==='paper'?'紙本待核':'尚未核實／未簽署'))),node('p','整筆報到：'+(r.overallCheckedIn===true?'已完成':'尚未完成')));
      const required=r.kind==='solo'||r.kind==='duo';
      if(label?.physicalOnly)item.append(node('p','請由實際隊友本人到場，核對已登記姓名、身分與紙本親簽；不在現場名單顯示年齡、電話等資料。'));
-     if(label?.requiresGuardian)item.append(node('p','需家長／法定代理人同意文件，請現場核對。'));
+     if(label?.requiresGuardian)item.append(node('p','此人需家長／法定代理人同意文件，請現場核對。'));
+     else if(label?.groupGuardian)item.append(node('p','本組有需家長／法定代理人同意的成員，請現場依實際人員核對。'));
      const idBox=node('input'),paperBox=node('input');
-     if(required&&!r.checkedIn){for(const [field,txt] of [[idBox,'已當面核對本人身分'],[paperBox,'已當面核對本人親簽']]){field.type='checkbox';const l=node('label',txt,'co-flow');l.prepend(field);item.append(l);}}
+     if(required&&!r.checkedIn){for(const [field,txt] of [[idBox,'已當面核對本人身分'],[paperBox,label?.requiresGuardian?'已當面核對本人親簽及家長／法定代理人同意文件':'已當面核對本人親簽']]){field.type='checkbox';const l=node('label',txt,'co-flow');l.prepend(field);item.append(l);}}
      const mark=button(r.checkedIn?'撤銷本日報到':'確認本日報到',async()=>{
       if(current!==generation||daySelect.value!==day||!datedReady||!sameOwner()||!label)return;
       if(!r.checkedIn&&required&&!(idBox.checked&&paperBox.checked))return;
@@ -409,7 +410,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
    card.append(node('p','本人可參與日期：'+(preferences?.length?preferences.join('、'):'舊件未提供／待確認')),node('p','主辦已安排日期：'+(row.kind==='photographer'?'不適用（攝影可出勤多日）':assigned||'尚未安排')));
    if(row.kind==='photographer')card.append(node('p','主辦確認攝影工作日：'+(coserAvailabilityDates(row.workDates)?.join('、')||'尚未確認')));
    const target={receipt:row.receipt,kind:row.kind};
-   if(!onsite&&duoRepresentativeConsentValid(row))card.append(node('p','代表人已勾選同意（非電子簽署）｜隊友基本資料由代表人填寫，活動現場由本人核對及親簽。'));
+   if(!onsite&&duoRepresentativeConsentValid(row))card.append(node('p','代表人已勾選同意（非電子簽署）｜隊友基本資料由代表人填寫，活動現場由本人核對及親簽。不另寄簽署邀請。'));
    if(!onsite&&!duoRepresentativeConsentValid(row)&&row.submissionState==='finalized'&&Number.isSafeInteger(row.itemRequiredCount)&&row.itemRequiredCount>0&&Number.isSafeInteger(row.itemConfirmedCount)&&row.itemConfirmedCount>=0&&Number.isSafeInteger(row.itemRemainingCount)&&row.itemRemainingCount>=0&&row.itemRequiredCount===row.itemConfirmedCount+row.itemRemainingCount)card.append(node('p','本項已確認 '+row.itemConfirmedCount+'/'+row.itemRequiredCount+' 位'));
    const nativeLinked=typeof resolveNativeId!=='function'||(typeof row.registrationId==='string'&&!!row.registrationId&&resolveNativeId(target.receipt,target.kind)===row.registrationId);
    if(mode==='admin'&&safe()&&nativeLinked&&typeof onRegistrationMail==='function'&&receiptId.test(target.receipt)&&Object.hasOwn(names,target.kind)){
