@@ -9,7 +9,7 @@ BEGIN
  OR (SELECT enabled FROM public.coser_native_attendance_readiness WHERE (tenant_id,session_id)=('tuibile','SES_46f5567c897d42a181d6')) IS DISTINCT FROM true
  OR (SELECT accepting FROM public.coser_event_config WHERE (tenant_id,session_id)=('tuibile','SES_46f5567c897d42a181d6')) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Existing signing, attendance, or intake state changed';END IF;
  IF to_regclass('bl_agreement_private.final_submission_readiness') IS NOT NULL OR to_regclass('bl_agreement_private.coser_rule_revision_history') IS NOT NULL
- OR to_regclass('bl_agreement_private.manual_registration_consent') IS NOT NULL OR to_regclass('bl_agreement_private.duo_representative_receipt') IS NOT NULL OR to_regclass('bl_agreement_private.deferred_bundle_merges') IS NOT NULL
+ OR to_regprocedure('public.coser_full_export_snapshot_v3(text,text,text,text)') IS NOT NULL OR to_regclass('bl_agreement_private.manual_registration_consent') IS NOT NULL OR to_regclass('bl_agreement_private.duo_representative_receipt') IS NOT NULL OR to_regclass('bl_agreement_private.deferred_bundle_merges') IS NOT NULL
  OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND ((table_name='registrations' AND column_name='final_submission_pending') OR (table_name='coser_native_dated_arrivals' AND column_name='guardian_paper_verified')))
  THEN RAISE EXCEPTION 'Hold schema already present; do not rerun';END IF;
  IF md5(pg_get_functiondef(to_regprocedure('public.commit_market_registration(text,jsonb,jsonb,text,text)'))) IS DISTINCT FROM 'bf356854e82b8c7b194febbb6febb191'
@@ -17,6 +17,7 @@ BEGIN
  THEN RAISE EXCEPTION 'Actual protected core definition changed';END IF;
  IF NOT has_function_privilege('service_role','public.commit_market_registration(text,jsonb,jsonb,text,text)','execute') OR NOT has_function_privilege('service_role','public.coser_wire_team_once_stage(text,text,text,uuid,text,text,uuid,jsonb,jsonb,timestamp with time zone,uuid)','execute')
  THEN RAISE EXCEPTION 'Existing service permissions changed';END IF;
+ IF md5(pg_get_functiondef(to_regprocedure('public.coser_full_export_snapshot(text,text,text,text)'))) IS DISTINCT FROM 'd0c520612c68d553a81a414876cb5152' OR NOT has_function_privilege('service_role','public.coser_full_export_snapshot(text,text,text,text)','execute') OR has_function_privilege('anon','public.coser_full_export_snapshot(text,text,text,text)','execute') OR has_function_privilege('authenticated','public.coser_full_export_snapshot(text,text,text,text)','execute') THEN RAISE EXCEPTION 'Existing protected export definition or permissions changed';END IF;
 END $hold_preflight$;
 CREATE TEMP TABLE bl_hold_preflight_counts ON COMMIT DROP AS
  SELECT (SELECT count(*) FROM bl_agreement_private.signing_scopes) AS scopes,
@@ -1454,6 +1455,36 @@ begin
  then raise exception 'New required-contract registration must use the current signature hold' using errcode='42501';end if;
  return new;
 end $f$;
+
+-- exact isolated candidate full-export-v3.sql git:002d66dfdc4f778039f252eb459269c48762a5e1
+-- Isolated owner export extension. Existing service-only scoped snapshot retained unchanged.
+create function public.coser_full_export_snapshot_v3(p_t text,p_s text,p_kind text,p_actor text) returns jsonb
+language plpgsql security definer set search_path='' stable as $f$
+declare v jsonb; row_data jsonb; marker record; held boolean; output_rows jsonb:='[]'::jsonb;
+begin
+ v:=public.coser_full_export_snapshot(p_t,p_s,p_kind,p_actor);
+ if v->>'tenant' is distinct from p_t or v->>'sessionId' is distinct from p_s or v->'complete' is distinct from 'true'::jsonb or jsonb_typeof(v->'rows') is distinct from 'array' or (v->>'total')::bigint<>jsonb_array_length(v->'rows') then raise exception 'invalid export snapshot';end if;
+ for row_data in select value from jsonb_array_elements(v->'rows') loop
+  select r.final_submission_pending into held from public.registrations r join public.coser_entry e
+   on (r.tenant_id,r.session_id,r.id,r.coser_native_core_receipt_id,r.coser_native_core_kind)=(e.tenant_id,e.session_id,e.contest_native_reg_id,e.receipt_id,e.kind)
+   where (r.tenant_id,r.session_id,r.coser_native_core_receipt_id,r.coser_native_core_kind)=(p_t,p_s,(row_data->>'receipt')::uuid,row_data->>'kind')
+   and r.id='REG-COSER-'||replace((row_data->>'receipt')::uuid::text,'-','')||'-'||(row_data->>'kind');
+  if held is true then row_data:=row_data||jsonb_build_object('submissionPending',true);end if;
+  if row_data->>'kind'='duo' and row_data->'payloadAvailable'='true'::jsonb then
+   select x.*,r.tenant_id as mapped_t into marker from bl_agreement_private.duo_representative_receipt x 
+    left join public.registrations r on (r.tenant_id,r.session_id,r.id,r.coser_native_core_receipt_id,r.coser_native_core_kind)=(x.tenant,x.session_id,x.registration_id,x.receipt_id,'duo')
+    where (x.tenant,x.session_id,x.receipt_id)=(p_t,p_s,(row_data->>'receipt')::uuid);
+   if found then
+    if marker.mapped_t is distinct from p_t or marker.rule_version is distinct from row_data->>'ruleVersion' or marker.declaration->>'version' is distinct from 'duo-representative-v3-20261231' or marker.declaration->'accepted' is distinct from 'true'::jsonb or marker.declaration->'agreement'->>'version' is distinct from '261231-1' or jsonb_typeof(marker.declaration->'guardianPaperRequired') is distinct from 'boolean' then raise exception 'invalid representative scope or evidence';end if;
+    row_data:=row_data||jsonb_build_object('agreementVersion',marker.declaration->'agreement'->>'version','duoRepresentativeConsent',jsonb_build_object('accepted',true,'version',marker.declaration->>'version','acceptedAt',marker.accepted_at,'guardianPaperRequired',marker.declaration->'guardianPaperRequired'));
+   end if;
+  end if;
+  output_rows:=output_rows||jsonb_build_array(row_data);
+ end loop;
+ return jsonb_set(v,'{rows}',output_rows,false);
+end $f$;
+revoke all on function public.coser_full_export_snapshot_v3(text,text,text,text) from public,anon,authenticated,service_role;
+grant execute on function public.coser_full_export_snapshot_v3(text,text,text,text) to service_role;
 -- Verify newly added surfaces are disabled, private, and preserve all historic rows in this transaction.
 DO $hold_postflight$
 DECLARE n record;
@@ -1478,7 +1509,7 @@ BEGIN
  AND (NOT c.relrowsecurity OR has_table_privilege('service_role',c.oid,'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE')))
  THEN RAISE EXCEPTION 'Prospective private table grants not locked';END IF;
  IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace s ON s.oid=p.pronamespace WHERE s.nspname='public' AND
- (p.proname LIKE 'bl_agreement_candidate_%submission%' OR p.proname LIKE 'bl_agreement_candidate_%hold%' OR p.proname LIKE 'bl_agreement_candidate_%duo_rep%' OR p.proname IN ('bl_agreement_candidate_pending_cancel_scope','bl_agreement_candidate_commit_market_manual','bl_agreement_candidate_manual_consent_status','bl_agreement_candidate_coser_native_dates_rep','coser_native_staff_roster_rep','coser_native_read_mine_rep','coser_native_date_roster_rep','coser_native_mark_arrival_rep','coser_native_staff_roster_held','coser_native_read_mine_held'))
+ (p.proname LIKE 'bl_agreement_candidate_%submission%' OR p.proname LIKE 'bl_agreement_candidate_%hold%' OR p.proname LIKE 'bl_agreement_candidate_%duo_rep%' OR p.proname IN ('bl_agreement_candidate_pending_cancel_scope','bl_agreement_candidate_commit_market_manual','bl_agreement_candidate_manual_consent_status','coser_full_export_snapshot_v3','bl_agreement_candidate_coser_native_dates_rep','coser_native_staff_roster_rep','coser_native_read_mine_rep','coser_native_date_roster_rep','coser_native_mark_arrival_rep','coser_native_staff_roster_held','coser_native_read_mine_held'))
  AND (has_function_privilege('anon',p.oid,'execute') OR has_function_privilege('authenticated',p.oid,'execute') OR NOT has_function_privilege('service_role',p.oid,'execute')))
  THEN RAISE EXCEPTION 'Prospective RPC grants not restricted';END IF;
 END $hold_postflight$;
