@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b62de0f157654eeddec780f282606aa8e1168c27
+          ref: 53ed302e295a3e7fd47f469774dcebcc886fad01
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -38,6 +38,11 @@ jobs:
         with:
           ref: fbd5c90f255d7aa90fa9af2f4f209b952d59c12f
           path: front-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 75e5dbbfe4ededc9d1e16abc222fbd906b4f435e
+          path: export-reference
           persist-credentials: false
       - name: Pin exact old/new source modules and preserve private workspace
         run: |
@@ -66,9 +71,16 @@ jobs:
           test "$(git hash-object "$base/duo-representative-policy.mjs")" = 7099f0d2f80462b2ff3852b0a8f1a665cdf8e730
           test "$(git hash-object "$base/coser-roster-name.mjs")" = ddecdccb7d22453c8de2173de66817cef117dd7c
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
-          mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
+          mkdir -m 700 "$d"; mkdir "$d/old" "$d/new" "$d/export"
+          exportdir=export-reference/qa/coser-duo-v3-native-export
+          test "$(git hash-object "$exportdir/duo-export-overlay.mjs")" = d89876f86c0204eae829790d6ce12ee83297f3ef
+          test "$(git hash-object "$exportdir/full-export.mjs")" = fcd1e9e5ed3ea879e242039251515e501cfa556a
+          test "$(git hash-object "$exportdir/native-binding.mjs")" = 9fa25cd6af27c11d66c86824f0ee9858defd3b45
+          test "$(git hash-object "$exportdir/active-export-smoke.mjs")" = 210be7a0ad6de7dc53ea7f469741d0330c80444e
+          test "$(git hash-object "$exportdir/workbook.mjs")" = 8b61140e7d3348cf6c5be9e856a981a24089723d
+          cp "$exportdir/"{duo-export-overlay.mjs,full-export.mjs,native-binding.mjs,active-export-smoke.mjs,test.mjs,workbook.mjs} "$d/export/"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = be056d41f30602daf276bba29f8f2f0c2c190cdb
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 64ec2952c8b6bdd9b6dc9684a490895e92ab3296
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = ac1d33ca82cc0e7bc8f3d598d66305d5c969595f
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 880e1c76e8fa5b6cf3830a31a32d76b4f7a5d72e
@@ -110,8 +122,9 @@ jobs:
           const read=x=>fs.readFileSync(x,'utf8');
           try{
            for(const kind of ['old','new']){const t=d+'/'+kind,n=await import(pathToFileURL(t+'/signature-resume-composer.mjs')),at=await import(pathToFileURL(t+'/attendance-overlay.mjs')),dy=await import(pathToFileURL(t+'/overlay-active-agreement.mjs'));const opts=JSON.parse(read(t+'/inspect-options-native.unreviewed.json'));
-            const x=n.composeSigningResume(source,opts,{attendanceOverlay:at.coserAttendanceEdits,dynamicOverlay:(s,{onEdits})=>dy.plan(s,read(d+'/reference.mjs'),read(d+'/template-candidate.mjs'),{live:true,onEdits:es=>onEdits(es.map(e=>({start:e.start,end:e.end,original:e.old,replacement:e.text,label:e.name})))})});
-            if(!x.report.exactInverse||x.report.dynamicSha!=='5c18acd46c142dc75542c83b2dd847e24b1c04cfba7540ec547ca9c439928262'||x.report.attendanceSha!==(kind==='old'?'f6939d5cac155f497de31724d7b12f3d14db382d946c966cf304c478df4b1a8f':'fcd33ac2b11c408c591921fa2d2ac9726a2a31342b82a31b3995d06c81a99200'))throw Error('SIGNING_UNION_PIN');
+            const ex=kind==='new'?await import(pathToFileURL(d+'/export/duo-export-overlay.mjs')):null;
+            const x=n.composeSigningResume(source,opts,{...(ex?{exportOverlay:(s,{onEdits})=>ex.patchDuoFullExport(s,read(d+'/export/full-export.mjs'),read(d+'/export/native-binding.mjs'),{onEdits})}:{}),attendanceOverlay:at.coserAttendanceEdits,dynamicOverlay:(s,{onEdits})=>dy.plan(s,read(d+'/reference.mjs'),read(d+'/template-candidate.mjs'),{live:true,onEdits:es=>onEdits(es.map(e=>({start:e.start,end:e.end,original:e.old,replacement:e.text,label:e.name})))})});
+            if(!x.report.exactInverse||(kind==='new'&&(x.report.exportEdits!==7||x.report.exportSha!=='0f925a1847059cce4b836713354d0bc986a931bdf8966c8f6e5b65dd3458e16c'))||x.report.dynamicSha!=='5c18acd46c142dc75542c83b2dd847e24b1c04cfba7540ec547ca9c439928262'||x.report.attendanceSha!==(kind==='old'?'f6939d5cac155f497de31724d7b12f3d14db382d946c966cf304c478df4b1a8f':'fcd33ac2b11c408c591921fa2d2ac9726a2a31342b82a31b3995d06c81a99200'))throw Error('SIGNING_UNION_PIN');
             if(kind==='old'&&x.report.outputSha!=='f92316db868e52e51c77f133b85939455b822e725b303decf5d04b32873be541')throw Error('SIGNING_OLD_SOURCE_PIN');
             fs.writeFileSync(d+'/'+kind+'.mjs',x.candidate,{mode:0o600});console.log('HOLD_COMPOSE_'+kind+' '+JSON.stringify(x.report));
            }
@@ -143,11 +156,17 @@ jobs:
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/rep.json','utf8').trim().split('\n').at(-1))}catch{}
           const err=fs.readFileSync(process.argv[2]+'/rep.err','utf8'),safe=(err.match(/REPRESENTATIVE_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
-          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
+          console.log('DUO_REP_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,representativeConsentOnly:x.representativeConsentOnly,duoFee400:x.duoFee400,noDuoOtpOrSignature:x.noDuoOtpOrSignature,mixedOtherRoleOwnSignature:x.mixedOtherRoleOwnSignature,minorGuardianPaperRequired:x.minorGuardianPaperRequired,staleOldDuoRejected:x.staleOldDuoRejected,repReceipts:x.repReceipts,staged:x.staged,proofCount:x.proofCount,repNamedRoster:x.repNamedRoster,nonDuoAllRolesHeld:x.nonDuoAllRolesHeld,noPartnerDelivery:x.noPartnerDelivery,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,browserDiagnostic:x.browserDiagnostics||safe,repWire:x.stats?.repWire,diagAnchorCount:x.stats?.diagAnchorCount,stageCount:x.stats?.staged,unknownFixtureLabels:x.stats?.unknownFixtureLabels}));
           JS
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
           test "$failed" -eq 0
+      - name: Exact combined protected owner export VM smoke
+        run: |
+          d="$RUNNER_TEMP/hold-compose"
+          sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
+          env -i PATH="$PATH" HOME="$HOME" node --experimental-vm-modules "$d/export/active-export-smoke.mjs" "$d/new.bundle.mjs" "$sha" >"$d/export.json" 2>"$d/export.err" || { echo EXACT_EXPORT_SMOKE_BLOCKED; exit 1; }
+          grep -E '^PASS|^\{"' "$d/export.json" | tail -3
       - name: Remove all private ephemeral source
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/hold-compose"
