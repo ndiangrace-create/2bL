@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: 2bl-v7-production-deploy
+  group: qa-exact-native-held-readonly
   cancel-in-progress: false
 jobs:
   compose:
@@ -36,8 +36,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 02bd8396fd6d9f06b8418e5177ccb5a356ba13ad
+          ref: eade76566307b3a602f7cea9d983db971e7fae1c
           path: front-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: e3a9741600dbba9d828fa09e50421725caee004f
+          path: fixture-reference
           persist-credentials: false
       - name: Pin exact old/new source modules and preserve private workspace
         run: |
@@ -70,10 +75,12 @@ jobs:
           cp -a "live-reference/$base/." "$d/old/"
           test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 2ccf0c07f5a3c3f5d15e398394fdd76b0f547444
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = e7c392a83a0af6ddb402c9d22344f4aaea034cff
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = fd29966f4afcffd2485be2ad02dfb5bad38fdfa6
-          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a524bdcb5e97a14be1f016f1d596bbe87caa9955
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = ee04fe46df0c4ce3fd652a755a40eb6c8cfebd46
+          test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a4870a19a1c3803ab93f8cd6cd8a743e436120bb
           test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = b18f7f3fa45eb7355f9d83aee4c74c2778dab08b
           cp -a "$base/." "$d/new/"
+          test "$(git hash-object fixture-reference/$base/held-native-exact-vm-smoke.mjs)" = b3b5ab1d21643fb892394f9ae9b20526a1b4e657
+          cp fixture-reference/$base/held-native-exact-vm-smoke.mjs "$d/new/"
           cp front-reference/qa/duo-representative-common-contract-20261231/{exact-representative-browser.mjs,exact-native-held-browser.mjs} "$d/new/"
           cp front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html "$d/index.html"
           for dir in old new; do
@@ -144,7 +151,7 @@ jobs:
             node --input-type=module - "$d" "$rc" "$width" <<'JS'
           import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/native.json','utf8').trim().split('\n').at(-1))}catch{}
           const err=fs.readFileSync(process.argv[2]+'/native.err','utf8'),safe=(err.match(/NATIVE_HELD_BROWSER_FAILED \{[\s\S]{0,2000}?\n\}/)||[])[0];
-          console.log('NATIVE_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,stats:x.stats,browserDiagnostic:safe,providerFinal:x.providerFinal,providerOther:x.providerOther}));
+          console.log('NATIVE_BROWSER '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,stage:x.stage,errorType:x.errorType,stats:x.stats,browserDiagnostic:x.browserDiagnostics||safe,providerFinal:x.providerFinal,providerOther:x.providerOther}));
           JS
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
