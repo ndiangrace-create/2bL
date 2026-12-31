@@ -1,0 +1,32 @@
+name: Verify live onsite payment breakdown
+on:
+  push:
+    branches: [qa/onsite-payment-public-check-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact served onsite file and unchanged function pins with GET only
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=5cf124b8b3a33db8b8aec74f7da0beac24686429
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsSL --connect-timeout 8 --max-time 15 -H 'Cache-Control: no-cache' "https://2b-love.com/onsite.html?payment-breakdown=${attempt}" -o /tmp/onsite.html; then
+              actual=$(git hash-object /tmp/onsite.html); echo "onsite attempt $attempt $actual"
+              if [ "$actual" = "$expected" ]; then break; fi
+            fi
+            sleep 6
+          done
+          test "$(git hash-object /tmp/onsite.html)" = "$expected"
+          curl -fsSL --connect-timeout 8 --max-time 15 -H 'Cache-Control:no-cache' https://2b-love.com/onsite.html -o /tmp/onsite-direct.html
+          test "$(git hash-object /tmp/onsite-direct.html)" = "$expected"
+          curl -fsSL --connect-timeout 8 --max-time 15 -H 'Cache-Control:no-cache' 'https://2b-love.com/onsite.html?tenant=tuibile' -o /tmp/onsite-tenant.html
+          test "$(git hash-object /tmp/onsite-tenant.html)" = "$expected"
+          for marker in '攤費小計' '應繳總額' '付款狀態' '押金' 'onsiteMoneyValue(r.amount)' 'onsiteMoneyValue(r.totalAmount)' 'onsiteMoneyValue(r.deposit)' "import('./coser-staff-ui.mjs?v=14856c25')"; do grep -Fq "$marker" /tmp/onsite-direct.html; done
+          curl -fsSL --connect-timeout 8 --max-time 15 'https://2b-love.com/coser-staff-ui.mjs?v=14856c25' -o /tmp/staff.mjs
+          test "$(git hash-object /tmp/staff.mjs)" = '14856c25bc69cc6232791cf797520836fd6dcc3c'
+          echo "PASS DIRECT ONSITE $expected, actual prior guardian module pin preserved, no real account/read/write"
