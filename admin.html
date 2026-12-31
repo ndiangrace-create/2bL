@@ -2949,8 +2949,8 @@ function submissionReviewAllowed(sid){
 }
 function submissionReviewButtonHtml(r){
  const {regId,sessionId}=vendorMailIds(r);
- if(!isAgreementSubmissionHeld(r)||!regId||!submissionReviewAllowed(sessionId))return '';
- return '<button type="button" class="btn secondary small" data-submission-registration="'+attr(regId)+'" data-submission-session="'+attr(sessionId)+'" onclick="openSubmissionReviewButton(this)">查看簽署進度／核對紙本</button>';
+ if((!isAgreementSubmissionHeld(r)&&r?.submissionState!=='finalized')||!regId||!submissionReviewAllowed(sessionId))return '';
+ return '<button type="button" class="btn secondary small" data-submission-registration="'+attr(regId)+'" data-submission-session="'+attr(sessionId)+'" onclick="openSubmissionReviewButton(this)">'+(isAgreementSubmissionHeld(r)?'查看簽署進度／核對紙本':'查看簽署進度')+'</button>';
 }
 function openSubmissionReviewButton(btn,onUpdated){
  if(!btn||btn.disabled)return;
@@ -2959,7 +2959,8 @@ function openSubmissionReviewButton(btn,onUpdated){
  btn.disabled=true;
  import('./submission-review-ui.mjs').then(m=>m.openSubmissionReview({endpoint:API,getAuth:adminAttendanceAuth,registrationId,sessionId,opener:btn,onUpdated:onUpdated||(()=>refreshCurrentPage())})).catch(e=>toast(e.message||'無法核對簽署進度',7000)).finally(()=>btn.disabled=false);
 }
-function submissionHoldHtml(r){return isAgreementSubmissionHeld(r)?'<p class="tag warn" style="white-space:normal;line-height:1.5" role="status">'+safe(submissionHoldText(r))+'</p>':'';}
+function submissionItemProgress(r){const n=r?.itemRequiredCount,c=r?.itemConfirmedCount,rem=r?.itemRemainingCount;return Number.isSafeInteger(n)&&Number.isSafeInteger(c)&&Number.isSafeInteger(rem)&&n>0&&c>=0&&rem>=0&&n===c+rem?'本項已確認 '+c+'/'+n+' 位':'';}
+function submissionHoldHtml(r){const t=isAgreementSubmissionHeld(r)?submissionHoldText(r):r?.submissionState==='finalized'?submissionItemProgress(r):'';return t?'<p class="tag '+(isAgreementSubmissionHeld(r)?'warn':'ok')+'" style="white-space:normal;line-height:1.5" role="status">'+safe(t)+'</p>':'';}
 
 function actionButtons(r){
   if(isAgreementSubmissionHeld(r))return submissionReviewButtonHtml(r);
