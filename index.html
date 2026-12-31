@@ -9816,7 +9816,15 @@ function coserDateConfigured(c){return typeof c?.version==='string'&&Boolean(c.v
 // Photo attendance is enabled only by the server's explicit new mode; never reopen the retired intake.
 const COSER_PUBLIC_RECRUIT_KINDS=Object.freeze(['solo','duo','talent','debut']);
 const COSER_PHOTO_MODE='attendance-registration';
-function coserRecruitKinds(config){return config?.photographerAttendanceRegistrationEnabled===true||config?.readiness?.photographerAttendanceRegistrationEnabled===true?[...COSER_PUBLIC_RECRUIT_KINDS,'photographer']:COSER_PUBLIC_RECRUIT_KINDS;}
+const COSER_PHOTO_BADGE_RULE_VERSION='0f7fcb1e-ccb2-4983-8dbb-5ccf83a31744';
+function coserBadgePhotoError(field){const files=field?.files;if(files?.length!==1)return '請上傳一張攝影師本人正面清晰照片';const f=files[0];return ['image/jpeg','image/png'].includes(f.type)&&f.size>0&&f.size<=20*1024*1024?'':'請選擇 JPG 或 PNG 照片（原始檔 20 MB 以內）';}
+async function coserBadgePhotoEncode(file){
+ // Decode and re-encode privately to remove metadata; no public URL is produced or retained.
+ const url=URL.createObjectURL(file);try{const im=new Image();await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(Error('無法讀取照片，請另選有效 JPG 或 PNG 照片'));im.src=url;});
+ const scale=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(im.naturalWidth*scale));canvas.height=Math.max(1,Math.round(im.naturalHeight*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(im,0,0,canvas.width,canvas.height);const data=canvas.toDataURL('image/jpeg',0.82);if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data)||data.length>2796260)throw Error('照片處理後仍超過 2 MB，請另選較小的清晰照片');return data;
+ }finally{URL.revokeObjectURL(url);}
+}
+function coserRecruitKinds(config){return (config?.photographerAttendanceRegistrationEnabled===true||config?.readiness?.photographerAttendanceRegistrationEnabled===true)&&config?.photographer?.version===COSER_PHOTO_BADGE_RULE_VERSION?[...COSER_PUBLIC_RECRUIT_KINDS,'photographer']:COSER_PUBLIC_RECRUIT_KINDS;}
 const coserAttendancePhoto=row=>row?.kind==='photographer'&&row?.photographerRegistrationMode===COSER_PHOTO_MODE;
 const coserPhotoStatus=row=>({pending:'待確認',supplement:'待補件',accepted:'已確認',rejected:'未確認',cancelled:'已取消'})[row?.status]??'';
 
@@ -9861,7 +9869,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
       const opts=Object.fromEntries(activeKinds.map(k=>{
         const s=cfg?.[k]??{};
         const contest=k==='solo'||k==='duo';
-        return [k,{...s,...(k==='duo'?{representativeOnly:duoRepresentative}:{}),...(contest&&price?{displayFee:price[k]}:{}),open:ready&&(!contest||cfg?.competitionPricing?.active!==true||price!==null)&&coserDateConfigured(s)&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true&&(!representativeFlag||duoRepresentative))&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
+        return [k,{...s,...(k==='duo'?{representativeOnly:duoRepresentative}:{}),...(contest&&price?{displayFee:price[k]}:{}),open:ready&&(k!=='photographer'||s.version===COSER_PHOTO_BADGE_RULE_VERSION)&&(!contest||cfg?.competitionPricing?.active!==true||price!==null)&&coserDateConfigured(s)&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true&&(!representativeFlag||duoRepresentative))&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
       }));
       let mine=null;
       const memberToken=readToken();
@@ -9910,14 +9918,19 @@ function createCoserClient(api,{readToken,onLogin}={}){
         const dates=input.entries[k]?.availability;
         if(!coserDateConfigured(item)||!Array.isArray(dates)||!dates.length||new Set(dates).size!==dates.length||!dates.every(d=>coserAvailableDates(item).includes(d)))return {ok:false,code:'dates-changed',error:'可參加日期已更新或尚未選擇，請重新確認'};
         if(item?.open!==true)return {ok:false,error:'所選項目尚未開放或已額滿'};
-        if(item.version!==input.agreements[k])return {ok:false,code:'rules-changed',error:'報名規範已更新，請先重新閱讀'};
+        if(k==='photographer'&&item.version!==COSER_PHOTO_BADGE_RULE_VERSION||item.version!==input.agreements[k])return {ok:false,code:'rules-changed',error:'報名規範已更新，請先重新閱讀'};
       }
+      // Validate current contract/consent capability before any private photo upload.
+      const previousCheckbox=coserCheckboxMode();if(await refreshSigningCapabilities()==='unknown')return {ok:false,code:'signing-unavailable',error:signatureReadinessMessage};if(previousCheckbox!==coserCheckboxMode())return {ok:false,code:'registration-mode-changed',error:'報名同意方式剛更新，請核對合約及送出方式後再自行送出'};
       const entries=structuredClone(input.entries);
       for(const k of keys){
         if(!kinds.includes(k))return {ok:false,error:'找不到所選項目'};
         if(k==='photographer'){
-         const permitted=['availability','photographerRegistrationMode'];
-         if(entries[k]?.photographerRegistrationMode!==COSER_PHOTO_MODE||Object.keys(entries[k]).some(key=>!permitted.includes(key)))return {ok:false,error:'攝影參加登記項目格式已更新，請重新確認'};
+         const permitted=['availability','photographerRegistrationMode','badgePhotoData'];
+         if(entries[k]?.photographerRegistrationMode!==COSER_PHOTO_MODE||Object.keys(entries[k]).some(key=>!permitted.includes(key))||typeof entries[k].badgePhotoData!=='string'||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entries[k].badgePhotoData)||entries[k].badgePhotoData.length>2796260)return {ok:false,error:'攝影參加登記項目格式已更新，請重新確認'};
+         const photo=await api('coserPhoto',{...envelope,memberToken,requestId:input.requestId,kind:'photographer',dataUrl:entries[k].badgePhotoData});
+         if(photo?.ok!==true||!uuid(photo.photoRef))return {ok:false,error:photo?.error||'製證用照片暫無法上傳，請確認照片後再試一次'};
+         delete entries[k].badgePhotoData;entries[k].photoRef=photo.photoRef;
          continue;
         }
         if(k==='duo'&&entries.duo.photoMode==='later'){entries.duo.photoUrl='';continue;}
@@ -9927,7 +9940,6 @@ function createCoserClient(api,{readToken,onLogin}={}){
       }
       // New receipt creation uses only the common native-registration action.
       // Never fall back to the retired independent submit route.
-      const previousCheckbox=coserCheckboxMode();if(await refreshSigningCapabilities()==='unknown')return {ok:false,code:'signing-unavailable',error:signatureReadinessMessage};if(previousCheckbox!==coserCheckboxMode())return {ok:false,code:'registration-mode-changed',error:'報名同意方式剛更新，請核對合約及送出方式後再自行送出'};
       const result=await api('registerCoserEvent',{...envelope,memberToken,...input,entries});
       if(result?.ok===true){
        const records=result.registrations;
@@ -10064,7 +10076,7 @@ function settingsRow(k,s,old,otherCompetition){
 }
 const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
 const itemLabel=(k,s)=>k==='photographer'?ITEMS[k][0]:typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
-const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${coserDateFields(k,s)}${k==='duo'?renderDuoTeamOnce(s.representativeOnly===true):k==='solo'?renderCoserSolo():k==='photographer'?'<p>請勾選預計前來拍攝的日期。完成此項僅為參加登記，投稿方式及時間另行公告。</p>':show(k)}</fieldset>`;
+const group=(k,s)=>`<fieldset data-entry="${k}" class="entry" hidden disabled><legend>${escape(itemLabel(k,s))}</legend><p class="rules">${escape(s.rule)}</p>${coserDateFields(k,s)}${k==='duo'?renderDuoTeamOnce(s.representativeOnly===true):k==='solo'?renderCoserSolo():k==='photographer'?'<p>請勾選預計前來拍攝的日期。完成此項僅為參加登記，投稿方式及時間另行公告。</p><label>攝影師本人正面清晰照片（必填 1 張）<input type="file" name="photographer_badge_photo" accept="image/jpeg,image/png" required aria-describedby="coserBadgePhotoHint"></label><p id="coserBadgePhotoHint">供本次攝影證製作與現場核對使用，僅授權主辦人員查看，不公開、不作為票選作品。請上傳本人正面清晰照片，不需證件影本。JPG 或 PNG，原始檔 20 MB 以內。</p><p data-coser-badge-photo-status role="status"></p>':show(k)}</fieldset>`;
 async function appendContestPayments(root,api,existing){
  const records=['solo','duo'].filter(k=>existing?.[k]?.receipt&&!heldSubmissionState(existing[k])&&!cancelledSubmissionState(existing[k]));
  if(!records.length||typeof api.contestPayment!=='function')return;
@@ -10215,8 +10227,9 @@ async function mountPublic(root,api){
  }
  const el=n=>form.elements.namedItem(n), val=n=>el(n)?.value??'', marked=n=>!!el(n)?.checked;
  if(draft){
+  const file=el('photographer_badge_photo');if(file&&draft.photoFile instanceof File){const dt=new DataTransfer();dt.items.add(draft.photoFile);file.files=dt.files;}
   for(const [n,data] of Object.entries(draft.fields)){
-   const field=el(n);if(!field)continue;
+   const field=el(n);if(!field||field.type==='file')continue;
    if(n==='contest_choice'){const radio=form.querySelector('input[name="contest_choice"][value="'+(data==='solo'||data==='duo'?data:'')+'"]');if(radio&&!radio.disabled)radio.checked=true;continue;}
    if(n.startsWith('pick_')&&field.disabled)continue;
    if(representativeOnly&&n.startsWith('team2_')&&draft.duoDeclarationVersion!==DUO_REP_VERSION)continue;
@@ -10228,8 +10241,8 @@ async function mountPublic(root,api){
  }
  const selected=()=>keys.filter(k=>k==='solo'||k==='duo'?val('contest_choice')===k:marked('pick_'+k));
  function keepContestDraft(agreements,notice=''){
-  const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&(!x.matches(':disabled')||(x.name==='contest_choice'&&x.checked))&&(x.type!=='radio'||x.checked)).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
-  coserGuestDraft={fields,versions:agreements,owner,priceRevision:pricing?.revision,notice,duoRepresentative:representativeOnly,duoDeclarationVersion:representativeOnly?DUO_REP_VERSION:''};
+  const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&x.type!=='file'&&(!x.matches(':disabled')||(x.name==='contest_choice'&&x.checked))&&(x.type!=='radio'||x.checked)).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
+  coserGuestDraft={fields,photoFile:selected().includes('photographer')?el('photographer_badge_photo')?.files?.[0]??null:null,versions:agreements,owner,priceRevision:pricing?.revision,notice,duoRepresentative:representativeOnly,duoDeclarationVersion:representativeOnly?DUO_REP_VERSION:''};
  }
  const set=(t,visible)=>{if(!t)return;t.hidden=!visible;t.disabled=!visible;};
  form.querySelector('[data-reopen-rules]')?.addEventListener('click',()=>{
@@ -10272,6 +10285,7 @@ async function mountPublic(root,api){
   for(const field of form.querySelectorAll('[data-coser-photo-link]')){
    field.setCustomValidity(field.value&&!parseCoserPhotoUrl(field.value)?'請貼上有效的 HTTPS 照片或相簿連結。':'');
   }
+  const badgeFile=el('photographer_badge_photo'),badgeStatus=form.querySelector('[data-coser-badge-photo-status]');if(badgeFile){badgeFile.disabled=busy||sent;if(has('photographer')){const error=coserBadgePhotoError(badgeFile);badgeFile.setCustomValidity(error);if(badgeStatus)badgeStatus.textContent=badgeFile.files.length===1&&!error?'已選擇照片：'+badgeFile.files[0].name:'';}}
   const cost=form.querySelector('[data-contest-total]');
   const competition=picked.find(k=>k==='solo'||k==='duo');
   cost.hidden=!picked.length;
@@ -10300,6 +10314,7 @@ async function mountPublic(root,api){
     const player=Object.fromEntries([...COSER_TEAM_FIELDS.map(([n])=>n),'publicAs'].map(n=>[n,val('solo_'+n).trim()]));
     entries.solo={players:[player],photoUrl:val('solo_photoUrl').trim(),performance:val('solo_performance').trim(),intro:val('solo_intro').trim()};
    } else if(k==='photographer'){
+    const badgeError=coserBadgePhotoError(el('photographer_badge_photo'));if(badgeError){status.textContent=badgeError;el('photographer_badge_photo')?.focus();return;}
     entries[k]={photographerRegistrationMode:COSER_PHOTO_MODE};
    } else {
     entries[k]={
@@ -10319,10 +10334,12 @@ async function mountPublic(root,api){
   if(!contact.nickname)contact.nickname=contact.name;
   if(!contact.name||!contact.phone||!contact.email){status.textContent='會員聯絡資料不完整。請到會員資料補上姓名、手機與電子信箱，再回到本表報名。';return;}
   const priceRevision=pricing&&(entries.solo||entries.duo)?pricing.revision:undefined;
-  const fingerprint=JSON.stringify([contact,entries,agreements,priceRevision]);
-  if(prior&&prior!==fingerprint)requestId=crypto.randomUUID(); prior=fingerprint;
+  const badgeFile=entries.photographer?el('photographer_badge_photo')?.files?.[0]:null;
   busy=true;refresh();status.textContent='正在送出報名…';
   try{
+   if(entries.photographer){try{entries.photographer.badgePhotoData=await coserBadgePhotoEncode(badgeFile);}catch(e){status.textContent=e.message||'無法讀取照片，請另選清晰照片。';return;}}
+   const fingerprint=JSON.stringify([contact,entries,agreements,priceRevision]);
+   if(prior&&prior!==fingerprint)requestId=crypto.randomUUID(); prior=fingerprint;
    const r=await api.submit({requestId,contact,entries,agreements,...(priceRevision?{priceRevision}:{})});
    if(['duo-mode-changed','rules-changed','signing-agreement-changed','signing-source-mismatch'].includes(r?.code)){keepContestDraft(agreements,'報名規範已更新，原表單資料保留；請重新閱讀合約及勾選。');if(coserGuestDraft?.fields)for(const key of Object.keys(coserGuestDraft.fields))if(key.startsWith('agree_'))coserGuestDraft.fields[key]=false;await mountPublic(root,api);return;}
    if(r?.code==='dates-changed'){
