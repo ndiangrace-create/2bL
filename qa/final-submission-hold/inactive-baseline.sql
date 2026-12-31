@@ -18,14 +18,15 @@ BEGIN
  IF NOT has_function_privilege('service_role','public.commit_market_registration(text,jsonb,jsonb,text,text)','execute') OR NOT has_function_privilege('service_role','public.coser_wire_team_once_stage(text,text,text,uuid,text,text,uuid,jsonb,jsonb,timestamp with time zone,uuid)','execute')
  THEN RAISE EXCEPTION 'Existing service permissions changed';END IF;
  IF md5(pg_get_functiondef(to_regprocedure('public.coser_full_export_snapshot(text,text,text,text)'))) IS DISTINCT FROM 'd0c520612c68d553a81a414876cb5152' OR NOT has_function_privilege('service_role','public.coser_full_export_snapshot(text,text,text,text)','execute') OR has_function_privilege('anon','public.coser_full_export_snapshot(text,text,text,text)','execute') OR has_function_privilege('authenticated','public.coser_full_export_snapshot(text,text,text,text)','execute') THEN RAISE EXCEPTION 'Existing protected export definition or permissions changed';END IF;
+ -- Store only six aggregate counts for this transaction, not in any table.
+ PERFORM pg_catalog.set_config('bl.hold_preflight_counts',jsonb_build_object(
+ 'scopes',(SELECT count(*) FROM bl_agreement_private.signing_scopes),
+ 'proofs',(SELECT count(*) FROM bl_agreement_private.signed_proofs),
+ 'registrations',(SELECT count(*) FROM public.registrations),
+ 'payments',(SELECT count(*) FROM public.payments),
+ 'receipts',(SELECT count(*) FROM public.coser_receipt),
+ 'entries',(SELECT count(*) FROM public.coser_entry))::text,true);
 END $hold_preflight$;
-CREATE TEMP TABLE bl_hold_preflight_counts ON COMMIT DROP AS
- SELECT (SELECT count(*) FROM bl_agreement_private.signing_scopes) AS scopes,
- (SELECT count(*) FROM bl_agreement_private.signed_proofs) AS proofs,
- (SELECT count(*) FROM public.registrations) AS registrations,
- (SELECT count(*) FROM public.payments) AS payments,
- (SELECT count(*) FROM public.coser_receipt) AS receipts,
- (SELECT count(*) FROM public.coser_entry) AS entries;
 
 -- exact isolated candidate coser-final-submission-hold.sql git:4bc495e947a7e240d69f43f7864efc7074c9452f
 -- Isolated design candidate. Not a production migration. Scope only newly created held Coser submissions.
@@ -1487,12 +1488,13 @@ revoke all on function public.coser_full_export_snapshot_v3(text,text,text,text)
 grant execute on function public.coser_full_export_snapshot_v3(text,text,text,text) to service_role;
 -- Verify newly added surfaces are disabled, private, and preserve all historic rows in this transaction.
 DO $hold_postflight$
-DECLARE n record;
+DECLARE n jsonb;
 BEGIN
- SELECT * INTO n FROM pg_temp.bl_hold_preflight_counts;
- IF (SELECT count(*) FROM bl_agreement_private.signing_scopes)<>n.scopes OR (SELECT count(*) FROM bl_agreement_private.signed_proofs)<>n.proofs
- OR (SELECT count(*) FROM public.registrations)<>n.registrations OR (SELECT count(*) FROM public.payments)<>n.payments
- OR (SELECT count(*) FROM public.coser_receipt)<>n.receipts OR (SELECT count(*) FROM public.coser_entry)<>n.entries
+ n:=nullif(pg_catalog.current_setting('bl.hold_preflight_counts',true),'')::jsonb;
+ IF jsonb_typeof(n) IS DISTINCT FROM 'object' OR NOT (n ?& array['scopes','proofs','registrations','payments','receipts','entries']) THEN RAISE EXCEPTION 'Preflight aggregate snapshot missing';END IF;
+ IF (SELECT count(*) FROM bl_agreement_private.signing_scopes)<>(n->>'scopes')::bigint OR (SELECT count(*) FROM bl_agreement_private.signed_proofs)<>(n->>'proofs')::bigint
+ OR (SELECT count(*) FROM public.registrations)<>(n->>'registrations')::bigint OR (SELECT count(*) FROM public.payments)<>(n->>'payments')::bigint
+ OR (SELECT count(*) FROM public.coser_receipt)<>(n->>'receipts')::bigint OR (SELECT count(*) FROM public.coser_entry)<>(n->>'entries')::bigint
  OR EXISTS(SELECT 1 FROM public.registrations WHERE final_submission_pending IS NOT NULL)
  OR EXISTS(SELECT 1 FROM public.coser_native_dated_arrivals WHERE guardian_paper_verified IS NOT NULL) THEN RAISE EXCEPTION 'Unexpected historical data mutation';END IF;
  IF (SELECT count(*) FROM bl_agreement_private.final_submission_readiness WHERE tenant='tuibile' AND NOT enabled AND NOT native_enabled AND NOT bundle_enabled AND NOT duo_rep_enabled AND NOT cancel_enabled)<>1
@@ -1512,5 +1514,6 @@ BEGIN
  (p.proname LIKE 'bl_agreement_candidate_%submission%' OR p.proname LIKE 'bl_agreement_candidate_%hold%' OR p.proname LIKE 'bl_agreement_candidate_%duo_rep%' OR p.proname IN ('bl_agreement_candidate_pending_cancel_scope','bl_agreement_candidate_commit_market_manual','bl_agreement_candidate_manual_consent_status','coser_full_export_snapshot_v3','bl_agreement_candidate_coser_native_dates_rep','coser_native_staff_roster_rep','coser_native_read_mine_rep','coser_native_date_roster_rep','coser_native_mark_arrival_rep','coser_native_staff_roster_held','coser_native_read_mine_held'))
  AND (has_function_privilege('anon',p.oid,'execute') OR has_function_privilege('authenticated',p.oid,'execute') OR NOT has_function_privilege('service_role',p.oid,'execute')))
  THEN RAISE EXCEPTION 'Prospective RPC grants not restricted';END IF;
+ PERFORM pg_catalog.set_config('bl.hold_preflight_counts','',true);
 END $hold_postflight$;
 COMMIT;
