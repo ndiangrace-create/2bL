@@ -46,7 +46,7 @@ begin
   if not found then return null;end if;
  end if;
  st:=case when g.finalized_at is not null then 'finalized' when c<n then 'awaiting-signatures' else 'awaiting-paper-review' end;
- return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionState',st,'agreementSigningPending',st<>'finalized','agreementSigningComplete',st='finalized','ownState',own_state,'ownCompletionBasis',own_basis,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
+ return jsonb_build_object('ok',true,'submissionGroupId',gid,'submissionState',st,'state',st,'agreementSigningPending',st<>'finalized','agreementSigningComplete',st='finalized','ownState',own_state,'ownCompletionBasis',own_basis,'requiredCount',n,'confirmedCount',c,'remainingCount',n-c,'paperPendingCount',p);
 end $f$;
 create function bl_agreement_private.maybe_finalize_submission(gid uuid) returns void language plpgsql security definer set search_path='' as $f$
 begin
@@ -101,7 +101,7 @@ begin
  rid:=(saved->>'receipt')::uuid;
  if saved->>'replayed'='true' then
   select id into gid from bl_agreement_private.submission_groups where (tenant,source_kind,source_key)=(p_t,'coser',rid::text);
-  if not found then return saved||jsonb_build_object('submissionState','legacy','agreementSigningPending',false,'agreementSigningComplete',false);end if;
+  if not found then return saved||jsonb_build_object('submissionState','legacy','state','legacy','agreementSigningPending',false,'agreementSigningComplete',false);end if;
  else gid:=bl_agreement_private.open_coser_submission_hold(p_t,p_s,rid,saved->'registrations',p_signing_plans);end if;
  return saved||bl_agreement_private.submission_group_projection(gid);
 end $f$;
@@ -111,7 +111,7 @@ begin
  select x.id into sc from bl_agreement_private.signing_scopes x where (x.tenant,x.session_id,x.registration_id,x.role,x.signer_id)=(t,s,r,k,a) and x.enabled;
  if not found then return jsonb_build_object('ok',false,'code','unavailable');end if;
  select group_id into gid from bl_agreement_private.submission_group_scopes where scope_id=sc;
- if not found then return jsonb_build_object('ok',true,'submissionState','legacy','agreementSigningPending',false,'agreementSigningComplete',false);end if;
+ if not found then return jsonb_build_object('ok',true,'submissionState','legacy','state','legacy','agreementSigningPending',false,'agreementSigningComplete',false);end if;
  return bl_agreement_private.submission_group_projection(gid,sc);
 end $f$;
 create function public.bl_agreement_candidate_finalize_submission(t text,s text,r text,k text,a uuid,rev text) returns jsonb language plpgsql security definer set search_path='' as $f$
