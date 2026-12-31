@@ -6474,7 +6474,7 @@ async function submitAdminManualRegistration(){
     if(AdminState.currentPage==='finance')jobs.push(loadAccountingReport());
     await Promise.allSettled(jobs);panelBack();
     toast(`正式報名已建立｜已錄取｜${r.paymentStatus||'未繳費'}${r.financeLinked?'｜金流已同步':''}${r.historicalBackfill?'｜歷史補登':''}${consent?(consentConfirmed?'｜主辦代報名，已確認本人同意':'｜本人同意紀錄尚未回傳，請先查證，不要重複送出'):''}${r.id?`｜${r.id}`:''}`,9000);
-  }catch(e){if(AdminManualReg===state)invalidateAdminManualPreview();toast('代報名未取得完成確認，已保留填寫內容：'+(e.message||'請先查證是否建立，勿重複送出'),9000);}finally{state.submitting=false;}
+  }catch(e){const msg=String(e?.message||'');const stale=['請先確認已取得報名者本人同意本活動合約及個資告知；若合約有更新，請重新預覽確認。','活動合約資料無法確認，請重新預覽','活動合約版本無法確認','場次資料無法確認，請重新預覽'].includes(msg);if(stale&&AdminManualReg===state)invalidateAdminManualPreview();toast(stale?'已保留填寫內容，請重新試算並核對最新合約。':'代報名未取得完成確認，已保留填寫內容；請先查證是否建立，勿重複送出。'+(msg?' '+msg:''),9000);}finally{state.submitting=false;}
 }
 
 
