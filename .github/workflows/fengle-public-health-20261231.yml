@@ -1,0 +1,21 @@
+name: Fengle public form read-only health
+on:
+  push:
+    branches: [qa/fengle-public-health-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install official public browser QA package
+        run: |
+          mkdir -p "$RUNNER_TEMP/fengle-public"
+          npm install --prefix "$RUNNER_TEMP/fengle-public" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/fengle-public-health/public-check.mjs "$RUNNER_TEMP/fengle-public/"
+      - name: GET-only live form verification; zero real login, submissions, uploads or payments
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/fengle-public/public-check.mjs"
