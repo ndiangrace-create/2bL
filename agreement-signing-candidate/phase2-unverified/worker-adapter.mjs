@@ -1,4 +1,4 @@
-import {HOLD_SESSION,HOLD_TENANT,coserSubmissionHoldReady,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission,newRegistrationCheckboxReady} from './final-submission-hold-policy.mjs';
+import {HOLD_SESSION,HOLD_TENANT,coserSubmissionHoldReady,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission,existingCheckboxReady} from './final-submission-hold-policy.mjs';
 import {productionAttested,signingAddressAllowed} from './production-signing-policy.mjs';
 import {createAgreementSigningService,capacityConfirmed} from './service.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -82,10 +82,10 @@ export function wrapAgreementSigning(base,{dbRpc,verifyMemberSessionToken,loadFr
    let out;
    if(action==='agreementSigningRead'){
     out=await service.read(p);
-    if(out.ok){out.verificationAvailable=canVerify&&out.electronicAllowed!==false;Object.assign(out,await heldMember(lastResolvedMember));if(lastResolvedMember&&['awaiting-signatures','awaiting-paper-review'].includes(out.submissionState)&&await newRegistrationCheckboxReady(env,dbRpc)){const {scope,actor}=lastResolvedMember;const e=await rpc('existing_checkbox_status',{t:scope.tenant,s:scope.sessionId,r:scope.registrationId,k:scope.role,a:actor.id});if(e?.ok===true&&e.allowed===true)out.pendingCheckboxConversionAllowed=true;}}
+    if(out.ok){out.verificationAvailable=canVerify&&out.electronicAllowed!==false;Object.assign(out,await heldMember(lastResolvedMember));if(lastResolvedMember&&['awaiting-signatures','awaiting-paper-review'].includes(out.submissionState)&&await existingCheckboxReady(env,dbRpc)){const {scope,actor}=lastResolvedMember;const e=await rpc('existing_checkbox_status',{t:scope.tenant,s:scope.sessionId,r:scope.registrationId,k:scope.role,a:actor.id});if(e?.ok===true){if(e.allowed===true)out.pendingCheckboxConversionAllowed=true;if(e.confirmed===true)out.pendingCheckboxConsentConfirmed=true;}}}
    }else if(action==='agreementSigningSubmit'){const auth=await member(p);if(auth&&(await heldMember(auth)).submissionState==='cancelled')return cors(fail('submission-cancelled'),409);out=await service.submit(p);}
    else if(action==='agreementSigningConfirmExistingCheckbox'){
-    const auth=await member(p);if(!auth||p.tenant!==HOLD_TENANT||auth.scope.sessionId!==p.sessionId||p.consentConfirmed!==true||p.revision!==auth.scope.agreement.revision||!await newRegistrationCheckboxReady(env,dbRpc))return cors(fail('unavailable'),403);
+    const auth=await member(p);if(!auth||p.tenant!==HOLD_TENANT||auth.scope.sessionId!==p.sessionId||p.consentConfirmed!==true||p.revision!==auth.scope.agreement.revision||!await existingCheckboxReady(env,dbRpc))return cors(fail('unavailable'),403);
     const args={t:p.tenant,s:p.sessionId,r:auth.scope.registrationId,k:auth.scope.role,a:auth.actor.id};
     const eligible=await rpc('existing_checkbox_status',args);if(eligible?.ok!==true||eligible.allowed!==true)return cors(fail('unavailable'),403);
     out=await rpc('confirm_checkbox_existing',{...args,rev:p.revision,confirmed:true});
