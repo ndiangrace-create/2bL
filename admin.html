@@ -8707,7 +8707,7 @@ window.downloadSupplierOrders=async function(sessionId){try{const d=await api({a
 
 let coserOpsDialog;
 async function openCoserOps(mode,session){
-  const m=await import('./coser-staff-ui.mjs?v=307b6eb2');
+  const m=await import('./coser-staff-ui.mjs?v=516665ea');
   if(!m.authForMode({...session(),mode}))return;
   if(!coserOpsDialog){
     const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';
@@ -8762,7 +8762,7 @@ async function mountCoserSettingsInSession(sid){
   const host=$('coserSessionSettingsPanel');
   if(!host||sid!==coserOpsSid||!currentUserCanEditCoserSettings())return;
   try{
-    const m=await import('./coser-staff-ui.mjs?v=307b6eb2');
+    const m=await import('./coser-staff-ui.mjs?v=516665ea');
     if(!host.isConnected||AdminState.currentSessionId!==sid||AdminState.currentLayer!=='sessionSettings'||!currentUserCanEditCoserSettings())return;
     await m.mountStaffWorkspace({root:host,mode:'settings',endpoint:API,session:coserAdminSession,onSettingsSaved:refreshCoserOverview});
   }catch(e){
