@@ -1,5 +1,5 @@
 {
-  "status": "Isolated candidate; not staged or deployed",
+  "status": "Exact final staged inactive with all new readiness flags disabled; no traffic switch yet",
   "source": {
     "activeVersion": "e2293602-1619-4474-aca5-f400b784f615",
     "activeDeployment": "8f262608-4cea-400e-8bf5-24fc020112a8",
@@ -83,7 +83,14 @@
     "privacyBodySha256": "0ff1f58e5ee3cdc63bf4cea80bf0906c02ce01e7f49ac1382a724596f2b83a67",
     "browserHookBlob": "5176e2cc3798409e09888dbdea1bd81ab0101494",
     "browserIndexBlob": "1dcb0cc02084535931b5cea1af167d871dad1714",
-    "browserStatus": "Pending final actual combined executable browser run at 15e83e5c0910237ff6442b1ea9ec2ce36e961f96"
+    "browserStatus": "Passed exact actual production-mode both widths and v3 canonical consent/capability",
+    "browserRunId": 52868540517,
+    "browserJobId": 163667825034,
+    "browserWidths": [
+      390,
+      1280
+    ],
+    "browserActualProductionProviderMock": true
   },
   "sqlOrder": [
     "private-proof.sql",
@@ -139,7 +146,7 @@
     "expectedFinalCount": 61,
     "currentNameTypeSha256": "94333757b73b6f9548f2132020f92a3b20bdf353afd5ef3e4517cb3493e2b878",
     "priorProtectedConfigDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
-    "finalConfigDigest": "Not provisioned; obtain only after separately approved inactive stage",
+    "finalConfigDigest": "Stage non-binding config digest preserved; normalized binding inventory exact, no secret values read. Enabled successor not staged.",
     "cronReadRun": 52820911999,
     "existingCronPatterns": [
       "* * * * *",
@@ -149,9 +156,22 @@
     "newCronRequired": false,
     "senderMetadataReadRun": 52866566885,
     "senderVerifiedEffectiveTenant": true,
-    "stagePriorAttempt": "52866408463 blocked before upload at sender validity; no traffic change"
+    "stagePriorAttempt": "52866408463 blocked before upload at sender validity; no traffic change",
+    "stage": {
+      "runId": 52868799686,
+      "jobId": 163668699226,
+      "version": "1b19aeb6-3c0b-4a7e-bf6f-efbc51c86edf",
+      "rollbackVersion": "e2293602-1619-4474-aca5-f400b784f615",
+      "trafficChanged": false,
+      "bindingCount": 61,
+      "newSecretBindings": 5,
+      "newReadinessFlagsDisabled": true,
+      "nameTypeFingerprint": "d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7",
+      "configurationDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+      "verifiedAt": "2026-12-31T00:16:01Z"
+    }
   },
-  "uiGate": "Compact consent/notice v3 and actual public capability bootstrap exact frontend candidate; final browser run pending. Stage only after final pass.",
+  "uiGate": "Final index 1dcb0cc… compact/formal consent+verified capability exact actual browser PASS; deploy static only after disabled Worker public capability false verified.",
   "policy": {
     "declarationVersion": "capacity-v1-20261231",
     "privacyVersion": "2026-12-31-signing-v3",
