@@ -1,0 +1,62 @@
+name: Verify live current activity supplement display
+on:
+  push:
+    branches: [qa/activity-information-supplements-public-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact served index and existing Coser settings
+        run: |
+          set -euo pipefail
+          expected=e47c530399c8c003f474a9076149c4ff967ee6b0
+          for i in $(seq 1 15);do
+           curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/index.html?qa=$i" -o /tmp/index.html || true
+           if test -f /tmp/index.html && test "$(git hash-object /tmp/index.html)" = "$expected";then break;fi
+           sleep 6
+          done
+          test "$(git hash-object /tmp/index.html)" = "$expected"
+          for url in 'https://2b-love.com/index.html' 'https://2b-love.com/s/mr5vzb' 'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile';do
+            curl -fsSL --max-time 20 -H 'Cache-Control:no-cache' "$url" -o /tmp/entry.html
+            test "$(git hash-object /tmp/entry.html)" = "$expected"
+          done
+          curl -fsSL --max-time 20 'https://2bl-v7.ndiangrace.workers.dev/?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6' -o /tmp/settings.json
+          node <<'NODE'
+          const a=require('node:assert/strict'),c=require('/tmp/settings.json'),roles=['solo','duo','talent','debut','photographer'],marker='【幻日祭活動規範合約｜261231-1】';
+          a.ok(roles.every(k=>c[k].open===true));a.equal(c.competitionPricing.solo,200);a.equal(c.competitionPricing.duo,400);a.equal(c.readiness.duoRepresentativeRegistrationEnabled,true);a.equal(c.photographer.version,'0f7fcb1e-ccb2-4983-8dbb-5ccf83a31744');a.equal(c.readiness.photographerAttendanceRegistrationEnabled,true);
+          const parts=roles.map(k=>{const p=c[k].rule.replace(/\r\n/g,'\n').split(marker+'\n');a.equal(p.length,2);return p[1];});a.equal(new Set(parts).size,1);require('fs').writeFileSync('/tmp/common.txt',parts[0]);console.log('PASS exact Coser common body preserved and five options prices unchanged');
+          NODE
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - name: Actual public mobile/desktop event and agreement display GET only
+        run: |
+          node <<'NODE'
+          const {chromium}=require('playwright'),a=require('node:assert/strict'),fs=require('fs');
+          const clause='主辦單位保留因天候、場地、安全或其他必要情況，合理調整活動時間、地點及流程的權利。若有重大變更，將另行通知並依法保障參加者權益。',photo='請上傳一張清楚的本人正面照，僅供製作攝影證及現場核對。領證後不必交作品，想參加攝影比賽再投稿即可。拍攝請採移動方式，不架設腳架或大型燈具。';
+          (async()=>{const b=await chromium.launch({headless:true});try{
+           for(const width of [390,1280]){
+            const ctx=await b.newContext({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390,serviceWorkers:'block'});await ctx.route('**/*',async r=>{const req=r.request(),u=new URL(req.url());if(!['GET','HEAD'].includes(req.method())||!['2b-love.com','2bl-v7.ndiangrace.workers.dev'].includes(u.hostname))return r.abort();return r.continue();});
+            for(const slug of ['SES_5c1f464a6844423b9bc3','SES_2a3b25f33d1c4419a8c9','SES_283ad4d2f6054181845a','SES_bf847a1e79114d31a87d','SES_7215e5f643bd40e49665','SES_46f5567c897d42a181d6']){
+             const p=await ctx.newPage();p.setDefaultTimeout(30000);const link='https://2b-love.com/?page=session&ses='+slug+'&tenant=tuibile';
+             await p.goto(link,{waitUntil:'domcontentloaded'});const info=p.locator('#formActivityInfo .form-card-new');await info.waitFor();
+             await p.waitForFunction(text=>document.querySelector('#formActivityInfo')?.textContent?.includes(text),clause);
+             a.equal((await info.textContent()).split(clause).length-1,1);a.doesNotMatch(await info.textContent(),/此為活動說明，不變更合約原文及版本/);
+             if(slug==='SES_46f5567c897d42a181d6'){
+              const form=p.locator('[data-coser-native] form');await form.waitFor();const role=form.locator('[data-item=photographer]');await role.locator('[name=pick_photographer]').check();a.ok((await role.locator('[data-option-rules=photographer]').innerText()).includes(photo));await form.locator('[data-final-review] > summary').click();const reader=form.locator('[data-final-scroll]');a.ok((await reader.locator('[data-rb-activity-supplement=general]').innerText()).includes(clause));a.ok((await reader.locator('[data-rb-activity-supplement=photographer]').innerText()).includes(photo));a.equal(await reader.locator('[data-coser-common-contract] div').textContent(),fs.readFileSync('/tmp/common.txt','utf8'));a.equal(await form.locator('[name=agree_photographer]').isChecked(),false);a.equal(await form.locator('[name=agree_photographer]').isDisabled(),true);a.equal(await role.locator('[name=photographer_badge_photo]').evaluate(e=>e.files.length),0);
+             }else if(slug!=='SES_7215e5f643bd40e49665'){
+              const trigger=p.locator('#contractCard button');await trigger.waitFor();await trigger.click();const original=p.locator('#agreementContractText');
+              await p.waitForFunction(()=>{const a=document.querySelector('#agreementContractText')?.textContent;return a&&a!=='正在取得本場正確合約…'&&!a.startsWith('目前無法')&&!a.startsWith('合約載入失敗');});
+              const additional=p.locator('#agreementModalBody [data-rb-agreement-supplement]');a.equal(await additional.count(),1);a.ok((await additional.innerText()).includes(clause));a.equal(await original.locator('[data-rb-activity-supplement]').count(),0);
+              const req=await ctx.request.get('https://2bl-v7.ndiangrace.workers.dev/?action=getSessionAgreement&id='+slug+'&tenant=tuibile');const exact=await req.json();a.equal(await original.textContent(),exact.content);
+             }
+             console.log('PASS live current activity supplement and original agreement evidence',width,slug);await p.close();
+            }await ctx.close();
+           }
+          }finally{await b.close();}})().catch(e=>{console.error(e);process.exit(1)});
+          NODE
