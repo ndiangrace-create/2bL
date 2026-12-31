@@ -6466,7 +6466,7 @@ async function submitAdminManualRegistration(){
     const preview=state.preview.result;if(!manualConsentPreviewValid(preview)){invalidateAdminManualPreview();toast('尚未取得本場適用合約的確認，請重新試算');return;}
     const total=preview.total,consent=preview.manualConsentRequired===true?preview.manualConsentAgreement:null;
     const msg='確定建立正式報名並直接錄取？總應繳 '+money(total)+(p.paymentMode==='paid'?'，將同步記錄正式已確認收款。':'。')+(consent?'\n適用合約：'+consent.title+'｜版本 '+consent.version:'');
-    if(!await uiConfirm(msg,consent?{attestationText:'我已向本人說明活動規範，並確認本人同意由主辦代報名',okText:'確認代報名'}:undefined))return;
+    if(!await uiConfirm(msg,consent?{attestationText:'我已向報名者說明活動合約及個資告知，並確認本人同意由主辦代報名；如未滿18歲，已確認法定代理人同意。',okText:'確認代報名'}:undefined))return;
     if(AdminManualReg!==state||state.preview?.result!==preview||JSON.stringify(adminManualPayload())!==key){invalidateAdminManualPreview();toast('選項已變更，請重新試算');return;}
     const r=await apiPost({action:'adminCreateRegistration',...p,expectedTotal:total,...(consent?{manualConsentConfirmed:true,manualConsentAgreementVersion:consent.version,manualConsentAgreementRevision:consent.revision}:{})});
     const consentConfirmed=consent&&verifiedManualConsent(r)&&r.agreementVersion===consent.version&&r.agreementRevision===consent.revision;
