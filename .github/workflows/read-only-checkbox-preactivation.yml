@@ -1,0 +1,46 @@
+# DO NOT place in .github/workflows or trigger until root explicitly confirms actual DB CAS postflight and exact public static verification.
+# Replace 96535b627c6b01259d9a408b65cf6e7c629cb4defd92e32318495175d3aa1d1e and 9df05adf3dd9545195a0542405cd474424d306f0 with verified actual values.
+name: Read-only corrected checkbox preactivation diagnosis (no POST)
+on:
+  push:
+    branches: [qa/bundle-checkbox-backend-20261231]
+    paths: [.github/workflows/read-only-checkbox-preactivation.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/bundle-checkbox-backend-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 750f65a8bd42b33c58d30944427bcc7ea43cdffb
+          persist-credentials: false
+      - name: Verify exact activation guard source
+        run: |
+          set -euo pipefail
+          script=agreement-signing-candidate/phase2-unverified/read-only-checkbox-preactivation.mjs
+          test "$(git hash-object "$script")" = 3e01f8f888c9fc10f64db3744afadb181d29623a
+          node --check "$script" >/dev/null
+      - name: GET-only current traffic and config diagnosis
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_CLOUDFLARE_VERSION_ID: 27df1911-1a7a-4b85-b86d-5cd2d80c0f75
+          EXPECTED_COMMIT: 47822276f998e9c2804c5d0bd4118158087caa00
+          EXPLICIT_HELD_ACTIVATION_APPROVAL: e8d3f46e-30d0-4e27-a29d-78709c28d0c2
+          VERIFIED_DB_ACTIVATION_RECEIPT: 96535b627c6b01259d9a408b65cf6e7c629cb4defd92e32318495175d3aa1d1e
+          VERIFIED_STATIC_MAIN: 9df05adf3dd9545195a0542405cd474424d306f0
+        run: |
+          set -euo pipefail
+          export OVERLAY_PRIVATE_DIR="$RUNNER_TEMP/held-activation"
+          mkdir -m 700 "$OVERLAY_PRIVATE_DIR"
+          node agreement-signing-candidate/phase2-unverified/read-only-checkbox-preactivation.mjs activate
+      - name: Remove temporary activation data
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/held-activation"
