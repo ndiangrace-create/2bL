@@ -1,0 +1,156 @@
+{
+  "schema": "2bl-temporary-new-handwriting-pause-receipt-v1",
+  "state": "verified-live-new-only",
+  "sourceRef": "487adce25a8eec07d5610575cb7e6d23dc09c9b7",
+  "sha256": "f4814d82c785eb3a918c8e6682b85b43091c5c6e66ed9991316381010e23fd33",
+  "prebundleSha256": "77cf204796a48d7c9647ba6592256a0eed03d8eaa01f71dc7939dfcd545cee54",
+  "bytes": 1559723,
+  "staticMain": "491f7a6918156577a53ae305b3d8f2ee0e6dcd92",
+  "staticIndex": "cf941ed0622887eaddb1459703aaf4c86f89519f",
+  "dbPostflightSha256": "a393c9d6bd1c46ec383355c9d9652c639463afa81603e5f193f2c26f147f0af4",
+  "dbStatus": "root verified committed new checkbox true existing recovery false, prior evidence preserved",
+  "qa": {
+    "exactRun": 52902958474,
+    "job": 163781895780,
+    "widths": [
+      390,
+      1280
+    ],
+    "actualPGlite": "all new ordinary Coser duo/free guardian finance and replay passed"
+  },
+  "stage": {
+    "run": 52903251329,
+    "job": 163782853072,
+    "receipts": [
+      {
+        "stage": "request validated, GET-only",
+        "bindingCount": 62,
+        "inheritedSecretCount": 19,
+        "moduleCount": 1,
+        "deploy": false
+      },
+      {
+        "stage": "verified inactive",
+        "stagedVersion": "14c1ccc4-446f-472c-938c-36c520823b84",
+        "rollbackVersion": "e8d3f46e-30d0-4e27-a29d-78709c28d0c2",
+        "sourceSha256": "f4814d82c785eb3a918c8e6682b85b43091c5c6e66ed9991316381010e23fd33",
+        "trafficChanged": false,
+        "activeDeployment": "9d2e9cd0-ed1c-441d-bffc-7c27d0f4f7fe",
+        "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+        "bindingCount": 62,
+        "inheritedSigningSecretCount": 5,
+        "newCheckboxPaused": false,
+        "nameTypeFingerprint": "c30d976dd60600d70bfca179eaf4ccc418f95e7aba3062df9be19aeaa567ef2c"
+      },
+      {
+        "stage": "verified inactive",
+        "stagedVersion": "e4357585-7ed9-4a1b-8039-fdd6f2803c52",
+        "rollbackVersion": "e8d3f46e-30d0-4e27-a29d-78709c28d0c2",
+        "sourceSha256": "f4814d82c785eb3a918c8e6682b85b43091c5c6e66ed9991316381010e23fd33",
+        "trafficChanged": false,
+        "activeDeployment": "9d2e9cd0-ed1c-441d-bffc-7c27d0f4f7fe",
+        "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+        "bindingCount": 62,
+        "inheritedSigningSecretCount": 5,
+        "newCheckboxPaused": true,
+        "nameTypeFingerprint": "c30d976dd60600d70bfca179eaf4ccc418f95e7aba3062df9be19aeaa567ef2c"
+      }
+    ]
+  },
+  "activation": {
+    "run": 52903813951,
+    "job": 163784684356,
+    "workflowCommit": "159a7ece5997aa29790ccfb0e9d02a82b7715916",
+    "priorPrePostStop": 52903647598,
+    "readbackRun": 52903739592,
+    "receipts": [
+      {
+        "stage": "verified before traffic",
+        "stagedVersion": "e4357585-7ed9-4a1b-8039-fdd6f2803c52",
+        "rollbackVersion": "e8d3f46e-30d0-4e27-a29d-78709c28d0c2",
+        "previousDeployment": "9d2e9cd0-ed1c-441d-bffc-7c27d0f4f7fe",
+        "sourceSha256": "f4814d82c785eb3a918c8e6682b85b43091c5c6e66ed9991316381010e23fd33",
+        "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+        "previousBindingCount": 62,
+        "newBindingCount": 62,
+        "readyNames": [
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY",
+          "AGREEMENT_SIGNING_BUNDLE_CHECKBOX_READY",
+          "COSER_DUO_REPRESENTATIVE_SCHEMA_READY",
+          "COSER_DUO_REPRESENTATIVE_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY",
+          "AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY",
+          "AGREEMENT_SIGNING_NEW_CHECKBOX_READY"
+        ],
+        "verifiedDbPostflight": "a393c9d6bd1c46ec383355c9d9652c639463afa81603e5f193f2c26f147f0af4",
+        "verifiedStaticMain": "491f7a6918156577a53ae305b3d8f2ee0e6dcd92"
+      },
+      {
+        "publicMarketChecks": [
+          {
+            "id": "SES_2a3b25f33d1c4419a8c9",
+            "registrationOpen": true
+          },
+          {
+            "id": "SES_5c1f464a6844423b9bc3",
+            "registrationOpen": true
+          },
+          {
+            "id": "SES_283ad4d2f6054181845a",
+            "registrationOpen": true
+          },
+          {
+            "id": "SES_81b3d68384cb4711918a",
+            "registrationOpen": true
+          },
+          {
+            "id": "SES_35bbf878ba6f4e81919c",
+            "registrationOpen": true
+          },
+          {
+            "id": "SES_bf847a1e79114d31a87d",
+            "registrationOpen": true
+          }
+        ],
+        "cooperationRequired": false
+      },
+      {
+        "publicVerification": "enabled verified capabilities and exact selected session contracts",
+        "capabilityTrue": true,
+        "idolVersion": "261212",
+        "coserVersion": "261231-1",
+        "idolBodySha256": "59348cbef2c9636284567f63b9c59e3de548f77c7f86dcea4ec531679c5f04f0",
+        "coserBodySha256": "5cd6704e9e1b7257c1b1212372a99b145b9eea0fb3f2edaabfeb845b4a6c1372",
+        "distinct": true,
+        "priorCoserNative": true,
+        "priorCoserDates": true,
+        "solo": 200,
+        "duo": 400
+      },
+      {
+        "stage": "traffic verified",
+        "activeVersion": "e4357585-7ed9-4a1b-8039-fdd6f2803c52",
+        "activeDeployment": "8dac0b5c-8751-4158-95af-77d8bb4fcd69",
+        "activePercentage": 100,
+        "sourceSha256": "f4814d82c785eb3a918c8e6682b85b43091c5c6e66ed9991316381010e23fd33",
+        "rollbackVersion": "e8d3f46e-30d0-4e27-a29d-78709c28d0c2",
+        "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+        "readyNames": [
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY",
+          "AGREEMENT_SIGNING_BUNDLE_CHECKBOX_READY",
+          "COSER_DUO_REPRESENTATIVE_SCHEMA_READY",
+          "COSER_DUO_REPRESENTATIVE_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY",
+          "AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY",
+          "AGREEMENT_SIGNING_NEW_CHECKBOX_READY"
+        ],
+        "verifiedAt": "2026-12-31T04:48:01.857Z"
+      }
+    ]
+  },
+  "guard": "Do not automatically roll back after new evidence; restore through explicit guarded DB readiness + exact inactive pause-disabled version only after authorization. Existing reconsent separate, not active."
+}
