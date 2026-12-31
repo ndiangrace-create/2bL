@@ -47,7 +47,7 @@ async function readOriginalCoserRoster(options){
  });
 }
 const submissionHeld=r=>r?.agreementSigningPending===true||['awaiting-signatures','awaiting-paper-review'].includes(r?.submissionState);
-const submissionHoldText=r=>{const valid=['requiredCount','confirmedCount','remainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.requiredCount===r.confirmedCount+r.remainingCount;return (r.submissionState==='awaiting-paper-review'?'待紙本合約核對':'待完成簽署')+(valid?'｜已確認 '+r.confirmedCount+'/'+r.requiredCount+' 位':'')+'｜尚未進入正式審核，不可付款或報到';};
+const submissionHoldText=r=>{const valid=['requiredCount','confirmedCount','remainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.requiredCount===r.confirmedCount+r.remainingCount;const item=['itemRequiredCount','itemConfirmedCount','itemRemainingCount'].every(k=>Number.isSafeInteger(r?.[k])&&r[k]>=0)&&r.itemRequiredCount===r.itemConfirmedCount+r.itemRemainingCount&&r.itemRequiredCount>0;return (r.submissionState==='awaiting-paper-review'?'待紙本合約核對':'待完成簽署')+(item?'｜本項已確認 '+r.itemConfirmedCount+'/'+r.itemRequiredCount+' 位':'')+(valid?'｜整組已確認 '+r.confirmedCount+'/'+r.requiredCount+' 位':'')+'｜尚未進入正式審核，不可付款或報到';};
 export async function readCoserReviewCounts(options){
  const entries=await readOriginalCoserRoster(options);
  const receiptKeys=new Set(entries.map(row=>row.receipt.toLowerCase()));
@@ -63,7 +63,7 @@ export async function readCoserReviewQueue(options){
  return entries.filter(row=>row.status==='pending'||(['supplement','accepted'].includes(row.status)&&submissionHeld(row))).map(row=>{
   const receipt=row.receipt.toLowerCase(),id='coser:'+receipt+':'+row.kind;
   return {id,todoSource:'coser',receipt,registrationId:typeof row.registrationId==='string'?row.registrationId:'',coserKind:row.kind,sessionId:COSER_WORKSPACE,sessionName:names[row.kind],brandName:typeof row.summary==='string'&&row.summary?row.summary:names[row.kind],kind:submissionHeld(row)?'signaturePending':'pending',reviewStatus:submissionHeld(row)?'待簽署':'待審核',
-   submissionState:row.submissionState,agreementSigningPending:submissionHeld(row),agreementSigningComplete:row.agreementSigningComplete===true,requiredCount:row.requiredCount,confirmedCount:row.confirmedCount,remainingCount:row.remainingCount,paperPendingCount:row.paperPendingCount,
+   submissionState:row.submissionState,agreementSigningPending:submissionHeld(row),agreementSigningComplete:row.agreementSigningComplete===true,requiredCount:row.requiredCount,confirmedCount:row.confirmedCount,remainingCount:row.remainingCount,paperPendingCount:row.paperPendingCount,itemRequiredCount:row.itemRequiredCount,itemConfirmedCount:row.itemConfirmedCount,itemRemainingCount:row.itemRemainingCount,itemPaperPendingCount:row.itemPaperPendingCount,
    registeredAt:typeof row.registeredAt==='string'?row.registeredAt:'',
    ...(['solo','duo'].includes(row.kind)&&Number.isSafeInteger(row.contestFeeTwd)&&row.contestFeeTwd>=0&&row.contestFeeTwd<=1000000?{contestFeeTwd:row.contestFeeTwd}:{}),
    availability:coserAvailabilityDates(row.availability),
