@@ -13,7 +13,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Prospective gate CAS preflight failed';END IF;
  IF EXISTS(SELECT 1 FROM bl_agreement_private.submission_groups) OR EXISTS(SELECT 1 FROM bl_agreement_private.deferred_bundle_merges)
  OR EXISTS(SELECT 1 FROM bl_agreement_private.duo_representative_stage) OR EXISTS(SELECT 1 FROM bl_agreement_private.duo_representative_receipt)
- OR EXISTS(SELECT 1 FROM bl_agreement_private.submission_final_notice_outbox)
+ OR EXISTS(SELECT 1 FROM bl_agreement_private.submission_final_notice_outbox) OR EXISTS(SELECT 1 FROM bl_agreement_private.manual_registration_consent)
  OR EXISTS(SELECT 1 FROM public.registrations WHERE final_submission_pending IS NOT NULL)
  THEN RAISE EXCEPTION 'Unexpected prospective evidence; stop';END IF;
 END $gates_preflight$;
