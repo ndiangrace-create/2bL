@@ -1,5 +1,5 @@
 import {manualConsentAtomicArgs} from './manual-consent.mjs';
-import {nativeSubmissionHoldRequested,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission,nativeBundleCheckboxRequested,nativeBundleCheckboxReady} from './final-submission-hold-policy.mjs';
+import {nativeSubmissionHoldRequested,nativeSubmissionHoldReady,validSubmissionProjection,projectOwnedSubmission,nativeBundleCheckboxRequested,nativeBundleCheckboxReady,nativeNewCheckboxRequested,newRegistrationCheckboxReady} from './final-submission-hold-policy.mjs';
 // Production-signature-compatible candidate, isolated only; no active Worker code replacement.
 import {nativeSigningStageEnabled,afterNativeHook} from './native-integration.mjs';
 import {agreementSignerId} from './worker-adapter.mjs';
@@ -26,6 +26,7 @@ export async function planAtomicNativeSigning(env,input,prepared,{verifyMemberSe
   const revision=await agreementRevision(agreement);if(!revision)return {enabled:false,error:'signing-canonical-invalid'};
   agreement.revision=revision;
   const signerId=await agreementSignerId(env.AGREEMENT_SIGNING_IDENTITY_KEY,row.tenant_id,member.email);
+  if(nativeNewCheckboxRequested(env)){if(input.agreementViewed!==true||input.agreementAccepted!==true)return {enabled:false,error:'agreement-checkbox-required'};return {enabled:false,checkboxConsent:{tenant:row.tenant_id,sessionId:row.session_id,registrationId:row.id,actorId:signerId,agreement,source:'member-checkbox-agreement',confirmed:true}};}
   const id=crypto.randomUUID(),birth=member.member.birth??member.member.birth_date,minor=knownMinor(birth);
   return {enabled:true,scopeId:id,signerId,revision,tenant:row.tenant_id,registrationId:row.id,role:'registrant',
    plan:{id,tenant:row.tenant_id,sessionId:row.session_id,registrationId:row.id,signerId,signerLabel:row.name,
@@ -69,6 +70,12 @@ export async function commitAtomicNativeSigning(env,{originalRpc,args,pending,db
   const p_checkbox_consent=await planBundleCheckbox(env,args,holdContext),result=await dbRpc(env,'bl_agreement_candidate_commit_market_bundle_checkbox',{...args,p_checkbox_consent});
   if(result?.ok===true&&(result.bundleCheckboxConsentConfirmed!==true||!Number.isInteger(result.checkboxConsentCount)||result.agreementSigningPending!==false||result.agreementSigningComplete!==false))throw Error('套組合約確認結果無法確認');
   return result?.ok===true?{...result,bundleAgreementConsentAccepted:true}:result;
+ }
+ if(k==='ordinary'&&nativeNewCheckboxRequested(env)){
+  if(originalRpc!=='commit_market_registration'||pending.length!==1||pending.some(x=>x?.enabled)||!await newRegistrationCheckboxReady(env,dbRpc))throw Error('合約同意確認暫時無法使用，請重試');
+  const p_checkbox_consent=pending.filter(x=>x?.checkboxConsent).map(x=>x.checkboxConsent),result=await dbRpc(env,'bl_agreement_candidate_commit_market_checkbox',{...args,p_checkbox_consent});
+  if(result?.ok===true&&(result.registrationAgreementConsentAccepted!==true||result.agreementSigningPending!==false||result.agreementSigningComplete!==false))throw Error('合約同意確認結果無法確認');
+  return result;
  }
  const plans=pending.filter(x=>x?.enabled).map(x=>x.plan);
  if(!nativeSigningStageEnabled(env)||!plans.length)return dbRpc(env,originalRpc,args);
