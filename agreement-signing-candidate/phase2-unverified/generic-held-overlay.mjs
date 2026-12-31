@@ -27,6 +27,12 @@ export function genericHeldEdits(source,{onEdits=null,fixture=false}={}){
   const first=m.p.declarations[0]===m.n;if(!first)throw Error('GENERIC_HELD_ROW_ORDER_'+owner);
   insert('held-pre-provider-'+owner,m.p.start,deny(source.slice(m.n.init.start,m.n.init.end)));
  }
+ // Existing organizer manual preview/auth runs unchanged; required contracts cannot use the older immediate accepted/paid manual path.
+ {const f=fn('hAdminCreateRegistration'),env=param(f,0),m=one(nodes(f.body,n=>n.type==='TryStatement'&&nodes(n.block,x=>x.type==='AssignmentExpression'&&x.right?.type==='AwaitExpression'&&cal(x.right.argument)==='_adminManualPreview').length===1),'manual-preview');
+ const assign=one(nodes(m.n.block,x=>x.type==='AssignmentExpression'&&x.right?.type==='AwaitExpression'&&cal(x.right.argument)==='_adminManualPreview'),'manual-preview-binding').n,preview=id(assign.left);
+ if(!preview)throw Error('GENERIC_HELD_MANUAL_PREVIEW');
+ insert('held-manual-required-contract',m.n.end,`\nif(${env}.AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY==='true'&&${preview}?.ses?.agreement_required!==false)return jsonErr('此場次需由報名者本人完成合約簽署，目前不支援主辦代完成。請保留原填寫資料，請報名者線上完成或聯絡主辦；尚未建立報名。');\n`);
+ }
  // Shared review mutation and email helpers: caller auth remains exactly as before; even a bypass can't send.
  atBody('held-review-guard','applyReviewStatusChange',2,throwDeny);
  atBody('held-review-email-guard','sendStatusEmail',2,v=>`if(${v}?.${marker}===true)return;\n`);
