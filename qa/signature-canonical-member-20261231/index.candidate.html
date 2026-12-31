@@ -5,6 +5,28 @@
 <script>
 /* 2BL member contract signing. Load only on explicitly eligible member records. */
 const NS='2bl-signing';
+// Capabilities come only from the tenant's authoritative public Worker GET.
+// No localStorage, query string, mutable global flags or test-time override.
+const {getSigningCapabilityState,refreshSigningCapabilities}=(()=>{
+ let state='unknown',pending=null;
+ async function refreshSigningCapabilities(){
+  if(pending)return pending;
+  const task=(async()=>{
+   let ctrl;try{
+    ctrl=new AbortController();const url=new URL(API_BASE);url.searchParams.set('action','agreementSigningCapabilities');url.searchParams.set('tenant',TENANT_ID);
+    const timer=setTimeout(()=>ctrl.abort(),8000);
+    try{
+     const response=await fetch(url,{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal});
+     if(!response.ok){state='unknown';return state;}
+     const data=await response.json(),flags=[data?.agreementSigningMineEnabled,data?.agreementSigningNativeEnabled,data?.agreementSigningNativeBundleEnabled];
+     state=data?.ok===true&&flags.every(x=>x===true)?'on':data?.ok===true&&flags.every(x=>x===false)?'off':'unknown';return state;
+    }finally{clearTimeout(timer);}
+   }catch{state='unknown';return state;}
+  })();pending=task;try{return await task;}finally{if(pending===task)pending=null;}
+ }
+ return {getSigningCapabilityState:()=>state,refreshSigningCapabilities};
+})();
+const signatureReadinessMessage='暫時無法確認本次合約簽署服務，報名資料尚未送出。請稍後再按送出重試，或聯絡主辦。';
 const STATES=new Set(['unsigned','signed','paper']);
 const W=600,H=200,MAX_POINTS=1200,MAX_STROKES=36;
 const SIGNING_CAPACITY_VERSION='capacity-v1-20261231';
@@ -338,8 +360,8 @@ const {enabledMine,memberSigningHasOwnRecords,memberSigningInvitePending,clearMe
 const agreementMineRoles=Object.freeze({'registrant':'報名本人','solo':'全國賽單人組','duo-1':'全國賽雙人組 選手1','duo-2':'全國賽雙人組 選手2','talent':'達人秀','debut':'亮相秀','photographer':'官方攝影師','guardian':'法定代理人'});
 const agreementMineStates=Object.freeze({signed:'已完成電子簽署',paper:'紙本待簽',unsigned:'尚未簽署'});
 const agreementMineId=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$/.test(x);
-const enabledMine=()=>window.RB_AGREEMENT_SIGNING_MINE_ENABLED===true;
-let pendingAgreementInvite='',agreementMineGeneration=0,activeInviteSession='',memberMinePending=null,memberMineOwner='',memberMineHasRecords=false;
+const enabledMine=()=>getSigningCapabilityState()==='on';
+let pendingAgreementInvite='',agreementMineGeneration=0,activeInviteSession='',memberMinePending=null,memberMineOwner='',memberMineHasRecords=false,ownedSigningSessions=[];
 (function captureAgreementInvite(){
  const raw=location.hash;
  if(!raw.startsWith('#agreementSigningInvite='))return;
@@ -351,7 +373,7 @@ let pendingAgreementInvite='',agreementMineGeneration=0,activeInviteSession='',m
 })();
 function memberSigningHasOwnRecords(){return memberMineHasRecords===true;}
 function clearMemberSigningMine(){
- agreementMineGeneration++;memberMineOwner='';memberMinePending=null;memberMineHasRecords=false;activeInviteSession='';
+ agreementMineGeneration++;memberMineOwner='';memberMinePending=null;memberMineHasRecords=false;activeInviteSession='';ownedSigningSessions=[];
  document.getElementById('rbMemberSigningMine')?.remove();
  document.querySelectorAll('[data-rb-coser-signing-mine]').forEach(x=>x.remove());
 }
@@ -393,7 +415,7 @@ function memberSigningContainer(){
 function memberSigningMessage(text){
  const section=memberSigningContainer();if(!section)return;
  section.replaceChildren();const p=document.createElement('p');p.setAttribute('role','status');p.textContent=text;section.append(p);
- if(pendingAgreementInvite||activeInviteSession){const retry=document.createElement('button');retry.type='button';retry.textContent='重新核對邀請';retry.addEventListener('click',()=>void refreshMemberSigningMine());section.append(retry);}
+ if(pendingAgreementInvite||activeInviteSession){const retry=document.createElement('button');retry.type='button';retry.textContent='重新核對邀請';retry.addEventListener('click',()=>void refreshSigningCapabilities().then(()=>refreshMemberSigningMine()));section.append(retry);}
 }
 async function getOwnerMine(sessionId,token){
  const data=await signingMineRequest('agreementSigningMine',{sessionId},token);
@@ -401,11 +423,14 @@ async function getOwnerMine(sessionId,token){
  const keys=data.records.map(x=>x.registrationId+'|'+x.agreementSigningRole);if(new Set(keys).size!==keys.length)throw Error('mine-duplicate');
  return data;
 }
-function refreshMemberSigningMine(){
- if(!enabledMine()||!memberSafeToken())return Promise.resolve(false);
+function refreshMemberSigningMine(ownSessionIds=null){
+ if(!memberSafeToken())return Promise.resolve(false);
+ if(!enabledMine()){if(pendingAgreementInvite)memberSigningMessage('目前無法開啟合約簽署邀請，請稍後重試或聯絡主辦；不需要重新報名。');return Promise.resolve(false);}
  const token=memberSafeToken();
- if(memberMinePending&&memberMineOwner===token)return memberMinePending;
- if(memberMineOwner!==token)clearMemberSigningMine();const generation=++agreementMineGeneration;memberMineOwner=token;
+ if(memberMineOwner!==token)clearMemberSigningMine();
+ if(Array.isArray(ownSessionIds))ownedSigningSessions=[...new Set(ownSessionIds.filter(agreementMineId))];
+ if(memberMinePending&&memberMineOwner===token&&!Array.isArray(ownSessionIds))return memberMinePending;
+ const generation=++agreementMineGeneration;memberMineOwner=token;
  const current=()=>generation===agreementMineGeneration&&token===memberSafeToken();
  const task=(async()=>{
   try{
@@ -423,12 +448,16 @@ function refreshMemberSigningMine(){
     if(!validRead(read,claim.registrationId,claim.agreementSigningRole)||!agreementMineId(read.scope.sessionId))throw Error('invite-scope-unavailable');
     sessionId=read.scope.sessionId;activeInviteSession=sessionId;pendingAgreementInvite='';
    }
-   if(!sessionId&&!activeInviteSession)return false;
-   const data=await getOwnerMine(activeInviteSession||sessionId,token);
-   if(!current())return false;
-   if(!data.records.length){document.getElementById('rbMemberSigningMine')?.remove();return false;}
-   const section=memberSigningContainer();if(section)drawSigningMineSection(section,data.records,{complete:data.complete});
-   memberMineHasRecords=data.records.length>0;return memberMineHasRecords;
+    const ids=[...new Set([activeInviteSession,sessionId,...ownedSigningSessions].filter(agreementMineId))];
+   if(!ids.length)return false;
+   let complete=ids.length<=40,records=[];
+   for(let i=0;i<Math.min(ids.length,40);i+=4){
+    const batch=await Promise.allSettled(ids.slice(i,i+4).map(id=>getOwnerMine(id,token)));if(!current())return false;
+    for(const result of batch){if(result.status!=='fulfilled'){complete=false;continue;}complete=complete&&result.value.complete===true;records.push(...result.value.records);}
+   }
+   if(!records.length&&complete){document.getElementById('rbMemberSigningMine')?.remove();return false;}
+   const section=memberSigningContainer();if(section)drawSigningMineSection(section,records,{complete});
+   memberMineHasRecords=records.length>0;return memberMineHasRecords;
   }catch{if(current()&&(pendingAgreementInvite||activeInviteSession))memberSigningMessage('目前無法取得邀請或合約清單，請重試或聯絡主辦。');return false;}
  })();
  memberMinePending=task;task.finally(()=>{if(current()&&memberMinePending===task)memberMinePending=null;});return task;
@@ -4208,7 +4237,7 @@ async function safeGetMyRegs(email, phone){
   if(!token&&(!owner||!ph)){showError('請輸入報名時的 Email 與手機完成身分驗證。');return null;}
   if(el)el.innerHTML='<div style="color:#777;font-size:16px;text-align:center;padding:22px">報名紀錄載入中…</div>';
   if(token)void window.refreshCoserMemberRecords?.({requestId,token,owner});
-  const signingMinePromise=token&&enabledMine()?refreshMemberSigningMine():null;
+  if(token&&getSigningCapabilityState()==='unknown')await refreshSigningCapabilities();if(!current())return null;
   try{
     const regs=token?await apiPost({action:'getMyRegs',memberToken:token}):await api({action:'getMyRegs',email:owner,phone:ph,_t:Date.now()});
     if(!current())return null;
@@ -4220,7 +4249,7 @@ async function safeGetMyRegs(email, phone){
     ST.regs=regs;
     ST.__regsLoadedRequest=requestId;
     renderMyRegs(regs);
-    if(signingMinePromise){await signingMinePromise;if(current()&&memberSigningHasOwnRecords()&&!ST.regs.length)renderMyRegs(ST.regs);}
+    if(token&&(enabledMine()||memberSigningInvitePending())){await refreshMemberSigningMine(regs.map(r=>String(r?.sessionId??r?.session_id??'')));if(current()&&memberSigningHasOwnRecords()&&!ST.regs.length)renderMyRegs(ST.regs);}
     // 通知與場次提示不阻擋已讀到的正式報名紀錄。
     Promise.resolve().then(()=>loadMemberNotifications()).catch(()=>{});
     try{if(Array.isArray(ST.sessions)&&ST.sessions.length){['renderRecentSessions','renderSessions','renderAllSessions','renderHomeFallbackSessions'].forEach(fn=>{try{if(typeof window[fn]==='function')window[fn]();}catch(_e){}});}}catch(_e){}
@@ -5846,8 +5875,8 @@ window.checkMemberStep=checkMemberStep;
 window.saveMemberProfileToDb=saveMemberProfileToDb;
 /* Signature-enabled bundles: every added event presents its own authoritative agreement. */
 let bundleAgreementView=null;
-function bundleSigningEnabled(){return window.RB_AGREEMENT_SIGNING_NATIVE_BUNDLE_ENABLED===true;}
-function nativeSigningEnabled(){return window.RB_AGREEMENT_SIGNING_NATIVE_ENABLED===true;}
+function bundleSigningEnabled(){return getSigningCapabilityState()==='on';}
+function nativeSigningEnabled(){return getSigningCapabilityState()==='on';}
 function bundleAgreementLegs(session){
  const b=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon||''));
  if(!b||!session?.id||!Array.isArray(b.sessions)||b.sessions.length<2||b.sessions.length>30)return null;
@@ -7951,6 +7980,12 @@ async function submitReg(ev){
         restoreBtn(); return false;
       }
     }
+    ST.__submitting=true;if(btn)btn.disabled=true;
+    const previousSigningState=getSigningCapabilityState();
+    const currentSigningState=await refreshSigningCapabilities();
+    if(ST.currentSession!==s){restoreBtn();return false;}
+    if(currentSigningState==='unknown'&&(ST._agreementRequired!==false||ST.bundleAddon)){showFormError(signatureReadinessMessage);restoreBtn();return false;}
+    if(currentSigningState==='on'&&previousSigningState!=='on'&&ST.bundleAddon)renderBundleAgreementTerms(s);
     let bundleSigningVersions=null;
     try{bundleSigningVersions=bundleAgreementVersions(s);}catch(e){showFormError(e.message);$('rbBundleAgreementTerms')?.scrollIntoView({block:'center'});restoreBtn();return false;}
     const nativeSigningScope=nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
@@ -9575,6 +9610,7 @@ if(document.readyState==='loading'){
   const detailId=deepLink.sessionId||(!deepLink.hasDeepLink?restoredSessionId:'');
   const prefetchedDetails=optimize&&detailId?api({action:'getSession',id:detailId,_t:Date.now()}):null;
   const photoFrames=loadPhotoFrames().catch(()=>{});
+  const signingCapabilities=refreshSigningCapabilities();
   const home=optimize?loadHome():null;
   const hasPhotoLink=new URLSearchParams(location.search).has('pf');
   if(!optimize||hasPhotoLink){
@@ -9582,6 +9618,7 @@ if(document.readyState==='loading'){
     try{ await openPhotoFrameByLink(); }catch(e){}
   }
   await (home||loadHome());
+  await signingCapabilities;
 
   if(deepLink.sessionId){ await openSession(deepLink.sessionId,{restore:restoredSessionId===String(deepLink.sessionId),prefetchedDetails}); hideDeepLinkLoading(); return; }
   if(deepLink.eventId){ await openEvent(deepLink.eventId); hideDeepLinkLoading(); return; }
@@ -9778,6 +9815,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
       }
       // New receipt creation uses only the common native-registration action.
       // Never fall back to the retired independent submit route.
+      if(await refreshSigningCapabilities()==='unknown')return {ok:false,code:'signing-unavailable',error:signatureReadinessMessage};
       const result=await api('registerCoserEvent',{...envelope,memberToken,...input,entries});
       if(result?.ok===true){
        const records=result.registrations;
