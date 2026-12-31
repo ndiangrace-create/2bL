@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {buildCoserWorkbook,buildCoserFullWorkbook} from '../../coser-export.mjs';
+import {photographerAttendanceStats} from '../../coser-staff-ui.mjs';
+const make=(n,availability,status='pending',modern=true)=>{const receipt='00000000-0000-4000-8000-'+String(n).padStart(12,'0');return {receipt,registrationId:'REG-COSER-'+receipt.replaceAll('-','')+'-photographer',kind:'photographer',availability,status,registeredAt:'2026-12-31T12:00:00Z',contact:{name:'合成'+n,nickname:'合成'+n,phone:'0900000000',email:'fixture@example.test'},contactSource:'fixture',dataState:'complete',agreementVersion:'v1',data:modern?{photoRef:'PRIVATE-NO-EXPORT-ID-TEST'}:{photoUrl:'https://example.test/historical',experience:'真實歷史測試資料'},...(modern?{photographerRegistrationMode:'attendance-registration',badgePhotoProvided:true}:{externalPhotoUrl:'https://example.test/historical',experience:'真實歷史測試資料'})};};
+const entries=[make(1,['2027-03-13','2027-03-14'],'accepted'),make(2,['2027-03-13']),make(3,['2027-03-14'],'cancelled'),make(4,['2027-03-14'],'accepted',false)];
+assert.deepEqual(photographerAttendanceStats(entries),{uniqueCount:2,byDate:{'2027-03-13':2,'2027-03-14':1},historical:1,unverified:0});
+const snap={ok:true,complete:true,total:entries.length,entries};
+fs.writeFileSync('/tmp/summary.xlsx',Buffer.from(buildCoserWorkbook(entries)));
+fs.writeFileSync('/tmp/full.xlsx',Buffer.from(buildCoserFullWorkbook(snap)));
+console.log('PASS exact photo attendance counts, historical retained; XLSX generated');
