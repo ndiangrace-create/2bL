@@ -17,14 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 231975bee154f02590eae1e683d38f5b09beb34d
+          ref: 576bca0dae80c83a7911e58ede7b57bba8878453
           persist-credentials: false
       - name: Synthetic compiler regression only
         run: |
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           test "$(git hash-object worker.js)" = 8e7d23a56a3a33f51d929d5e09b7bb236ca551a3
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 1037b65526fe972c283eca0c36c3af6ba563bc23
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = ecd017ed3f6a33071fd14a9cecaebafa344424d3
           test "$(git hash-object "$qa/test-active-overlay.mjs")" = 7bed6f628c1d474ab3a0e0957d8d0c41b36e04ef
           mkdir -p "$RUNNER_TEMP/agreement-fixture"
           npm install --prefix "$RUNNER_TEMP/agreement-fixture" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 esbuild@0.25.5
@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = 1037b65526fe972c283eca0c36c3af6ba563bc23
+          test "$(git hash-object "$qa/overlay-active-agreement.mjs")" = ecd017ed3f6a33071fd14a9cecaebafa344424d3
           env -i PATH="$PATH" ACORN_PATH="$RUNNER_TEMP/agreement-fixture/node_modules/acorn" node "$qa/overlay-active-agreement.mjs" --live "$dir/base.mjs" worker.js "$RUNNER_TEMP/agreement-fixture/candidate.mjs" "$dir/active-candidate.mjs" >"$dir/result.json" 2>"$dir/error.log" || { echo "Exact active AST match blocked; no production action."; grep -E "^ACTIVE_OVERLAY_REJECTED:[A-Z0-9_]+$" "$dir/error.log" | head -n1 || true; grep -E "^(TEMPLATE_TENANT_DIAGNOSTIC|SESSION_WRITE_DIAGNOSTIC):" "$dir/error.log" | head -n1 || true; exit 1; }
           node --check "$dir/active-candidate.mjs" >/dev/null 2>&1
           cat "$dir/result.json"
@@ -79,7 +79,7 @@ jobs:
           set -euo pipefail
           qa="qa/dynamic-agreement-templates"
           dir="$RUNNER_TEMP/agreement-template-active-private"
-          test "$(git hash-object "$qa/test-exact-active-smoke.mjs")" = 23ec6cd0ad5ac6b49f91aa7a94f2674b9e189f44
+          test "$(git hash-object "$qa/test-exact-active-smoke.mjs")" = e36c913ae4c750b8ec82f898e7593ae16df852e8
           candidate_sha=$(node -e 'const r=require(process.argv[1]); if(r.reversible!==true||!/^[a-f0-9]{64}$/.test(r.outputHash))process.exit(1); console.log(r.outputHash)' "$dir/result.json")
           env -i PATH="$PATH" node --experimental-vm-modules "$qa/test-exact-active-smoke.mjs" "$dir/base.mjs" "$dir/active-candidate.mjs" "$candidate_sha"
       - name: Remove ephemeral files
