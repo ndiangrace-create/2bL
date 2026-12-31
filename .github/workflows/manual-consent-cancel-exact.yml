@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 567641254e065f630a873b20acf5d38642e19c6d
+          ref: cc3ff840ae3b26a01e7ee9fc5c9368972664e620
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -57,7 +57,7 @@ jobs:
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = d8c3731853ae276eab309a33efc3e71587b1cba1
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
           test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
-          test "$(git hash-object "$base/generic-held-overlay.mjs")" = 6600a2b302fb18273b0a96dbfe68d0dd3aaa8331
+          test "$(git hash-object "$base/generic-held-overlay.mjs")" = edef2bbf046909138581315c66b2e2e1d8dd3ca1
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = ff93e85a72945c2ce99134abf022f74ef26ab0b9
           test "$(git hash-object "$base/duo-representative-overlay.mjs")" = 51197346537667e569e2415ac18869af85229e2d
           test "$(git hash-object "$base/active-roster-compat.mjs")" = 39f019c29a1164172d5ce593d7d9d5fd9ac2cdf0
