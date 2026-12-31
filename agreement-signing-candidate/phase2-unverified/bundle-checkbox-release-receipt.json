@@ -1,0 +1,100 @@
+{
+  "schema": "2bl-bundle-checkbox-release-receipt-v2",
+  "state": "verified-active",
+  "sourceRef": "47822276f998e9c2804c5d0bd4118158087caa00",
+  "sha256": "90059e0d37b02846b602282cf93f4aa9c39bc31f2cf8be810da38ea38bbf7321",
+  "prebundleSha256": "013f556f42be3b0a9efb1876414a44cfbeb60e50153e23c440ad7c757548b18e",
+  "bytes": 1551850,
+  "configSchema": "2bl-held-release-v2",
+  "staticMain": "9df05adf3dd9545195a0542405cd474424d306f0",
+  "staticIndex": "179e1df6b8e47dfc323d144234e126bd717c25cb",
+  "dbActivationSha256": "554ff0d5bbe8e2f468ce49f7e863533c9dcafbd17d6e54d493106b953d2f707e",
+  "dbPostflightSha256": "96535b627c6b01259d9a408b65cf6e7c629cb4defd92e32318495175d3aa1d1e",
+  "dbStatus": "root-and-db-agent-verified-committed",
+  "qa": {
+    "run": 52890707058,
+    "job": 163741732652,
+    "allWidths": [
+      390,
+      1280
+    ],
+    "noRealNetwork": true
+  },
+  "stage": {
+    "run": 52891741372,
+    "job": 163745161173,
+    "disabled": "40280a09-ea97-4632-b0cb-d328cad33cea",
+    "enabled": "e8d3f46e-30d0-4e27-a29d-78709c28d0c2"
+  },
+  "activation": {
+    "run": 52892915129,
+    "job": 163749040744,
+    "workflowCommit": "64ec5fdc26082ba0a619d627332ba83f26fee019",
+    "priorTwoPrePostStops": [
+      52892347898,
+      52892573512
+    ],
+    "readOnlyProofRuns": [
+      52892459397,
+      52892748809
+    ],
+    "receipts": [
+      {
+        "stage": "verified before traffic",
+        "stagedVersion": "e8d3f46e-30d0-4e27-a29d-78709c28d0c2",
+        "rollbackVersion": "27df1911-1a7a-4b85-b86d-5cd2d80c0f75",
+        "previousDeployment": "161d64ed-45e0-42f5-8106-88a89cec942e",
+        "sourceSha256": "90059e0d37b02846b602282cf93f4aa9c39bc31f2cf8be810da38ea38bbf7321",
+        "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+        "previousBindingCount": 61,
+        "newBindingCount": 62,
+        "readyNames": [
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY",
+          "AGREEMENT_SIGNING_BUNDLE_CHECKBOX_READY",
+          "COSER_DUO_REPRESENTATIVE_SCHEMA_READY",
+          "COSER_DUO_REPRESENTATIVE_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY",
+          "AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY"
+        ],
+        "verifiedDbPostflight": "96535b627c6b01259d9a408b65cf6e7c629cb4defd92e32318495175d3aa1d1e",
+        "verifiedStaticMain": "9df05adf3dd9545195a0542405cd474424d306f0"
+      },
+      {
+        "publicVerification": "enabled verified capabilities and exact selected session contracts",
+        "capabilityTrue": true,
+        "idolVersion": "261212",
+        "coserVersion": "261231-1",
+        "idolBodySha256": "59348cbef2c9636284567f63b9c59e3de548f77c7f86dcea4ec531679c5f04f0",
+        "coserBodySha256": "5cd6704e9e1b7257c1b1212372a99b145b9eea0fb3f2edaabfeb845b4a6c1372",
+        "distinct": true,
+        "priorCoserNative": true,
+        "priorCoserDates": true,
+        "solo": 200,
+        "duo": 400
+      },
+      {
+        "stage": "traffic verified",
+        "activeVersion": "e8d3f46e-30d0-4e27-a29d-78709c28d0c2",
+        "activeDeployment": "9d2e9cd0-ed1c-441d-bffc-7c27d0f4f7fe",
+        "activePercentage": 100,
+        "sourceSha256": "90059e0d37b02846b602282cf93f4aa9c39bc31f2cf8be810da38ea38bbf7321",
+        "rollbackVersion": "27df1911-1a7a-4b85-b86d-5cd2d80c0f75",
+        "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+        "readyNames": [
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY",
+          "AGREEMENT_SIGNING_BUNDLE_CHECKBOX_READY",
+          "COSER_DUO_REPRESENTATIVE_SCHEMA_READY",
+          "COSER_DUO_REPRESENTATIVE_READY",
+          "AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY",
+          "AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY"
+        ],
+        "verifiedAt": "2026-12-31T03:19:56.173Z"
+      }
+    ]
+  },
+  "limitations": "No real customer test, payment, or email; do not roll back to obsolete code after new evidence."
+}
