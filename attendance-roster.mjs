@@ -34,9 +34,13 @@ export function buildAttendanceRosterHtml(records,{tenant,sessionId,sessionName,
  const ids=new Set();
  const data=records.map((r,i)=>{
   if(r.tenant!==tenant||r.sessionId!==sessionId||r.activityDate!==activityDate||typeof r.checkedIn!=='boolean'||!['signed','unsigned','paper'].includes(r.agreementState))throw Error('資料並非同一場次或狀態無效');
-  const rawId=req(r.registrationId,'編號'),reg=typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?req(r.registrationNumber,'報名編號'):rawId,role=req(r.role,'角色'),name=req(r.signer?.label,'報名人姓名');
+  const rawId=req(r.registrationId,'編號'),reg=typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?req(r.registrationNumber,'報名編號'):rawId,role=req(r.role,'角色');
+  const c=r.duoRepresentativeConsent,rep=sessionId==='SES_46f5567c897d42a181d6'&&/^REG-COSER-[0-9a-f]{32}-duo$/i.test(rawId)&&['duo-1','duo-2'].includes(role)&&c?.version==='duo-representative-v3-20261231'&&c.accepted===true&&typeof c.acceptedAt==='string'&&Number.isFinite(Date.parse(c.acceptedAt));
+  const physicalOnly=rep&&role==='duo-2';
+  if(rep&&r.agreementState!=='unsigned')throw Error('代表人勾選同意不能當作電子簽署，無法列印');
+  const name=req(r.signer?.label,'報名人姓名');
   const key=rawId+'\0'+role;if(ids.has(key))throw Error('報名人重複');ids.add(key);
-  return {rawId,providedNo:typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?reg:null,reg,roleKey:role,role:roleNames[role]||'參與者',name,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper',paperRequiredReason:['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null};
+  return {rawId,providedNo:typeof r.registrationNumber==='string'&&r.registrationNumber.trim()?reg:null,reg,roleKey:role,role:physicalOnly?'隊友（本人親簽）':rep&&role==='duo-1'?'代表人':roleNames[role]||'參與者',name,representativeConsent:rep&&role==='duo-1',physicalOnly,consentAt:rep?c.acceptedAt:null,groupGuardian:rep&&c.guardianPaperRequired===true,checkedIn:r.checkedIn,signed:r.agreementState==='signed',paper:r.agreementState==='paper',paperRequiredReason:r.guardianRequiredForRole===true||r.requiresGuardian===true?'guardian':['guardian','identity-unverified','shared-contact'].includes(r.paperRequiredReason)?r.paperRequiredReason:null};
  });
  // Preserve one team/registration block. Never split a team across pages.
  const grouped=new Map();
@@ -47,6 +51,7 @@ export function buildAttendanceRosterHtml(records,{tenant,sessionId,sessionName,
  const chunks=[];let current=[],rowsInPage=0;
  for(const g of grouped.values()){
   if(g.kind==='duo'&&(g.people.length!==2||!g.people.some(x=>x.roleKey==='duo-1')||!g.people.some(x=>x.roleKey==='duo-2')))throw Error('雙人組資料不完整，無法列印。');
+  if(g.kind==='duo'&&g.people.some(x=>x.consentAt)&&(!g.people.every(x=>x.consentAt===g.people[0].consentAt)||!g.people.some(x=>x.representativeConsent)||!g.people.some(x=>x.physicalOnly)))throw Error('雙人代表報名資料不一致，無法列印。');
   if(g.people.length>15)throw Error('單筆報名人數超過單頁上限，請核對人員');
   if(rowsInPage+g.people.length>15){chunks.push(current);current=[];rowsInPage=0;}
   current.push(g);rowsInPage+=g.people.length;
@@ -58,8 +63,8 @@ export function buildAttendanceRosterHtml(records,{tenant,sessionId,sessionName,
  for(let n=0;n<count;n++){
   const body=chunks[n].map(g=>g.people.map((r,i)=>'<tr'+(i===0?' class="group-start"':'')+'>'+(
    i===0?'<td class="index" rowspan="'+g.people.length+'">'+g.index+'</td><td class="group-id" rowspan="'+g.people.length+'">'+h(g.number||g.id)+(g.people.length>1?'<small>同組 '+g.people.length+' 人</small>':'')+'</td>':''
-  )+'<td>'+h(r.name)+'<small>'+h(r.role)+'</small></td><td class="tick">'+mark(r.checkedIn,'報到')+'</td><td class="tick">'+mark(r.signed,'合約')+(r.paperRequiredReason==='guardian'?'<small>需家長同意／紙本待核</small>':r.paperRequiredReason==='identity-unverified'?'<small>身分待核／紙本待核</small>':r.paperRequiredReason==='shared-contact'?'<small>共用聯絡方式／紙本待核</small>':r.paper?'<small>紙本待核</small>':'')+'</td><td class="sign"></td></tr>').join('')).join('');
-  sheets.push('<section class="sheet"><h1>活動報到簽到表</h1><div class="intro"><strong>'+h(sessionName)+'</strong><span>共 '+grouped.size+' 筆／'+data.length+' 人</span></div><div class="intro"><span>報到日期：'+h(activityDate)+'</span><span>列印時間：'+h(at)+'</span></div><p class="note">已核實之本日報到及電子合約由系統預先勾選；未勾選含尚未完成或舊件待核對。紙本待核請現場確認。本人親簽欄保留空白。</p><table><colgroup><col style="width:7%"><col style="width:24%"><col style="width:22%"><col style="width:12%"><col style="width:13%"><col style="width:22%"></colgroup><thead><tr><th>序</th><th>報名編號</th><th>姓名</th><th>已報到</th><th>已簽合約</th><th>本人親簽</th></tr></thead><tbody>'+body+'</tbody></table><div class="footer"><span>現場核對人員：_________________</span><span>第 '+(n+1)+'／'+count+' 頁</span></div></section>');
+  )+'<td>'+h(r.name)+'<small>'+h(r.role)+'</small></td><td class="tick">'+mark(r.checkedIn,'報到')+'</td><td class="tick">'+mark(r.signed,'合約')+(r.representativeConsent?'<small>代表已勾同意（非電子簽署）'+(r.paperRequiredReason==='guardian'?'／需家長同意':r.groupGuardian?'／本組需家長同意':'')+'</small>':r.physicalOnly?'<small>本人現場確認'+(r.paperRequiredReason==='guardian'?'／需家長同意':'')+'</small>':r.paperRequiredReason==='guardian'?'<small>需家長同意／紙本待核</small>':r.paperRequiredReason==='identity-unverified'?'<small>身分待核／紙本待核</small>':r.paperRequiredReason==='shared-contact'?'<small>共用聯絡方式／紙本待核</small>':r.paper?'<small>紙本待核</small>':'')+'</td><td class="sign"></td></tr>').join('')).join('');
+  sheets.push('<section class="sheet"><h1>活動報到簽到表</h1><div class="intro"><strong>'+h(sessionName)+'</strong><span>共 '+grouped.size+' 筆／'+data.length+' 人</span></div><div class="intro"><span>報到日期：'+h(activityDate)+'</span><span>列印時間：'+h(at)+'</span></div><p class="note">已核實之本日報到及電子合約由系統預先勾選；未勾選含尚未完成或舊件待核對。紙本待核請現場確認。代表人勾選同意不是電子簽署；雙人組兩位姓名依報名資料列印；本人親簽欄留現場填寫，不列出其他個人資料。</p><table><colgroup><col style="width:7%"><col style="width:24%"><col style="width:22%"><col style="width:12%"><col style="width:13%"><col style="width:22%"></colgroup><thead><tr><th>序</th><th>報名編號</th><th>姓名</th><th>已報到</th><th>已簽合約</th><th>本人親簽</th></tr></thead><tbody>'+body+'</tbody></table><div class="footer"><span>現場核對人員：_________________</span><span>第 '+(n+1)+'／'+count+' 頁</span></div></section>');
  }
  return '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>活動報到簽到表</title><style>'+rosterCSS+'</style></head><body>'+sheets.join('')+'</body></html>';
 }
