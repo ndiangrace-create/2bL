@@ -1,5 +1,5 @@
 {
-  "status": "Exact disabled signing Worker active 100%; enabled successor verified inactive only; signing readiness not live.",
+  "status": "LIVE verified enabled production 100% with all six readiness flags true",
   "source": {
     "activeVersion": "e2293602-1619-4474-aca5-f400b784f615",
     "activeDeployment": "8f262608-4cea-400e-8bf5-24fc020112a8",
@@ -205,10 +205,32 @@
     "finalEnableRecipe": {
       "ref": "e0ac6703f90126b024d5459668f26b5dc8f52bb1",
       "blob": "ca00984c1c9420c6b2d72dd45af4737fac982ebe",
-      "status": "prepared not triggered; root coordinates static exact live and DB flags"
+      "status": "Executed authorized single 100% traffic switch after root verified exact static and DB readiness"
+    },
+    "finalActive": {
+      "runId": 52870944800,
+      "jobId": 163675960190,
+      "version": "27df1911-1a7a-4b85-b86d-5cd2d80c0f75",
+      "deployment": "161d64ed-45e0-42f5-8106-88a89cec942e",
+      "percentage": 100,
+      "sha": "c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294",
+      "rollbackVersion": "1b19aeb6-3c0b-4a7e-bf6f-efbc51c86edf",
+      "bindingCount": 61,
+      "allSixFlagsEnabled": true,
+      "configDigest": "9b3f10a9479f0f1949ef3db633197fc93ef5055342c5f0440dc975536d67003d",
+      "publicCapabilitiesAllTrue": true,
+      "publicIdolVersion": "261212",
+      "publicIdolBodySha": "59348cbef2c9636284567f63b9c59e3de548f77c7f86dcea4ec531679c5f04f0",
+      "publicCoserVersion": "261230-2",
+      "publicCoserBodySha": "90152a63dcbc02c1bc02b79dda122d1a8f9040ed887e4288194c56e155a972a5",
+      "publicCoserNative": true,
+      "publicCoserDates": true,
+      "solo": 200,
+      "duo": 400,
+      "verifiedAt": "2026-12-31T00:31:07.972Z"
     }
   },
-  "uiGate": "Final index 1dcb0cc… compact/formal consent+verified capability exact actual browser PASS; deploy static only after disabled Worker public capability false verified.",
+  "uiGate": "Corrective static PR160 main2731b940… actual six public assets exact; index c8b02cc… public 320/390/1280 browser proof 52870509902; formal capabilities true after final flip.",
   "policy": {
     "declarationVersion": "capacity-v1-20261231",
     "privacyVersion": "2026-12-31-signing-v3",
