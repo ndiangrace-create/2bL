@@ -6,10 +6,10 @@ try{for(const width of [390,1280]){
  const p=await browser.newPage({viewport:{width,height:850}});
  await p.route('**/*',async r=>new URL(r.request().url()).pathname==='/admin.html'?r.fulfill({contentType:'text/html',body:html}):r.abort());
  await p.goto('https://2b-love.com/admin.html',{waitUntil:'domcontentloaded'});
- await p.evaluate(()=>{document.getElementById('loginPage').classList.add('hidden');document.getElementById('adminPage').classList.remove('hidden');document.getElementById('page-settings').classList.remove('hidden');});
- const tile=p.locator('#page-settings').getByRole('button',{name:/合約管理.*可新增與管理多份合約/});
+ await p.evaluate(()=>{AdminState.tenantId='tuibile';AdminState.email='admin@example.invalid';AdminState.token='fixture.fixture.fixture';AdminState.role='platform_super_admin';AdminState.authorization={role:'platform_super_admin',allowedSessionIds:null,capabilities:{canManageTenantSettings:true,canManageRegistrations:true}};document.getElementById('loginPage').classList.add('hidden');document.getElementById('adminPage').classList.remove('hidden');}); await p.locator('#tab-settings').click();
+ const tile=p.locator('#page-settings button[onclick="openAgreementSettings()"]');
  await tile.waitFor({state:'visible'});
- assert.equal(await tile.count(),1);assert.equal(await p.locator('#page-settings').getByText('三個模板可存',{exact:true}).count(),0);
+ assert.equal(await tile.count(),1);assert.equal(await tile.locator('span').innerText(),'可新增與管理多份合約');assert.equal(await p.locator('#page-settings').getByText('三個模板可存',{exact:true}).count(),0);
  assert.equal(await tile.evaluate(e=>e.getAttribute('onclick')), 'openAgreementSettings()');
  console.log(width+'px real static admin new correct contract tile visible and entire source inverse exact PASS');await p.close();
 }}finally{await browser.close();}
