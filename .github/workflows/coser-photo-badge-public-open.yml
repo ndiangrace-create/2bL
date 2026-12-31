@@ -1,0 +1,86 @@
+name: Verify Coser private badge registration public release (open)
+on:
+  push:
+    branches: [qa/coser-photo-badge-public-open-20261231]
+permissions:
+  contents: read
+jobs:
+  get-only:
+    runs-on: ubuntu-latest
+    env:
+      PHOTO_PHASE: open
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          set -euo pipefail
+          verify(){
+           local file="$1" expected="$2" query="$3"
+           for i in $(seq 1 12); do
+            curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/$file?${query}qa=$i" -o "/tmp/$file" || true
+            if test -f "/tmp/$file" && test "$(git hash-object "/tmp/$file")" = "$expected"; then break; fi
+            sleep 6
+           done
+           test "$(git hash-object "/tmp/$file")" = "$expected"
+           curl -fsSL --connect-timeout 8 --max-time 20 "https://2b-love.com/$file${query:+?${query%&}}" -o "/tmp/$file.direct"
+           test "$(git hash-object "/tmp/$file.direct")" = "$expected"
+           echo "PASS $file $expected"
+          }
+          verify index.html 4d84ded1fb8aced4b17fff04f428410bd9c8f396 ''
+          verify admin.html 581ca6e96500377bbf042bf501065f5c507acc95 'tenant=tuibile&'
+          verify onsite.html 74bd347227d5142d784a3770b972a97cb11ba3c4 'tenant=tuibile&'
+          verify coser-staff-ui.mjs 00bfa02a4deef54f8fe6f5cae5cf07d55ef587a1 'v=00bfa02a&'
+          verify coser-export.mjs 5c38e9fa99fb9e469c832362e01acf15a7b68328 'v=5c38e9fa&'
+          for url in 'https://2b-love.com/s/mr5vzb' 'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile'; do
+            curl -fsSL --max-time 20 "$url" -o /tmp/entry.html
+            test "$(git hash-object /tmp/entry.html)" = 4d84ded1fb8aced4b17fff04f428410bd9c8f396
+          done
+          grep -Fq '攝影師本人正面清晰照片（必填 1 張）' /tmp/index.html.direct
+          grep -Fq '攝影證照片必須由私密附件讀取' /tmp/coser-staff-ui.mjs.direct
+          curl -fsSL --max-time 20 'https://2bl-v7.ndiangrace.workers.dev/?action=coserSettings&tenant=tuibile&sessionId=SES_46f5567c897d42a181d6' -o /tmp/settings.json
+          node <<'NODE'
+          const a=require('node:assert/strict'),c=require('/tmp/settings.json');const roles=['solo','duo','talent','debut','photographer'];
+          const phase=process.env.PHOTO_PHASE;a.ok(['closed','ready-closed','open'].includes(phase));a.equal(c.readiness.photographerAttendanceRegistrationEnabled===true,phase!=='closed');for(const k of ['enabled','identity','receive','nativeRegistration','dateAvailability','duoRepresentativeRegistrationEnabled','teamOnce','protectedProofs'])a.equal(c.readiness[k],true,k);
+          a.equal(c.photographer.version,'0f7fcb1e-ccb2-4983-8dbb-5ccf83a31744');a.equal(c.photographer.open,phase==='open');a.equal(c.photographer.displayName,'攝影參加登記');
+          a.deepEqual(c.photographer.availableDates,['2027-03-13','2027-03-14']);
+          a.ok(roles.slice(0,4).every(k=>c[k].open===true));a.equal(c.competitionPricing.solo,200);a.equal(c.competitionPricing.duo,400);
+          const raw=c.photographer.rule,marker='【幻日祭活動規範合約｜261231-1】',parts=roles.map(k=>{const x=c[k].rule.split(marker);a.equal(x.length,2);return x[1];});
+          a.equal(new Set(parts).size,1);const intro=raw.split(marker)[0];for(const x of ['攝影證｜本人照片必填','不公開、不參與票選','5,000 元','3,000 元','2,000 元','投稿方式、收件及投票時間另行公告'])a.ok(intro.includes(x),x);a.doesNotMatch(intro,/官方攝影|應徵|作品集|報價|出勤/);
+          console.log('PASS public phase',phase,'exact private badge rule, four unaffected open options; preserved common agreement');
+          NODE
+          echo 'PASS public exact new assets and settings; GET only'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - name: GET-only public Chromium user entry at phone and desktop
+        run: |
+          node <<'NODE'
+          const {chromium}=require('playwright'),a=require('node:assert/strict');
+          (async()=>{const b=await chromium.launch({headless:true});try{
+           for(const width of [390,1280]){
+            const ctx=await b.newContext({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390,serviceWorkers:'block'});
+            const blocked=[];
+            await ctx.route('**/*',async r=>{const req=r.request(),u=new URL(req.url());if(!['GET','HEAD'].includes(req.method())){blocked.push(req.method());return r.abort();}if(!['2b-love.com','2bl-v7.ndiangrace.workers.dev'].includes(u.hostname))return r.abort();return r.continue();});
+            const p=await ctx.newPage();let link=width===390?'https://2b-love.com/s/mr5vzb':'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile';
+            await p.goto(link,{waitUntil:'domcontentloaded'});const form=p.locator('[data-coser-native] form');await form.waitFor({timeout:20000});
+            for(const k of ['solo','duo','talent','debut']){const card=form.locator('[data-item='+k+']');a.equal(await card.count(),1,k);a.equal(await card.locator('input[type=radio],input[name^=pick_]').first().isEnabled(),true,k);}
+            a.match(await form.locator('[data-coser-fee=solo]').innerText(),/^200 元／人/);a.match(await form.locator('[data-coser-fee=duo]').innerText(),/^400 元／組/);a.equal(await form.locator('[data-coser-fee=talent]').innerText(),'免費');a.equal(await form.locator('[data-coser-fee=debut]').innerText(),'免費');
+            const photo=form.locator('[data-item=photographer]'),phase=process.env.PHOTO_PHASE;
+            if(phase==='closed')a.equal(await photo.count(),0);
+            else{a.equal(await photo.count(),1);a.equal(await photo.locator('[data-coser-fee=photographer]').innerText(),'免費');
+             const pick=photo.locator('[name=pick_photographer]');a.equal(await pick.isEnabled(),phase==='open');
+             if(phase==='open'){
+              await pick.check();a.equal(await photo.locator('details[data-option-rules=photographer]').isVisible(),true);
+              const txt=await photo.innerText();for(const x of ['攝影證','本人照片','不公開','5,000 元','3,000 元','2,000 元'])a.ok(txt.includes(x),x);
+              a.equal(await photo.locator('[name=photographer_date_2027-03-13]').count(),1);a.equal(await photo.locator('[name=photographer_date_2027-03-14]').count(),1);
+              const f=photo.locator('[name=photographer_badge_photo]');a.equal(await f.getAttribute('type'),'file');a.equal(await f.getAttribute('required'),'');a.equal(await f.getAttribute('multiple'),null);a.equal(await f.evaluate(n=>n.files.length),0);
+              a.equal(await form.locator('[data-contest-total]').innerText(),'本次所選項目費用合計：免費');a.equal(await form.locator('[name=agree_photographer]').isChecked(),false);a.equal(await form.locator('[data-coser-common-contract]').count(),1);
+              a.doesNotMatch(txt,/官方攝影|應徵|作品集|報價|出勤/);
+             }
+            }
+            console.log('PASS public live browser',phase,width,'all four existing roles and prices, photo gates, no file selected, no login or submit; blocked non-GET requests',blocked.length);await ctx.close();
+           }
+          }finally{await b.close();}})().catch(e=>{console.error(e);process.exit(1)});
+          NODE
