@@ -134,7 +134,7 @@ const exportAssignedDate=e=>e.kind==='photographer'?'不適用（攝影師）':C
 const DUO_REP_CONSENT_VERSION='duo-representative-v3-20261231';
 function verifiedDuoRepresentative(e){
  const c=e?.duoRepresentativeConsent;
- return e?.kind==='duo'&&e?.dataState==='complete'&&c&&typeof c==='object'&&!Array.isArray(c)&&c.accepted===true&&c.version===DUO_REP_CONSENT_VERSION&&typeof c.acceptedAt==='string'&&/(?:Z|[-+]\d{2}:?\d{2})$/i.test(c.acceptedAt)&&Number.isFinite(Date.parse(c.acceptedAt))&&typeof c.guardianPaperRequired==='boolean';
+ return e?.kind==='duo'&&['complete','legacy_partial'].includes(e?.dataState)&&c&&typeof c==='object'&&!Array.isArray(c)&&c.accepted===true&&c.version===DUO_REP_CONSENT_VERSION&&typeof c.acceptedAt==='string'&&/(?:Z|[-+]\d{2}:?\d{2})$/i.test(c.acceptedAt)&&Number.isFinite(Date.parse(c.acceptedAt))&&typeof c.guardianPaperRequired==='boolean';
 }
 const duoRepMode=e=>verifiedDuoRepresentative(e)?'代表人先報名（隊友基本資料代填）':e.dataState==='legacy_partial'?'舊件部分資料未提供':'兩位選手報名（原流程）';
 const duoRepEvidence=e=>verifiedDuoRepresentative(e)?e.duoRepresentativeConsent:null;
@@ -152,7 +152,7 @@ const detailBase=[
  ['合約版本',e=>scalar(e.agreementVersion),20],
  ['原報名摘要',e=>scalar(e.summary),38],
  ['聯絡資料來源',e=>scalar(e.contactSource),32],
- ['資料來源狀態',e=>verifiedDuoRepresentative(e)?'完整（代表人先報名，隊友基本資料已提供）':e.dataState==='legacy_partial'?'舊件部分資料未提供':'完整',24],
+ ['資料來源狀態',e=>verifiedDuoRepresentative(e)?(e.dataState==='legacy_partial'?'隊友基本資料已提供；其他欄位有缺漏':'完整（代表人先報名，隊友基本資料已提供）'):e.dataState==='legacy_partial'?'舊件部分資料未提供':'完整',24],
  ['缺項原因',e=>Array.isArray(e.missing)?e.missing.filter(x=>typeof x==='string').join('；'):'',55]
 ];
 const playerFields=[['姓名','name',22],['暱稱','alias',22],['出生日期','birth',19],['手機','mobile',19],['Email','email',34],['作品名稱','work',30],['角色名稱','character',28],['公開稱呼','publicAs',16]];
