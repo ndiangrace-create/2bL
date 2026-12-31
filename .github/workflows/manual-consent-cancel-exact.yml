@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b62de0f157654eeddec780f282606aa8e1168c27
+          ref: 53ed302e295a3e7fd47f469774dcebcc886fad01
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -68,7 +68,7 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = be056d41f30602daf276bba29f8f2f0c2c190cdb
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 64ec2952c8b6bdd9b6dc9684a490895e92ab3296
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = e7c392a83a0af6ddb402c9d22344f4aaea034cff
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = fd29966f4afcffd2485be2ad02dfb5bad38fdfa6
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a524bdcb5e97a14be1f016f1d596bbe87caa9955
@@ -139,6 +139,13 @@ jobs:
           node --check "$d/new.bundle.mjs" >/dev/null
           node --input-type=module - "$d" <<'JS'
           import fs from 'node:fs';console.log('HELD_EXECUTABLE '+JSON.stringify(JSON.parse(fs.readFileSync(process.argv[2]+'/new.json','utf8'))));
+          JS
+      - name: Locate fixed synthetic organizer validation response without raw source
+        run: |
+          d="$RUNNER_TEMP/hold-compose"
+          env -i PATH="$PATH" node --input-type=module - "$d" <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';import {createRequire} from 'node:module';const d=process.argv[2],{parse}=createRequire(d+'/package.json')('acorn'),ast=parse(fs.readFileSync(d+'/new.bundle.mjs','utf8'),{ecmaVersion:'latest',sourceType:'module'}),hits=[],sha=x=>crypto.createHash('sha256').update(x).digest('hex'),known='c945be7ec1a91c65b71010493b17c64f6d5b81e15bdc029c92365936a2cac599';
+          function walk(n,p=[]){if(!n?.type)return;if(n.type==='Literal'&&typeof n.value==='string'&&sha(n.value)===known){const par=p.findLast(x=>x.type==='IfStatement'),keys=[];function ids(x){if(!x?.type)return;if(x.type==='Identifier')keys.push(x.name);for(const[k,v]of Object.entries(x)){if(k==='start'||k==='end')continue;if(Array.isArray(v))v.forEach(ids);else if(v?.type)ids(v);}}ids(par?.test);hits.push({owners:p.filter(x=>/Function|Arrow/.test(x.type)).map(x=>x.id?.name||'anonymous'),shapes:p.slice(-8).map(x=>x.type),testIdentifiers:[...new Set(keys)].slice(0,20),length:n.value.length});}for(const[k,v]of Object.entries(n)){if(k==='start'||k==='end')continue;if(Array.isArray(v))v.forEach(x=>walk(x,[...p,n]));else if(v?.type)walk(v,[...p,n]);}}walk(ast);console.log('MANUAL_VALIDATOR '+JSON.stringify(hits));
           JS
       - name: Synthetic cancellation authorization and CAS
         run: |
