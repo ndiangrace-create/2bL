@@ -17,14 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2d85146ee03988547c726c2dfca586ba017632bc
+          ref: c86d8306c409743dedc85a90c969e21baae3d1ca
           persist-credentials: false
       - name: Prepare ephemeral metadata parser
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
           mkdir -m 700 "$d"
-          cp qa/final-submission-hold/duo-representative-discover.mjs "$d/"
+          cp qa/final-submission-hold/duo-representative-detail.mjs "$d/"
           npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
       - name: Read only current active and exact archived underlying base
         env:
@@ -45,7 +45,7 @@ jobs:
           }catch{console.error('READ_ONLY_HOLD_SOURCE_BLOCKED');process.exit(1)}
           JS
       - name: Return bounded metadata only
-        run: env -i PATH="$PATH" node "$RUNNER_TEMP/hold-compose/duo-representative-discover.mjs" "$RUNNER_TEMP/hold-compose/base.mjs"
+        run: env -i PATH="$PATH" node "$RUNNER_TEMP/hold-compose/duo-representative-detail.mjs" "$RUNNER_TEMP/hold-compose/base.mjs"
       - name: Remove all private ephemeral source
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/hold-compose"
