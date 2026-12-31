@@ -2276,7 +2276,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
 資料：依表單所需的姓名、聯絡方式、年齡、品牌或參與資料、照片附件、付款與發票、電子簽署及驗證紀錄。
 期間：自報名至活動、帳務及必要爭議處理完畢；依法或契約須保存者依期限。會員資料另依會員服務必要期間管理。
 範圍：臺灣及境外合法服務所在地；本公司授權人員、必要受託服務單位及依法得調閱機關，以電子、紙本或聯繫方式處理，不作其他行銷。
-權利：可依法查詢、閱覽、複製、補充、更正、停止蒐集、處理、利用或刪除，請聯繫 ndiangrace@gmail.com。
+權利：可依法查詢、閱覽、複製、補充、更正、停止蒐集、處理、利用或刪除，請聯繫 <span data-rb-privacy-email></span>。
 不提供：選填自由；缺少必要資料可能無法完成報名或服務。
 代填：先向本人或法定代理人告知並取得合法授權；主辦依法告知資料來源及相關事項。</div>
 <p class="rb-privacy-version">告知版本：2026-12-31-signing-v3</p></details></template>
@@ -3111,7 +3111,7 @@ const TENANT_ID = sessionStorage.getItem('2bl_tenant') || _urlParams.get('tenant
 // 兔彼樂共同告知：內容只在合約視窗及會員告知視窗內，不改舊合約原文或版本。
 function rbCloneNotice(target){
   const t=document.getElementById('rbPrivacyNoticeTemplate');
-  if(target&&t&&!target.firstChild)target.append(t.content.cloneNode(true));
+  if(target&&t&&!target.firstChild){const fragment=t.content.cloneNode(true);const email=fragment.querySelector('[data-rb-privacy-email]');if(email)email.textContent='ndiangrace'+'@'+'gmail.com';target.append(fragment);}
 }
 function rbOpenNoticeOnly(coserShared){
   if(TENANT_ID!=='tuibile')return;
