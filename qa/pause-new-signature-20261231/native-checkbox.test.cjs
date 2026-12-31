@@ -3,7 +3,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const binary=require(process.env.CHROMIUM_MODULE||'@sparticuz/chromium');
 const candidate=fs.readFileSync(process.env.FRONTEND_INDEX||path.join(__dirname,'index.html'),'utf8');
 const blob=x=>createHash('sha1').update('blob '+Buffer.byteLength(x)+'\0').update(x).digest('hex');
-assert.equal(blob(candidate),'cf941ed0622887eaddb1459703aaf4c86f89519f');
+assert.equal(blob(candidate),'ae36019fe36b935df74df333f3b5dbba16f7b730');
 const member={email:'synthetic@example.invalid',phone:'0900000000',name:'合成人員',brand:'合成品牌',source:'members',profileComplete:true,fb:'https://example.invalid/synthetic',sellCat:'文創',invoiceEmail:'synthetic@example.invalid'};
 const fixture={id:'QA-OUTSIDE',type:'市集場次',agreementRequired:true,name:'合成普通市集',venue:'測試地點',description:'僅合成資料',status:'報名中',registrationOpen:true,modules:{foodSafetyProof:true,registrationStallCategory:{enabled:true,options:['文創攤','餐飲桌攤'],rules:[{option:'文創攤'},{option:'餐飲桌攤',kind:'food'}]}},dates:[{date:'2099-01-16',label:'六',start:'14:00',end:'20:00',fee:750},{date:'2099-01-17',label:'日',start:'14:00',end:'20:00',fee:750}],fee:750,deposit:500};
 async function run(html,width,duplicate=false){
@@ -37,7 +37,7 @@ async function run(html,width,duplicate=false){
   await page.locator('#contractCard button').click();await page.locator('#agreementContractText').getByText('合成更新條款',{exact:true}).waitFor();await page.getByRole('button',{name:'已閱讀，返回確認'}).click();assert.equal(await page.locator('#registrationAgreementConfirm').isChecked(),false);await page.locator('#registrationAgreementConfirm').check();await page.locator('#submitBtn').click();
   try{await page.locator('#regSuccessModal').waitFor({timeout:12000});}catch(e){console.log('synthetic form validation:',await page.locator('#formError').innerText().catch(()=>''));throw e;}
   assert.equal(writes.length,2);assert.equal(writes[1].agreementVersion,'NATIVE-V2');assert.equal(writes[0].sessionId,fixture.id);assert.equal(writes[0].email,member.email);assert.equal(writes[0].tenant,'tuibile');
-  assert.equal('foodSafetyProof' in writes[0],false);assert.equal(writes[0].memberToken,'fixture-token');assert.equal(writes[0].agreementVersion,'NATIVE-V1');assert.equal(await page.locator('#regSuccessModal [data-2bl-signing-role="registrant"]').count(),0);assert.equal(await page.locator('dialog[aria-label="合約簽署及個資告知"]').count(),0);assert.match(await page.locator('#regSuccessModal').innerText(),/報名已送出，等候主辦審核/);assert.doesNotMatch(await page.locator('#regSuccessModal').innerText(),/待簽|手寫|完成簽署/);await page.locator('#regSuccessModal').getByRole('button',{name:'查看我的紀錄'}).click();assert.deepEqual(errors,[]);
+  assert.equal('foodSafetyProof' in writes[0],false);assert.equal(writes[0].memberToken,'fixture-token');assert.equal(writes[0].agreementVersion,'NATIVE-V1');assert.equal(await page.locator('#regSuccessModal [data-2bl-signing-role="registrant"]').count(),0);assert.equal(await page.locator('dialog[aria-label*="合約"]').count(),0);assert.match(await page.locator('#regSuccessModal').innerText(),/報名已送出，等候主辦審核/);assert.doesNotMatch(await page.locator('#regSuccessModal').innerText(),/待簽|手寫|完成簽署/);await page.locator('#regSuccessModal').getByRole('button',{name:'查看我的紀錄'}).click();assert.deepEqual(errors,[]);
   return {writes,errors};
  }finally{await B.close().catch(()=>{});}
 }

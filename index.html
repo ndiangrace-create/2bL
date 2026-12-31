@@ -8,18 +8,18 @@ const NS='2bl-signing';
 // Capabilities come only from the tenant's authoritative public Worker GET.
 // No localStorage, query string, mutable global flags or test-time override.
 const {getSigningCapabilityState,getSigningHoldCapabilities,refreshSigningCapabilities}=(()=>{
- let state='unknown',pending=null,holds=Object.freeze({coser:false,native:false,bundle:false,checkboxBundle:false,checkboxNative:false,checkboxCoser:false});
+ let state='unknown',pending=null,holds=Object.freeze({coser:false,native:false,bundle:false,checkboxBundle:false,checkboxNative:false,checkboxCoser:false,checkboxExisting:false});
  async function refreshSigningCapabilities(){
   if(pending)return pending;
   const task=(async()=>{
-   let ctrl;holds=Object.freeze({coser:false,native:false,bundle:false,checkboxBundle:false,checkboxNative:false,checkboxCoser:false});try{
+   let ctrl;holds=Object.freeze({coser:false,native:false,bundle:false,checkboxBundle:false,checkboxNative:false,checkboxCoser:false,checkboxExisting:false});try{
     ctrl=new AbortController();const url=new URL(API_BASE);url.searchParams.set('action','agreementSigningCapabilities');url.searchParams.set('tenant',TENANT_ID);
     const timer=setTimeout(()=>ctrl.abort(),8000);
     try{
      const response=await fetch(url,{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal});
      if(!response.ok){state='unknown';return state;}
      const data=await response.json(),flags=[data?.agreementSigningMineEnabled,data?.agreementSigningNativeEnabled,data?.agreementSigningNativeBundleEnabled];
-     state=data?.ok===true&&flags.every(x=>x===true)?'on':data?.ok===true&&flags.every(x=>x===false)?'off':'unknown';if(state==='on')holds=Object.freeze({coser:data.agreementSigningSubmissionHoldCoserEnabled===true,native:data.agreementSigningSubmissionHoldNativeEnabled===true,bundle:data.agreementSigningSubmissionHoldBundleEnabled===true,checkboxBundle:data.agreementSigningBundleCheckboxEnabled===true&&data.agreementSigningSubmissionHoldBundleEnabled!==true,checkboxNative:data.agreementSigningNativeCheckboxEnabled===true&&data.agreementSigningSubmissionHoldNativeEnabled!==true,checkboxCoser:data.agreementSigningCoserCheckboxEnabled===true&&data.agreementSigningSubmissionHoldCoserEnabled!==true});return state;
+     state=data?.ok===true&&flags.every(x=>x===true)?'on':data?.ok===true&&flags.every(x=>x===false)?'off':'unknown';if(state==='on')holds=Object.freeze({coser:data.agreementSigningSubmissionHoldCoserEnabled===true,native:data.agreementSigningSubmissionHoldNativeEnabled===true,bundle:data.agreementSigningSubmissionHoldBundleEnabled===true,checkboxBundle:data.agreementSigningBundleCheckboxEnabled===true&&data.agreementSigningSubmissionHoldBundleEnabled!==true,checkboxNative:data.agreementSigningNativeCheckboxEnabled===true&&data.agreementSigningSubmissionHoldNativeEnabled!==true,checkboxCoser:data.agreementSigningCoserCheckboxEnabled===true&&data.agreementSigningSubmissionHoldCoserEnabled!==true,checkboxExisting:data.agreementSigningExistingCheckboxEnabled===true});return state;
     }finally{clearTimeout(timer);}
    }catch{state='unknown';return state;}
   })();pending=task;try{return await task;}finally{if(pending===task)pending=null;}
@@ -29,7 +29,9 @@ const {getSigningCapabilityState,getSigningHoldCapabilities,refreshSigningCapabi
 const heldSubmissionState=x=>['awaiting-signatures','awaiting-paper-review'].includes(x?.submissionState);
 const cancelledSubmissionState=x=>x?.submissionState==='cancelled';
 const cancelledSubmissionMessage='主辦已取消此待簽報名。原簽署紀錄保留；不可再簽署或繳費。';
-const heldSubmissionLabel=x=>x?.submissionState==='awaiting-paper-review'?'待紙本核對':'待簽署最後確認';
+const pauseAllNewSigning=()=>getSigningCapabilityState()==='on'&&getSigningHoldCapabilities().checkboxNative===true&&getSigningHoldCapabilities().checkboxCoser===true;
+const existingCheckboxMode=()=>getSigningCapabilityState()==='on'&&getSigningHoldCapabilities().checkboxExisting===true;
+const heldSubmissionLabel=x=>pauseAllNewSigning()?'待本人合約同意':x?.submissionState==='awaiting-paper-review'?'待紙本核對':'待簽署最後確認';
 const holdCapForRegistration=(id)=>String(id||'').toLowerCase().startsWith('reg-coser-')?getSigningHoldCapabilities().coser:getSigningHoldCapabilities().native||getSigningHoldCapabilities().bundle;
 const signatureReadinessMessage='暫時無法確認本次合約簽署服務，報名資料尚未送出。請稍後再按送出重試，或聯絡主辦。';
 const STATES=new Set(['unsigned','signed','paper']);
@@ -107,7 +109,7 @@ function mountAgreementSigning({root,api,registrationId,role,signal,onState,held
   if(!root||typeof api!=='function'||!allowed(registrationId))throw new TypeError('invalid signing mount');
   const doc=root.ownerDocument, box=node(doc,'section',null,{class:NS});
   box.style.cssText='padding:16px;max-width:100%;box-sizing:border-box;color:#172334;background:#fff;line-height:1.65';
-  const title=node(doc,'h2','合約簽署');
+  const title=node(doc,'h2',pauseAllNewSigning()?'合約同意／紀錄':'合約簽署');
   const status=node(doc,'p','正在取得已保存的合約版本…',{role:'status','aria-live':'polite'});
   const body=node(doc,'div');box.append(title,status,body);root.replaceChildren(box);
   let destroyed=false,inFlight=false,last=null,run=0,dispose=()=>{},syncCurrent=()=>{};
@@ -125,7 +127,7 @@ function mountAgreementSigning({root,api,registrationId,role,signal,onState,held
     dispose();last=null;syncCurrent=()=>{};body.replaceChildren();if(typeof onState==='function')onState(data.state,null);
     const a=data.agreement;
     body.append(node(doc,'h3',a.title),node(doc,'p','合約版本：'+a.version));
-    if(allowed(data.signer?.label))body.append(node(doc,'p','簽署身分：'+data.signer.label));
+    if(allowed(data.signer?.label))body.append(node(doc,'p',(pauseAllNewSigning()?'本人身分：':'簽署身分：')+data.signer.label));
     const contract=node(doc,'div',a.content,{tabindex:'0','aria-label':'合約全文'});
     contract.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #667085;border-radius:12px;padding:14px;max-height:46vh;overflow:auto;background:#f9fafb;line-height:1.75';
     const privacy=a.privacyDisclosure;
@@ -141,6 +143,34 @@ function mountAgreementSigning({root,api,registrationId,role,signal,onState,held
       if(data.state==='signed')body.append(node(doc,'p','先前已保存電子簽名'+(when?'｜'+when:'')+'；此為原有紀錄，非本次新簽署。'));
       else if(data.state==='paper')body.append(node(doc,'p','先前紙本安排曾登記，尚非電子簽署。'));
       if(typeof onState==='function')onState(data.state,{state:'cancelled'});message(cancelledSubmissionMessage);return;
+    }
+    if(pauseAllNewSigning()){
+      const activeHold=heldHint||heldSubmissionState(data)||data.pendingCheckboxConversionAllowed===true||data.pendingCheckboxConsentConfirmed===true;
+      const when=timeLabel(data.proof?.createdAt),declaration=data.proof?.capacityDeclaration;
+      if(data.state==='signed'){
+       if(validCapacity(declaration))body.append(node(doc,'h3','本人簽署資格聲明'),node(doc,'p',declaration.text),node(doc,'p','聲明版本：'+declaration.version+(timeLabel(declaration.declaredAt)?'｜記錄時間：'+timeLabel(declaration.declaredAt):'')));
+       body.append(node(doc,'p','先前電子簽名紀錄已保存'+(when?'｜'+when:'')+'。本次不需再次手寫簽名。'));
+      }else if(data.state==='paper')body.append(node(doc,'p','先前紙本安排紀錄保留；本次同意不視為紙本已簽署。'));
+      if(!activeHold){message('電子簽名功能目前暫停，請在我的紀錄查看報名狀態。');return;}
+      if(data.submissionState==='finalized'){message('本次報名已送出審核，可回到我的紀錄查看進度。');return;}
+      if(data.pendingCheckboxConsentConfirmed===true){message('本人已同意原版本合約；其他必要確認尚待完成，請勿重複報名。');return;}
+      if(!existingCheckboxMode()||data.pendingCheckboxConversionAllowed!==true||!allowed(data.scope?.sessionId)){message('目前無法開啟本人合約確認，請聯絡主辦核對必要資料或法定代理人同意；不需要重新報名或改用簽名。');return;}
+      message('請閱讀下列原報名合約及個資告知。由本人勾選同意後即可送出審核，不需手寫簽名或紙本簽署。');
+      const form=node(doc,'form',null,{novalidate:'novalidate','aria-label':'本人重新同意原合約'}),label=node(doc,'label'),agree=node(doc,'input',null,{type:'checkbox','aria-label':'本人重新同意原版本合約及個資告知'}),submit=node(doc,'button','同意合約並送出審核',{type:'submit'});label.style.cssText='display:flex;gap:10px;padding:12px 0';label.append(agree,node(doc,'span','我已閱讀並同意上述原版本活動合約及個資告知，並由本人確認送出報名審核。'));submit.disabled=true;form.append(label,submit);body.append(form);
+      const generation=run;let working=false;const active=()=>!destroyed&&run===generation&&form.isConnected;agree.onchange=()=>{submit.disabled=working||!agree.checked;};
+      form.addEventListener('submit',async ev=>{ev.preventDefault();if(!active()||working||!agree.checked)return;if(!existingCheckboxMode()){message('目前無法核對本人同意服務，請重新讀取後再試。');return;}working=true;agree.disabled=true;submit.disabled=true;message('正在保存本人同意，請勿重複送出…');
+       try{
+        const result=await api('agreementSigningConfirmExistingCheckbox',{...params,sessionId:data.scope.sessionId,revision:a.revision,consentConfirmed:true},signal);
+        if(!active())return;
+        if(result?.code==='submission-cancelled'||result?.state==='cancelled'){await read();return;}
+        if(result?.ok===true&&result.registrationAgreementConsentAccepted===true&&['awaiting-signatures','awaiting-paper-review','finalized'].includes(result.state)&&result.ownState==='confirmed'){
+          form.remove();message(result.state==='finalized'?'本人同意已保存，報名已送出審核。':'本人同意已保存；其他必要確認尚待完成。');if(typeof onState==='function')onState(data.state,result);queueMicrotask(()=>{try{scheduleMemberRecordsSync('agreement-checkbox-confirmed',150);}catch{}});return;
+        }
+        if(['agreement-changed','stale-version','submission-version-changed'].includes(result?.code)){await read();return;}
+        message('目前無法確認本人同意送出狀態，資料保留。請先查詢我的紀錄，勿重複報名。');agree.checked=false;
+       }catch{if(active()){message('連線中斷，尚未確認送出結果；請先查詢我的紀錄，勿重複報名。');agree.checked=false;}}
+       finally{working=false;if(active()){agree.disabled=false;submit.disabled=!agree.checked;}}
+      });return;
     }
     if(data.state!=='unsigned'){
       const when=timeLabel(data.proof?.createdAt);
@@ -314,6 +344,7 @@ function signingSlots(value,expectedId=''){
     ...(allowed(item.sessionId)?{sessionId:item.sessionId}:{}),
     ...(typeof item.electronicAllowed==='boolean'?{electronicAllowed:item.electronicAllowed}:{}),
     ...(typeof item.requiresGuardian==='boolean'?{requiresGuardian:item.requiresGuardian}:{}),
+    ...(typeof item.pendingCheckboxConsentConfirmed==='boolean'?{pendingCheckboxConsentConfirmed:item.pendingCheckboxConsentConfirmed}:{}),
     ...(['guardian','identity-unverified','shared-contact'].includes(item.paperRequiredReason)?{paperRequiredReason:item.paperRequiredReason}:{})}));
  }
  return out;
@@ -329,7 +360,7 @@ function appendAgreementSigningContinuation(root,selector,customLabel,expectedId
     const {registrationId,agreementSigningRole:role}=slot;
     const button=document.createElement('button');
     if(cancelledSubmissionState(slot)&&!['signed','paper'].includes(slot.agreementSigningState))continue;
-    button.type='button';button.textContent=cancelledSubmissionState(slot)?'查看取消前簽署紀錄':customLabel||(slot.agreementSigningState==='signed'?'查看本人已簽合約':'繼續簽署這次報名合約');button.className='m-action-btn';
+    button.type='button';button.textContent=cancelledSubmissionState(slot)?'查看取消前簽署紀錄':pauseAllNewSigning()&&heldSubmissionState(slot)?'閱讀原合約並送出審核':customLabel||(slot.agreementSigningState==='signed'?'查看本人已簽合約':'繼續簽署這次報名合約');button.className='m-action-btn';
     button.setAttribute('data-2bl-signing-reg',registrationId);button.setAttribute('data-2bl-signing-role',role);
     agreementSigningContinue.set(button,Object.freeze({id:registrationId,agreementSigningAvailable:true,agreementSigningRole:role,submissionState:slot.submissionState,sessionId:slot.sessionId,ownerToken:memberSafeToken()}));
     root.append(button);
@@ -354,7 +385,7 @@ function appendCanonicalCoserSigningAfterSubmit(root,result){
 }
 function agreementSigningButton(reg,label='合約簽署／查看'){
  if(!memberSafeToken())return '';
- return signingSlotsForReg(reg).filter(slot=>!cancelledSubmissionState(slot)||['signed','paper'].includes(slot.agreementSigningState)).map(slot=>'<button type="button" class="m-action-btn" data-2bl-signing-reg="'+escHtml(slot.registrationId)+'" data-2bl-signing-role="'+escHtml(slot.agreementSigningRole)+'">'+escHtml(cancelledSubmissionState(slot)?'查看取消前簽署紀錄':label)+'</button>').join('');
+ return signingSlotsForReg(reg).filter(slot=>!cancelledSubmissionState(slot)||['signed','paper'].includes(slot.agreementSigningState)).map(slot=>'<button type="button" class="m-action-btn" data-2bl-signing-reg="'+escHtml(slot.registrationId)+'" data-2bl-signing-role="'+escHtml(slot.agreementSigningRole)+'">'+escHtml(cancelledSubmissionState(slot)?'查看取消前簽署紀錄':pauseAllNewSigning()&&heldSubmissionState(slot)?'閱讀原合約並送出審核':pauseAllNewSigning()?slot.agreementSigningState==='signed'?'查看本人已簽合約':'查看本人合約':label)+'</button>').join('');
 }
 let currentAgreementSigning=null;
 function closeMemberAgreementSigning(){
@@ -374,7 +405,7 @@ document.addEventListener('click',event=>{
   closeMemberAgreementSigning();
   const controller=new AbortController();const dialog=document.createElement('dialog');
   if(typeof dialog.showModal!=='function'){toast('此瀏覽器無法開啟線上簽署，請以電腦或新版瀏覽器操作，或洽主辦。');return;}
-  dialog.setAttribute('aria-label','合約簽署及個資告知');
+  dialog.setAttribute('aria-label',pauseAllNewSigning()?'合約同意及個資告知':'合約簽署及個資告知');
   dialog.style.cssText='width:min(700px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:12px;border:1px solid #667085;border-radius:14px;overflow:auto';
   const close=document.createElement('button');close.type='button';close.textContent='關閉';
   const body=document.createElement('div');dialog.append(close,body);document.body.append(dialog);
@@ -451,11 +482,11 @@ function drawSigningMineSection(section,items,{complete=true,title='我的活動
   const key=item.registrationId+'|'+item.agreementSigningRole;
   if(used.has(key))continue;used.add(key);
   const row=document.createElement('div');row.className='mcard';row.style.cssText='margin:8px 0;padding:10px;overflow-wrap:anywhere';
-  const label=document.createElement('p');label.textContent=agreementMineRoles[item.agreementSigningRole]+'｜'+agreementMineStates[item.agreementSigningState]+(item.agreementSigningState!=='signed'&&(item.requiresGuardian===true||item.electronicAllowed===false)?(item.requiresGuardian===true?'（法定代理人同意待核）':'（須紙本核對）'):'');
+  const label=document.createElement('p');label.textContent=agreementMineRoles[item.agreementSigningRole]+'｜'+(pauseAllNewSigning()&&heldSubmissionState(item)?item.pendingCheckboxConsentConfirmed===true?'本人已同意':'待本人同意':pauseAllNewSigning()&&item.agreementSigningState!=='signed'?'原合約紀錄':agreementMineStates[item.agreementSigningState])+(item.agreementSigningState!=='signed'&&(item.requiresGuardian===true||item.electronicAllowed===false)?(item.requiresGuardian===true?'（法定代理人同意待核）':pauseAllNewSigning()?'':'（須紙本核對）'):'');
   row.append(label);
   if(cancelledSubmissionState(item)){const note=document.createElement('p');note.textContent=cancelledSubmissionMessage;row.append(note);}
-  if(heldSubmissionState(item)){const pending=document.createElement('p');pending.textContent=item.submissionState==='awaiting-paper-review'?'報名待紙本核對，尚未正式送出。':'報名待簽署最後確認，尚未正式送出。';row.append(pending);}
-  appendAgreementSigningContinuation(row,item,heldSubmissionState(item)?'繼續本人簽署／確認':item.agreementSigningState==='signed'?'查看本人已簽合約':'簽署／查看本人合約');
+  if(heldSubmissionState(item)){const pending=document.createElement('p');pending.textContent=pauseAllNewSigning()?(item.pendingCheckboxConsentConfirmed===true?'本人已同意，其他必要確認尚待完成。':'請由本人重新閱讀原合約及勾選同意。尚未正式送出。'):item.submissionState==='awaiting-paper-review'?'報名待紙本核對，尚未正式送出。':'報名待簽署最後確認，尚未正式送出。';row.append(pending);}
+  appendAgreementSigningContinuation(row,item,pauseAllNewSigning()?(heldSubmissionState(item)?'閱讀原合約並送出審核':item.agreementSigningState==='signed'?'查看本人已簽合約':'查看本人合約'):heldSubmissionState(item)?'繼續本人簽署／確認':item.agreementSigningState==='signed'?'查看本人已簽合約':'簽署／查看本人合約');
   section.append(row);
  }
 }

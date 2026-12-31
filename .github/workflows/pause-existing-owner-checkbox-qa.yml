@@ -1,0 +1,38 @@
+name: Existing pending owner checkbox and new pause full regressions
+on:
+  push:
+    branches: [qa/pause-existing-owner-checkbox-20261231]
+permissions:
+  contents: read
+jobs:
+  new:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/pause" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0 @sparticuz/chromium@131.0.1
+          cp qa/pause-new-signature-20261231/*.cjs "$RUNNER_TEMP/pause/"
+          export FRONTEND_INDEX="$GITHUB_WORKSPACE/index.html" INDEX="$GITHUB_WORKSPACE/index.html"
+          node "$RUNNER_TEMP/pause/native-checkbox.test.cjs"
+          node "$RUNNER_TEMP/pause/coser-checkbox.test.cjs"
+          node "$RUNNER_TEMP/pause/native-legacy.test.cjs"
+  existing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/pause" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0 @sparticuz/chromium@131.0.1
+          cp qa/pause-new-signature-20261231/existing-checkbox.test.cjs "$RUNNER_TEMP/pause/"
+          INDEX="$GITHUB_WORKSPACE/index.html" node "$RUNNER_TEMP/pause/existing-checkbox.test.cjs"
