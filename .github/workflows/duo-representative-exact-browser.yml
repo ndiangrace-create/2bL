@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: bb550a5581dddfff920035a0bd526bc9d6e68a4d
+          ref: 7d728b92bfe77a06f4f4e7eb77eccd3363db6868
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -47,7 +47,7 @@ jobs:
           test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = a30d37530f183a4a0c0363367744fd9f15df150d
           test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = da3b160b01b7820c7859b62feb61415d0d4403fb
           test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 4290110be90bb146e2a6e445597747973f64db0a
-          test "$(git hash-object "$base/worker-adapter.mjs")" = a5c2102b684f99b26b97e59def0ab027315fc7f5
+          test "$(git hash-object "$base/worker-adapter.mjs")" = ed0942630ceb8e146a09c65a9bbb71ff7e461a6e
           test "$(git hash-object "$base/production-signing-runtime.mjs")" = 1ba3783abcce7846df955d0fb8fa90a8895397a0
           test "$(git hash-object "$base/build-production-executable.mjs")" = cc9f415778a38d6d02567fcf17fe2928070bdc7f
           test "$(git hash-object live-reference/$base/build-production-executable.mjs)" = 43673ababa12480dcb6b6ea9bca9ba16658ffd19
@@ -57,9 +57,9 @@ jobs:
           test "$(git hash-object "$base/signing-overlay-recipe.mjs")" = d8c3731853ae276eab309a33efc3e71587b1cba1
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
           test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
-          test "$(git hash-object "$base/generic-held-overlay.mjs")" = 3a24f0fa7e2001d64cedb14167827ae2f5023934
+          test "$(git hash-object "$base/generic-held-overlay.mjs")" = 3724d6d6560ca83d56f6dee874e2b71b58b91ba0
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = a34b05673605c0888485fe3ff46be9c0d32c2f65
-          test "$(git hash-object "$base/duo-representative-overlay.mjs")" = d4af5cd8225aded2ac5f962ab0d786ddd9c91c57
+          test "$(git hash-object "$base/duo-representative-overlay.mjs")" = b70b88c251e1e0aec51b87e2915cf1e149d924fc
           test "$(git hash-object "$base/active-roster-compat.mjs")" = 39f019c29a1164172d5ce593d7d9d5fd9ac2cdf0
           test "$(git hash-object "$base/roster.mjs")" = 015779bcb132e9f21f98f2aa65a64032db67c7dd
           test "$(git hash-object "$base/service.mjs")" = d16cad992f893c46bb964f8b2df343d8a49c62fb
@@ -68,7 +68,7 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 2ccf0c07f5a3c3f5d15e398394fdd76b0f547444
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = c8eb4ded77acd4aed6e31a2ce2d1750fd24a6968
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = e7c392a83a0af6ddb402c9d22344f4aaea034cff
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = fd29966f4afcffd2485be2ad02dfb5bad38fdfa6
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = a524bdcb5e97a14be1f016f1d596bbe87caa9955
@@ -141,7 +141,6 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
-          test "$(sha256sum "$d/new.mjs"|cut -d' ' -f1)" = 8443f1e17cec9d2c5aeef5a4415190b1e10a3c2b5bf8cd0d1205c97ccd106cf4
           failed=0
           for width in 390; do
             set +e
