@@ -10,7 +10,7 @@ const dialogSelector='dialog[aria-label="合約簽署及個資告知"]';
 const roleSelector=r=>'[data-2bl-signing-role="'+r+'"]';
 export async function runExactBrowserFixture({worker,env,token,token2,member,member2,member3,minor,minorToken,issueMemberToken,verifyMemberSessionToken,settings,deliveries,codes,call,scopes,proofs,indexPath,width=W,productionProviderMessages,productionWaits,workerOrigin,heldExpected=false}){
  assert.ok([390,1280].includes(width));assert.ok(minor&&typeof minor.birth==='string','fixture minor required');
- const rawIndex=fs.readFileSync(indexPath,'utf8');assert.equal(gitBlob(rawIndex),'feb16845f4dc295e8a18522cbc0381cfc016d1b5');
+ const rawIndex=fs.readFileSync(indexPath,'utf8');assert.equal(gitBlob(rawIndex),'c048b9de50d3b93f77a4d4117bffee6e5afb0649');
  const apiLine="const API_BASE = 'https://2bl-v7.ndiangrace.workers.dev';";assert.equal(rawIndex.split(apiLine).length,2);
  const html=rawIndex.replace(apiLine,"const API_BASE = '"+ORIGIN+"/api';");
  const token3=await issueMemberToken(member3,T,env);minorToken=minorToken||await issueMemberToken(minor,T,env);
@@ -112,7 +112,7 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
    await fields('solo_',person);await fill('solo_performance','合成單人演出');await fill('solo_intro','合成簡介');await fill('solo_photoUrl',ORIGIN+'/photo');await check('solo_date_2027-03-13');assert.match(await form.locator('[data-contest-total]').innerText(),/200/);
   }
   await check('agree_'+kind);phase='registration-fields-filled';
-  await form.getByRole('button',{name:'核對資料並開始簽署'}).click();phase='registration-await-receipt';
+  await form.getByRole('button',{name:'核對資料並開始手寫簽名'}).click();phase='registration-await-receipt';
   await form.getByText(heldExpected?/已建立待簽收件/:/已收件｜接著完成本人簽署/).waitFor({timeout:20000});phase='registration-receipt-shown';
   return form;
  }
@@ -128,7 +128,7 @@ export async function runExactBrowserFixture({worker,env,token,token2,member,mem
   const c=d.locator('canvas');await c.scrollIntoViewIfNeeded();const box=await c.boundingBox(),points=[[.14,.28],[.25,.62],[.43,.24],[.55,.68],[.75,.4]].map(([x,y])=>({x:box.x+box.width*x,y:box.y+box.height*y}));
   if(width===390){const cd=await ctx.newCDPSession(page);await cd.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[points[0]]});for(const p of points.slice(1))await cd.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[p]});await cd.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cd.detach();}
   else{await page.mouse.move(points[0].x,points[0].y);await page.mouse.down();for(const p of points.slice(1))await page.mouse.move(p.x,p.y,{steps:6});await page.mouse.up();}
-  assert.equal(await save.isEnabled(),true);await save.click();await d.getByText(/已保存電子簽名/).waitFor({timeout:15000});assert.equal(await d.getByText('本人已滿18歲，或具有合法代表／簽署權限，並由本人完成本次簽署。',{exact:true}).count(),1);assert.match(await d.getByText(/聲明版本：/).innerText(),/capacity-v1-20261231.*記錄時間/);if(heldExpected){const finish=d.getByRole('button',{name:'確認完成本人簽署'});await finish.waitFor();assert.equal(requests.filter(x=>x.action==='agreementSigningFinalizeRegistration'&&x.id===expectedId&&x.role===expectedRole).length,0);await finish.click();await d.getByText(/本人已確認|本次報名簽署流程已完成/).waitFor();}await d.getByRole('button',{name:'關閉',exact:true}).click();
+  assert.equal(await save.isEnabled(),true);await save.click();await d.getByText(/已保存電子簽名/).waitFor({timeout:15000});assert.equal(await d.getByText('本人已滿18歲，或具有合法代表／簽署權限，並由本人完成本次簽署。',{exact:true}).count(),1);assert.match(await d.getByText(/聲明版本：/).innerText(),/capacity-v1-20261231.*記錄時間/);if(heldExpected){const finish=d.getByRole('button',{name:'完成正式送出（本人簽署）'});await finish.waitFor();assert.equal(requests.filter(x=>x.action==='agreementSigningFinalizeRegistration'&&x.id===expectedId&&x.role===expectedRole).length,0);await finish.click();await d.getByText(/本人已確認|本次報名簽署流程已完成/).waitFor();}await d.getByRole('button',{name:'關閉',exact:true}).click();
  }
  let teamId,minorId;
  try{

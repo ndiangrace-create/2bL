@@ -138,7 +138,7 @@ function mountAgreementSigning({root,api,registrationId,role,signal,onState,held
       if(data.state==='signed'&&validCapacity(declaration))body.append(node(doc,'h3','本人簽署資格聲明'),node(doc,'p',declaration.text),node(doc,'p','聲明版本：'+declaration.version+(timeLabel(declaration.declaredAt)?'｜記錄時間：'+timeLabel(declaration.declaredAt):'')));
       message((data.state==='signed'?'已保存電子簽名。':'已登記改用現場紙本，尚未簽署。'+(data.requiresGuardian===true?'法定代理人同意仍須確認。':''))+(when?' 記錄時間：'+when:''));
       if((heldHint||holdCapForRegistration(registrationId))&&allowed(data.scope?.sessionId)){
-       const area=node(doc,'section',null,{class:'rb-final-card','aria-label':'確認本人簽署'}),line=node(doc,'p','正在核對待簽收件狀態…',{role:'status'}),finish=node(doc,'button',data.state==='paper'?'確認紙本簽署安排':'確認完成本人簽署',{type:'button'}),retry=node(doc,'button','重新核對狀態',{type:'button'});finish.hidden=true;retry.hidden=true;area.append(line,finish,retry);body.append(area);
+       const area=node(doc,'section',null,{class:'rb-final-card','aria-label':'確認本人簽署'}),line=node(doc,'p','正在核對待簽收件狀態…',{role:'status'}),finish=node(doc,'button',data.state==='paper'?'確認紙本簽署安排':'完成正式送出（本人簽署）',{type:'button'}),retry=node(doc,'button','重新核對狀態',{type:'button'});finish.hidden=true;retry.hidden=true;area.append(line,finish,retry);body.append(area);
        const generation=run,scope={...params,sessionId:data.scope.sessionId};let working=false;
        const active=()=>!destroyed&&run===generation&&area.isConnected;
        function apply(result){
@@ -149,7 +149,7 @@ function mountAgreementSigning({root,api,registrationId,role,signal,onState,held
         if(typeof onState==='function')onState(data.state,result);
         retry.hidden=true;finish.hidden=result.ownState!=='ready-to-finalize'||result.state==='finalized';finish.disabled=false;
         if(result.state==='finalized'){line.textContent='本次報名簽署流程已完成；可前往我的紀錄查看後續審核。';}
-        else if(result.ownState==='ready-to-finalize'){line.textContent=data.state==='paper'?'紙本安排尚未確認；完成確認仍須由主辦核對紙本。':'簽名已保存，請按下確認完成本人簽署，才會完成本人的最後確認。';}
+        else if(result.ownState==='ready-to-finalize'){line.textContent=data.state==='paper'?'紙本安排尚未確認；完成確認仍須由主辦核對紙本。':'簽名已保存，請按下完成正式送出（本人簽署），才會完成本人的最後確認。';}
         else if(result.ownState==='confirmed'){line.textContent='本人已確認。其他簽署或紙本核對尚待完成（'+result.confirmedCount+'/'+result.requiredCount+'）。';}
         else line.textContent='尚未確認本人的簽署；請重新讀取。';return true;
        }
@@ -219,7 +219,7 @@ function mountAgreementSigning({root,api,registrationId,role,signal,onState,held
         if(!challengeId||!/^[0-9]{6}$/.test(code)){message('請輸入有效的六位數驗證碼。');return;}
         void challenge('agreementSigningChallengeVerify',{challengeId,code},r=>{
           if(!allowed(r.verificationId))return false;
-          verificationId=r.verificationId;challengeId='';area.remove();message('本人驗證完成，可以簽名。');return true;
+          verificationId=r.verificationId;challengeId='';area.remove();message('本人驗證完成，請勾選同意後在下方手寫簽名。');queueMicrotask(()=>{if(!destroyed&&label.isConnected){label.scrollIntoView({block:'center'});agree.focus({preventScroll:true});}});return true;
         });
       });
     }
@@ -272,10 +272,10 @@ function mountAgreementSigning({root,api,registrationId,role,signal,onState,held
 const agreementSigningContinue=new WeakMap(),signingQueueObserver=new WeakMap();
 function activateSigningQueue(section,{partner=false,expectedCount=0,held=false}={}){
  const buttons=[...section.querySelectorAll('[data-2bl-signing-reg]')];if(!buttons.length)return false;
- section.classList.add('rb-signing-queue');const heading=node(document,'h3','接著完成手寫電子簽名'),note=node(document,'p','本人每份合約須各自簽署。'),next=node(document,'button','開始本人簽署',{type:'button'});section.prepend(heading,note,next);const states=new Map(buttons.map(b=>[b,{state:'unsigned',status:null}]));
+ section.classList.add('rb-signing-queue');const heading=node(document,'h3','接著完成手寫電子簽名'),note=node(document,'p','本人每份合約須各自簽署。'),next=node(document,'button','開始手寫簽名',{type:'button'});section.prepend(heading,note,next);const states=new Map(buttons.map(b=>[b,{state:'unsigned',status:null}]));
  const label=b=>({'registrant':'本場報名','solo':'全國大賽單人組','duo-1':'全國大賽雙人組 選手1','duo-2':'全國大賽雙人組 選手2','talent':'達人秀','debut':'亮相秀','photographer':'官方攝影師'}[b.getAttribute('data-2bl-signing-role')]||'本人合約');
  const need=b=>{const st=states.get(b);return st.state==='unsigned'||held&&st.status?.ownState!=='confirmed'&&st.status?.state!=='finalized';};
- function update(){const vals=[...states.values()],signed=vals.filter(x=>x.state==='signed').length,paper=vals.filter(x=>x.state==='paper').length;const finalized=vals.some(x=>x.status?.state==='finalized');for(const b of buttons){const st=states.get(b);b.textContent=label(b)+'｜'+(st.status?.ownState==='confirmed'?'本人已確認':st.state==='signed'?(held?'已簽名，待最後確認':'已保存電子簽名'):st.state==='paper'?'紙本待簽':'尚待本人簽署');}const pending=buttons.find(need);next.hidden=!pending;next.textContent=signed?'繼續本人簽署／確認':'開始本人簽署';note.textContent=finalized?'本次報名簽署流程已完成，後續狀態請見我的紀錄。':'本人 '+signed+'/'+buttons.length+' 份電子簽名已保存。'+(paper?' '+paper+' 份紙本待簽，尚未完成。':'')+(partner?' 隊友須以自己的帳號完成簽署。':'')+(expectedCount>buttons.length?' 其他簽署尚待核對。':'')+(held?' 完成本人最後確認後，系統才會核對整筆報名狀態。':!pending&&!paper&&!partner&&expectedCount<=buttons.length?' 本人簽名已保存，後續狀態請見我的紀錄。':'');}
+ function update(){const vals=[...states.values()],signed=vals.filter(x=>x.state==='signed').length,paper=vals.filter(x=>x.state==='paper').length;const finalized=vals.some(x=>x.status?.state==='finalized');for(const b of buttons){const st=states.get(b);b.textContent=label(b)+'｜'+(st.status?.ownState==='confirmed'?'本人已確認':st.state==='signed'?(held?'已簽名，待最後確認':'已保存電子簽名'):st.state==='paper'?'紙本待簽':'尚待本人簽署');}const pending=buttons.find(need);next.hidden=!pending;next.textContent=signed?'繼續本人簽署／確認':'開始手寫簽名';note.textContent=finalized?'本次報名簽署流程已完成，後續狀態請見我的紀錄。':'本人 '+signed+'/'+buttons.length+' 份電子簽名已保存。'+(paper?' '+paper+' 份紙本待簽，尚未完成。':'')+(partner?' 隊友須以自己的帳號完成簽署。':'')+(expectedCount>buttons.length?' 其他簽署尚待核對。':'')+(held?' 完成本人最後確認後，系統才會核對整筆報名狀態。':!pending&&!paper&&!partner&&expectedCount<=buttons.length?' 本人簽名已保存，後續狀態請見我的紀錄。':'');}
  for(const b of buttons)signingQueueObserver.set(b,{held,update:(state,status)=>{if(['unsigned','signed','paper'].includes(state)){const old=states.get(b);states.set(b,{state,status:status||old.status});update();}}});next.onclick=()=>buttons.find(need)?.click();update();queueMicrotask(()=>{if(section.isConnected&&memberSafeToken())buttons.find(need)?.click();});return true;
 }
 const signingDescriptorRoles=new Set(['registrant','solo','duo-1','duo-2','talent','debut','photographer','guardian']);
@@ -7853,7 +7853,7 @@ async function initAgreementArea(session) {
 }
 
 
-function registrationSubmitLabel(session=ST.currentSession){return nativeSigningEnabled()&&(ST._agreementRequired!==false||!!ST.bundleAddon)?'核對資料並開始簽署':isFengleCooperation(session)?'送出合作意願':'送出報名';}
+function registrationSubmitLabel(session=ST.currentSession){return nativeSigningEnabled()&&(ST._agreementRequired!==false||!!ST.bundleAddon)?'核對資料並開始手寫簽名':isFengleCooperation(session)?'送出合作意願':'送出報名';}
 function setRegistrationAgreementConsent(cb){
  const a=ST._agreementData,exact=ST._agreementViewed===true&&String(ST._agreementSessionId)===String(ST.currentSession?.id||'')&&!!a?.version&&ST._bundlePrimaryRead===JSON.stringify([a.title,a.version,a.content]);
  ST._agreementAccepted=exact&&cb?.checked===true;if(cb&&!exact)cb.checked=false;
@@ -10125,7 +10125,7 @@ async function mountPublic(root,api){
  function refresh(){
   const picked=selected(), has=k=>picked.includes(k);
   if(TENANT_ID==='tuibile')for(const rule of sharedPrivacy.querySelectorAll('[data-final-rule]'))rule.hidden=!picked.includes(rule.dataset.finalRule);
-  if(!sent)submit.textContent=getSigningCapabilityState()==='on'?'核對資料並開始簽署':SAVE;
+  if(!sent)submit.textContent=getSigningCapabilityState()==='on'?'核對資料並開始手寫簽名':SAVE;
 
   set(form.querySelector('[data-agreements]'),picked.length>0);
   for(const k of keys){
