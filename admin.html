@@ -2935,9 +2935,9 @@ function openVendorRegistrationMail(opener,coordinator=false){
 
 // A prospective received row is held until all required independent signer confirmations finalize.
 function verifiedManualConsent(r){
- const c=r?.manualConsent;return c?.confirmed===true&&c.source==='organizer-confirmed-applicant-consent'&&typeof c.agreementVersion==='string'&&c.agreementVersion.trim()&&typeof c.agreementRevision==='string'&&c.agreementRevision.trim()&&typeof c.confirmedAt==='string'&&Number.isFinite(Date.parse(c.confirmedAt));
+ return r?.manualConsentConfirmed===true&&r.manualConsentSource==='organizer-confirmed-applicant-consent'&&typeof r.agreementVersion==='string'&&r.agreementVersion.trim()&&typeof r.agreementRevision==='string'&&r.agreementRevision.trim()&&typeof r.manualConsentConfirmedAt==='string'&&Number.isFinite(Date.parse(r.manualConsentConfirmedAt));
 }
-function manualConsentHtml(r){return verifiedManualConsent(r)?'<p class="tag info" style="white-space:normal;line-height:1.5">主辦代報名，已確認本人同意（非電子簽名）｜合約版本 '+safe(r.manualConsent.agreementVersion)+'</p>':'';}
+function manualConsentHtml(r){return verifiedManualConsent(r)?'<p class="tag info" style="white-space:normal;line-height:1.5">主辦代報名，已確認本人同意（非電子簽名）｜合約版本 '+safe(r.agreementVersion)+'</p>':'';}
 function manualConsentPreviewValid(r){const a=r?.manualConsentAgreement;return r?.manualConsentRequired===false||r?.manualConsentRequired===true&&a&&['title','version','revision'].every(k=>typeof a[k]==='string'&&a[k].trim()&&a[k].length<=300);}
 function verifiedDuoRepresentativeConsent(r){const c=r?.duoRepresentativeConsent;return canonicalCoserTodoId({id:String(r?.nativeRegistrationId||r?.registrationId||r?.id||r?.regId||r?.registration_id||''),sessionId:String(r?.sessionId||r?.session_id||'')}).endsWith('-duo')&&c?.version==='duo-representative-v3-20261231'&&c.accepted===true&&typeof c.acceptedAt==='string'&&Number.isFinite(Date.parse(c.acceptedAt));}
 function duoRepresentativeConsentHtml(r){return verifiedDuoRepresentativeConsent(r)?'<p class="tag info" style="white-space:normal;line-height:1.5">代表人已勾選同意（非電子簽署）｜隊友基本資料由代表人填寫，活動現場由本人核對及親簽。不另寄簽署邀請。</p>':'';}
@@ -6457,7 +6457,7 @@ async function submitAdminManualRegistration(){
     if(!await uiConfirm(msg,consent?{attestationText:'我已向本人說明活動規範，並確認本人同意由主辦代報名',okText:'確認代報名'}:undefined))return;
     if(AdminManualReg!==state||state.preview?.result!==preview||JSON.stringify(adminManualPayload())!==key){invalidateAdminManualPreview();toast('選項已變更，請重新試算');return;}
     const r=await apiPost({action:'adminCreateRegistration',...p,expectedTotal:total,...(consent?{manualConsentConfirmed:true,manualConsentAgreementVersion:consent.version,manualConsentAgreementRevision:consent.revision}:{})});
-    const consentConfirmed=consent&&verifiedManualConsent(r)&&r.manualConsent.agreementVersion===consent.version&&r.manualConsent.agreementRevision===consent.revision;
+    const consentConfirmed=consent&&verifiedManualConsent(r)&&r.agreementVersion===consent.version&&r.agreementRevision===consent.revision;
     const jobs=[refreshSessionsOverview(),loadMembers()];
     if(AdminState.currentPage==='finance')jobs.push(loadAccountingReport());
     await Promise.allSettled(jobs);panelBack();
