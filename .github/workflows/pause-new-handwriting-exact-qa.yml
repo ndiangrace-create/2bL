@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e829008cb375835c0c44df335b93431dfe8fdcbe
+          ref: 550223822cf2eb89cfe0cf5a5446677a1f89be78
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -97,7 +97,7 @@ jobs:
           test "$(git hash-object "$exportdir/workbook.mjs")" = 8b61140e7d3348cf6c5be9e856a981a24089723d
           cp "$exportdir/"{duo-export-overlay.mjs,full-export.mjs,native-binding.mjs,active-export-smoke.mjs,test.mjs,workbook.mjs} "$d/export/"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 68df93cb33883d3234f77fee9d9930f4850ce6eb
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 924dd2a2dede9559ece3177a3b72ee75155b915f
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = c029062833d2135ac57659c5bb3eb3730c59ee31
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = eeb14ddd13e475ae6d55fd08c22a1c3e34f01e5d
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = ac2b916c2bfc9a6febe87735ba9ee83966e99f02
@@ -205,12 +205,14 @@ jobs:
           done
           test "$failed" -eq 0
       - name: Exact combined protected owner export VM smoke
+        if: always()
         run: |
           d="$RUNNER_TEMP/hold-compose"
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
           env -i PATH="$PATH" HOME="$HOME" node --experimental-vm-modules "$d/export/active-export-smoke.mjs" "$d/new.bundle.mjs" "$sha" >"$d/export.json" 2>"$d/export.err" || { echo EXACT_EXPORT_SMOKE_BLOCKED; exit 1; }
           grep -E '^PASS|^\{"' "$d/export.json" | tail -3
       - name: Exact same executable native member and organizer browser at both widths
+        if: always()
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
