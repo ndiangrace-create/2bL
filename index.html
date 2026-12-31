@@ -2284,7 +2284,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
         <div id="dynForm"></div>
       </div>
       <div style="padding:12px 16px 40px">
-        <button class="submit-btn-new" id="submitBtn" type="button" onclick="submitReg(event)" style="display:none">送出報名</button>
+        <p id="registrationCtaFeedback" role="alert" aria-live="assertive" tabindex="-1" hidden style="color:#8b1c1c;background:#fff3f0;border:1px solid #d99d93;border-radius:10px;padding:12px;margin:0 0 10px;line-height:1.6;font-weight:750"></p><button class="submit-btn-new" id="submitBtn" type="button" onclick="submitReg(event)" aria-describedby="registrationCtaFeedback" style="display:none">送出報名</button>
       </div>
     </div>
   </div>
@@ -2346,7 +2346,7 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
 <div id="agreementModal" class="overlay" onclick="if(event.target===this)closeAgreementModal()" style="display:none;z-index:9999;position:fixed;inset:0;background:rgba(0,0,0,.55);align-items:center;justify-content:center" role="dialog" aria-modal="true" aria-labelledby="agreementModalTitle">
  <div class="modal-box rb-agreement-box"><header class="rb-agreement-head"><div><h2 id="agreementModalTitle">報名合約</h2><p id="agreementModalMode" class="rb-agreement-mode"></p></div><button class="rb-agreement-x" type="button" aria-label="關閉合約" onclick="closeAgreementModal()">×</button></header>
  <div id="agreementModalBody" class="rb-agreement-body"><details id="agreementContractSection" open><summary>活動合約全文 <span id="agreementModalVersion"></span></summary><div id="agreementContractText" aria-label="活動合約全文"></div></details><div id="rbAgreementPrivacyNotice" hidden></div></div>
- <footer class="rb-agreement-foot"><button id="agreementModalConfirm" class="btn-submit" type="button" onclick="onAgreementRead()" hidden disabled>已閱讀，返回確認</button><button id="agreementModalPreviewClose" class="btn-submit" type="button" onclick="closeAgreementModal()">關閉預覽</button></footer></div></div>
+ <footer class="rb-agreement-foot"><button id="agreementModalAccept" class="btn-submit" type="button" onclick="onAgreementRead(true)" hidden disabled>我已閱讀並同意活動合約及個資告知</button><button id="agreementModalConfirm" class="btn-submit" type="button" onclick="onAgreementRead()" hidden disabled style="margin-top:6px;background:#eee;color:#333">已閱讀，返回確認</button><button id="agreementModalPreviewClose" class="btn-submit" type="button" onclick="closeAgreementModal()">關閉預覽</button></footer></div></div>
 
 <!-- ══ 會員頁 ══ -->
 
@@ -5683,6 +5683,7 @@ function showEmailStep(s){
   ['step1Email','step1Phone'].forEach(id=>{
     const el=$(id); if(el) el.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); btn&&btn.click(); } });
   });
+  clearRegistrationCtaFeedback();requestAnimationFrame(()=>{const card=dynEl.querySelector('.member-lookup-card'),first=$('step1Email');if(card?.isConnected&&first?.isConnected){card.scrollIntoView({block:'start'});first.focus({preventScroll:true});}});
 }
 
 // 新會員專用：先把會員資料填完整，再回到報名表繼續選擇內容
@@ -6128,20 +6129,34 @@ function previewStandardRegistration(s,flow){
   renderDynFormFull(s,false,{guest:true});
   return true;
 }
+function clearRegistrationCtaFeedback(){const p=$('registrationCtaFeedback');if(p){p.hidden=true;p.textContent='';}const f=$('registrationFieldFeedback');if(f)f.remove();}
+function registrationFocusTarget(selector){return [...document.querySelectorAll(selector)].find(el=>el.getClientRects().length&&!el.disabled)||null;}
+function showRegistrationCtaFeedback(message,target=null){
+ const p=$('registrationCtaFeedback');if(p){p.textContent=String(message||'');p.hidden=false;}const old=$('registrationFieldFeedback');if(old)old.remove();
+ if(target&&target.getClientRects().length){const f=document.createElement('p');f.id='registrationFieldFeedback';f.textContent=String(message||'');f.setAttribute('role','alert');f.style.cssText='color:#8b1c1c;font-size:15px;font-weight:700;margin:8px 0';const outer=target.closest('label')||target;outer.before(f);try{target.focus({preventScroll:true});f.scrollIntoView({block:'center'});}catch{}}
+ else if(p){try{p.focus({preventScroll:true});p.scrollIntoView({block:'center'});}catch{}}
+}
 function continueStandardGuestRegistration(s,flow){
-  if(!flow.standardGuest||flow.phase!=='details')return false;
-  const error=$('standardGuestError');
+ const error=$('standardGuestError'),btn=$('submitBtn');
+ const fail=(msg,target=null)=>{if(error)error.textContent=msg;showRegistrationCtaFeedback(msg,target);return false;};
+ clearRegistrationCtaFeedback();if(error)error.textContent='';
+ if(!s?.id||!flow?.standardGuest)return fail('目前無法核對報名資料，請重新開啟活動再試。');
+ if(flow.phase!=='details')return fail(flow.phase==='starting'?'正在核對報名資料，請稍候。':'目前報名步驟尚未就緒，請重新開啟活動再試。');
+ try{
   const hasDate=(s.dates||[]).length<=1||(s.dates||[]).some((_,i)=>$('dp_'+i)?.checked);
-  const message=!hasDate?'請至少選一個參加日期或整檔區段。'
-    :collectStallCategoryChoices(s).error||registrationProductsInputError(s)||stallPhotoFormError(s)||foodSafetyInputError(s)||bundleAgreementError(s)
-    ||(registrationCustomFields(s).find((f,i)=>f.required&&!registrationCustomFieldValue(f,i).trim())?.label||'');
-  if(message){if(error)error.textContent=message.startsWith('請')?message:'請填寫'+message;return false;}
-  if(getSigningCapabilityState()==='on'&&ST._agreementRequired!==false&&(!ST._agreementViewed||!ST._agreementAccepted)){if(error)error.textContent='請先閱讀合約與個資告知，再勾選同意。';$('contractCard')?.scrollIntoView({block:'center'});return false;}
-  if(error)error.textContent='';
-  captureStandardGuestDraft(s,flow);
-  flow.standardGuest=false;
-  void startSessionRegistration(flow);
+  if(!hasDate)return fail('請至少選一個參加日期或整檔區段。',registrationFocusTarget('[id^=dp_]'));
+  const cat=collectStallCategoryChoices(s).error;if(cat){const specific=/孩子整數年齡/.test(cat)?'[id^=stall_rule_age_]':/本場預計販售的商品/.test(cat)?'[id^=stall_rule_goods_]':/桌攤分區/.test(cat)?'[id^=stall_rule_shelter_]':/餐車車體長度及寬度/.test(cat)?'[id^=stall_rule_truck_length_]:invalid,[id^=stall_rule_truck_width_]:invalid':/餐車展開/.test(cat)?'[id^=stall_rule_truck_space_]':'#stallCategoryFields select[id^=stallCategory_]';return fail(cat,registrationFocusTarget(specific)||registrationFocusTarget('#stallCategoryFields select:invalid,#stallCategoryFields input:invalid,#stallCategoryFields textarea:invalid')||registrationFocusTarget('#stallCategoryFields select,#stallCategoryFields input,#stallCategoryFields textarea'));}
+  const products=registrationProductsInputError(s);if(products)return fail(products,registrationFocusTarget('input#f_productPhotoLink:focus,textarea#f_productText:focus,input#f_productText:focus')||registrationFocusTarget('#f_productText,#f_productPhotoLink'));
+  const photo=stallPhotoFormError(s);if(photo)return fail(photo,registrationFocusTarget(/類型/.test(photo)?'#stallPhotoType':/連結/.test(photo)&&/有效/.test(photo)?'#stallPhotoLink':'#stallPhotoUpload,#stallPhotoLink'));
+  const food=foodSafetyInputError(s);if(food)return fail(food,registrationFocusTarget(/上傳/.test(food)?'#foodSafetyFile':'#foodSafetyChoice'));
+  const bundle=bundleAgreementError(s);if(bundle)return fail(bundle,registrationFocusTarget('#rbBundleAgreementTerms input:not(:checked),#rbBundleAgreementTerms button'));
+  const fields=registrationCustomFields(s),missing=fields.findIndex((f,i)=>f.required&&!registrationCustomFieldValue(f,i).trim());if(missing>=0)return fail('請填寫'+fields[missing].label,registrationFocusTarget('#cf_'+missing+' input,#cf_'+missing));
+  if(getSigningCapabilityState()==='on'&&ST._agreementRequired!==false&&(!ST._agreementViewed||!ST._agreementAccepted))return fail('請先閱讀合約與個資告知，再勾選同意。',registrationFocusTarget('#registrationAgreementConfirm'));
+  captureStandardGuestDraft(s,flow);flow.standardGuest=false;
+  if(btn){btn.disabled=true;btn.textContent='正在核對報名資料…';}
+  void startSessionRegistration(flow).catch(()=>{if(activeSessionDetailsFlow(flow)){flow.standardGuest=true;flow.phase='details';if(btn?.isConnected){btn.disabled=false;btn.textContent=registrationSubmitLabel(s);}fail('暫時無法開啟報名，已填資料保留，請重試。');}});
   return false;
+ }catch(_e){return fail('暫時無法核對報名資料，您已填內容未送出，請核對後重試。');}
 }
 function renderDynFormFull(s, isNew=false, options={}){
   const guest=options.guest===true;
@@ -6380,7 +6395,7 @@ function renderDynFormFull(s, isNew=false, options={}){
     <h3>最後一步｜合約與簽署</h3>
     <p>請閱讀本次活動完整合約及個資告知。</p>
     <button type="button" class="contract-open-btn" onclick="openAgreementModal()">閱讀合約與個資告知 ›</button>
-    <label class="rb-final-check"><input id="registrationAgreementConfirm" type="checkbox" disabled onchange="setRegistrationAgreementConsent(this)"><span>我已閱讀並同意本次活動合約及個資告知。</span></label>
+    <label class="rb-final-check"><input id="registrationAgreementConfirm" type="checkbox" onclick="return registrationConsentClick(event,this)" onchange="setRegistrationAgreementConsent(this)" aria-describedby="registrationConsentHint"><span>我已閱讀並同意本次活動合約及個資告知。</span></label><p id="registrationConsentHint" style="font-size:14px;color:#555">尚未閱讀？點選勾選框即可開啟完整合約，閱讀後才可勾選。</p>
     <span class="contract-done-badge" id="contractDoneBadge" style="display:none">已確認閱讀同意（尚未簽名）</span>
     <div class="rb-final-sign-next" id="registrationSigningNext" ${nativeSigningEnabled()?'':'hidden'}><strong>手寫電子簽名｜下一步</strong><p>核對資料後進入本人驗證，接著用手指或滑鼠簽名。收到收件編號不等於已完成簽署。</p></div>
   </section>`;
@@ -6705,7 +6720,7 @@ function buildFormHero(s, cover){
 
 // ── 報名表 Modal 開關 ──
 function resetRegFormState(options={}){
-  const keepContent=!!options.keepContent;
+  clearRegistrationCtaFeedback();const keepContent=!!options.keepContent;
   const dynEl=$('dynForm');
   if(dynEl){
     dynEl.style.display='block';
@@ -7352,8 +7367,9 @@ async function startSessionRegistration(flow){
     flow.phase='details';
     if(btn && btn.isConnected) btn.disabled=false;
     else {
-      $('dynForm').innerHTML='<button class="btn-submit" id="startSessionRegistrationBtn" type="button">我要報名</button>';
-      $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));
+      const submit=$('submitBtn');if(submit){submit.disabled=false;submit.style.display='none';}
+      $('dynForm').innerHTML='<p role="alert" style="color:#8b1c1c;font-weight:700">暫時無法開啟報名，已填資料仍會保留。</p><button class="btn-submit" id="startSessionRegistrationBtn" type="button">重新核對報名資料</button>';
+      $('startSessionRegistrationBtn').addEventListener('click',()=>startSessionRegistration(flow));$('startSessionRegistrationBtn').scrollIntoView({block:'center'});
     }
     toast('無法開啟報名，請重試。');
   }
@@ -7878,7 +7894,8 @@ async function initAgreementArea(session) {
 }
 
 
-function registrationSubmitLabel(session=ST.currentSession){return bundleCheckboxMode()?'送出套組報名':nativeSigningEnabled()&&(ST._agreementRequired!==false||!!ST.bundleAddon)?'核對資料並開始手寫簽名':isFengleCooperation(session)?'送出合作意願':'送出報名';}
+function registrationSubmitLabel(session=ST.currentSession){return ST._sessionDetailsFlow?.standardGuest===true?'核對報名資料（下一步）':bundleCheckboxMode()?'送出套組報名':nativeSigningEnabled()&&(ST._agreementRequired!==false||!!ST.bundleAddon)?'核對資料並開始手寫簽名':isFengleCooperation(session)?'送出合作意願':'送出報名';}
+function registrationConsentClick(ev,cb){const a=ST._agreementData,exact=ST._agreementViewed===true&&String(ST._agreementSessionId)===String(ST.currentSession?.id||'')&&!!a?.version&&ST._bundlePrimaryRead===JSON.stringify([a.title,a.version,a.content]);if(!exact){ev?.preventDefault();openAgreementModal();return false;}return true;}
 function setRegistrationAgreementConsent(cb){
  const a=ST._agreementData,exact=ST._agreementViewed===true&&String(ST._agreementSessionId)===String(ST.currentSession?.id||'')&&!!a?.version&&ST._bundlePrimaryRead===JSON.stringify([a.title,a.version,a.content]);
  ST._agreementAccepted=exact&&cb?.checked===true;if(cb&&!exact)cb.checked=false;
@@ -7886,31 +7903,31 @@ function setRegistrationAgreementConsent(cb){
 }
 let agreementModalRun=0,agreementModalContext=null;
 async function openAgreementModal({preview=false}={}) {
-  const modal=$('agreementModal'),session=ST.currentSession,body=$('agreementContractText'),section=$('agreementContractSection'),title=$('agreementModalTitle'),mode=$('agreementModalMode'),version=$('agreementModalVersion'),confirm=$('agreementModalConfirm'),close=$('agreementModalPreviewClose');
+  const modal=$('agreementModal'),session=ST.currentSession,body=$('agreementContractText'),section=$('agreementContractSection'),title=$('agreementModalTitle'),mode=$('agreementModalMode'),version=$('agreementModalVersion'),confirm=$('agreementModalConfirm'),accept=$('agreementModalAccept'),close=$('agreementModalPreviewClose');
   if(!modal||!session?.id||!body||!confirm)return;
   const n=++agreementModalRun,id=String(session.id);agreementModalContext={id,preview,exact:null};
   modal.style.display='flex';document.body.style.overflow='hidden';$('agreementModalBody')?.scrollTo(0,0);
-  title.textContent=preview?'活動合約預覽':'報名合約';mode.textContent=preview?'僅供查看，尚未同意或簽署。':'閱讀全文後，回到最後一步勾選同意。';version.textContent='';section.hidden=false;section.open=true;body.textContent='正在取得本場正確合約…';
-  confirm.hidden=preview;confirm.disabled=true;close.hidden=!preview;
+  title.textContent=preview?'活動合約預覽':'報名合約';mode.textContent=preview?'僅供查看，尚未同意或簽署。':'閱讀完整合約與個資告知後，可直接確認同意，或返回勾選。';version.textContent='';section.hidden=false;section.open=true;body.textContent='正在取得本場正確合約…';
+  confirm.hidden=preview;confirm.disabled=true;if(accept){accept.hidden=preview;accept.disabled=true;}close.hidden=!preview;
   const current=()=>n===agreementModalRun&&String(ST.currentSession?.id)===id&&modal.style.display==='flex';
   try{
    const ag=await api({action:'getSessionAgreement',id});if(!current())return;
    const exact=checkedSessionAgreement(ag,session);
    if(!exact){body.textContent='目前無法核對本場正確合約，請關閉後重新整理活動頁再試，或聯絡主辦。';return;}
-   if(!exact.required){section.hidden=true;title.textContent='個資告知';mode.textContent='本場目前未設定報名合約。';confirm.hidden=true;close.hidden=false;return;}
+   if(!exact.required){section.hidden=true;title.textContent='個資告知';mode.textContent='本場目前未設定報名合約。';confirm.hidden=true;if(accept)accept.hidden=true;close.hidden=false;return;}
    title.textContent=exact.title;version.textContent='｜版本 '+exact.version;body.textContent=exact.content;agreementModalContext.exact=exact;
-   if(!preview){const before=ST._bundlePrimaryRead;ST._agreementData=exact;ST._agreementSessionId=id;const cb=$('registrationAgreementConfirm');if(before!==JSON.stringify([exact.title,exact.version,exact.content])){ST._agreementViewed=false;ST._agreementAccepted=false;if(cb){cb.checked=false;cb.disabled=true;}if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';}confirm.disabled=false;}
+   if(!preview){const before=ST._bundlePrimaryRead;ST._agreementData=exact;ST._agreementSessionId=id;const cb=$('registrationAgreementConfirm');if(before!==JSON.stringify([exact.title,exact.version,exact.content])){ST._agreementViewed=false;ST._agreementAccepted=false;if(cb){cb.checked=false;cb.disabled=false;}if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';}confirm.disabled=false;if(accept)accept.disabled=false;}
   }catch{if(current())body.textContent='合約載入失敗，請關閉後重試。';}
 }
 function closeAgreementModal(){
   agreementModalRun++;agreementModalContext=null;
   const modal=$('agreementModal');if(modal)modal.style.display='none';document.body.style.overflow='';
 }
-function onAgreementRead(){
+function onAgreementRead(explicitConsent=false){
   const ctx=agreementModalContext,body=$('agreementContractText'),a=ctx?.exact,id=String(ST.currentSession?.id||'');
   if(!ctx||ctx.preview||ctx.id!==id||!a?.required||!a.version||body?.textContent!==a.content||String(ST._agreementSessionId)!==id){toast('尚未取得本場完整合約，請重新開啟核對。');return;}
   ST._agreementData=a;ST._agreementViewed=true;ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);closeAgreementModal();
-  const cb=$('registrationAgreementConfirm');if(cb){cb.disabled=false;setRegistrationAgreementConsent(cb);cb.focus();}else ST._agreementAccepted=false;
+  const cb=$('registrationAgreementConfirm');if(cb){cb.disabled=false;if(explicitConsent===true)cb.checked=true;setRegistrationAgreementConsent(cb);cb.focus({preventScroll:true});}else ST._agreementAccepted=false;
   const submitBtn=$('submitBtn');if(submitBtn){submitBtn.style.display='block';submitBtn.disabled=false;submitBtn.textContent=registrationSubmitLabel();submitBtn.style.opacity='1';}
 }
 
@@ -7941,9 +7958,10 @@ async function submitReg(ev){
   const btn=$('submitBtn');
   const draftFlow=ST._sessionDetailsFlow;
   if(draftFlow?.standardGuest&&activeSessionDetailsFlow(draftFlow))return continueStandardGuestRegistration(ST.currentSession,draftFlow);
+  if(draftFlow?.phase==='starting'&&activeSessionDetailsFlow(draftFlow)){showRegistrationCtaFeedback('正在核對報名資料，請稍候。');return false;}
   if(ST.__submitting){ toast('報名送出中，請稍候…'); return false; }
-  const showFormError=(msg)=>{const el=$('formError');if(el){el.style.display='block';el.innerHTML='❌ 錯誤：'+msg+'<br><span style="font-size:16px;font-weight:400;color:#666">（截圖此錯誤訊息，方便排查）</span>'; try{el.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}}};
-  const hideFormError=()=>{const el=$('formError');if(el)el.style.display='none';};
+  clearRegistrationCtaFeedback();const showFormError=(msg,target=null)=>{showRegistrationCtaFeedback(String(msg),target);const el=$('formError');if(el){el.style.display='block';el.textContent='錯誤：'+String(msg);}};
+  const hideFormError=()=>{clearRegistrationCtaFeedback();const el=$('formError');if(el)el.style.display='none';};
   const restoreBtn=()=>{ ST.__submitting=false; hideSubmitOverlay(); if(btn){ btn.disabled=false; btn.textContent=registrationSubmitLabel(); btn.style.opacity='1'; } };
   // 按下按鈕立刻給回饋，確認 onclick 有觸發
   if(btn){ btn.textContent='確認中…'; btn.style.opacity='.7'; }
@@ -7961,7 +7979,7 @@ async function submitReg(ev){
     }
     const stallChoices=collectStallCategoryChoices(s);
     const foodError=foodSafetyInputError(s);
-    if(foodError){const n=$('foodSafetyError');if(n)n.textContent=foodError; const el=$('foodSafetyUpload')?.hidden?$('foodSafetyChoice'):$('foodSafetyFile');el?.focus();el?.scrollIntoView({block:'center'});restoreBtn();return false;}
+    if(foodError){const n=$('foodSafetyError');if(n)n.textContent=foodError; const el=$('foodSafetyUpload')?.hidden?$('foodSafetyChoice'):$('foodSafetyFile');showFormError(foodError,el);restoreBtn();return false;}
     if(stallChoices.error){
       showFormError(escHtml(stallChoices.error));
       if($('stallCategoryFields')){
@@ -7989,13 +8007,13 @@ async function submitReg(ev){
     // 會員主資料必填：報名前必須完成會員資料，才可送出本次報名。
     const brandVal=($('f_brand')?.value||'').trim();
     if(!brandVal && !fieldSwitches){ toast('請填寫攤位／品牌名稱'); showFormError('請填寫攤位／品牌名稱'); $('f_brand')?.focus(); restoreBtn(); return false; }
-    if(!ok){ toast('請確認必填欄位'); showFormError('請確認上方必填欄位（姓名 / 手機 / Email）'); restoreBtn(); return false; }
+    if(!ok){ toast('請確認必填欄位'); showFormError('請確認上方必填欄位（姓名 / 手機 / Email）',!name&&!fieldSwitches?$('f_name'):!phone?$('f_phone'):$('f_email')); restoreBtn(); return false; }
     const inputError=registrationFormInputError(s);
     if(inputError){toast(inputError);showFormError(inputError);restoreBtn();return false;}
     const productsError=registrationProductsInputError(s);
-    if(productsError){showFormError(productsError);restoreBtn();return false;}
+    if(productsError){showFormError(productsError,registrationFocusTarget('#f_productText:focus,#f_productPhotoLink:focus')||registrationFocusTarget('#f_productText,#f_productPhotoLink'));restoreBtn();return false;}
     const photoError=stallPhotoFormError(s);
-    if(photoError){showFormError(photoError);restoreBtn();return false;}
+    if(photoError){showFormError(photoError,registrationFocusTarget(/類型/.test(photoError)?'#stallPhotoType':/有效/.test(photoError)?'#stallPhotoLink':'#stallPhotoUpload,#stallPhotoLink'));restoreBtn();return false;}
     const invoiceType=$('f_invoiceType')?.value||document.querySelector('input[name="f_invoiceType"]:checked')?.value||'個人';
     if(invoiceType==='公司／機關'){
       const tax=($('f_taxId')?.value||'').trim();
@@ -8120,7 +8138,7 @@ async function submitReg(ev){
         // Re-read the authoritative agreement binding, not the whole form. Preserve date/fee/attachments and never auto-submit.
         const carry=captureBundleAgreementDraft(),id=String(s.id),flow=ST._sessionDetailsFlow;
         ST._agreementViewed=false;ST._agreementAccepted=false;ST._bundlePrimaryRead=null;ST._agreementData=null;
-        const consent=$('registrationAgreementConfirm');if(consent){consent.checked=false;consent.disabled=true;}
+        const consent=$('registrationAgreementConfirm');if(consent){consent.checked=false;consent.disabled=false;}
         if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';
         if(ST.bundleAddon){
           try{
