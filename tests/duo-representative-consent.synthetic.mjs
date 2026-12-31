@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import {chromium} from 'playwright';import {buildAttendanceRosterHtml} from '../attendance-roster.mjs';
+const admin=fs.readFileSync('admin.html','utf8'),onsite=fs.readFileSync('onsite.html','utf8'),staff=fs.readFileSync('coser-staff-ui.mjs','utf8'),exporter=fs.readFileSync('coser-export.mjs','utf8'),roster=fs.readFileSync('attendance-roster.mjs','utf8');
+const sid='SES_46f5567c897d42a181d6',receipt='11111111-2222-4333-8444-555555555555',reg='REG-COSER-'+receipt.replaceAll('-','')+'-duo',day='2027-03-13',consent={version:'duo-representative-v1-20261231',accepted:true,acceptedAt:'2026-12-31T01:00:00Z'};
+const make=(role,checkedIn=false)=>({tenant:'tuibile',sessionId:sid,activityDate:day,registrationId:reg,registrationNumber:null,role,signer:{label:role==='duo-1'?'合成代表人':null},agreementState:'unsigned',checkedIn,duoRepresentativeConsent:consent,...(role==='duo-2'?{onsiteParticipantSlot:true}:{}),paperRequiredReason:null});
+const opts={tenant:'tuibile',sessionId:sid,sessionName:'合成場次',activityDate:day,printedAt:'2026-12-31T01:00:00Z'};
+assert.throws(()=>buildAttendanceRosterHtml([make('duo-1'),{...make('duo-2'),duoRepresentativeConsent:null}],opts));
+assert.throws(()=>buildAttendanceRosterHtml([make('duo-1'),{...make('duo-2'),agreementState:'signed'}],opts));
+assert.throws(()=>buildAttendanceRosterHtml([make('duo-1'),{...make('duo-2'),signer:{label:'冒稱隊友'}}],opts));
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try{for(const width of [390,1280]){
+ const p=await browser.newPage({viewport:{width,height:850}}),calls=[];
+ const entries=[{receipt,kind:'duo',registrationId:reg,status:'pending',summary:'合成雙人代表報名',availability:[day],assignedDate:null,contestFeeTwd:400,submissionState:'finalized',agreementSigningPending:false,duoRepresentativeConsent:consent}];
+ const arrivals=['duo-1','duo-2'].map(role=>({registrationId:reg,receipt,kind:'duo',role,activityDate:day,checkedIn:false,attendanceRevision:null,identityVerified:false,onsiteSignatureVerified:false,overallCheckedIn:false,feeReady:true}));
+ await p.addInitScript(()=>{window.open=()=>{const f=document.createElement('iframe');f.id='print-frame';document.getElementById(f.id)?.remove();document.body.append(f);const w=f.contentWindow;w.print=()=>{window.__printCount=(window.__printCount||0)+1};w.focus=()=>{};w.close=()=>f.remove();return w;}});
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());const map={'/admin.html':admin,'/onsite.html':onsite,'/coser-staff-ui.mjs':staff,'/coser-export.mjs':exporter,'/attendance-roster.mjs':roster};if(Object.hasOwn(map,u.pathname))return r.fulfill({contentType:u.pathname.endsWith('.html')?'text/html':'text/javascript',body:map[u.pathname]});
+ if(u.pathname!=='/s/api'&&!u.hostname.endsWith('.workers.dev'))return r.abort();
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};if(r.request().method()==='OPTIONS')return r.fulfill({headers,body:''});
+ const x=r.request().method()==='POST'?r.request().postDataJSON():Object.fromEntries(u.searchParams),action=x.action||u.searchParams.get('action');const send=json=>r.fulfill({headers,json});
+ if(action==='getSessionRegistrations')return send(entries.map(e=>({id:e.registrationId,sessionId:sid,reviewStatus:e.status==='accepted'?'已錄取':'待審核',duoRepresentativeConsent:e.duoRepresentativeConsent})));
+ if(action==='coserAdminRoster'||action==='coserOnsite')return send({ok:true,entries});
+ if(action==='agreementSigningAdminAvailability')return send({ok:true,coserNativeAttendanceAvailable:true,agreementSigningRosterAvailable:true,activityDates:[day]});
+ if(action==='coserNativeDateRoster')return send({ok:true,rows:arrivals,personCount:2,checkedInCount:arrivals.filter(x=>x.checkedIn).length,unassignedPersonCount:0});
+ if(action==='agreementSigningOnsiteRoster')return send({ok:true,rows:arrivals.map(x=>make(x.role,x.checkedIn)),complete:true,dateUnconfirmedCount:0,nameUnconfirmedPersonCount:0,nextCursor:null});
+ if(action==='coserNativeMarkArrival'){calls.push(x);const a=arrivals.find(r=>r.role===x.role);assert.equal(x.registrationId,reg);assert.ok(x.identityVerified&&x.onsiteSignatureVerified);assert.equal(Object.hasOwn(x,'name'),false);assert.equal(Object.hasOwn(x,'signerLabel'),false);a.checkedIn=x.checked;a.attendanceRevision='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';a.identityVerified=x.identityVerified;a.onsiteSignatureVerified=x.onsiteSignatureVerified;const both=arrivals.every(r=>r.checkedIn);for(const a of arrivals)a.overallCheckedIn=both;return send({ok:true,checkedIn:x.checked,overallCheckedIn:both});}
+ return send({ok:true,entries:[]});
+ });
+ await p.goto('https://2b-love.com/admin.html',{waitUntil:'domcontentloaded'});
+ await p.evaluate(async({sid,reg,consent})=>{const role='organizer_owner';AdminState.authorization={role,capabilities:{canManageRegistrations:true},allowedSessionIds:[sid]};AdminState.role=role;AdminState.email='admin@example.invalid';AdminState.token='fixture.fixture.fixture';AdminState.tenantId='tuibile';AdminState.currentList=[{id:reg,sessionId:sid,brandName:'合成雙人代表報名',duoRepresentativeConsent:consent}];openRegDetail(reg);},{sid,reg,consent});
+ assert.equal(await p.getByRole('button',{name:/查看已簽合約/}).count(),0);await p.getByText(/代表人已勾選同意（非電子簽署）/).first().waitFor();
+ await p.evaluate(()=>closeAllPanels());await p.evaluate(()=>openCoserAdmin());
+ const dialog=p.locator('#coser-staff-dialog'),card=dialog.locator('article').filter({hasText:'合成雙人代表報名'});
+ await card.getByText(/代表人已勾選同意（非電子簽署）/).waitFor();await card.getByText(/NT\$ 400/).waitFor();assert.equal(await card.getByRole('button',{name:'儲存此項審核'}).count(),1);assert.equal(await card.getByRole('button',{name:/核對紙本|簽署進度/}).count(),0);
+ await dialog.getByRole('button',{name:'返回 2BL'}).click();entries[0].status='accepted';entries[0].assignedDate=day;
+ await p.goto('https://2b-love.com/onsite.html',{waitUntil:'domcontentloaded'});await p.evaluate(async sid=>{const role='onsite_staff';me={normalized_role:role,authorization:{role,allowedSessionIds:[sid],capabilities:{canManageOnsite:true}}};email='onsite@example.invalid';token='fixture.fixture.fixture';currentSession={id:sid,name:'合成場次',dates:[{date:'2027-03-13'}]};currentActivityDate='2027-03-13';const n=document.createElement('div');n.id='print-fixture';n.innerHTML=onsiteAttendanceButtonHtml(sid,currentActivityDate);document.body.append(n);await openCoserOps('onsite',coserOnsiteSession);},sid);
+ await dialog.getByRole('button',{name:'實際活動日報到'}).click();await dialog.getByRole('button',{name:'讀取本日實際名單'}).click();await dialog.getByText('本日 2 人｜已報到 0 人').waitFor();
+ const first=dialog.locator('article').filter({hasText:'合成代表人'}),second=dialog.locator('article').filter({hasText:'隊友（現場核對及親簽）'});
+ assert.equal(await first.getByRole('button',{name:'確認本日報到'}).isDisabled(),true);assert.equal(await second.getByRole('button',{name:'確認本日報到'}).isDisabled(),true);
+ await first.getByLabel('已當面核對本人身分').check();await first.getByLabel('已當面核對本人親簽').check();await first.getByRole('button',{name:'確認本日報到'}).click();await dialog.getByText('本日 2 人｜已報到 1 人').waitFor();
+ assert.equal(calls.length,1);assert.equal(calls[0].role,'duo-1');assert.ok(!arrivals[1].checkedIn);
+ await second.getByLabel('已當面核對本人身分').check();await second.getByLabel('已當面核對本人親簽').check();await second.getByRole('button',{name:'確認本日報到'}).click();await dialog.getByText('本日 2 人｜已報到 2 人').waitFor();
+ assert.equal(calls.length,2);assert.equal(calls[1].role,'duo-2');assert.ok(arrivals.every(r=>r.overallCheckedIn));
+ await dialog.getByRole('button',{name:'返回 2BL'}).click();
+ await p.locator('#print-fixture').getByRole('button',{name:'列印本日簽到表'}).click();await p.waitForFunction(()=>window.__printCount===1);
+ const f=p.frameLocator('#print-frame'),trs=f.locator('tbody tr');assert.equal(await trs.count(),2);assert.equal(await f.locator('td.group-id[rowspan="2"]').count(),1);await f.getByText('合成代表人').waitFor();
+ assert.equal(await trs.nth(0).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await trs.nth(1).locator('.check').allTextContents().then(x=>x.join(',')),'✓,');assert.equal(await f.locator('td.sign').allTextContents().then(x=>x.join('')),'');await f.getByText('隊友（現場填寫）').waitFor();
+ assert.ok(!await trs.nth(1).innerText().then(x=>x.includes('合成代表人')));assert.equal(await f.locator('[aria-label="姓名由本人現場填寫"]').count(),1);
+ await p.close();console.log(width+'px one NT400 representative checkbox only, physical two-role attendance, blank second name and signature, no forged electronic proof PASS');
+}}finally{await browser.close();}
