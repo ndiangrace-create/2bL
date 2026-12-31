@@ -1,0 +1,31 @@
+name: Read-only Coser agreement selection AST shape diagnostic
+on:
+  push:
+    branches: [qa/temporarily-pause-handwriting-20261231]
+    paths: [.github/workflows/coser-agreement-map-shape.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Install isolated parser
+        run: npm install --prefix "$RUNNER_TEMP/coser-pause-probe" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+      - name: Exact archived source GET-only and bounded identifier metadata
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';import {createRequire} from 'node:module';const require=createRequire(process.env.RUNNER_TEMP+'/coser-pause-probe/package.json'),{parse}=require('acorn');
+          const a=process.env.CLOUDFLARE_ACCOUNT_ID||'',t=process.env.CLOUDFLARE_API_TOKEN||'',id='e2293602-1619-4474-aca5-f400b784f615';
+          async function get(path){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+a+'/workers'+path,{method:'GET',headers:{Authorization:'Bearer '+t},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('GET denied');const x=await r.json();if(x.success!==true||!x.result)throw Error('GET rejected');return x.result;}
+          try{if(!/^[a-f0-9]{32}$/.test(a)||!a.endsWith('925c44')||!t)throw Error('scope');const wk=await get('/workers/2bl-v7'),v=await get('/workers/'+encodeURIComponent(wk.id)+'/versions/'+id+'?include=modules,sourcemaps');if(v.id!==id||v.modules.length!==1)throw Error('inventory');const b=Buffer.from(v.modules[0].content_base64,'base64');if(createHash('sha256').update(b).digest('hex')!=='792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165')throw Error('digest');const ast=parse(b.toString('utf8'),{ecmaVersion:'latest',sourceType:'module'});
+          const all=[];function walk(n,parents=[]){if(!n?.type)return;all.push({n,parents});for(const [k,v] of Object.entries(n)){if(k==='start'||k==='end')continue;if(Array.isArray(v))v.forEach(x=>walk(x,[...parents,n]));else if(v?.type)walk(v,[...parents,n]);}}walk(ast);
+          const h=all.filter(({n,parents})=>n.type==='FunctionDeclaration'&&n.id?.name==='handle'&&parents.some(x=>x.type==='FunctionDeclaration'&&x.id?.name==='makeCoserAdapter2'));if(h.length!==1)throw Error('owner');const f=h[0].n,inside=all.filter(({parents})=>parents.includes(f));
+          const id=n=>n?.type==='Identifier'?n.name:null;const mem=inside.filter(({n})=>n.type==='MemberExpression'&&!n.computed&&n.property?.name==='agreements').map(({n,parents})=>({object:id(n.object),objectType:n.object?.type,parents:parents.slice(-3).map(x=>x.type)}));
+          const destruct=inside.filter(({n})=>n.type==='Property'&&(id(n.key)==='agreements'||n.key?.value==='agreements')).map(({n})=>({value:id(n.value),valueType:n.value?.type}));const version=inside.filter(({n})=>n.type==='MemberExpression'&&!n.computed&&['rule_version','version'].includes(n.property?.name)).map(({n})=>({object:id(n.object),property:n.property.name})).slice(0,20);
+          console.log('COSER_AGREEMENT_SHAPE '+JSON.stringify({params:f.params.map(x=>({type:x.type,name:id(x)})),memberRefs:mem,properties:destruct,versionRefs:version}));}catch{console.error('COSER_AGREEMENT_SHAPE_BLOCKED');process.exitCode=1;}
+          JS
