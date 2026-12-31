@@ -144,6 +144,14 @@ function separateOrganizerRules(options){
  if(roles.some(k=>parts[k].suffix!==first.suffix))return null;
  return {parts,body:first.body,version:first.version};
 }
+// The editor's rule previews remain read-only; price comes only from the authoritative editable fee field.
+function organizerRulePreview(k,intro,fee){
+ if(k==='debut')return intro.replace(/^【亮相秀｜免費，非競賽】/m,'【亮相秀｜非競賽】');
+ if(k==='talent')return intro.replace(/^【達人秀｜免費，採報名審核】/m,'【達人秀｜採報名審核】');
+ if(!['solo','duo'].includes(k)||!Number.isSafeInteger(fee)||fee<0||fee>1000000)return intro;
+ const target=k==='solo'?/^【費用】(?:NT\$[0-9,]+|免費)／人，錄取後再依報名紀錄繳費。單人組與雙人組擇一報名。(?:\r?\n|$)/m:/^【費用】(?:NT\$[0-9,]+|免費)／組，錄取後再依同一筆報名紀錄繳費。單人組與雙人組擇一報名。(?:\r?\n|$)/m;
+ return intro.replace(target,'').replace(/^【費用】免費，單人組與雙人組擇一報名。(?:\r?\n|$)/m,'');
+}
 export async function mountStaffWorkspace({root,mode,endpoint,session,onSettingsSaved,resolveNativeId,onRegistrationMail,onSubmissionReview,canReviewSubmission}){
  const onsite=mode==='onsite',settingsOnly=mode==='settings',safe=()=>authForMode({...session(),mode});
  if(settingsOnly&&!safe())throw Error('目前登入沒有修改報名設定的權限');
@@ -182,13 +190,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  pane.append(settingsPanel);
  function settingsInputs(config){
   const box=node('article'),shared=separateOrganizerRules(config.options);
-  box.append(node('h3','報名項目設定'),node('p','時間以台灣時間為準。各項名稱、名額與專屬規則可分開改。名額留白不限，開始與截止時間都可各自留白。這一區按「儲存報名項目設定」即可。'));
+  box.append(node('h3','報名項目設定'),node('p','時間以台灣時間為準。各項可分別設定名稱、名額與是否開放。名額留白不限，開始與截止時間都可各自留白。這一區按「儲存報名項目設定」即可。'));
   if(shared){
    const details=node('details');details.dataset.coserSharedAgreement='';details.append(node('summary','共同活動合約｜'+shared.version+'（唯讀，全部項目共用）'));
    const full=node('pre',shared.body);full.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:.7rem 0';details.append(full);
    box.append(node('p','以下各項只顯示專屬規則，暫供唯讀確認。規則與合約須同步更新版本，請由系統管理員協助。儲存其他設定時保留原規則與共同合約。'),details);
   }else{
-   const warning=node('p','共同合約未能確認為完全一致；以下保留各項原始全文（唯讀），避免誤覆蓋。規則與合約須同步更新版本，請由系統管理員協助。仍可修改名稱、名額及收件設定。');warning.dataset.error='true';warning.setAttribute('role','status');box.append(warning);
+   const warning=node('p','共同合約未能確認為完全一致；以下保留各項原始全文（唯讀），避免誤覆蓋；原文可能有舊費用，應以各組報名費欄位為準。規則與合約須同步更新版本，請由系統管理員協助。仍可修改名稱、名額及收件設定。');warning.dataset.error='true';warning.setAttribute('role','status');box.append(warning);
   }
   const row=(label,input)=>{const l=node('label',label,'co-flow');l.append(input);return l;};
   const accept=node('input');accept.type='checkbox';accept.checked=config.accepting===true;
@@ -198,29 +206,29 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   box.append(row('允許對外收件',accept),row('開始收件',start),row('截止收件',end));
   const fields={};
   const feeFields={};
-  if(config.competitionFees && typeof config.competitionFees==='object'){
-   const pricing=node('fieldset');
-   pricing.append(node('legend','全國賽報名費'),node('p','改價只影響之後送出的報名；已送出的金額不變。填 0 表示免費。'));
-   for(const [kind,label] of [['solo','單人組報名費（元／人）'],['duo','雙人組報名費（元／組）']]){
-    const val=config.competitionFees[kind];
-    if(!Number.isSafeInteger(val)||val<0||val>1000000)throw Error('無法確認已儲存的全國賽費用，請重新載入設定');
-    const input=node('input');input.type='number';input.inputMode='numeric';input.min='0';input.max='1000000';input.step='1';input.required=true;input.value=String(val);
-    pricing.append(row(label,input));feeFields[kind]=input;
-   }
-   box.append(pricing);
+  const hasCompetitionFees=config.competitionFees&&typeof config.competitionFees==='object';
+  if(hasCompetitionFees&&!config.options?.solo)throw Error('無法確認單人組報名設定，請重新載入設定');
+  if(hasCompetitionFees)for(const k of ['solo','duo']){
+   const val=config.competitionFees[k];
+   if(!Number.isSafeInteger(val)||val<0||val>1000000)throw Error('無法確認已儲存的全國賽費用，請重新載入設定');
   }
   for(const k of ['debut','talent',...(config.options?.solo?['solo']:[]),'duo','photographer']){
-   const section=node('fieldset'),legend=node('legend',names[k]);
+   const section=node('fieldset'),legend=node('legend',names[k]);section.dataset.coserOption=k;
    const option=config.options?.[k]??{}, on=node('input'),displayName=node('input'),capacity=node('input'),rule=node('textarea','','co-notes');
    on.type='checkbox';on.checked=option.accepting===true;capacity.type='number';capacity.min='1';capacity.max='10000';capacity.step='1';capacity.value=option.capacity??'';
    displayName.type='text';displayName.maxLength=120;displayName.placeholder=names[k];displayName.value=option.displayName??'';
    capacity.placeholder='留白不限';
    const part=shared?.parts[k],originalRule=option.rule??null;
    rule.maxLength=part?Math.max(0,50000-part.suffix.length):50000;
-   rule.value=part?part.intro:(originalRule??'');rule.rows=5;rule.readOnly=true;
+   rule.value=part?organizerRulePreview(k,part.intro,config.competitionFees?.[k]):(originalRule??'');rule.rows=5;rule.readOnly=true;
    if(part)rule.dataset.coserRuleIntro=k;else rule.dataset.coserRuleOriginal=k;
    const initialRuleValue=rule.value;
-   section.append(legend,row('公開名稱（留白使用原名稱）',displayName),row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row(part?'此項專屬報名規則（唯讀）':'此項完整原始規則（唯讀）',rule));
+   section.append(legend);
+   if(hasCompetitionFees&&['solo','duo'].includes(k)){
+    const input=node('input');input.type='number';input.inputMode='numeric';input.min='0';input.max='1000000';input.step='1';input.required=true;input.value=String(config.competitionFees[k]);input.dataset.coserFeeKind=k;
+    section.append(row(k==='solo'?'單人組報名費（元／人）':'雙人組報名費（元／組）',input),node('p','錄取後再依報名紀錄繳費；改價只影響之後送出的報名，已報名金額不變。填 0 表示免費。'));feeFields[k]=input;
+   }else if(k==='debut'||k==='talent'){const fee=node('p',k==='debut'?'亮相秀：免費':'達人秀：免費');fee.dataset.coserFreeKind=k;section.append(fee);}
+   section.append(row('公開名稱（留白使用原名稱）',displayName),row('開放此項',on),row(k==='duo'?'名額（組）':'名額（人）',capacity),row(part?'此項專屬報名規則（唯讀）':'此項完整原始規則（唯讀）',rule));
    let dates=null;
    if(k==='photographer'){
     dates=node('textarea','','co-notes');dates.rows=3;dates.maxLength=350;dates.placeholder='YYYY-MM-DD，每行一天';dates.value=(Array.isArray(option.availableDates)?option.availableDates:[]).join('\n');
