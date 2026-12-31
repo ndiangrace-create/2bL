@@ -1,0 +1,70 @@
+name: UI-only final step exact live Worker browser proof (no hold)
+on:
+  push:
+    branches: [qa/final-submission-hold-20261231]
+    paths: [.github/workflows/final-step-legacy-browser.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/final-submission-hold-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1deb02d2ec10eb035ecccd1a2c980daa9e6d8dac
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ed284155b5d6f0d109ebfbd8ba86c12c88047caf
+          path: front-reference
+          persist-credentials: false
+      - name: Verify fixture pins and install isolated browser
+        run: |
+          set -euo pipefail
+          base=agreement-signing-candidate/phase2-unverified
+          test "$(git hash-object "$base/production-browser-vm-smoke.mjs")" = 776de83c04ecf8d4dbfc4ff660a3bf932709319f
+          test "$(git hash-object front-reference/qa/signing-final-step-20261231/index.candidate.html)" = 75f59c78e01e02d7be0a3b5b0f51b8bb125adc06
+          test "$(git hash-object front-reference/qa/signing-final-step-20261231/exact-production-browser.mjs)" = 2c7d94d13fd79b05cad29b74bfb8de6a9fac3c85
+          mkdir -m 700 "$RUNNER_TEMP/ui-signing"
+          cp -a "$base/." "$RUNNER_TEMP/ui-signing/"
+          cp front-reference/qa/signing-final-step-20261231/exact-production-browser.mjs "$RUNNER_TEMP/ui-signing/"
+          cp front-reference/qa/signing-final-step-20261231/index.candidate.html "$RUNNER_TEMP/ui-signing/index.html"
+          npm install --prefix "$RUNNER_TEMP/ui-signing" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0 playwright@1.57.0
+      - name: Read only exact current active Worker, no code or credentials logged
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET rejected');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('not reviewed');const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep.id!=='161d64ed-45e0-42f5-8106-88a89cec942e'||dep.versions.length!==1||dep.versions[0].version_id!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||Number(dep.versions[0].percentage)!==100)throw Error('active differs');const worker=await get('/workers/2bl-v7'),v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/27df1911-1a7a-4b85-b86d-5cd2d80c0f75?include=modules,sourcemaps');if(worker.name!=='2bl-v7'||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory differs');const bytes=Buffer.from(v.modules[0].content_base64,'base64');if(sha(bytes)!=='c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294')throw Error('source differs');fs.writeFileSync(process.env.RUNNER_TEMP+'/ui-signing/worker.bundle.mjs',bytes,{mode:0o600,flag:'wx'});console.log('PASS exact current active source fingerprint');}catch{console.error('ACTIVE_READ_PIN_BLOCKED');process.exit(1)}
+          JS
+      - name: Two-width actual Worker no-hold browser with fake provider
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/ui-signing"
+          failed=0
+          for width in 390 1280; do
+            set +e
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome node --experimental-vm-modules "$d/production-browser-vm-smoke.mjs" "$d/worker.bundle.mjs" c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294 "$d/index.html" "$width" >"$d/browser.json" 2>"$d/browser.err"
+            rc=$?
+            set -e
+            node --input-type=module - "$d" "$rc" "$width" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/browser.json','utf8'))}catch{}
+          console.log('FINAL_STEP_NO_HOLD '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,heldExpected:x.heldExpected,authoritativeCapabilities:x.authoritativeCapabilities,adultIndependent:x.adultIndependent,minorPaperOnly:x.minorPaperOnly,existingMineReopen:x.existingMineReopen,registrationFeePreserved:x.registrationFeePreserved,blockedExternal:x.blockedExternal,unknownFixtureEndpoint:x.unknownFixtureEndpoint,stage:x.stage,browserDiagnostics:x.browserDiagnostics,errorType:x.errorType}));
+          JS
+            if [ "$rc" -ne 0 ]; then failed=1; fi
+          done
+          test "$failed" -eq 0
+      - name: Remove all ephemeral test source
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/ui-signing"
