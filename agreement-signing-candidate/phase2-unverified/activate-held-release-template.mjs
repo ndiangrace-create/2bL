@@ -23,14 +23,15 @@ const semantics=(x,k)=>x[k]??(['compatibility_flags','bindings','containers','pa
 let phase='INITIAL';
 const readyNames=['AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY','COSER_DUO_REPRESENTATIVE_SCHEMA_READY','COSER_DUO_REPRESENTATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY','AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY'];
 const reviewedCandidateId='UNSET_REVIEWED_INACTIVE_ENABLED_UUID'; // Must be replaced in separately reviewed authorization commit after verified stage.
-const reviewedCandidateSha='c70c056bd3d7f394f1643cb51b29c208765479167964bbc966a3ef0aa971ceb4';
+const reviewedCandidateSha='UNSET_PACKED_EXACT_SHA';
+const packedName='AGREEMENT_SIGNING_HELD_RELEASE_CONFIG',packedText=JSON.stringify({schema:'2bl-held-release-v1',...Object.fromEntries(readyNames.map(n=>[n,true]))});
 const fingerprint=bindings=>digest(JSON.stringify(bindings.map(x=>({name:x.name,type:x.type})).sort((a,b)=>a.name.localeCompare(b.name))));
 const normalizeBinding=x=>x.map(binding=>binding.type==='secret_text'||binding.type==='secret_key'?{name:binding.name,type:binding.type}:binding).sort((m,n)=>m.name.localeCompare(n.name));
 function metadataEqual(a,b){
- if(a.bindings.length!==61||b.bindings.length!==69||fingerprint(a.bindings)!=='d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7')throw Error('Version inventory differs');
- if(readyNames.some(n=>a.bindings.some(x=>x.name===n)))throw Error('New flag collision');
- const intended=[...a.bindings.map(x=>({...x})),...readyNames.map(name=>({name,type:'plain_text',text:'true'}))];
- if(stable(normalizeBinding(intended))!==stable(normalizeBinding(b.bindings)))throw Error('Only eight added flag bindings permitted');
+ if(a.bindings.length!==61||b.bindings.length!==62||fingerprint(a.bindings)!=='d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7')throw Error('Version inventory differs');
+ if([packedName,...readyNames].some(n=>a.bindings.some(x=>x.name===n)))throw Error('New flag collision');
+ const intended=[...a.bindings.map(x=>({...x})),{name:packedName,type:'plain_text',text:packedText}];
+ if(stable(normalizeBinding(intended))!==stable(normalizeBinding(b.bindings)))throw Error('Only one exact packed readiness config permitted');
  for(const k of immutableConfigKeys.filter(k=>k!=='bindings')){const aa=semantics(a,k),bb=semantics(b,k);const norm=x=>k==='compatibility_flags'?[...x].sort():x;if(stable(norm(aa))!==stable(norm(bb)))throw Error('Worker configuration differs');}
 }
 function moduleBytes(module){
@@ -119,8 +120,8 @@ async function main(){
  phase='STAGED_READ';const candidateId=reviewedCandidateId;
  const staged=await readVersion(candidateId);
  if(confirmId(staged)!==candidateId||candidateId===expected)throw Error('Unexpected staged version identity.');
- phase='STAGED_CONFIG';metadataEqual(current,staged);if(staged.bindings.length!==69)throw Error('Candidate binding count differs.');
- if(!readyNames.every(n=>staged.bindings.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Staged readiness flags differ.');
+ phase='STAGED_CONFIG';metadataEqual(current,staged);if(staged.bindings.length!==62)throw Error('Candidate binding count differs.');
+ if(readyNames.some(n=>staged.bindings.some(b=>b.name===n))||!staged.bindings.some(b=>b.name===packedName&&b.type==='plain_text'&&b.text===packedText))throw Error('Staged readiness flags differ.');
  const stagedMain=inspectVersion(staged),patched=moduleBytes(stagedMain),digestCandidate=digest(patched);
  if(digestCandidate!==reviewedCandidateSha||staged.modules.length!==current.modules.length)throw Error('Staged exact code differs.');
  const syntax=spawnSync(process.execPath,['--check','--input-type=module'],{input:patched,stdio:['pipe','ignore','ignore']});
@@ -135,8 +136,8 @@ async function main(){
  for(let i=0;i<6;i++){const after=await deployed();if(after.current===candidateId&&after.id===dep.id){verified=true;break;}if(after.current!==expected)break;await sleep(2000);}
  if(!verified||await snapshot()!==config)throw Error('Activation verification mismatch; inspect actual active version and new evidence. Never automatically reactivate stale old intake against enabled DB.');
  const finalVersion=await readVersion(candidateId);if(confirmId(finalVersion)!==candidateId)throw Error('Active final identity differs.');
- metadataEqual(current,finalVersion);if(finalVersion.bindings.length!==69)throw Error('Active binding count differs.');if(digest(moduleBytes(inspectVersion(finalVersion)))!==digestCandidate)throw Error('Active final source differs.');
- if(!readyNames.every(n=>finalVersion.bindings.some(b=>b.name===n&&b.type==='plain_text'&&b.text==='true')))throw Error('Active final readiness differs.');
+ metadataEqual(current,finalVersion);if(finalVersion.bindings.length!==62)throw Error('Active binding count differs.');if(digest(moduleBytes(inspectVersion(finalVersion)))!==digestCandidate)throw Error('Active final source differs.');
+ if(readyNames.some(n=>finalVersion.bindings.some(b=>b.name===n))||!finalVersion.bindings.some(b=>b.name===packedName&&b.type==='plain_text'&&b.text===packedText))throw Error('Active final readiness differs.');
  phase='PUBLIC_ENABLED_CAPABILITY';const publicGet=async(action,id)=>{const u=new URL('https://2bl-v7.ndiangrace.workers.dev');u.searchParams.set('action',action);u.searchParams.set('tenant','tuibile');if(id){u.searchParams.set('id',id);u.searchParams.set('sessionId',id)}const r=await fetch(u,{method:'GET',headers:{origin:'https://2b-love.com'},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('Public read unavailable');const body=await r.json();return {body:body?.data??body,cache:r.headers.get('cache-control')};};
  let enabled=false;for(let i=0;i<8;i++){try{const x=await publicGet('agreementSigningCapabilities');if(stable(x.body)===stable({ok:true,agreementSigningMineEnabled:true,agreementSigningNativeEnabled:true,agreementSigningNativeBundleEnabled:true,agreementSigningSubmissionHoldCoserEnabled:true,agreementSigningSubmissionHoldNativeEnabled:true,agreementSigningSubmissionHoldBundleEnabled:true,agreementSigningSubmissionHoldCoserUnavailable:false})&&x.cache==='no-store'){enabled=true;break;}}catch{}await sleep(2500);}if(!enabled)throw Error('Enabled capabilities unavailable; inspect actual active version before any retry.');
  phase='PUBLIC_SELECTED_AGREEMENTS';const idol=(await publicGet('getSessionAgreement','SES_283ad4d2f6054181845a')).body,coser=(await publicGet('getSessionAgreement','SES_46f5567c897d42a181d6')).body;
