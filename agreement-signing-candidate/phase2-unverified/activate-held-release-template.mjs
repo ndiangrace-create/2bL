@@ -22,13 +22,16 @@ const hasContent=value=>value!=null&&(typeof value!=='object'||Object.keys(value
 const semantics=(x,k)=>x[k]??(['compatibility_flags','bindings','containers','package_dependencies'].includes(k)?[]:undefined);
 let phase='INITIAL';
 const readyNames=['AGREEMENT_SIGNING_SUBMISSION_HOLD_SCHEMA_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_COSER_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_NATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_HOLD_BUNDLE_READY','COSER_DUO_REPRESENTATIVE_SCHEMA_READY','COSER_DUO_REPRESENTATIVE_READY','AGREEMENT_SIGNING_SUBMISSION_CANCEL_READY','AGREEMENT_SIGNING_MANUAL_CONSENT_SCHEMA_READY'];
-const reviewedCandidateId='UNSET_REVIEWED_INACTIVE_ENABLED_UUID'; // Must be replaced in separately reviewed authorization commit after verified stage.
+const reviewedCandidateId='0f4e14d1-a9f0-4cfe-954a-ba474b8bff5e'; // Verified inactive CI 52887949412.
+const reviewedDisabledId='44fa3c54-0457-4f59-b086-9d70a2dcde41';
+const reviewedDbPostflight='UNSET_DB_POSTFLIGHT_RECEIPT'; // Root must pin actual committed CAS metadata after verification.
+const reviewedStaticMain='UNSET_VERIFIED_STATIC_MAIN'; // Root must pin actual public static verification.
 const reviewedCandidateSha='b9492a117ca81bf9aa9d544abef7828822928a9a219391f1ebb631c28a8ff229';
 const packedName='AGREEMENT_SIGNING_HELD_RELEASE_CONFIG',packedText=JSON.stringify({schema:'2bl-held-release-v1',...Object.fromEntries(readyNames.map(n=>[n,true]))});
 const fingerprint=bindings=>digest(JSON.stringify(bindings.map(x=>({name:x.name,type:x.type})).sort((a,b)=>a.name.localeCompare(b.name))));
 const normalizeBinding=x=>x.map(binding=>binding.type==='secret_text'||binding.type==='secret_key'?{name:binding.name,type:binding.type}:binding).sort((m,n)=>m.name.localeCompare(n.name));
 function metadataEqual(a,b){
- if(a.bindings.length!==61||b.bindings.length!==62||fingerprint(a.bindings)!=='d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7')throw Error('Version inventory differs');
+ if(a.bindings.length!==61||b.bindings.length!==62||fingerprint(b.bindings)!=='c30d976dd60600d70bfca179eaf4ccc418f95e7aba3062df9be19aeaa567ef2c'||fingerprint(a.bindings)!=='d7133b9a3c1b2e2bd5e6c3b8c4ee4c74e0e62560db31773cad2f01adeef948d7')throw Error('Version inventory differs');
  if([packedName,...readyNames].some(n=>a.bindings.some(x=>x.name===n)))throw Error('New flag collision');
  const intended=[...a.bindings.map(x=>({...x})),{name:packedName,type:'plain_text',text:packedText}];
  if(stable(normalizeBinding(intended))!==stable(normalizeBinding(b.bindings)))throw Error('Only one exact packed readiness config permitted');
@@ -67,13 +70,13 @@ function activeVersion(data){
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function main(){
  const mode=process.argv[2];
- if(mode!=='activate'||!uuid.test(reviewedCandidateId)||process.env.EXPLICIT_HELD_ACTIVATION_APPROVAL!==reviewedCandidateId||process.env.VERIFIED_DB_ACTIVATION_RECEIPT!=='REVIEWED_BY_ROOT_EXACT_CAS')throw Error('Reviewed exact enabled UUID and explicit DB postflight approval required.');
+ if(mode!=='activate'||!uuid.test(reviewedCandidateId)||process.env.EXPLICIT_HELD_ACTIVATION_APPROVAL!==reviewedCandidateId||!(/^[a-f0-9]{64}$/.test(reviewedDbPostflight))||process.env.VERIFIED_DB_ACTIVATION_RECEIPT!==reviewedDbPostflight||!sha.test(reviewedStaticMain)||process.env.VERIFIED_STATIC_MAIN!==reviewedStaticMain)throw Error('Reviewed exact enabled UUID and explicit DB postflight approval required.');
  const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
  const expected=process.env.EXPECTED_CLOUDFLARE_VERSION_ID||'',commit=process.env.EXPECTED_COMMIT||'';
  const privateDir=process.env.OVERLAY_PRIVATE_DIR||'';
  const prior=JSON.parse(fs.readFileSync('.automation/cloudflare-baseline.json','utf8'));
  if(!/^[a-f0-9]{32}$/.test(account)||!token||account.slice(-6)!==prior.cloudflare_account_suffix||prior.worker_name!==worker)throw Error('Cloudflare account does not match reviewed 2BL account.');
- if((!uuid.test(expected)||expected!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||!sha.test(commit)||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
+ if((!uuid.test(expected)||expected!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||(!sha.test(commit)||commit!=='204442dd73924a6510c512dfc9ca1265e046629a')||!path.isAbsolute(privateDir)||!path.resolve(privateDir).startsWith(path.resolve(os.tmpdir())+path.sep)&&!path.resolve(privateDir).startsWith(path.resolve(process.env.RUNNER_TEMP||os.tmpdir())+path.sep)))throw Error('Require reviewed Worker UUID, commit, and private temporary path.');
  if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/qa/final-submission-hold-20261231'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch')throw Error('Protected dedicated release branch only.');
  const scripts='/accounts/'+account+'/workers/scripts/'+worker;
  const json=async(route,method='GET',body)=>{
@@ -120,6 +123,8 @@ async function main(){
  phase='STAGED_READ';const candidateId=reviewedCandidateId;
  const staged=await readVersion(candidateId);
  if(confirmId(staged)!==candidateId||candidateId===expected)throw Error('Unexpected staged version identity.');
+ phase='DISABLED_REFERENCE';const disabled=await readVersion(reviewedDisabledId),disabledText=JSON.stringify({schema:'2bl-held-release-v1',...Object.fromEntries(readyNames.map(n=>[n,false]))});
+ if(confirmId(disabled)!==reviewedDisabledId||disabled.bindings.length!==62||fingerprint(disabled.bindings)!=='c30d976dd60600d70bfca179eaf4ccc418f95e7aba3062df9be19aeaa567ef2c'||digest(moduleBytes(inspectVersion(disabled)))!==reviewedCandidateSha||!disabled.bindings.some(b=>b.name===packedName&&b.type==='plain_text'&&b.text===disabledText))throw Error('Exact inactive disabled reference differs');
  phase='STAGED_CONFIG';metadataEqual(current,staged);if(staged.bindings.length!==62)throw Error('Candidate binding count differs.');
  if(readyNames.some(n=>staged.bindings.some(b=>b.name===n))||!staged.bindings.some(b=>b.name===packedName&&b.type==='plain_text'&&b.text===packedText))throw Error('Staged readiness flags differ.');
  const stagedMain=inspectVersion(staged),patched=moduleBytes(stagedMain),digestCandidate=digest(patched);
