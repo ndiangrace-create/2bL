@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e2cdbce3a910beac5d4f4139799abb956b949676
+          ref: 833a5caa27157b16889b1bfc8e964c2c842a3cfc
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -36,8 +36,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 6c4295aa9315f03208f96dcc1dac406cdef26eaa
+          ref: 9eef9b28813d8ca5191b311e2a3ecc807d22bb9e
           path: front-reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 644f52cce659a1c42db789136b56b8e774b80355
+          path: admin-reference
           persist-credentials: false
       - name: Pin exact old/new source modules and preserve private workspace
         run: |
@@ -61,13 +66,19 @@ jobs:
           test "$(git hash-object "$base/signature-resume-composer.mjs")" = a34b05673605c0888485fe3ff46be9c0d32c2f65
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = 6a0ee4246eaf6a7fb64e38d621e2e0652f247533
+          test "$(git hash-object "$base/held-native-exact-vm-smoke.mjs")" = fd94ec4567ea129e6ef35368982937550956a878
           test "$(git hash-object "$base/held-production-browser-vm-smoke.mjs")" = 3b134418d0abb1d17bd5667e610b08c02c7eda05
           test "$(git hash-object front-reference/qa/signing-final-step-held-after-ui-20261231/exact-production-browser.mjs)" = 5b8beef7672f53c8557d16de35d0f390b6e96c68
           test "$(git hash-object front-reference/qa/signing-final-step-held-after-ui-20261231/index.candidate.html)" = 4675259c0c0daf147a7f296afa1006a83f759568
           cp -a "$base/." "$d/new/"
           cp front-reference/qa/signing-final-step-held-after-ui-20261231/exact-production-browser.mjs "$d/new/"
           cp front-reference/qa/signing-final-step-held-after-ui-20261231/index.candidate.html "$d/index.html"
+          test "$(git hash-object front-reference/qa/signing-final-step-held-after-ui-20261231/exact-native-held-browser.mjs)" = e83c2ca8824a30a41b27dab9ed2533068c7faa6b
+          test "$(git hash-object admin-reference/tests/exact-admin-held-worker.fixture.mjs)" = 052780c675b28c6c80efec850efabf179d9badb6
+          for kv in admin.html:4c2f00e0690515257be181548a5b7204dd21769b coser-staff-ui.mjs:bf607ae5eeccc4a80ba4a67a832f1ac7d2be0878 submission-review-ui.mjs:6f94092b16cec1a521315027495adfef8be171dc coser-export.mjs:56ca6432f256d920be092d54b757570a343c8230; do test "$(git hash-object "admin-reference/${kv%:*}")" = "${kv#*:}"; done
+          cp front-reference/qa/signing-final-step-held-after-ui-20261231/exact-native-held-browser.mjs "$d/new/"
+          cp admin-reference/tests/exact-admin-held-worker.fixture.mjs "$d/new/"
+          mkdir "$d/admin"; cp admin-reference/{admin.html,coser-staff-ui.mjs,submission-review-ui.mjs,coser-export.mjs} "$d/admin/"
           for dir in old new; do
             cp attendance-reference/qa/coser-native-attendance/attendance-overlay.mjs "$d/$dir/"
             cp template-reference/qa/dynamic-agreement-templates/overlay-active-agreement.mjs "$d/$dir/"
@@ -140,20 +151,27 @@ jobs:
             if [ "$rc" -ne 0 ]; then failed=1; fi
           done
           test "$failed" -eq 0
-      - name: Exact bundled native hold pre-provider and dashboard safety including real template renderer
+      - name: Exact bundled native and fresh bundle member/admin browser, pre-provider and template renderer
+        if: always()
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
           sha="$(sha256sum "$d/new.bundle.mjs"|cut -d' ' -f1)"
-          set +e
-          env -i PATH="$PATH" node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" >"$d/native-hold.json" 2>"$d/native-hold.err"
-          rc=$?
-          set -e
-          node --input-type=module - "$d" "$rc" <<'JS'
-          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/native-hold.json','utf8'))}catch{}
-          console.log('HELD_NATIVE '+JSON.stringify({status:+process.argv[3],passed:x.passed,coverage:x.coverage,stage:x.stage,providerFinal:x.providerFinal,providerOther:x.providerOther,creditReads:x.creditReads,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected,unexpectedLabels:x.stats?.unexpectedLabels,lastResponse:x.lastResponse,errorType:x.errorType}));
+          test "$sha" = 2646e281b6e543ed533039d8dc26f2ca4b9588836887caf5b2fb8bb7108fcb25
+          failed=0
+          for width in 390 1280; do
+            set +e
+            env -i PATH="$PATH" HOME="$HOME" CHROMIUM_EXECUTABLE=/usr/bin/google-chrome HELD_ADMIN_DIR="$d/admin" node --experimental-vm-modules "$d/new/held-native-exact-vm-smoke.mjs" "$d/new.bundle.mjs" "$sha" "$d/index.html" "$width" >"$d/native-hold.json" 2>"$d/native-hold.err"
+            rc=$?
+            set -e
+            node --input-type=module - "$d" "$rc" "$width" <<'JS'
+          import fs from 'node:fs';let x={};try{x=JSON.parse(fs.readFileSync(process.argv[2]+'/native-hold.json','utf8').trim().split('\n').at(-1))}catch{}
+          const err=fs.readFileSync(process.argv[2]+'/native-hold.err','utf8'),safe=(err.match(/NATIVE_HELD_BROWSER_FAILED \{[\s\S]{0,1000}?\n\}/)||[])[0];
+          console.log('HELD_NATIVE '+JSON.stringify({status:+process.argv[3],width:+process.argv[4],passed:x.passed,coverage:x.coverage,stage:x.stage,providerFinal:x.providerFinal,providerOther:x.providerOther,creditReads:x.creditReads,blockedExternal:x.stats?.blockedExternal,unexpected:x.stats?.unexpected,unexpectedLabels:x.stats?.unexpectedLabels,lastResponse:x.lastResponse,errorType:x.errorType,browserDiagnostic:safe||undefined}));
           JS
-          test "$rc" -eq 0
+            if [ "$rc" -ne 0 ]; then failed=1; fi
+          done
+          test "$failed" -eq 0
       - name: Remove all private ephemeral source
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/hold-compose"
