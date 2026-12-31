@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';import {parse} from 'acorn';
 import {nativeRecipe} from './signing-overlay-recipe.mjs';
 import {patchActiveBundle} from './active-bundle-anchor.mjs';
 import {canonicalCoserDateSigningEdits} from './coser-date-signing-overlay.mjs';
+import {genericHeldEdits} from './generic-held-overlay.mjs';
 const sha=s=>createHash('sha256').update(s).digest('hex'),AST={ecmaVersion:'latest',sourceType:'module'};
 function compose(source,groups){
  let out='',pos=0,shift=0,inv=[];
@@ -17,5 +18,5 @@ export function composeSigningResume(source,opts,{attendanceOverlay=null,dynamic
  if(compose(source,[coser])!==c.candidate)throw Error('SIGNING_COSER_INVERSE');
  let att=[];let a=null;if(attendanceOverlay){a=attendanceOverlay(source,{onEdits:e=>att=e});if(compose(source,[att])!==a.candidate)throw Error('SIGNING_ATTENDANCE_INVERSE')}
  let dyn=[];let d=null;if(dynamicOverlay){d=dynamicOverlay(source,{onEdits:e=>dyn=e});const output=d.candidate??d.out;if(typeof output!=='string'||compose(source,[dyn])!==output)throw Error('SIGNING_DYNAMIC_INVERSE')}
- const candidate=compose(source,[native,coser,att,dyn]);return {candidate,report:{inputSha:sha(source),outputSha:sha(candidate),nativeSha:sha(np.candidateSource),coserSha:sha(c.candidate),attendanceSha:a?sha(a.candidate):null,nativeEdits:native.length,coserEdits:coser.length,attendanceEdits:att.length,dynamicEdits:dyn.length,dynamicSha:d?sha(d.candidate??d.out):null,exactInverse:true}};
+ const generic=genericHeldEdits(source);if(compose(source,[generic.edits])!==generic.candidate)throw Error('SIGNING_GENERIC_HOLD_INVERSE');const candidate=compose(source,[native,coser,att,dyn,generic.edits]);return {candidate,report:{inputSha:sha(source),outputSha:sha(candidate),nativeSha:sha(np.candidateSource),coserSha:sha(c.candidate),attendanceSha:a?sha(a.candidate):null,nativeEdits:native.length,genericHeldEdits:generic.edits.length,genericHeldSha:generic.outputSha,coserEdits:coser.length,attendanceEdits:att.length,dynamicEdits:dyn.length,dynamicSha:d?sha(d.candidate??d.out):null,exactInverse:true}};
 }
