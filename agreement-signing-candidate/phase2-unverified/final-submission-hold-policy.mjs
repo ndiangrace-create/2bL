@@ -15,3 +15,5 @@ export function validSubmissionProjection(v,{owner=false}={}){
  if(owner&&!['unsigned','ready-to-finalize','confirmed'].includes(v.ownState))return false;
  return true;
 }
+
+export function projectHeldSubmission(v){const x={ok:true,...v};if(!validSubmissionProjection(x))return {};const out={submissionState:x.submissionState,agreementSigningPending:x.agreementSigningPending,agreementSigningComplete:x.agreementSigningComplete};if(x.submissionState!=='legacy')Object.assign(out,{submissionGroupId:x.submissionGroupId,requiredCount:x.requiredCount,confirmedCount:x.confirmedCount,remainingCount:x.remainingCount,paperPendingCount:x.paperPendingCount});return out;}
