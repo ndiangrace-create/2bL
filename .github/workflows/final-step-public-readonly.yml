@@ -1,0 +1,44 @@
+name: Isolated final-step UX against actual public config
+on:
+  push:
+    branches: [qa/signing-final-step-public-readonly-20261231]
+    paths: [.github/workflows/final-step-public-readonly.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/signing-final-step-public-readonly-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin isolated candidate and browser package
+        run: |
+          test "$(git hash-object qa/signing-final-step-20261231/index.candidate.html)" = feb16845f4dc295e8a18522cbc0381cfc016d1b5
+          mkdir -p "$RUNNER_TEMP/final-step"
+          npm install --prefix "$RUNNER_TEMP/final-step" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/signing-final-step-20261231/index.candidate.html "$RUNNER_TEMP/final-step/"
+      - name: Actual public short links plus candidate document only; no writes/login/submit
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/final-step"
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';import fs from 'node:fs';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
+          const html=fs.readFileSync('index.candidate.html','utf8'),site='https://2b-love.com',worker='2bl-v7.ndiangrace.workers.dev',privacy='0ff1f58e5ee3cdc63bf4cea80bf0906c02ce01e7f49ac1382a724596f2b83a67';let browser,stage='init';
+          const hash=t=>createHash('sha256').update(t).digest('hex');
+          try{browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});for(const width of [320,390,1280])for(const [event,short] of [['IDOL','i4tcbk'],['Coser','mr5vzb']]){
+            stage=width+' '+event+' open';const ctx=await browser.newContext({viewport:{width,height:900},isMobile:width<500,hasTouch:width<500,serviceWorkers:'block'}),p=await ctx.newPage();let replaced=0,blocked=[],errors=[];p.on('pageerror',()=>errors.push('browser'));
+            await ctx.route('**/*',r=>{const q=r.request(),u=new URL(q.url()),m=q.method();if(q.resourceType()==='document'&&u.origin===site&&['/','/index.html'].includes(u.pathname)){replaced++;return r.fulfill({contentType:'text/html; charset=utf-8',body:html});}let a=u.searchParams.get('action')||'';if(m==='POST'&&!a){try{a=q.postDataJSON()?.action||'';}catch{}}if(!['GET','HEAD','OPTIONS'].includes(m)||/registerCoserEvent|submit|save|delete|update|send|login|logout|payment.*(report|confirm)/i.test(a)){blocked.push({method:m,host:u.hostname===worker?'worker':'other',action:/^[A-Za-z][A-Za-z0-9]{1,80}$/.test(a)?a:'none',telemetry:u.pathname.startsWith('/cdn-cgi/rum')||u.hostname.includes('cloudflareinsights')});return r.abort('blockedbyclient');}return r.continue();});
+            await p.goto(site+'/s/'+short,{waitUntil:'domcontentloaded',timeout:25000});assert.ok(replaced>=1);
+            await p.locator('#formActivityInfo').waitFor({state:'visible'});assert.equal(await p.locator('#registrationPrivacyNotice').isVisible(),false);
+            stage=width+' '+event+' final card';
+            if(event==='IDOL'){
+              const card=p.locator('#contractCard');await card.waitFor({state:'visible',timeout:25000});const cb=card.locator('#registrationAgreementConfirm');assert.equal(await cb.isChecked(),false);assert.equal(await cb.isDisabled(),true);assert.match(await card.innerText(),/手寫電子簽名/);assert.equal(await p.locator('#submitBtn').innerText(),'核對資料並開始簽署');await card.getByRole('button',{name:/閱讀合約與個資告知/}).click();const modal=p.locator('#agreementModal');await modal.getByText('兔彼樂共創活動｜市集攤商參與合約暨管理規範',{exact:true}).waitFor({timeout:20000});assert.match(await modal.locator('#agreementModalVersion').innerText(),/261212/);assert.doesNotMatch(await modal.locator('#agreementContractText').textContent(),/幻日祭|Coser亮相秀/);const notice=modal.locator('.rb-privacy-notice');await notice.locator('summary').click();assert.equal(hash(await notice.locator('.rb-privacy-text').textContent()),privacy);await modal.getByRole('button',{name:'已閱讀，返回確認'}).click();assert.ok(await cb.isEnabled());assert.equal(await cb.isChecked(),false);assert.equal(await p.evaluate(()=>ST._agreementAccepted),false);
+            }else{
+              const f=p.locator('[data-coser-native] form');await f.waitFor({state:'visible',timeout:25000});assert.equal(await f.locator('.choice').count(),5);assert.equal(await f.locator('[data-agreements]').isVisible(),false);await f.locator('[name=contest_choice][value=solo]').check();assert.match(await f.locator('[data-contest-total]').innerText(),/200/);await f.locator('[name=solo_date_2027-03-13]').check();await f.locator('[name=contest_choice][value=duo]').check();assert.match(await f.locator('[data-contest-total]').innerText(),/400/);await f.locator('[name=duo_date_2027-03-14]').check();const final=f.locator('[data-agreements]');assert.ok(await final.isVisible());assert.equal(await final.locator('[name=agree_duo]').isChecked(),false);assert.equal(await f.locator('[data-item=duo] [name=agree_duo]').count(),0);assert.match(await final.innerText(),/手寫電子簽名/);assert.equal(await f.getByRole('button',{name:'核對資料並開始簽署'}).count(),1);await final.locator('[data-final-review]>summary').click();assert.match(await final.locator('[data-coser-privacy-notice]').innerText(),/幻日祭活動規範合約/);const notice=final.locator('.rb-privacy-notice');await notice.locator('summary').click();assert.equal(hash(await notice.locator('.rb-privacy-text').textContent()),privacy);assert.equal(await final.locator('[name=agree_duo]').isChecked(),false);
+            }
+            assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);assert.ok(blocked.every(x=>x.telemetry||x.host==='other'&&!/register|submit|save|delete|update|send|login|payment/i.test(x.action)||x.host==='worker'&&/^(?:get|read|list|front|coserSettings|trackVisit|logVisit|pageView)/i.test(x.action)));console.log('PASS FINAL_STEP '+JSON.stringify({width,event,exactCandidate:true,publicData:true,earlyLegalHidden:true,uncheckedConsent:true,handwriteNext:true,canonicalPrivacy:true,noOverflow:true,writeCount:0,login:false,submission:false}));await ctx.close();
+          }}catch{console.error('FAIL '+stage);process.exitCode=1;}finally{if(browser)await browser.close();}
+          JS
