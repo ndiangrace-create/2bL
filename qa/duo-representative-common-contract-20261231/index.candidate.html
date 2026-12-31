@@ -9728,7 +9728,7 @@ function scrollToSection(id){
 :is(#coser-form-dialog,[data-coser-native]) .rules{white-space:pre-line;overflow-wrap:anywhere}
 :is(#coser-form-dialog,[data-coser-native]) [hidden]{display:none!important}
 </style><script>(()=>{
-const DUO_REP_VERSION='duo-representative-v1-20261231',DUO_REP_TEXT='我已閱讀並同意活動規範，並已取得隊友同意代表本組報名；如有未滿18歲成員，已取得其法定代理人同意。';
+const DUO_REP_VERSION='duo-representative-v3-20261231',DUO_REP_TEXT='我已閱讀並同意活動規範及個資告知，並已向隊友說明、取得其同意由我代表本組報名及提供姓名、角色、年齡、電話與電子郵件；如有未滿18歲成員，已取得其法定代理人同意。';
 const categoryNames=Object.freeze({duo:'幻日祭 Coser 全國賽',talent:'幻日祭達人秀',debut:'幻日祭亮相秀'});
 
 function parseCoserPhotoUrl(raw){
@@ -9827,7 +9827,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
         if(ready.protectedProofs!==true||ready.teamOnce!==true)return {ok:false,error:'暫未開放雙人賽確認'};
         const rep=ready.duoRepresentativeRegistrationEnabled===true,entry=input.entries.duo;
         if(rep&&coserAgreementPresentation(latest).contract?.title!=='幻日祭活動規範合約｜261231-1')return {ok:false,code:'duo-mode-changed',error:'雙人組報名合約暫無法核對，請返回確認'};
-        if(rep!==(entry?.representativeConsent===true&&entry?.representativeConsentVersion===DUO_REP_VERSION&&entry?.players?.length===1&&entry.primary==='1'))return {ok:false,code:'duo-mode-changed',error:'雙人組報名方式已更新，請返回確認新表單'};
+        if(rep!==(entry?.representativeConsent===true&&entry?.representativeConsentVersion===DUO_REP_VERSION&&entry?.players?.length===1&&entry.primary==='1'&&entry.teammate&&typeof entry.teammate.name==='string'&&Boolean(entry.teammate.name.trim())&&typeof entry.teammate.character==='string'&&Boolean(entry.teammate.character.trim())&&Number.isSafeInteger(entry.teammate.age)&&entry.teammate.age>=1&&entry.teammate.age<=120&&typeof entry.teammate.phone==='string'&&/^\+?[0-9]{7,15}$/.test(entry.teammate.phone.replace(/[ ()-]/g,''))&&typeof entry.teammate.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.teammate.email)))return {ok:false,code:'duo-mode-changed',error:'雙人組報名方式已更新，請返回確認新表單'};
       }
       for(const k of keys){
         const item=latest[k];
@@ -9884,10 +9884,10 @@ const COSER_TEAM_FIELDS=[
 function renderDuoTeamOnce(rep=false){
  const player=i=>`<fieldset class="team-player"><legend>選手 ${i}${i===1?'（報名代表）':''}</legend>${COSER_TEAM_FIELDS.map(([n,l,t])=>input('team'+i+'_'+n,l,t,'required maxlength="160"')).join('')}
    ${select('team'+i+'_publicAs','公開稱呼',[['alias','暱稱'],['name','姓名']])}<p data-minor="${i}" hidden>未成年選手：請先讓家長或法定代理人了解活動並同意參賽，報到前請留意主辦通知。</p></fieldset>`;
- return `<p><strong>${rep?'先組好隊，由一位代表填寫本人及共同演出資料。':'先組好隊，再由一位代表一次填入兩位選手資料。'}</strong>${rep?'不需填隊友姓名、電話、Email或其他個人資料；隊友不用登入或另行報名。':'隊友不用另外登入或另外報名。'}</p>
+ return `<p><strong>${rep?'先組好隊，由一位代表填寫本人、隊友五項必要資料及共同演出資料。':'先組好隊，再由一位代表一次填入兩位選手資料。'}</strong>${rep?'隊友只需姓名、角色、年齡、電話與電子郵件，不需完整生日、另外登入或電子簽名。':'隊友不用另外登入或另外報名。'}</p>
  <aside class="coser-door-note"><strong>當天報到：</strong>兩位選手皆須本人到場，出示證件核對並親自簽名。不用在線上填證件字號、上傳證件或簽名；現場不留證件影本。</aside>
  <p>有未成年選手時，請先讓家長或法定代理人了解活動並同意參賽，報到前留意主辦通知。</p>
- ${player(1)}${rep?'':player(2)}`+renderDuoStage(rep).replace('<div data-duo-participation></div>','');
+ ${player(1)}${rep?`<fieldset class="team-player" data-rep-teammate><legend>隊友資料（五項）</legend><p>請先向隊友說明並取得同意提供以下資料。</p>${input('team2_name','姓名','text','required maxlength="160"')}${input('team2_character','角色名稱','text','required maxlength="160"')}${input('team2_age','年齡','number','required min="1" max="120" step="1" inputmode="numeric"')}${input('team2_phone','電話','tel','required maxlength="20"')}${input('team2_email','電子郵件','email','required maxlength="160"')}<p data-teammate-minor hidden>隊友未滿18歲，請先取得家長或法定代理人同意，現場依主辦規定核對。</p></fieldset>`:player(2)}`+renderDuoStage(rep).replace('<div data-duo-participation></div>','');
 }
 
 
@@ -9996,7 +9996,7 @@ function settingsRow(k,s,old,otherCompetition){
  const price=Number.isSafeInteger(s.displayFee)?'<small class="coser-fee">'+coserPriceTitle(s.displayFee)+(s.displayFee?(k==='duo'?'／組':'／人'):'')+'</small>':'';
 
  const count=old?'已報名':otherCompetition?'已報名另一競賽組別':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
- return `<label class="choice"><input type="${k==='solo'||k==='duo'?'radio':'checkbox'}" name="${k==='solo'||k==='duo'?'contest_choice':'pick_'+k}" value="${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}<small>${k==='duo'&&s.representativeOnly===true?'雙人 Cosplay 表演組，一位代表填寫及勾選同意，兩位選手於活動當天本人核對及親簽。':ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>${coserRecordDateLabels(old).map(x=>'<small>'+escape(x)+'</small>').join('')}`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
+ return `<label class="choice"><input type="${k==='solo'||k==='duo'?'radio':'checkbox'}" name="${k==='solo'||k==='duo'?'contest_choice':'pick_'+k}" value="${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}<small>${k==='duo'&&s.representativeOnly===true?'雙人 Cosplay 表演組，一位代表填寫本人、隊友五項資料及勾選同意，兩位選手於活動當天本人核對及親簽。':ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>${coserRecordDateLabels(old).map(x=>'<small>'+escape(x)+'</small>').join('')}`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
 }
 const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
 const itemLabel=(k,s)=>typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
@@ -10118,8 +10118,9 @@ async function mountPublic(root,api){
    const field=el(n);if(!field)continue;
    if(n==='contest_choice'){const radio=form.querySelector('input[name="contest_choice"][value="'+(data==='solo'||data==='duo'?data:'')+'"]');if(radio&&!radio.disabled)radio.checked=true;continue;}
    if(n.startsWith('pick_')&&field.disabled)continue;
+   if(representativeOnly&&n.startsWith('team2_')&&draft.duoDeclarationVersion!==DUO_REP_VERSION)continue;
    if(n.startsWith('agree_')&&draft.versions[n.slice(6)]!==config[n.slice(6)]?.version)continue;
-   if(n==='agree_duo'&&draft.duoRepresentative!==representativeOnly)continue;
+   if(n==='agree_duo'&&(draft.duoRepresentative!==representativeOnly||(representativeOnly&&draft.duoDeclarationVersion!==DUO_REP_VERSION)))continue;
    if(field.type==='checkbox')field.checked=data===true;else if(typeof data==='string')field.value=data;
   }
   status.textContent=draft.notice||(draft.priceRevision&&pricing?.revision!==draft.priceRevision?'報名費已更新，請核對新的金額後再送出。':authenticated?'已回到報名表，請核對內容後再按一次送出。':'資料已保留，可以繼續修改。');
@@ -10127,7 +10128,7 @@ async function mountPublic(root,api){
  const selected=()=>keys.filter(k=>k==='solo'||k==='duo'?val('contest_choice')===k:marked('pick_'+k));
  function keepContestDraft(agreements,notice=''){
   const fields=Object.fromEntries(Array.from(form.elements).filter(x=>x.name&&(!x.matches(':disabled')||(x.name==='contest_choice'&&x.checked))&&(x.type!=='radio'||x.checked)).map(x=>[x.name,x.type==='checkbox'?x.checked:x.value]));
-  coserGuestDraft={fields,versions:agreements,owner,priceRevision:pricing?.revision,notice,duoRepresentative:representativeOnly};
+  coserGuestDraft={fields,versions:agreements,owner,priceRevision:pricing?.revision,notice,duoRepresentative:representativeOnly,duoDeclarationVersion:representativeOnly?DUO_REP_VERSION:''};
  }
  const set=(t,visible)=>{if(!t)return;t.hidden=!visible;t.disabled=!visible;};
  form.querySelector('[data-reopen-rules]')?.addEventListener('click',()=>{
@@ -10162,6 +10163,8 @@ async function mountPublic(root,api){
   for(const t of form.querySelectorAll('[data-performer]'))set(t,false);
   for(const t of form.querySelectorAll('[data-self-only]'))set(t,!has('duo')&&!!existing.duo);
   if(has('duo'))for(const i of representativeOnly?[1]:[1,2]){const b=val('team'+i+'_birth'), note=form.querySelector('[data-minor="'+i+'"]');if(note)note.hidden=!(b&&b>'2009-03-13');}
+  el('team2_phone')?.setCustomValidity(val('team2_phone')&&!/^\+?[0-9]{7,15}$/.test(val('team2_phone').replace(/[ ()-]/g,''))?'請填寫有效電話號碼。':'');
+  const teammateMinor=form.querySelector('[data-teammate-minor]');if(teammateMinor)teammateMinor.hidden=!(has('duo')&&val('team2_age')&&Number(val('team2_age'))<18);
   const seconds=['setup','show','clear'].reduce((s,n)=>s+Number(val(n)||0),0);
   const clockLabel=form.querySelector('[data-time]');if(clockLabel)clockLabel.textContent='合計 '+seconds+'／240 秒';
   el('show')?.setCustomValidity(seconds>240?'整段表演不得超過 240 秒':'');
@@ -10191,7 +10194,7 @@ async function mountPublic(root,api){
    if(k==='duo'){
     const d=Object.fromEntries(['team','primary','workType','performance','intro','props','propsDetail','audio','audioDetail','photoMode','photoExpected'].map(n=>[n,val(n)]));
     d.photoUrl=d.photoMode==='now'?val('costumePhotoUrl').trim():'';
-    entries[k]={...d,...(representativeOnly?{primary:'1',representativeConsent:true,representativeConsentVersion:DUO_REP_VERSION}:{}),players:(representativeOnly?[1]:[1,2]).map(i=>Object.fromEntries([...COSER_TEAM_FIELDS.map(([k])=>k),'publicAs'].map(k=>[k,val('team'+i+'_'+k).trim()]))),acceptDoor:marked('agree_duo'),nonRestricted:marked('nonRestricted'),times:Object.fromEntries(['setup','show','clear'].map(n=>[n,val(n)]))};
+    entries[k]={...d,...(representativeOnly?{primary:'1',representativeConsent:true,representativeConsentVersion:DUO_REP_VERSION,teammate:{name:val('team2_name').trim(),character:val('team2_character').trim(),age:Number(val('team2_age')),phone:val('team2_phone').trim(),email:val('team2_email').trim()}}:{}),players:(representativeOnly?[1]:[1,2]).map(i=>Object.fromEntries([...COSER_TEAM_FIELDS.map(([k])=>k),'publicAs'].map(k=>[k,val('team'+i+'_'+k).trim()]))),acceptDoor:marked('agree_duo'),nonRestricted:marked('nonRestricted'),times:Object.fromEntries(['setup','show','clear'].map(n=>[n,val(n)]))};
    } else if(k==='solo'){
     const player=Object.fromEntries([...COSER_TEAM_FIELDS.map(([n])=>n),'publicAs'].map(n=>[n,val('solo_'+n).trim()]));
     entries.solo={players:[player],photoUrl:val('solo_photoUrl').trim(),performance:val('solo_performance').trim(),intro:val('solo_intro').trim()};

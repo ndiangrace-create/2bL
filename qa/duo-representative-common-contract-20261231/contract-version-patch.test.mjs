@@ -9,5 +9,5 @@ assert.ok(result.newContract.body.endsWith('保留其餘章節'));assert.ok(resu
 for(const k of kinds){assert.equal(result.newRules[k].version,versions[k]);assert.ok(result.newRules[k].rule.includes('【幻日祭活動規範合約｜261231-1】\n'));assert.ok(result.newRules[k].rule.endsWith(result.newContract.body));assert.deepEqual(result.newRules[k].availableDates,snapshot[k].availableDates);if(k!=='duo')assert.ok(result.newRules[k].rule.startsWith('原 '+k));}
 assert.throws(()=>draftDuoRepresentativeVersion(snapshot,{newRuleVersions:{...versions,duo:'duo-old'}}));
 const changed=structuredClone(snapshot);changed.talent.rule+='意外變更';assert.throws(()=>draftDuoRepresentativeVersion(changed,{newRuleVersions:versions}));
-assert.ok(result.newRules.duo.rule.includes('不需代填隊友個人資料'));assert.ok(!result.newContract.body.includes('填寫兩位選手資料'));assert.ok(!result.newRules.duo.rule.includes('一次填寫兩位選手資料'));
+assert.ok(result.newRules.duo.rule.includes('隊友不需提供完整生日或另行登入'));assert.ok(!result.newContract.body.includes('填寫兩位選手資料'));assert.ok(!result.newRules.duo.rule.includes('一次填寫兩位選手資料'));
 console.log('PASS five exact shared version markers and fresh rule versions, no original mutation; conflict fails closed; only specific clauses and duo public copy changed');
