@@ -44,6 +44,7 @@ export const VENDOR_EMAIL_RELEASE_RETAINED=Object.freeze([
 ]);
 const candidateImports=`
 import {planAtomicNativeSigning as __blPlan,commitAtomicNativeSigning as __blCommit,atomicSigningDescriptors as __blDescriptors} from './active-native-compat.mjs';
+import {projectHeldSubmission as __blNativeHeldProjection,isHeldSubmission as __blIsHeldSubmission} from './final-submission-hold-policy.mjs';
 import {nativeMineHook as __blMine} from './native-integration.mjs';
 import {signingDisclosure as __blDisclosure} from './privacy-canonical.mjs';
 import {makeReviewedActiveRuntime as __blRuntime,BL_PRIVATE_ROSTER as __blRosterSymbol} from './reviewed-active-runtime.mjs';
@@ -74,12 +75,12 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
  R('native-plan','hRegister','const entry = await registrationAtomicEntry(env, b, prep);','insert-after',`\n const __blPending=await __blPlan(env,b,prep,${planDeps}); if(__blPending.error)return jsonErr('合約已更新或身分無法確認，請重新讀取後再報名');`),
  R('native-commit-call','hRegister',"commitRegistrationAtomic(env, TENANT, [entry], [], '', b.email)",'replace',"commitRegistrationAtomic(env,TENANT,[entry],[],'',b.email,[__blPending])"),
  R('native-descriptor','hRegister','return jsonOk({ success: true, ok: true, id, status: meta.status, total: meta.total });','replace',`const __blD=(await __blDescriptors(env,[__blPending],dbRpc,result))[0]; return jsonOk({success:true,ok:true,id,status:meta.status,total:meta.total,...(__blD?{...__blD,agreementSigning:__blD}:{})});`),
- R('bundle-plans','hRegisterBundle','for (const {bb, prep} of preps) entries.push(await registrationAtomicEntry(env, bb, prep));','replace',`const __blPendings=[]; for(const {bb,prep} of preps){const version=bb.sessionId===b.sessionId?b.agreementVersion:b.agreementVersions?.[bb.sessionId]; const pending=await __blPlan(env,{...bb,agreementVersion:version},prep,${planDeps}); if(pending.error)return jsonErr('套組合約已更新或身分無法確認，請重新讀取後再報名');__blPendings.push(pending);entries.push(await registrationAtomicEntry(env,bb,prep));}`),
+ R('bundle-plans','hRegisterBundle','for (const {bb, prep} of preps) entries.push(await registrationAtomicEntry(env, bb, prep));','replace',`const __blPendings=[],__blHoldNotices={}; for(const {bb,prep} of preps){const version=bb.sessionId===b.sessionId?b.agreementVersion:b.agreementVersions?.[bb.sessionId]; const pending=await __blPlan(env,{...bb,agreementVersion:version},prep,${planDeps}); if(pending.error)return jsonErr('套組合約已更新或身分無法確認，請重新讀取後再報名');__blPendings.push(pending);__blHoldNotices[prep.id]={approval:!!(prep.meta.needReview&&prep.meta.fastPass)};entries.push(await registrationAtomicEntry(env,bb,prep));}`),
  R('bundle-commit-call','hRegisterBundle','commitRegistrationAtomic(env, T, entries, merges, groupId, b.email)','replace','commitRegistrationAtomic(env,T,entries,merges,groupId,b.email,__blPendings)'),
  R('bundle-descriptor-map','hRegisterBundle','const dueTotal = merges.reduce((n, m) => n + m._due, 0) + preps.reduce((n, x) => n + x.prep.meta.total, 0);','insert-after','\n const __blDMap=new Map((await __blDescriptors(env,__blPendings,dbRpc,res)).map(d=>[d.registrationId,d]));'),
  R('bundle-descriptor-project','hRegisterBundle','registrations: preps.map((x) => ({ id: x.prep.id, sessionId: x.bb.sessionId, status: x.prep.meta.status, total: x.prep.meta.total }))','replace','...(__blDMap.size?{agreementSigning:[...__blDMap.values()]}:{}),registrations:preps.map(x=>({id:x.prep.id,sessionId:x.bb.sessionId,status:x.prep.meta.status,total:x.prep.meta.total,...(__blDMap.has(x.prep.id)?{...__blDMap.get(x.prep.id),agreementSigning:__blDMap.get(x.prep.id)}:{})}))'),
- R('atomic-helper-optional-plans','commitRegistrationAtomic','async function commitRegistrationAtomic(env, tenantId, entries, merges, groupId, email) {','replace','async function commitRegistrationAtomic(env,tenantId,entries,merges,groupId,email,__blPending=[]) {'),
- R('atomic-helper-rpc','commitRegistrationAtomic',"dbRpc(env,'commit_market_registration',args)",'replace',"__blCommit(env,{originalRpc:'commit_market_registration',args,pending:__blPending,dbRpc})"),
+ R('atomic-helper-optional-plans','commitRegistrationAtomic','async function commitRegistrationAtomic(env, tenantId, entries, merges, groupId, email) {','replace','async function commitRegistrationAtomic(env,tenantId,entries,merges,groupId,email,__blPending=[],__blHold=null) {'),
+ R('atomic-helper-rpc','commitRegistrationAtomic',"dbRpc(env,'commit_market_registration',args)",'replace',"__blCommit(env,{originalRpc:'commit_market_registration',args,pending:__blPending,dbRpc,holdContext:__blHold})"),
  {...R('owner-mine','hGetMyRegs','agreementAccepted: r.agreement_accepted || false,','insert-after',' ...await __blMine(env,TENANT,memberSession,r,dbRpc),'),allowNestedAnonymous:true},
  R('private-onsite-pairs','hOnsiteRegs','return jsonOk(onsiteRows.map((r) => formatOnsiteReg(r, dayMap[String(r.id)], activityDate, sessions[0])));','insert-before','if(p[__blRosterSymbol]===true)return {activityDate,rows:onsiteRows.map(row=>({row,dayOp:dayMap[String(row.id)]??null}))};\n '),
  R('wrap-final-worker','<module>',exportText,'replace',exportReplacement)
@@ -109,20 +110,20 @@ export function nativeRecipe(source,{beforeSha,activeVersion=KNOWN_ACTIVE_VERSIO
   const append=(m,expr)=>{const tail=source.slice(m.node.arguments.at(-1).end,m.node.end-1);if(!/^\s*,?\s*$/.test(tail)||!m.anchor.endsWith(')'))throw Error('Unexpected reviewed call tail');return m.anchor.slice(0,-1)+(tail.includes(',')?'':',')+expr+')';};
   const single=exact('native-commit-call','hRegister','commitRegistrationAtomic',6),bundle=exact('bundle-commit-call','hRegisterBundle','commitRegistrationAtomic',6);
   if(!single.variable||!bundle.variable)throw Error('Review exact commit result bindings required');
-  edit('native-commit-call',single.anchor,'replace',append(single,'[__blPending]'));
-  edit('bundle-commit-call',bundle.anchor,'replace',append(bundle,'__blPendings'));
+  edit('native-commit-call',single.anchor,'replace',append(single,"[__blPending],{kind:'ordinary',notices:{[prep.id]:{approval:!!(prep.meta.needReview&&prep.meta.fastPass)}}}"));
+  edit('bundle-commit-call',bundle.anchor,'replace',append(bundle,"__blPendings,{kind:'bundle',notices:__blHoldNotices}"));
   const descriptorMap=replacements.find(x=>x.id==='bundle-descriptor-map');descriptorMap.edit={...descriptorMap.edit,text:descriptorMap.edit.text.replace('dbRpc,res)',`dbRpc,${bundle.variable})`)};
+  const descriptorProject=replacements.find(x=>x.id==='bundle-descriptor-project');descriptorProject.edit={...descriptorProject.edit,text:descriptorProject.edit.text.replace('...(__blDMap.size?',`...__blNativeHeldProjection(${bundle.variable}),...(__blDMap.size?`).replace('status:x.prep.meta.status,total:',`status:${bundle.variable}?.agreementSigningPending===true?'待簽署':x.prep.meta.status,...__blNativeHeldProjection(${bundle.variable}),total:`)};
   const response=exact('native-descriptor','hRegister','jsonOk',1,{objectKeys:['success','ok','id','status','total']});
   const obj=response.node.arguments[0];
   const last=obj.properties.at(-1),tail=source.slice(last.end,obj.end-1);
   if(!response.returnStatement||!/^\s*,?\s*$/.test(tail)||source[obj.end-1]!=='}')throw Error('Unexpected reviewed native result object');
-  const expr=`...await (async()=>{const __blD=(await __blDescriptors(env,[__blPending],dbRpc,${single.variable}))[0];return __blD?{...__blD,agreementSigning:__blD}:{};})()`;
+  const expr=`...__blNativeHeldProjection(${single.variable}),...(${single.variable}?.agreementSigningPending===true?{status:'待簽署'}:{}),...await (async()=>{const __blD=(await __blDescriptors(env,[__blPending],dbRpc,${single.variable}))[0];return __blD?{...__blD,agreementSigning:__blD}:{};})()`;
   const prefix=source.slice(response.node.start,obj.end-1),suffix=source.slice(obj.end-1,response.node.end);
   edit('native-descriptor',response.anchor,'replace',prefix+(tail.includes(',')?'':',')+expr+suffix);
   keep('native-food-stall-photo-write','hRegister','saveRegistrationStallPhotos',3);
   keep('native-rejected-photo-compensation','hRegister','cleanupRejectedRegistrationPhotos',4);
-  keep('native-finalize','hRegister','finalizeRegistrationSafely',7);
-  keep('bundle-finalize','hRegisterBundle','finalizeRegistrationSafely',7);
+  for(const [key,owner,variable] of [['native-finalize','hRegister',single.variable],['bundle-finalize','hRegisterBundle',bundle.variable]]){const x=exact(key,owner,'finalizeRegistrationSafely',7);edit(key,x.anchor,'replace',`(__blIsHeldSubmission(${variable})?Promise.resolve():${source.slice(x.node.start,x.node.end)})`);const at=retainedAnchors.findIndex(a=>a.id===key);if(at>=0)retainedAnchors.splice(at,1);}
  }
  const preserveOwners=[...new Set(['verifyMemberSessionToken','loadFreshAdminAuthorization','_authAllowsSession','verifyStaff','verifyPasscode','checkinGuard','routePost','hConfirmPayment','hSendPaymentReminder',...(fixturePreview?[]:[...FOOD_RELEASE_OWNERS,...VENDOR_EMAIL_RELEASE_OWNERS]),...protectedOwners])];
  return {beforeSha,replacements,retainedAnchors,preserveOwners,ownerWrapperCallees:['__name']};
