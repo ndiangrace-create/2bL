@@ -1,0 +1,51 @@
+name: Isolated exact duo representative shape discovery
+on:
+  push:
+    branches: [qa/final-submission-hold-20261231]
+    paths: [.github/workflows/duo-representative-discover.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  compose:
+    if: github.repository == 'ndiangrace-create/2bL' && github.ref == 'refs/heads/qa/final-submission-hold-20261231'
+    environment: 2bl-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2d85146ee03988547c726c2dfca586ba017632bc
+          persist-credentials: false
+      - name: Prepare ephemeral metadata parser
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hold-compose"
+          mkdir -m 700 "$d"
+          cp qa/final-submission-hold/duo-representative-discover.mjs "$d/"
+          npm install --prefix "$d" --ignore-scripts --no-audit --no-fund --no-package-lock acorn@8.15.0
+      - name: Read only current active and exact archived underlying base
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import crypto from 'node:crypto';
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'',d=process.env.RUNNER_TEMP+'/hold-compose';
+          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{
+           if(!/^[a-f0-9]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('not reviewed');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0];if(dep.id!=='161d64ed-45e0-42f5-8106-88a89cec942e'||dep.versions.length!==1||dep.versions[0].version_id!=='27df1911-1a7a-4b85-b86d-5cd2d80c0f75'||Number(dep.versions[0].percentage)!==100)throw Error('active differs');
+           const worker=await get('/workers/2bl-v7');if(worker.name!=='2bl-v7')throw Error('worker mismatch');
+           for(const [id,hash,file] of [['27df1911-1a7a-4b85-b86d-5cd2d80c0f75','c5baa7ea1db5934f6ca0d21b9ff5260b4b58cb011d333731e87332668ed56294','active.mjs'],['e2293602-1619-4474-aca5-f400b784f615','792cf29de09944a9542ac31c2ceb3f2d22cba04a319122dc7be85a73ec163165','base.mjs']]){const v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+id+'?include=modules,sourcemaps');if(v.id!==id||v.modules.length!==1||v.main_module!=='worker.js')throw Error('inventory differs');const b=Buffer.from(v.modules[0].content_base64,'base64');if(sha(b)!==hash)throw Error('source differs');fs.writeFileSync(d+'/'+file,b,{mode:0o600,flag:'wx'});}
+           console.log('PASS exact active plus archived base fingerprints');
+          }catch{console.error('READ_ONLY_HOLD_SOURCE_BLOCKED');process.exit(1)}
+          JS
+      - name: Return bounded metadata only
+        run: env -i PATH="$PATH" node "$RUNNER_TEMP/hold-compose/duo-representative-discover.mjs" "$RUNNER_TEMP/hold-compose/base.mjs"
+      - name: Remove all private ephemeral source
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/hold-compose"
