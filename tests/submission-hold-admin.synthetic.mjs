@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import {chromium} from 'playwright';import {execFileSync} from 'node:child_process';
-const html=fs.readFileSync('admin.html','utf8'),staff=fs.readFileSync('coser-staff-ui.mjs','utf8'),review=fs.readFileSync('submission-review-ui.mjs','utf8');
+const html=fs.readFileSync('admin.html','utf8'),staff=fs.readFileSync('coser-staff-ui.mjs','utf8'),review=fs.readFileSync('submission-review-ui.mjs','utf8'),ex=fs.readFileSync('coser-export.mjs','utf8');
 const sid='SES_46f5567c897d42a181d6',receipt='11111111-2222-4333-8444-555555555555',id='REG-COSER-'+receipt.replaceAll('-','')+'-duo';
 const normalSid='SES_synthetic',normalId='REG-synthetic';
 const baseRows=[{receipt,kind:'duo',status:'pending',registrationId:id,summary:'合成雙人',availability:['2027-03-13','2027-03-14'],submissionState:'awaiting-paper-review',agreementSigningPending:true,confirmedCount:1,requiredCount:2,remainingCount:1,paperPendingCount:1,contestFeeTwd:400},{receipt:'21111111-2222-4333-8444-555555555555',kind:'solo',status:'rejected',summary:'歷史合成'}];
@@ -13,6 +13,7 @@ try{for(const width of [390,1280]){
  await page.route('**/*',async r=>{const u=new URL(r.request().url());
  if(u.pathname==='/admin.html')return r.fulfill({contentType:'text/html',body:html});
  if(u.pathname==='/coser-staff-ui.mjs')return r.fulfill({contentType:'text/javascript',body:staff});
+ if(u.pathname==='/coser-export.mjs')return r.fulfill({contentType:'text/javascript',body:ex});
  if(u.pathname==='/submission-review-ui.mjs')return r.fulfill({contentType:'text/javascript',body:review});
  if(u.pathname!=='/s/api'&&!u.hostname.endsWith('.workers.dev'))return r.abort();
  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
