@@ -1,0 +1,44 @@
+name: Isolated photo attendance frontend browser and workbook
+on:
+  push:
+    branches: [qa/coser-photo-attendance-ui-20261231]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [front, submit, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-package-lock --no-save playwright
+      - run: npx playwright install chromium
+      - run: node qa/photo-attendance/${{ matrix.suite }}.cjs
+  workbook:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node qa/photo-attendance/export.mjs
+      - run: python -m pip install openpyxl
+      - run: |
+          python - <<'PY'
+          from openpyxl import load_workbook
+          for p,n in [('/tmp/full.xlsx',7),('/tmp/summary.xlsx',6)]:
+              w=load_workbook(p)
+              assert len(w.sheetnames)==n,w.sheetnames
+              photo=w['攝影參加登記']
+              text='\n'.join(str(c.value) for row in photo for c in row if c.value is not None)
+              assert '攝影參加登記' in text and '攝影歷史紀錄' in text and 'https://example.test/historical' in text
+              assert '應徵' not in text and '官方攝影' not in text and '合作方式／報價' not in text
+              overview=dict((r[0],r[1]) for r in w['總覽'].iter_rows(values_only=True) if r[0] is not None)
+              assert overview['攝影參加登記（整場不重複）']==2 and overview['攝影參加登記 3/13']==2 and overview['攝影參加登記 3/14']==1
+          print('PASS exact XLSX 6/7 sheets and both date counts, historical data preserved')
+          PY
