@@ -18,7 +18,7 @@ export function photographerAttendanceStats(entries){
  }
  return {uniqueCount:all.size,byDate:Object.fromEntries([...byDate].map(([d,ids])=>[d,ids.size])),historical,unverified};
 }
-const photoStatsLabel=stats=>'攝影參加登記｜3/13 '+stats.byDate['2027-03-13']+' 人｜3/14 '+stats.byDate['2027-03-14']+' 人｜整場不重複 '+stats.uniqueCount+' 人'+(stats.historical?'｜另有攝影歷史紀錄 '+stats.historical+' 筆':'')+(stats.unverified?'｜另有 '+stats.unverified+' 筆日期或報名編號待核對，未列入統計':'');
+const photoStatsLabel=stats=>'攝影預計到場｜3/13 '+stats.byDate['2027-03-13']+' 人｜3/14 '+stats.byDate['2027-03-14']+' 人｜整場不重複 '+stats.uniqueCount+' 人';
 const statuses={pending:'待審',supplement:'待補件',accepted:'已錄取',rejected:'未錄取',cancelled:'已取消'};
 const node=(tag,text='',classes='')=>{const n=document.createElement(tag);n.textContent=text;if(classes)n.className=classes;return n};
 const button=(text,call)=>{const b=node('button',text,'btn secondary');b.type='button';b.addEventListener('click',call);return b};
@@ -183,7 +183,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
  const availabilityFilter=select('依可參與日期篩選',[['all','全部可參與日期']]);
  const assignmentFilter=select('依主辦安排日期篩選',[['all','全部安排日期'],['unassigned','尚未安排']]);
  const search=node('input');search.type='search';search.placeholder='搜尋收件編號或演出';search.setAttribute('aria-label','搜尋收件編號或演出');
- const total=node('p'),photoStats=node('p');photoStats.dataset.coserPhotoStats='';
+ const total=node('p'),photoStats=node('p'),photoLegacyStats=node('p');photoStats.dataset.coserPhotoStats='';photoLegacyStats.dataset.coserPhotoHistoryStats='';
  let rows=[],busy=false,closed=false,datedReady=false,datedDays=[];
  const identityDetails=new Map();
  const photoViews=new Map();
@@ -447,13 +447,13 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   return download(kinds.value);
  }));
  bar.append(kinds,...(onsite?[]:[states,availabilityFilter]),assignmentFilter,search);
- pane.append(header,dateAttendancePanel,bar,total,...(onsite?[]:[photoStats]),msg,list);
+ pane.append(header,dateAttendancePanel,bar,total,...(onsite?[]:[photoStats,photoLegacyStats]),msg,list);
  root.replaceChildren(pane);
  for(const field of [kinds,states,availabilityFilter,assignmentFilter,search])field.addEventListener(field===search?'input':'change',render);
  function render(){
   if(closed)return;
-  if(!onsite)photoStats.textContent=photoStatsLabel(photographerAttendanceStats(rows));
-  total.textContent=onsite?'錄取 '+rows.length+' 項｜已報到 '+rows.filter(x=>x.checkedInAt).length+' 項':Object.entries(names).map(([k,v])=>v+' '+rows.filter(x=>x.kind===k).length+' 筆').join('｜');
+  if(!onsite){const photoCounts=photographerAttendanceStats(rows);photoStats.textContent=photoStatsLabel(photoCounts);photoLegacyStats.textContent='攝影歷史紀錄 '+photoCounts.historical+' 筆（不列入預計到場人數）'+(photoCounts.unverified?'｜另有 '+photoCounts.unverified+' 筆日期或報名編號待核對，未列入統計':'');}
+  total.textContent=onsite?'錄取 '+rows.length+' 項｜已報到 '+rows.filter(x=>x.checkedInAt).length+' 項':Object.entries(names).filter(([k])=>k!=='photographer').map(([k,v])=>v+' '+rows.filter(x=>x.kind===k).length+' 筆').join('｜');
   const q=search.value.trim().toLowerCase();
   const show=rows.filter(e=>(kinds.value==='all'||kinds.value===e.kind)&&(onsite||states.value==='all'||(states.value==='signaturePending'?submissionHeld(e):!submissionHeld(e)&&states.value===e.status))&&(onsite||availabilityFilter.value==='all'||(availabilityFilter.value==='missing'?!(coserAvailabilityDates(e.availability)||[]).length:(coserAvailabilityDates(e.availability)||[]).includes(availabilityFilter.value)))&&(assignmentFilter.value==='all'||(assignmentFilter.value==='not-applicable'?e.kind==='photographer':e.kind!=='photographer'&&(assignmentFilter.value==='unassigned'?!validCoserDate(e.assignedDate):e.assignedDate===assignmentFilter.value)))&&(!q||String(e.receipt+' '+e.summary).toLowerCase().includes(q)));
   if(onsite)show.sort((a,b)=>(a.stageOrder??Infinity)-(b.stageOrder??Infinity)||(a.sequence??Infinity)-(b.sequence??Infinity));
