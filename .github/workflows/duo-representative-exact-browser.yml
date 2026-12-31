@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 831c18b1e41d3d953f9d23ab88c11e6dde3fed0d
+          ref: b62de0f157654eeddec780f282606aa8e1168c27
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -58,7 +58,7 @@ jobs:
           test "$(git hash-object "$base/reviewed-active-runtime.mjs")" = 4d07aa27ee4ff09b8bca70078e507bca7aaa2437
           test "$(git hash-object "$base/final-submission-notice.mjs")" = 61b34967c8bd23aec968064799bf7b770fb3828c
           test "$(git hash-object "$base/generic-held-overlay.mjs")" = e014a918998fe7a98a4b43dda1105c69db7d3a30
-          test "$(git hash-object "$base/signature-resume-composer.mjs")" = a34b05673605c0888485fe3ff46be9c0d32c2f65
+          test "$(git hash-object "$base/signature-resume-composer.mjs")" = ff93e85a72945c2ce99134abf022f74ef26ab0b9
           test "$(git hash-object "$base/duo-representative-overlay.mjs")" = 51197346537667e569e2415ac18869af85229e2d
           test "$(git hash-object "$base/active-roster-compat.mjs")" = 39f019c29a1164172d5ce593d7d9d5fd9ac2cdf0
           test "$(git hash-object "$base/roster.mjs")" = 015779bcb132e9f21f98f2aa65a64032db67c7dd
@@ -68,7 +68,7 @@ jobs:
           test "$(git hash-object "$base/attendance-rep-overlay.mjs")" = 0e52cd1a758c80b91ab1a716a98e4e19032c698d
           mkdir -m 700 "$d"; mkdir "$d/old" "$d/new"
           cp -a "live-reference/$base/." "$d/old/"
-          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = 144609a32ad9a25b9e78e22a23cbc571003873f2
+          test "$(git hash-object "$base/duo-representative-exact-vm-smoke.mjs")" = be056d41f30602daf276bba29f8f2f0c2c190cdb
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/index.candidate.html)" = 5d836932b0ad7f95c5e9448ccfa1f8e16556f259
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-representative-browser.mjs)" = ac1d33ca82cc0e7bc8f3d598d66305d5c969595f
           test "$(git hash-object front-reference/qa/duo-representative-common-contract-20261231/exact-native-held-browser.mjs)" = 880e1c76e8fa5b6cf3830a31a32d76b4f7a5d72e
