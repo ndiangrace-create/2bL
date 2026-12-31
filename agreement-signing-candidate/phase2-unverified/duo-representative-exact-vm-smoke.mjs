@@ -1,3 +1,4 @@
+import {parse} from 'acorn';
 import {HELD_RELEASE_CONFIG_BINDING as PACKED,HELD_RELEASE_CONFIG_SCHEMA as PACK_SCHEMA,HELD_RELEASE_FLAGS as PACK_FLAGS} from './held-release-config.mjs';
 // Private exact-active canonical Coser mock only. No data source/network/provider calls.
 import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import {webcrypto} from 'node:crypto';
