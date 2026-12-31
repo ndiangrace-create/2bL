@@ -1,0 +1,38 @@
+name: Read-only exact disabled Worker activation verification
+on:
+  push:
+    branches: [qa/signature-production-capable-20261231]
+    paths: [.github/workflows/signature-disabled-readback.yml]
+permissions:
+  contents: read
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    environment: 2bl-production
+    timeout-minutes: 3
+    steps:
+      - name: Verify live Worker metadata and public GET only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          const sha=x=>createHash('sha256').update(x).digest('hex'),account=process.env.CLOUDFLARE_ACCOUNT_ID||'',token=process.env.CLOUDFLARE_API_TOKEN||'';
+          async function get(route){const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+account+'/workers'+route,{method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET failed');const x=await r.json();if(x.success!==true||x.result==null)throw Error('GET rejected');return x.result;}
+          try{
+           if(!/^[0-9a-f]{32}$/.test(account)||!account.endsWith('925c44')||!token)throw Error('Not reviewed');
+           const dep=(await get('/scripts/2bl-v7/deployments'))?.deployments?.[0],worker=await get('/workers/2bl-v7'),v=await get('/workers/'+encodeURIComponent(worker.id)+'/versions/'+dep.versions[0].version_id+'?include=modules,sourcemaps');
+           const flags=['AGREEMENT_SIGNING_PRODUCTION_READY','AGREEMENT_SIGNING_OUTBOX_SCHEDULER_READY','AGREEMENT_SIGNING_COSER_READY','AGREEMENT_SIGNING_ROSTER_LABELS_READY','AGREEMENT_TEMPLATE_V2_ENABLED','COSER_NATIVE_ATTENDANCE_READY'];
+           const digest=sha(Buffer.from(v.modules[0].content_base64,'base64')),meta={deployment:dep.id,version:v.id,single100:dep.versions.length===1&&Number(dep.versions[0].percentage)===100,sha:digest,bindingCount:v.bindings.length,disabled:flags.every(n=>v.bindings.some(x=>x.name===n&&x.type==='plain_text'&&x.text==='false')),nameTypeFingerprint:sha(JSON.stringify(v.bindings.map(x=>({name:x.name,type:x.type})).sort((a,b)=>a.name.localeCompare(b.name))))};
+           console.log('DISABLED_READBACK '+JSON.stringify(meta));
+           const pub=async(action,id)=>{const u=new URL('https://2bl-v7.ndiangrace.workers.dev/');u.searchParams.set('action',action);u.searchParams.set('tenant','tuibile');if(id){u.searchParams.set('id',id);u.searchParams.set('sessionId',id);}const r=await fetch(u,{headers:{Origin:'https://2b-love.com'},cache:'no-store',signal:AbortSignal.timeout(20000)});const raw=await r.json().catch(()=>null);return {status:r.status,cache:r.headers.get('cache-control'),cors:r.headers.get('access-control-allow-origin'),raw,body:raw?.data??raw};};
+           const cap=await pub('agreementSigningCapabilities'),b=cap.body;console.log('PUBLIC_CAPABILITY '+JSON.stringify({status:cap.status,cache:cap.cache,cors:cap.cors,ok:b?.ok,keys:b&&typeof b==='object'?Object.keys(b):null,mine:b?.agreementSigningMineEnabled,native:b?.agreementSigningNativeEnabled,bundle:b?.agreementSigningNativeBundleEnabled,knownUnavailable:b?.code==='unavailable'}));
+           const idol=await pub('getSessionAgreement','SES_283ad4d2f6054181845a'),coser=await pub('getSessionAgreement','SES_46f5567c897d42a181d6'),cfg=await pub('coserSettings','SES_46f5567c897d42a181d6');
+           const summarize=x=>({status:x.status,version:x.body?.version,expectedTitle:x.body?.title==='兔彼樂共創活動｜市集攤商參與合約暨管理規範'||x.body?.title==='幻日祭活動規範合約',contentPresent:typeof x.body?.content==='string'&&!!x.body.content.trim(),bodySha:typeof x.body?.content==='string'?sha(x.body.content):null});
+           console.log('PUBLIC_CONTRACTS '+JSON.stringify({idol:summarize(idol),coser:summarize(coser),native:cfg.body?.readiness?.nativeRegistration,dates:cfg.body?.readiness?.dateAvailability,solo:cfg.body?.competitionPricing?.solo,duo:cfg.body?.competitionPricing?.duo,coserStatus:cfg.status}));
+          }catch{console.error('DISABLED_READBACK_BLOCKED');process.exit(1)}
+          JS
