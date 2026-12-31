@@ -400,11 +400,26 @@ function pickOnsiteDefaultDay(s){
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   return ds.includes(today)?today:(ds.find(d=>d>=today)||ds[ds.length-1]);
 }
+
+function onsiteAttendanceAuth(){return {tenant:TENANT,role:me?.normalized_role||me?.role,email,token,authorization:me?.authorization};}
+function onsiteAttendanceButtonHtml(sid,day){
+ const c=onsiteAttendanceAuth(),scope=c.authorization;
+ if(passcode||!sid||!day||!c.email||!c.token||scope?.role!==c.role||scope.capabilities?.canManageOnsite!==true||!(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(sid)))return '';
+ return '<button type="button" class="btn secondary small" onclick="printOnsiteAttendance(this)" data-session-id="'+esc(sid)+'" data-activity-date="'+esc(day)+'">列印本日簽到表</button>';
+}
+function printOnsiteAttendance(button){
+ const sid=button.dataset.sessionId,day=button.dataset.activityDate;
+ if(passcode||!currentSession||String(currentSession.id)!==sid||currentActivityDate!==day)return;
+ const win=window.open('','_blank');if(!win){showMsg('請允許此網站開啟列印視窗','err');return;}
+ win.opener=null;win.document.write('<!doctype html><meta charset="utf-8"><title>準備簽到表</title><p>正核對日期及名單…</p>');
+ import('./attendance-roster.mjs').then(m=>m.printAttendanceSheet({win,endpoint:API,getAuth:onsiteAttendanceAuth,sessionId:sid,sessionName:currentSession.name||'',activityDate:day})).catch(e=>{if(!win.closed)win.close();showMsg(e.message,'err');});
+}
+
 function renderOnsiteDayTabs(){
   const box=$('onsiteDayTabs');if(!box)return;
   const ds=onsiteSessionDays(currentSession);
-  if(ds.length<=1){box.innerHTML='';return;}
-  box.innerHTML='<div class="onsite-day-tabs">'+ds.map((d,i)=>`<button class="onsite-day-btn ${d===currentActivityDate?'active':''}" onclick="switchOnsiteDay('${esc(d)}')">${esc(d.replace(/^\d{4}-/,''))}${ds.length>1?'・第'+(i+1)+'天':''}</button>`).join('')+'</div>';
+  if(ds.length<=1){box.innerHTML=onsiteAttendanceButtonHtml(currentSession.id,currentActivityDate);return;}
+  box.innerHTML='<div class="onsite-day-tabs">'+ds.map((d,i)=>`<button class="onsite-day-btn ${d===currentActivityDate?'active':''}" onclick="switchOnsiteDay('${esc(d)}')">${esc(d.replace(/^\d{4}-/,''))}${ds.length>1?'・第'+(i+1)+'天':''}</button>`).join('')+'</div>'+onsiteAttendanceButtonHtml(currentSession.id,currentActivityDate);
 }
 async function switchOnsiteDay(day){
   currentActivityDate=String(day||'').slice(0,10);renderOnsiteDayTabs();await loadOnsiteRegsForDay();

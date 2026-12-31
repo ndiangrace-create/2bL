@@ -2674,7 +2674,7 @@ function renderSessionCard(s){
           +'<button type="button" class="btn secondary small" onclick="openSeatOps(\''+attr(sid)+'\')">🪑 排位結果</button>'
           +'<button type="button" class="btn small" onclick="openAdminManualRegistrationForSession(\''+attr(sid)+'\')">＋ 代報名</button>'
           +'<button type="button" class="btn secondary small" onclick="openFinancePanel(\''+attr(sid)+'\')">本場財報</button>'
-          +'<button type="button" class="btn small download-btn" onclick="downloadSessionExcel(\''+attr(sid)+'\')">'+(sid===coserOpsSid?'報名／帳務 CSV':'下載')+'</button>'+coserFullExportButtonHtml(sid)
+          +'<button type="button" class="btn small download-btn" onclick="downloadSessionExcel(\''+attr(sid)+'\')">'+(sid===coserOpsSid?'報名／帳務 CSV':'下載')+'</button>'+coserFullExportButtonHtml(sid)+adminAttendanceButtonHtml(sid)
           +'<button type="button" class="btn small" onclick="copySessionAction(\''+attr(sid)+'\')">複製場次</button>'
           +'<button type="button" class="btn small" onclick="openShortLink(\''+attr(sid)+'\',this)">複製短網址</button>'
           +'<button type="button" class="btn small" style="background:#FAE1DD;border:1.5px solid #d98c8c;color:#8b1c1c" onclick="openForceCancelPanel(\''+attr(sid)+'\')">颱風／不可抗力</button>'
@@ -2704,7 +2704,7 @@ function isApprovedText(v){ return String(v||'')==='已錄取'; }
 function filterReg(reg,filter){ const review=String(reg.reviewStatus||reg.status||''); const pay=String(reg.paymentStatus||reg.payStatus||''); const check=String(reg.checkinStatus||reg.checkin||''); const refund=String(reg.transferStatus||reg.refundStatus||''); const active=isRegActiveForList(reg); const approved=isApprovedText(review); const cash=Number(reg.amount||reg.totalAmount||reg.receivableAmount||0)||0; const received=Number(reg.receivedAmount||0)||0; const unreceived=Number(reg.unreceivedAmount||0)||0; const deposit=Number(reg.deposit||reg.depositAmount||0)||0; if(filter==='all') return true; if(filter==='pending') return active&&(review.includes('待審')||review==='報名成功'||review===''); if(filter==='approved') return active&&approved; if(filter==='unpaid') return active&&approved&&(pay.includes('未繳')||pay===''); if(filter==='paymentPending') return active&&approved&&(pay.includes('待確認')||pay.includes('回報')); if(filter==='paid') return active&&approved&&isPaidText(pay); if(filter==='free') return active&&approved&&isFreePayText(pay); if(filter==='checked') return active&&check.includes('已報到'); if(filter==='refund') return (isRefundLikeText(refund) || isRefundCompletedRow(reg) || pay==='已退費' || pay==='已退款'); if(filter==='equipment') return active&&approved&&(isPaidText(pay)||isFreePayText(pay))&&regEquipText(reg)!=='無'; if(filter==='receivable') return active&&approved&&cash>0; if(filter==='received') return active&&approved&&isPaidText(pay); if(filter==='unreceived') return active&&approved&&!isPaidText(pay)&&!isFreePayText(pay); if(filter==='deposit') return active&&approved&&deposit>0; if(filter==='checkin') return active&&approved&&(isPaidText(pay)||isFreePayText(pay)); return true; }
 
 document.addEventListener('pointerup',function(e){ const el=e.target.closest('[data-drill-list]'); if(!el) return; e.preventDefault(); drillList(el.dataset.sid,el.dataset.filter,el.dataset.label||'明細'); });
-async function openSessionList(sid,filter,label){ const listRequestId=AdminState.__listRequestId=(AdminState.__listRequestId||0)+1; const current=()=>listRequestId===AdminState.__listRequestId&&AdminState.currentSessionId===sid&&AdminState.currentLayer==='sessionList'; AdminState.currentSessionId=sid; AdminState.currentLayer='sessionList'; AdminState.currentFilter=filter; const s=sessionById(sid); openPanel(sessionName(s)+'｜'+label,'本頁已鎖定 sessionId：'+sid,'<div class="loading">名單載入中…</div>',{replace:true}); try{ const rows=await api({action:'getSessionRegistrations',sessionId:sid,filter}); if(!current())return; if(!Array.isArray(rows))throw new Error('報名名單回傳格式錯誤，請重新開啟名單'); const list=[]; for(const r of (Array.isArray(rows)?rows:[])){ if(filterReg(r,filter)) list.push(r); } AdminState.currentList=list; $('panelBody').innerHTML='<div class="filter-row"><input id="panelSearch" placeholder="搜尋品牌、姓名、手機、Email" oninput="renderRegistrationCards()"><span class="tag ok">依正式繳費確認順序</span><button class="btn secondary" onclick="downloadSessionExcel(\''+attr(sid)+'\')">'+(sid===coserOpsSid?'報名／帳務 CSV':'下載本場 Excel')+'</button>'+coserFullExportButtonHtml(sid)+'</div><div id="panelCards" class="cards"></div>'; renderRegistrationCards(); }catch(e){ if(current())$('panelBody').innerHTML='<div class="empty">名單載入失敗：'+safe(e.message)+'</div>'; } }
+async function openSessionList(sid,filter,label){ const listRequestId=AdminState.__listRequestId=(AdminState.__listRequestId||0)+1; const current=()=>listRequestId===AdminState.__listRequestId&&AdminState.currentSessionId===sid&&AdminState.currentLayer==='sessionList'; AdminState.currentSessionId=sid; AdminState.currentLayer='sessionList'; AdminState.currentFilter=filter; const s=sessionById(sid); openPanel(sessionName(s)+'｜'+label,'本頁已鎖定 sessionId：'+sid,'<div class="loading">名單載入中…</div>',{replace:true}); try{ const rows=await api({action:'getSessionRegistrations',sessionId:sid,filter}); if(!current())return; if(!Array.isArray(rows))throw new Error('報名名單回傳格式錯誤，請重新開啟名單'); const list=[]; for(const r of (Array.isArray(rows)?rows:[])){ if(filterReg(r,filter)) list.push(r); } AdminState.currentList=list; $('panelBody').innerHTML='<div class="filter-row"><input id="panelSearch" placeholder="搜尋品牌、姓名、手機、Email" oninput="renderRegistrationCards()"><span class="tag ok">依正式繳費確認順序</span><button class="btn secondary" onclick="downloadSessionExcel(\''+attr(sid)+'\')">'+(sid===coserOpsSid?'報名／帳務 CSV':'下載本場 Excel')+'</button>'+coserFullExportButtonHtml(sid)+adminAttendanceButtonHtml(sid)+'</div><div id="panelCards" class="cards"></div>'; renderRegistrationCards(); }catch(e){ if(current())$('panelBody').innerHTML='<div class="empty">名單載入失敗：'+safe(e.message)+'</div>'; } }
 
 async function openEquipmentPanel(sid,dateKey='',dateLabel=''){
   AdminState.currentSessionId=sid; AdminState.currentLayer='equipment'; AdminState._navDateKey=dateKey||''; AdminState._navDateLabel=dateLabel||''; const s=sessionById(sid);
@@ -3293,10 +3293,33 @@ async function runRegAction(regId,regAction,btn,sidOverride=''){
   finally{ btn.disabled=false; btn.textContent=old; }
 }
 async function refreshCurrentSessionOnly(){ const sid=AdminState.currentSessionId; if(!sid) return; try{ const rows=await api({action:'getSessionDashboard',sessionId:sid}); if(Array.isArray(rows) && rows[0]){ let replaced=false; for(let i=0;i<AdminState.sessions.length;i++){ if(sessionId(AdminState.sessions[i])===sid){ AdminState.sessions[i]=rows[0]; replaced=true; } } if(!replaced) AdminState.sessions.push(rows[0]); } if(AdminState.currentLayer==='sessionList') await openSessionList(sid,AdminState.currentFilter,$('panelTitle').textContent.split('｜').pop()||'名單'); renderSessions(); }catch(e){toast('刷新本場失敗：'+e.message,6000);} }
+
+function individualProofButtonsHtml(r){
+ const {regId,sessionId}=vendorMailIds(r),auth=adminAttendanceAuth(),scope=auth.authorization;
+ if(!regId||!sessionId||!auth.email||!auth.token||scope?.role!==auth.role||!['platform_super_admin','organizer_owner'].includes(auth.role)||scope.capabilities?.canManageRegistrations!==true||!(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(sessionId)))return '';
+ let roles=[['registrant','查看已簽合約／下載']];
+ if(sessionId===coserOpsSid){
+  const kind=canonicalCoserTodoId({id:regId,sessionId}).split('-').pop();
+  if(!['solo','duo','talent','debut','photographer'].includes(kind))return '';
+  roles=kind==='duo'?[['duo-1','查看已簽合約／下載（選手 1）'],['duo-2','查看已簽合約／下載（選手 2）']]:[[kind,'查看已簽合約／下載']];
+ }
+ return roles.map(([role,label])=>'<button type="button" class="btn secondary small" data-session-id="'+attr(sessionId)+'" data-registration-id="'+attr(regId)+'" data-role="'+attr(role)+'" onclick="openAdminIndividualProof(this)">'+safe(label)+'</button>').join('');
+}
+function openAdminIndividualProof(btn){
+ if(!btn||btn.disabled)return;
+ const {sessionId,registrationId,role}=btn.dataset;
+ if(!sessionId||!registrationId||!role)return;
+ const win=window.open('','_blank');
+ if(!win){toast('請允許此網站開啟合約查看視窗');return;}
+ win.opener=null;win.document.write('<!doctype html><meta charset="utf-8"><title>個別已簽署合約</title><p>正在驗證本筆簽署資料…</p>');
+ btn.disabled=true;
+ import('./agreement-proof-view.mjs').then(m=>m.openIndividualAgreementProof({win,endpoint:API,getAuth:adminAttendanceAuth,sessionId,registrationId,role})).catch(e=>{if(!win.closed)win.close();toast(e.message||'無法取得個別已簽合約',8000);}).finally(()=>btn.disabled=false);
+}
+
 function openRegDetail(id){
   let r=null; for(const x of AdminState.currentList){ if(String(x.id||x.regId)===String(id)) r=x; }
   if(!r){toast('找不到資料');return;}
-  const html='<div class="readable-detail"><div class="card-actions">'+vendorMailButtonHtml(r)+'</div>'+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div><div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div><div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
+  const html='<div class="readable-detail"><div class="card-actions">'+vendorMailButtonHtml(r)+individualProofButtonsHtml(r)+'</div>'+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div><div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div><div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
   openPanel('完整資料｜'+safe(r.brand||r.brandName||r.brand_name||'品牌'),'已改為可讀資料，不顯示工程 JSON',html);
 }
 
@@ -3305,7 +3328,7 @@ async function openSessionDetail(sid){
   openPanel(sessionName(s)+'｜本場報表','第一層與第二層所有數字皆可點，並開同口徑明細','<div class="loading">載入中…</div>');
   try{
     const rows=await api({action:'getSessionDashboard',sessionId:sid}); const d=Array.isArray(rows)?rows[0]:rows; const st=getStats(d||s), f=getFinance(d||s), e=getEquip(d||s);
-    $('panelBody').innerHTML='<div class="detail-grid"><div><div class="report-card"><div class="report-title">本場概況</div><div class="click-note">點任一數字查看同口徑名單</div>'+statusSummaryHtml(st,sid)+'</div><div style="height:14px"></div><div class="report-card"><div class="report-title">設備總表 / 名單</div><button type="button" class="info-line click" onclick="openEquipmentPanel(\''+attr(sid)+'\')"><span class="metric-click">整場設備總計</span><span>'+safe(e.total||e.need||'無')+'</span></button><div class="info-line"><span class="metric-click">每日攤數 / 設備</span><span>'+dailyChipHtml(e.dailyRows,e.dailyText,sid)+'</span></div></div><div style="height:14px"></div><div class="report-card"><div class="report-title">名單操作</div><div class="card-actions"><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'all\',\'全部名單\')">全部名單</button><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'pending\',\'待審核\')">待審核</button><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'paymentPending\',\'付款待確認\')">付款待確認</button><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'checkin\',\'現場報到名單\')">現場報到名單</button><button class="btn" onclick="downloadSessionExcel(\''+attr(sid)+'\')">'+(sid===coserOpsSid?'報名／帳務 CSV':'下載全場完整資料')+'</button>'+coserFullExportButtonHtml(sid)+'<button type="button" class="btn secondary" onclick="shareFinanceReconciliation(\''+attr(sid)+'\')">分享財報給夥伴對帳</button></div></div></div><div class="finance-side">'+financeCardsHtml(f,sid)+'<div style="height:14px"></div><div class="report-card"><div class="report-title">本場金流對帳</div><button class="btn block" onclick="openFinancePanel(\''+attr(sid)+'\')">查看本場財報 →</button></div></div></div>';
+    $('panelBody').innerHTML='<div class="detail-grid"><div><div class="report-card"><div class="report-title">本場概況</div><div class="click-note">點任一數字查看同口徑名單</div>'+statusSummaryHtml(st,sid)+'</div><div style="height:14px"></div><div class="report-card"><div class="report-title">設備總表 / 名單</div><button type="button" class="info-line click" onclick="openEquipmentPanel(\''+attr(sid)+'\')"><span class="metric-click">整場設備總計</span><span>'+safe(e.total||e.need||'無')+'</span></button><div class="info-line"><span class="metric-click">每日攤數 / 設備</span><span>'+dailyChipHtml(e.dailyRows,e.dailyText,sid)+'</span></div></div><div style="height:14px"></div><div class="report-card"><div class="report-title">名單操作</div><div class="card-actions"><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'all\',\'全部名單\')">全部名單</button><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'pending\',\'待審核\')">待審核</button><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'paymentPending\',\'付款待確認\')">付款待確認</button><button class="btn secondary" onclick="openSessionList(\''+attr(sid)+'\',\'checkin\',\'現場報到名單\')">現場報到名單</button><button class="btn" onclick="downloadSessionExcel(\''+attr(sid)+'\')">'+(sid===coserOpsSid?'報名／帳務 CSV':'下載全場完整資料')+'</button>'+coserFullExportButtonHtml(sid)+adminAttendanceButtonHtml(sid)+'<button type="button" class="btn secondary" onclick="shareFinanceReconciliation(\''+attr(sid)+'\')">分享財報給夥伴對帳</button></div></div></div><div class="finance-side">'+financeCardsHtml(f,sid)+'<div style="height:14px"></div><div class="report-card"><div class="report-title">本場金流對帳</div><button class="btn block" onclick="openFinancePanel(\''+attr(sid)+'\')">查看本場財報 →</button></div></div></div>';
   }catch(e){$('panelBody').innerHTML='<div class="empty">載入失敗：'+safe(e.message)+'</div>';}
 }
 
@@ -3825,26 +3848,20 @@ function collectSessionEquip(){
   });
   return out;
 }
-function agreementTemplateOptionsHtml(templates, s){
-  const currentVersion = String(s.agreementVersion||s.agreement_version||'').trim();
-  const currentTitle = String(s.agreementTitle||s.agreement_title||'報名合約／活動細則與攤商規範').trim();
-  const arr = Array.isArray(templates) ? templates.filter(t=>String(t.version||t.agreement_version||'').trim() || String(t.title||t.agreement_title||'').trim()) : [];
-  let html = '';
-  if(currentVersion && !arr.some(t=>String(t.version||t.agreement_version||'').trim()===currentVersion)){
-    html += '<option value="current" data-version="'+attr(currentVersion)+'" data-title="'+attr(currentTitle)+'" selected>目前套用｜'+safe(currentVersion)+'</option>';
-  }
-  if(!currentVersion){
-    html += '<option value="" data-version="" data-title="" selected disabled>請選擇合約版本</option>';
-  }
-  for(const t of arr){
-    const version = String(t.version||t.agreement_version||'').trim();
-    const title = String(t.title||t.agreement_title||'報名合約／活動細則與攤商規範').trim();
-    const label = String(t.label||t.name||('範本 '+(t.slot_no||''))).trim();
-    const selected = version && currentVersion && version===currentVersion ? 'selected' : '';
-    html += '<option value="'+attr(t.id||t.slot_no||version||label)+'" data-version="'+attr(version)+'" data-title="'+attr(title)+'" '+selected+'>'+safe((label||'合約')+(version?'｜'+version:''))+'</option>';
-  }
-  return html || '<option value="" data-version="" data-title="" selected disabled>請先新增合約版本</option>';
+function agreementTemplateOptionsHtml(templates,s){
+ const currentVersion=String(s.agreementVersion||s.agreement_version||'').trim();
+ const currentTitle=String(s.agreementTitle||s.agreement_title||'報名合約／活動細則與攤商規範').trim();
+ let html='<option value="current" data-version="'+attr(currentVersion)+'" data-title="'+attr(currentTitle)+'" selected>目前套用｜'+safe(currentVersion||'未指定')+'</option>';
+ const rows=Array.isArray(templates)?templates:[];
+ for(const t of rows){
+  const slot=Number(t.slot_no),version=String(t.version||'').trim(),title=String(t.title||'').trim();
+  if(!Number.isSafeInteger(slot)||slot<1||!version||!title||!String(t.content||'').trim()||t.dynamicTemplates!==true||t.persisted!==true)continue;
+  if(rows.filter(x=>String(x.version||'').trim()===version).length!==1)continue;
+  html+='<option value="template:'+slot+'" data-slot="'+slot+'" data-version="'+attr(version)+'" data-title="'+attr(title)+'">'+safe((t.label||title)+'｜'+version)+'</option>';
+ }
+ return html;
 }
+
 
 function syncAgreementTemplateSelection(){
   const sel=$('set_agreementTemplate'); if(!sel) return;
@@ -5199,6 +5216,7 @@ async function saveSessionSettings(sid,btn){
     if(modules.agreement && $('set_agreementRequired')?.checked && !agreementVersion) throw new Error('請先選擇合約版本，或按「＋ 新增本場次合約」建立後再選用');
     const registrationSchedule=collectRegistrationSchedule(dates,true);
     const body={action:'updateSession',id:sid,sessionId:sid,eventId:($('set_eventId')?.value||'').trim(),name,type:mappedType,region:$('set_region').value.trim(),venue:$('set_venue').value.trim(),organizer:$('set_organizer').value.trim(),coorg:collectCoorgValues().join('，'),theme:'',fee:$('set_fee').value,deposit:$('set_deposit').value,limit:$('set_limit').value,maxStalls:$('set_maxStalls').value,status:$('set_status').value,needReview:$('set_reviewMode').value==='review',desc:$('set_desc').value,cover:$('set_cover').value.trim(),portals:[entry],dates,multiDayTiers:collectMultiDayTiers(),registrationSchedule,modules,basicEquip:$('set_basicEquip')?.value||'',agreementRequired:modules.agreement ? !!$('set_agreementRequired')?.checked : false,agreementTitle:$('set_agreementTitle')?.value.trim()||'',agreementVersion:agreementVersion,paymentProfileId:($('set_paymentProfileId')?.value||'').trim()};
+    body.preserveAgreementSnapshot=true;const selectedAgreement=$('set_agreementTemplate')?.selectedOptions?.[0];if(selectedAgreement?.dataset.slot)body.agreementTemplateSlot=Number(selectedAgreement.dataset.slot);
     if($('fengleCooperationSettings')&&isFengleCooperationSettings(AdminState.registrationFormSession)&&sessionId(AdminState.registrationFormSession)===sid)body.customFields=collectFengleCooperationSettings(AdminState.registrationFormSession);
     else if($('set_form_enabled')&&modules.registrationForm?.enabled) body.customFields=registrationFormFieldDefinitions(AdminState.registrationFormSession).map((f,i)=>({...f,enabled:!!$('set_custom_'+i)?.checked,required:!!$('set_custom_'+i)?.checked}));
     if(modules.equipment) body.equip=collectSessionEquip();
@@ -5211,6 +5229,28 @@ async function saveSessionSettings(sid,btn){
   }catch(e){toast('儲存失敗：'+e.message,8000)}finally{btn.disabled=false;btn.textContent=old;}
 }
 async function createSession(btn){ const old=btn.textContent; btn.disabled=true; btn.textContent='建立中…'; try{ const entry=($('new_entry')?.value||'市集報名').trim(); await apiPost({action:'createSession',eventId:($('new_eventId')?.value||'').trim(),name:$('new_name').value.trim(),type:entryTypeMap(entry),portals:[entry],venue:$('new_venue').value.trim(),fee:$('new_fee').value,deposit:$('new_deposit').value,desc:$('new_desc').value}); toast('已建立場次'); closeAllPanels(); await refreshSessionsOverview(); }catch(e){toast('建立失敗：'+e.message,6000)}finally{btn.disabled=false;btn.textContent=old;} }
+
+
+function adminAttendanceAuth(){return {tenant:activeTenant(),role:AdminState.role,email:AdminState.email,token:AdminState.token,authorization:AdminState.authorization};}
+function adminAttendanceButtonHtml(sid){
+ const c=adminAttendanceAuth(),scope=c.authorization;
+ if(!sid||!c.email||!c.token||scope?.role!==c.role||!['platform_super_admin','organizer_owner','organizer_admin','onsite_staff','session_coordinator'].includes(c.role)||
+ (scope.capabilities?.canManageRegistrations!==true&&scope.capabilities?.canManageOnsite!==true)||!(scope.allowedSessionIds===null||scope.allowedSessionIds?.includes(sid)))return '';
+ return '<button type="button" class="btn secondary small" data-session-id="'+attr(sid)+'" onclick="openAdminAttendance(this)">列印簽到表</button>';
+}
+function openAdminAttendance(button){
+ const sid=button.dataset.sessionId,s=sessionById(sid),name=sessionName(s),notify=msg=>toast(String(msg||'未能列印簽到表'),7000);
+ if(button.disabled||!sid||!name)return;
+ button.disabled=true;
+ const datePrint=day=>{
+  const win=window.open('','_blank');if(!win){notify('請允許此網站開啟列印視窗');return;}
+  win.opener=null;win.document.write('<!doctype html><meta charset="utf-8"><title>準備簽到表</title><p>正核對日期及名單…</p>');
+  import('./attendance-roster.mjs').then(m=>m.printAttendanceSheet({win,endpoint:API,getAuth:adminAttendanceAuth,sessionId:sid,sessionName:name,activityDate:day})).catch(e=>{if(!win.closed)win.close();notify(e.message);});
+ };
+ const ds=[...new Set(adminSessionDays(s).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)))];
+ if(ds.length===1){datePrint(ds[0]);button.disabled=false;return;}
+ import('./attendance-roster.mjs').then(m=>m.chooseAttendanceDate({endpoint:API,getAuth:adminAttendanceAuth,sessionId:sid,sessionName:name,notify,onChoose:datePrint})).catch(e=>notify(e.message)).finally(()=>button.disabled=false);
+}
 
 function coserFullExportButtonHtml(sid){
  const x=coserAdminSession(),scope=x.authorization;
@@ -5337,7 +5377,7 @@ function ownerCanReadCoserQueue(owner){
 }
 function coserTodoCountChips(s){
   const allowed=ownerCanReadCoserQueue(coserAdminSession()),placeholder=allowed?'讀取中…':'—';
-  return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">報名數</span><b id="coserReceiptCount">'+placeholder+'</b></button>'
+  return '<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">有效報名</span><b id="coserReceiptCount">'+placeholder+'</b><small id="coserHistoricalReceiptCount">歷史 —</small></button>'
     +'<button type="button" class="chip yellow click" onclick="openCoserPendingTodos()" '+(allowed?'':'disabled')+'><span class="m-label">待審核</span><b id="coserPendingCount">'+placeholder+'</b></button>'
     +'<button type="button" class="chip blue click" onclick="openCoserAdmin()" '+(allowed?'':'disabled')+'><span class="m-label">已錄取</span><b id="coserAcceptedCount">'+placeholder+'</b></button>';
 }
@@ -5348,17 +5388,18 @@ function openCoserPendingTodos(){
   switchPage('todos');
 }
 async function refreshCoserTodoCounts(){
-  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount'].map($),owner=coserAdminSession();
+  const elements=['coserReceiptCount','coserPendingCount','coserAcceptedCount','coserHistoricalReceiptCount'].map($),owner=coserAdminSession();
   if(elements.some(x=>!x)||!ownerCanReadCoserQueue(owner))return;
   const current=()=>{
     const auth=coserAdminSession();
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
+    const m=await import('./coser-staff-ui.mjs?todo=coser-effective-history-20261231');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
-    if(current())elements.forEach((el,i)=>el.textContent=[n.receipts+' 筆',n.pending+' 項',n.accepted+' 項'][i]);
+    if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
+    if(current())elements.forEach((el,i)=>el.textContent=[n.activeReceipts+' 筆',n.pending+' 項',n.accepted+' 項','歷史 '+n.historicalReceipts+' 筆'][i]);
   }catch{if(current())elements.forEach(el=>el.textContent='讀取失敗');}
 }
 // The five special registration forms are detail extensions of canonical native rows.
@@ -7071,7 +7112,69 @@ async function previewGroupBuyEmailTemplate(btn){
  finally{btn.disabled=false;btn.textContent=old;}
 }
 async function saveEmailTemplate(key,btn){ const old=btn.textContent; btn.disabled=true; btn.textContent='儲存中…'; try{ await apiPost({action:'saveEmailTemplate',templateKey:key,subject:$('sub_'+key).value,body:$('body_'+key).value,isActive:!!$('active_'+key).checked}); toast('信件模板與開關已儲存'); openEmailTemplates(); }catch(e){toast('儲存失敗：'+e.message,6000)}finally{btn.disabled=false;btn.textContent=old;} }
-async function openAgreementSettings(){ openPanel('合約管理','三個模板可存；文字不得自行改寫','<div class="loading">合約載入中…</div>'); try{ const rows=await api({action:'getAgreementTemplate'}); let out=''; for(const a of (Array.isArray(rows)?rows:[])){ const slot=a.slot_no||1; out+='<div class="card" style="padding:14px"><b>範本 '+slot+'</b><div class="form-grid"><div class="form-field"><label>標籤</label><input id="agt_label_'+slot+'" value="'+attr(a.label||'')+'"></div><div class="form-field"><label>版本</label><input id="agt_version_'+slot+'" value="'+attr(a.version||'')+'"></div><div class="form-field full"><label>標題</label><input id="agt_title_'+slot+'" value="'+attr(a.title||'')+'"></div><div class="form-field full"><label>內容</label><textarea id="agt_content_'+slot+'">'+safe(a.content||'')+'</textarea></div></div><div class="card-actions"><button class="btn small" onclick="saveAgreementTemplate('+slot+',this)">儲存範本 '+slot+'</button></div></div>'; } $('panelBody').innerHTML=out||'<div class="empty">目前沒有合約模板</div>'; }catch(e){$('panelBody').innerHTML='<div class="empty">合約載入失敗：'+safe(e.message)+'</div>';} }
+let __dynamicTemplateRead=0;
+async function openAgreementSettings(){
+ const generation=++__dynamicTemplateRead;
+ openPanel('合約管理','新增可重複套用的合約；既有版本與已簽文件保留。','<div class="loading">合約載入中…</div>');
+ const panel=$('panelBody');
+ const active=()=>generation===__dynamicTemplateRead&&$('panel').classList.contains('show')&&$('panelTitle').textContent==='合約管理';
+ try{
+  const rows=await api({action:'getAgreementTemplate'});
+  if(!active())return;
+  if(!Array.isArray(rows))throw Error('合約清單格式不符');
+  const enabled=rows.some(r=>r.dynamicTemplates===true);
+  panel.replaceChildren();
+  const el=(tag,t,attrs={})=>{const n=document.createElement(tag);if(t!=null)n.textContent=t;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
+  const note=el('p',enabled?'編輯既有合約時，另存新版本；不覆寫已套用或已簽署的舊版本。':'目前伺服器尚未啟用新增功能；既有合約僅供查看。');
+  panel.append(note);
+  const editor=el('section',null,{class:'card'}),list=el('section',null,{'aria-label':'現有合約'}),status=el('p','',{role:'status'});
+  const create=el('button','＋ 新增合約',{type:'button',class:'btn'});create.disabled=!enabled;
+  panel.append(create,status,editor,list);
+  let submitting=false;
+  function displayEditor(base){
+   if(submitting||!enabled)return;
+   editor.replaceChildren(el('h3',base?'另存新版本':'新增合約'));
+   const form=el('form'),fields={};
+   for(const [key,label,max,current] of [
+    ['label','合約名稱',100,base?.label],['title','合約標題',200,base?.title],['version','唯一版本',100,''],['content','完整合約正文',100000,base?.content]]){
+     const l=el('label',label),field=el(key==='content'?'textarea':'input',null,{required:'required',maxlength:max, name:key});field.value=current||'';if(key==='content')field.rows=12;field.style.cssText='width:100%;box-sizing:border-box;display:block;margin-bottom:12px';l.append(field);form.append(l);fields[key]=field;
+   }
+   const save=el('button','儲存為新合約',{type:'submit',class:'btn'});form.append(save);editor.append(form);
+   form.addEventListener('submit',async e=>{
+     e.preventDefault();if(submitting||!active()||!form.reportValidity())return;
+     const data=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,k==='content'?f.value:f.value.trim()]));
+     if(Object.values(data).some(v=>!v.trim())){status.textContent='請完整填寫名稱、標題、唯一版本及正文。';return;}
+     if(rows.some(r=>String(r.version||'').trim()===data.version)){status.textContent='版本已存在，請輸入新的版本；既有合約未更動。';return;}
+     submitting=true;save.disabled=create.disabled=true;status.textContent='正在儲存新合約…';
+     try{
+      const result=await apiPost({action:'createAgreementTemplate',...data});
+      if(!active())return;
+      if(result?.ok!==true||!Number.isSafeInteger(Number(result.slot_no))||Number(result.slot_no)<=3)throw Error('未收到新增合約的確認');
+      const latest=await api({action:'getAgreementTemplate'});
+      if(!active())return;
+      if(!Array.isArray(latest)||!latest.some(r=>Number(r.slot_no)===Number(result.slot_no)&&r.version===data.version&&r.content===data.content&&r.title===data.title&&r.label===data.label))throw Error('尚未讀回新合約，請先重新開啟合約管理核對。');
+      status.textContent='新增成功。請返回場次設定，重新開啟後選用新版本。';save.disabled=true;editor.replaceChildren();create.disabled=false;
+      // Update local list; preserve prior cards and do not refresh unrelated settings or session fields.
+      rows.splice(0,rows.length,...latest);renderList();
+     }catch(e){if(active())status.textContent='未能確認新增：'+String(e.message||'請先重新開啟再核對');}
+     finally{submitting=false;create.disabled=!enabled;if(save.isConnected)save.disabled=false;}
+   });
+   fields.label.focus();
+  }
+  function renderList(){
+   list.replaceChildren(el('h3','現有合約'));
+   for(const row of rows){
+    if(!String(row.content||'').trim())continue;
+    const card=el('article',null,{class:'card'});card.append(el('h4',String(row.label||row.title||'合約')),el('p','編號 '+String(row.slot_no)+'｜版本 '+String(row.version||'未指定')),el('p',String(row.title||'')));
+    const body=el('details');body.append(el('summary','查看完整正文'),el('pre',String(row.content||'')));body.lastChild.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';card.append(body);
+    const copy=el('button','編輯為新版本',{type:'button',class:'btn secondary small'});copy.disabled=!enabled;copy.addEventListener('click',()=>displayEditor(row));card.append(copy);list.append(card);
+   }
+  }
+  create.addEventListener('click',()=>displayEditor(null));renderList();
+ }catch(e){if(active())panel.textContent='合約載入失敗：'+String(e.message||'請重試');}
+}
+
+
 async function saveAgreementTemplate(slot,btn){ const old=btn.textContent; btn.disabled=true; btn.textContent='儲存中…'; try{ await apiPost({action:'saveAgreementTemplate',slot_no:slot,label:$('agt_label_'+slot).value,title:$('agt_title_'+slot).value,version:$('agt_version_'+slot).value,content:$('agt_content_'+slot).value}); toast('合約已儲存'); }catch(e){toast('儲存失敗：'+e.message,6000)}finally{btn.disabled=false;btn.textContent=old;} }
 async function openStaffSettings(replace=false){ openPanel('權限管理','管理帳號與授權範圍','<div class="loading">人員載入中…</div>',{replace}); try{ const [staff,events,sessions]=await Promise.all([api({action:'getStaff'}),api({action:'getEventsAdmin'}).catch(()=>[]),api({action:'getSessionDashboard'}).catch(()=>AdminState.sessions)]); AdminState.events=Array.isArray(events)?events:[]; AdminState.sessions=Array.isArray(sessions)?sessions:AdminState.sessions; let out='<div class="card-actions"><button class="btn secondary" onclick="openAddStaffForm()">＋ 新增原職務管理員</button>'+(isPlatformSuperAdmin()?'<button class="btn" onclick="openSessionCoordinatorForm()">＋ 設定協作人員（跨系列與單場）</button>':'')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;align-items:start">'; AdminState.staffScopeList=Array.isArray(staff)?staff:[]; for(const st of AdminState.staffScopeList) out+=renderStaffCard(st); out+='</div>'; $('panelBody').innerHTML=out; }catch(e){$('panelBody').innerHTML='<div class="empty">人員載入失敗：'+safe(e.message)+'</div>';} }
 function staffRemoveButton(st){
@@ -8564,15 +8667,10 @@ function makeCoserOpsButton(label,fn){
 const coserOpsSid='SES_46f5567c897d42a181d6';
 const coserAdminSession=()=>({tenant:activeTenant(),authorization:AdminState.authorization,nativeRole:AdminState.role,token:AdminState.token,email:AdminState.email});
 function coserOverviewCardHtml(s){
-  const d=sessionDateRows(s), id=attr(coserOpsSid);
+  const d=sessionDateRows(s);
   const dates=d.length?'活動日期｜'+d.map(weekdayLabelFromDate).join('、'):'已公告活動日｜2027/03/13–14（場次日期欄尚未另設）';
   return '<div class="sub" style="margin-top:6px"><strong>'+safe(dates)+'</strong></div>'
-    +'<div id="coser-native-overview-status" class="sub"></div>'
-    +'<button type="button" class="btn secondary small" onclick="openCoserFormSettings(\''+id+'\')">報名表設定</button>';
-}
-async function openCoserFormSettings(sid){
-  await openSessionSettings(sid);
-  if(AdminState.currentSessionId===sid)$('coser-native-form-settings')?.scrollIntoView({block:'start'});
+    +'<div id="coser-native-overview-status" class="sub"></div>';
 }
 async function refreshCoserOverview(){
   const host=$('coser-native-overview-status');
@@ -8583,9 +8681,11 @@ async function refreshCoserOverview(){
     if(!host.isConnected||!currentUserCanEditCoserSettings())return;
     const fmt=v=>v?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
     const now=Date.now(), global=g.accepting!==true?'收件已暫停':g.startAt&&Date.parse(g.startAt)>now?'收件尚未開始':g.endAt&&Date.parse(g.endAt)<=now?'收件已截止':'已設定開放收件';
-    const enabled=Object.values(g.options??{}).filter(o=>o?.accepting===true).length;
-    host.textContent=global+'｜四項中 '+enabled+' 項已開啟'+(g.startAt||g.endAt?'｜'+(fmt(g.startAt)||'不限開始')+' ～ '+(fmt(g.endAt)||'不限截止'):'');
-  }catch(e){if(host.isConnected)host.textContent='暫時無法讀取收件設定，可由「報名表設定」重新載入。';}
+    const opts=g.options??{},keys=['solo','duo','talent','debut','photographer'];
+    const enabled=keys.filter(k=>opts[k]?.accepting===true).length;
+    const activityEnabled=Number(opts.solo?.accepting===true||opts.duo?.accepting===true)+['talent','debut','photographer'].filter(k=>opts[k]?.accepting===true).length;
+    host.textContent=global+'｜四項活動中 '+activityEnabled+' 項設定啟用（五個報名選項中 '+enabled+' 個啟用）'+(g.startAt||g.endAt?'｜'+(fmt(g.startAt)||'不限開始')+' ～ '+(fmt(g.endAt)||'不限截止'):'');
+  }catch(e){if(host.isConnected)host.textContent='暫時無法讀取收件設定，可由「場次設定」重新載入。';}
 }
 function currentUserCanEditCoserSettings(){
   const a=coserAdminSession(),scope=a.authorization;
