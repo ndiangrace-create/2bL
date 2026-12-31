@@ -1,0 +1,52 @@
+name: Verify live optional competition group selection
+on:
+  push:
+    branches: [qa/coser-clear-competition-choice-public-20261231]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check exact live served candidate
+        run: |
+          set -euo pipefail
+          expected=9b85c5f33dfb7bb7cf4cca1f526565dda9ba161f
+          for i in $(seq 1 15);do
+           curl -fsSL --max-time 20 -H 'Cache-Control:no-cache' "https://2b-love.com/index.html?qa=$i" -o /tmp/index.html || true
+           if test -f /tmp/index.html && test "$(git hash-object /tmp/index.html)" = "$expected";then break;fi
+           sleep 6
+          done
+          for url in 'https://2b-love.com/index.html' 'https://2b-love.com/s/mr5vzb' 'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile';do
+            curl -fsSL --max-time 20 -H 'Cache-Control:no-cache' "$url" -o /tmp/entry.html
+            test "$(git hash-object /tmp/entry.html)" = "$expected"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install chromium
+      - name: Verify current live UI GET only
+        run: |
+          node <<'NODE'
+          const {chromium}=require('playwright'),a=require('node:assert/strict'),fs=require('fs');
+          (async()=>{const b=await chromium.launch({headless:true});try{
+           for(const width of [390,1280]){
+            const ctx=await b.newContext({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390,serviceWorkers:'block'});
+            const blocked=[];
+            await ctx.route('**/*',async r=>{const req=r.request(),u=new URL(req.url());if(!['GET','HEAD'].includes(req.method())){blocked.push(u.searchParams.get('action')||u.pathname);return r.abort();}if(!['2b-love.com','2bl-v7.ndiangrace.workers.dev'].includes(u.hostname))return r.abort();return r.continue();});
+            const p=await ctx.newPage();p.setDefaultTimeout(30000);await p.goto(width===390?'https://2b-love.com/s/mr5vzb':'https://2b-love.com/?page=session&ses=SES_46f5567c897d42a181d6&tenant=tuibile',{waitUntil:'domcontentloaded'});
+            const f=p.locator('[data-coser-native] form');await f.waitFor();const radios=f.locator('input[name=contest_choice]'),solo=f.locator('input[name=contest_choice][value=solo]'),duo=f.locator('input[name=contest_choice][value=duo]'),clear=f.locator('[data-clear-contest]'),cost=f.locator('[data-contest-total]');
+            a.equal(await radios.count(),2);a.equal(await f.locator('input[name=contest_choice]:checked').count(),0);a.equal(await f.locator('input[type=checkbox]:checked').count(),0);a.equal(await clear.isVisible(),false);a.equal(await cost.isVisible(),false);a.equal(await f.getByText('本次不報名全國大賽').count(),0);
+            for(const k of ['debut','talent','photographer']){const x=f.locator('[name=pick_'+k+']');await x.check();a.equal(await f.locator('input[name=contest_choice]:checked').count(),0);a.match(await cost.innerText(),/免費/);a.equal(await f.locator('[name=agree_'+k+']').isChecked(),false);await x.uncheck();}
+            await f.locator('[name=pick_debut]').check();await f.locator('[name=pick_talent]').check();await f.locator('[name=pick_photographer]').check();
+            await solo.check();a.equal(await duo.isChecked(),false);a.equal(await clear.isVisible(),true);a.equal(await clear.evaluate(x=>x.parentElement.dataset.item),'solo');a.match(await cost.innerText(),/200/);
+            await duo.check();a.equal(await solo.isChecked(),false);a.equal(await clear.evaluate(x=>x.parentElement.dataset.item),'duo');a.match(await cost.innerText(),/400/);
+            await f.locator('[data-final-review] > summary').click();a.equal(await f.locator('[name=agree_duo]').isDisabled(),true);
+            const reader=f.locator('[data-final-scroll]');const orig=await reader.locator('[data-coser-common-contract] div').textContent();await reader.evaluate(e=>e.scrollTop=e.scrollHeight);await p.waitForFunction(()=>!document.querySelector('[name=agree_duo]').disabled);
+            a.equal(await f.locator('[name=agree_duo]').isChecked(),false);await clear.click();a.equal(await f.locator('input[name=contest_choice]:checked').count(),0);a.equal(await clear.isVisible(),false);a.match(await cost.innerText(),/免費/);for(const k of ['debut','talent','photographer']){a.equal(await f.locator('[name=pick_'+k+']').isChecked(),true);a.equal(await f.locator('[name=agree_'+k+']').isChecked(),false);}
+            a.equal(await reader.locator('[data-coser-common-contract] div').textContent(),orig);a.equal(await f.locator('[name=agree_duo]').isChecked(),false);await solo.check();await clear.click();for(const k of ['debut','talent','photographer'])await f.locator('[name=pick_'+k+']').uncheck();a.equal(await f.locator('[data-agreements]').isVisible(),false);a.ok(!blocked.some(x=>/registerCoserEvent|coserPhoto|memberLogin/i.test(x)),JSON.stringify(blocked));console.log('non-GET requests blocked:',blocked.length);console.log('PASS actual candidate entry initial none, each independent free role, mixed selections fee 200/400, clear and consent reset, width',width);await ctx.close();
+           }
+          }finally{await b.close();}})().catch(e=>{console.error(e);process.exit(1)});
+          NODE
