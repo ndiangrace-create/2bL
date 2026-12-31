@@ -5395,9 +5395,10 @@ async function refreshCoserTodoCounts(){
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?todo=huanri-pricing');
+    const m=await import('./coser-staff-ui.mjs?todo=coser-effective-history-20261231');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
+    if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
     if(current())elements.forEach((el,i)=>el.textContent=[n.activeReceipts+' 筆',n.pending+' 項',n.accepted+' 項','歷史 '+n.historicalReceipts+' 筆'][i]);
   }catch{if(current())elements.forEach(el=>el.textContent='讀取失敗');}
 }
