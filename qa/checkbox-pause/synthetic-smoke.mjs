@@ -20,7 +20,7 @@ create function public.commit_market_registration(t text,e jsonb,m jsonb,g text,
 declare x jsonb:=e->0->'row';
 begin
  if g<>'' or m<>'[]'::jsonb then raise exception 'fixture invalid original call';end if;
- insert into registrations(id,tenant_id,session_id,email,review_status,payment_status) values(x->>'id',t,x->>'session_id',email,'待審核','未繳費');
+ insert into public.registrations(id,tenant_id,session_id,email,review_status,payment_status) values(x->>'id',t,x->>'session_id',email,'待審核','未繳費');
  return jsonb_build_object('ok',true,'replayed',false,'regId',x->>'id');
 end $f$;
 create table public.coser_native_settings(tenant_id text,session_id text);
