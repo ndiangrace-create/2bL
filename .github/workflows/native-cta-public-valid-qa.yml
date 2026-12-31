@@ -1,0 +1,18 @@
+name: Actual public config candidate CTA browser GET only
+on:
+  push:
+    branches: [qa/native-cta-valid-public-config-20261231]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/cta" --ignore-scripts --no-audit --no-fund --no-package-lock playwright@1.57.0
+          cp qa/native-cta-public-valid.mjs "$RUNNER_TEMP/cta/"
+          CANDIDATE_INDEX="$GITHUB_WORKSPACE/index.html" node "$RUNNER_TEMP/cta/native-cta-public-valid.mjs"
