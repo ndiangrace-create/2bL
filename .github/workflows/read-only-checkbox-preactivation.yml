@@ -44,3 +44,5 @@ jobs:
       - name: Remove temporary activation data
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/held-activation"
+
+# Second guarded pre-POST stop verification; no mutations.
