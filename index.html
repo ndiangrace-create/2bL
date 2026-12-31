@@ -8110,7 +8110,37 @@ async function submitReg(ev){
         res={success:true,ok:true,id:committed.id||committed.regId||'',status:committed.status||committed.reviewStatus||'待審核',total:committed.totalAmount||committed.amount||0,recovered:true,...(['awaiting-signatures','awaiting-paper-review','finalized','cancelled','legacy'].includes(committed.submissionState)?{submissionState:committed.submissionState}:{}),...(signingSlots(committed.agreementSigning).length?{agreementSigning:committed.agreementSigning}:{})};
       }
     }
-    if(res.error){ toast('❌ '+res.error, 8000); showFormError(res.error); restoreBtn(); return false; }
+    if(res.error){
+      toast('❌ '+res.error, 8000);
+      const stale=['合約已更新或身分無法確認，請重新讀取後再報名','套組合約已更新或身分無法確認，請重新讀取後再報名'].includes(String(res.error).trim());
+      if(stale){
+        // Re-read the authoritative agreement binding, not the whole form. Preserve date/fee/attachments and never auto-submit.
+        const carry=captureBundleAgreementDraft(),id=String(s.id),flow=ST._sessionDetailsFlow;
+        ST._agreementViewed=false;ST._agreementAccepted=false;ST._bundlePrimaryRead=null;ST._agreementData=null;
+        const consent=$('registrationAgreementConfirm');if(consent){consent.checked=false;consent.disabled=true;}
+        if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';
+        if(ST.bundleAddon){
+          try{
+            const latest=await api({action:'getBundlesPublic'}),current=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon)),freshBundle=Array.isArray(latest)?latest.find(x=>String(x.id)===String(ST.bundleAddon)):null;
+            if(current&&freshBundle&&Array.isArray(current.sessions)&&Array.isArray(freshBundle.sessions)&&JSON.stringify(current.sessions.map(x=>String(x.id)).sort())===JSON.stringify(freshBundle.sessions.map(x=>String(x.id)).sort())){
+              for(const leg of current.sessions){const freshLeg=freshBundle.sessions.find(x=>String(x.id)===String(leg.id));if(freshLeg){leg.agreementRequired=freshLeg.agreementRequired??freshLeg.agreement_required;leg.agreementTitle=freshLeg.agreementTitle??freshLeg.agreement_title;leg.agreementVersion=freshLeg.agreementVersion??freshLeg.agreement_version;}}
+            }
+          }catch(_e){}
+          renderBundleAgreementTerms(s,carry);
+        }
+        try{
+          const fresh=await api({action:'getSession',id,_t:Date.now()});
+          if(fresh&&String(fresh.id)===id&&String(ST.currentSession?.id)===id&&(!flow||activeSessionDetailsFlow(flow))){
+            // Only the newly authoritative binding changes; existing options remain untouched until validated on next submission.
+            s.agreementTitle=fresh.agreementTitle??fresh.agreement_title??'';s.agreementVersion=fresh.agreementVersion??fresh.agreement_version??'';s.agreementRequired=fresh.agreementRequired??fresh.agreement_required;
+            const card=$('contractCard');if(card&&agreementRequiredOn(s.agreementRequired)){card.hidden=false;if($('registrationNoticeOnlyFinal'))$('registrationNoticeOnlyFinal').hidden=true;}
+            await initAgreementArea(s);
+          }
+        }catch(_e){}
+        showFormError('合約或登入身分需重新核對，您已填寫的資料、日期及附件保留。請重新閱讀本場及加報合約、勾選同意，再自行送出。若仍無法核對，請洽主辦；勿重複報名。');
+      }else showFormError(res.error+'。已填寫的資料保留，請核對後再試；若未收到收件確認，請先到我的紀錄查詢。');
+      restoreBtn(); return false;
+    }
     if(!isConfirmedRegistrationResponse(res,body.action)){
       showFormError('尚未取得有效報名編號，無法確認報名成功。請先到「我的紀錄」查詢，避免重複送出；若仍沒有紀錄，請聯絡主辦協助。');
       toast('尚未確認報名成功',8000); restoreBtn(); return false;
@@ -9850,7 +9880,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
         const dates=input.entries[k]?.availability;
         if(!coserDateConfigured(item)||!Array.isArray(dates)||!dates.length||new Set(dates).size!==dates.length||!dates.every(d=>coserAvailableDates(item).includes(d)))return {ok:false,code:'dates-changed',error:'可參加日期已更新或尚未選擇，請重新確認'};
         if(item?.open!==true)return {ok:false,error:'所選項目尚未開放或已額滿'};
-        if(item.version!==input.agreements[k])return {ok:false,error:'報名規範已更新，請先重新閱讀'};
+        if(item.version!==input.agreements[k])return {ok:false,code:'rules-changed',error:'報名規範已更新，請先重新閱讀'};
       }
       const entries=structuredClone(input.entries);
       for(const k of keys){
@@ -10254,7 +10284,7 @@ async function mountPublic(root,api){
   busy=true;refresh();status.textContent='正在送出報名…';
   try{
    const r=await api.submit({requestId,contact,entries,agreements,...(priceRevision?{priceRevision}:{})});
-   if(r?.code==='duo-mode-changed'){keepContestDraft(agreements,'雙人組報名方式已更新，請重新確認合約及勾選。');await mountPublic(root,api);return;}
+   if(['duo-mode-changed','rules-changed','signing-agreement-changed','signing-source-mismatch'].includes(r?.code)){keepContestDraft(agreements,'報名規範已更新，原表單資料保留；請重新閱讀合約及勾選。');if(coserGuestDraft?.fields)for(const key of Object.keys(coserGuestDraft.fields))if(key.startsWith('agree_'))coserGuestDraft.fields[key]=false;await mountPublic(root,api);return;}
    if(r?.code==='dates-changed'){
     keepContestDraft(agreements,'可參加日期已更新，請重新確認日期後再送出。');await mountPublic(root,api);return;
    }
@@ -10262,7 +10292,7 @@ async function mountPublic(root,api){
     keepContestDraft(agreements,'報名費已更新，請核對新金額後再送出。');await mountPublic(root,api);return;
    }
    if(r?.ok&&r.receipt){clearCoserGuestDraft();sent=true;add.hidden=false;mineBtn.hidden=false;const duoRep=representativeOnly&&Boolean(entries.duo);const needsSigning=getSigningCapabilityState()==='on'&&selected().some(k=>!(k==='duo'&&representativeOnly));const declaration=r.duoRepresentativeConsent;const duoAcknowledged=duoRep&&r.duoRepresentativeAccepted===true&&declaration?.accepted===true&&declaration.version===DUO_REP_VERSION&&typeof declaration.acceptedAt==='string'&&Number.isFinite(Date.parse(declaration.acceptedAt));status.textContent=(duoRep&&!duoAcknowledged?'已收件，代表聲明狀態待核對':needsSigning?(heldSubmissionState(r)?'已建立待簽收件｜請立即完成本人簽署':'已收件｜接著完成本人簽署'):'已收件，待主辦審核')+'｜收件編號 '+r.receipt+'。'+selected().filter(k=>k==='talent'||k==='debut').map(k=>itemLabel(k,config[k])+'上台者：'+contact.nickname+'。').join('');if(duoAcknowledged)status.textContent+='雙人組代表同意已記錄；兩位選手於活動當天本人核對及親簽。';if(duoRep&&!duoAcknowledged)status.textContent+='請到我的紀錄核對或洽主辦，勿重複報名。';if(!appendCanonicalCoserSigningAfterSubmit(status.parentElement,r)&&needsSigning)status.textContent+='暫時無法開啟簽署，請到我的紀錄繼續，勿重新報名。';}
-   else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留，可調整勾選後再送。';}
+   else {const error=typeof r?.error==='string'?r.error:'沒有收到確認';status.textContent=error+'。所有欄位已保留。'+(r?.code==='signing-receipt-unconfirmed'||r?.code==='commit-uncertain'?'請先到我的紀錄核對收件狀態，勿重複送出。':'如暫時無法送出，請稍後再試。');}
   }catch{status.textContent='沒有收到確認。資料仍在本頁；如要重試請保留原選項。';}
   finally{busy=false;refresh();}
  });
