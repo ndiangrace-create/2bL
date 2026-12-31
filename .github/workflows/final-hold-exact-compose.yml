@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a900cd121e5dda2ce6762e30eae4d8ace5bcbf31
+          ref: a5d9f4933e247b8c4c29355472e7c1382ea782d2
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/hold-compose"
           base=agreement-signing-candidate/phase2-unverified
-          test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = 4a3a30e30a3af0542ebd07630c3ff14feee675c8
+          test "$(git hash-object "$base/coser-date-signing-overlay.mjs")" = b8c9df243e1be4d3fcb3f98130ac0230f6b6b72a
           test "$(git hash-object "$base/final-submission-hold-policy.mjs")" = 0227b6c5b92d9157214442e6e43fc9291264f135
           test "$(git hash-object "$base/coser-native-dates-signing.mjs")" = 6c63ed4d7fb2e09359864d816c0454a1b5e66a4c
           test "$(git hash-object "$base/worker-adapter.mjs")" = 7b0da543ab7bcc4a7470952fd1f615c3e3487523
