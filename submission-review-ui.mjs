@@ -1,6 +1,6 @@
 const roles={registrant:'報名本人',solo:'單人組', 'duo-1':'雙人組選手 1','duo-2':'雙人組選手 2',talent:'達人秀',debut:'亮相秀',photographer:'攝影師'};
 const reasons={guardian:'需家長／法定代理人同意', 'identity-unverified':'本人身分待核', 'shared-contact':'共用聯絡方式'};
-const states={'awaiting-signatures':'待完成簽署','awaiting-paper-review':'待紙本合約核對',finalized:'簽署程序已完成，已可進入審核',legacy:'舊報名（無這次簽署流程紀錄）'};
+const states={'awaiting-signatures':'待完成簽署','awaiting-paper-review':'待紙本合約核對',finalized:'簽署程序已完成，已可進入審核',cancelled:'整組待簽報名已取消（歷史紀錄保留）',legacy:'舊報名（無這次簽署流程紀錄）'};
 const e=(tag,t)=>{const x=document.createElement(tag);if(t)x.textContent=t;return x;};
 const button=t=>{const x=e('button',t);x.type='button';x.className='btn secondary';return x;};
 const validId=v=>typeof v==='string'&&v.trim()&&v.length<=200;
@@ -38,6 +38,35 @@ export async function openSubmissionReview({endpoint,getAuth,registrationId,sess
  };
  const allowed=async()=>{const a=await request('agreementSigningAdminAvailability',{sessionId});return a.agreementSigningSubmissionPaperReviewAvailable===true;};
  const read=async()=>validateStatus(await request('agreementSigningSubmissionAdminStatus',{registrationId,sessionId}),{registrationId,sessionId});
+ const cancellable=s=>['awaiting-signatures','awaiting-paper-review'].includes(s?.submissionState);
+ const cancelScope=async status=>{
+  const x=await request('agreementSigningPendingCancelScope',{registrationId,sessionId});
+  if(x.canCancel!==true||!validId(x.groupId)||x.groupId!==status.submissionGroupId||!Array.isArray(x.sessionIds)||!x.sessionIds.length||x.sessionIds.length>100||x.sessionIds.some(v=>!validId(v)||!current(v))||!x.sessionIds.includes(sessionId)||new Set(x.sessionIds).size!==x.sessionIds.length||JSON.stringify(x.sessionIds)!==JSON.stringify([...x.sessionIds].sort())||!['memberCount','requiredCount','confirmedCount','signedCount'].every(k=>Number.isSafeInteger(x[k])&&x[k]>=0)||x.memberCount<1||x.requiredCount!==status.requiredCount||x.confirmedCount!==status.confirmedCount||x.signedCount>x.requiredCount||!['awaiting-signatures','awaiting-paper-review'].includes(x.state)||x.state!==status.submissionState)throw Error('目前無法確認整組待簽報名可取消。');
+  return {groupId:x.groupId,sessionIds:x.sessionIds,memberCount:x.memberCount,requiredCount:x.requiredCount,confirmedCount:x.confirmedCount,signedCount:x.signedCount,state:x.state};
+ };
+ const offerCancel=async status=>{
+  if(!cancellable(status))return;
+  let scope;try{scope=await cancelScope(status);}catch{return;}if(!current(sessionId))return;
+  const open=button('取消待簽報名…');open.style.cssText='margin-top:12px;color:#9d2424';content.append(open);
+  open.onclick=()=>{
+   if(busy||!current(sessionId))return;content.replaceChildren();notice.textContent='請確認是否取消整組待簽報名';
+   content.append(e('p','這會取消同一組尚未完成的正式報名（'+scope.memberCount+' 筆、'+scope.sessionIds.length+' 場次），釋放尚未成立的保留名額。'),e('p','已留下的本人簽署／同意紀錄與歷史資料會保留，不會刪除會員、重新計價或改動已成立報名。'));
+   const back=button('返回簽署進度'),confirm=button('確認取消整組待簽報名');confirm.style.color='#9d2424';content.append(back,confirm);
+   back.onclick=()=>{if(!busy)show().catch(err=>{content.replaceChildren();notice.textContent=err.message;});};
+   confirm.onclick=async()=>{
+    if(busy||!current(sessionId))return;busy=true;back.disabled=true;confirm.disabled=true;close.disabled=true;notice.textContent='正在重新核對整組取消權限與最新進度…';
+    try{
+      const fresh=await read();if(!cancellable(fresh))throw Error('本組狀態已改變，未取消。請重新確認。');
+      const exact=await cancelScope(fresh);if(JSON.stringify(exact)!==JSON.stringify(scope))throw Error('本組簽署進度或場次範圍已變更，未取消。請重新確認。');
+      const {groupId,sessionIds,memberCount,requiredCount,confirmedCount,signedCount}=exact;
+      const out=await request('agreementSigningCancelPendingSubmission',{registrationId,sessionId,groupId,sessionIds,memberCount,requiredCount,confirmedCount,signedCount,confirm:true});
+      if(out.submissionState!=='cancelled'||out.state!=='cancelled'||out.submissionGroupId!==groupId||out.agreementSigningPending!==false||out.agreementSigningComplete!==false||out.requiredCount!==requiredCount||out.confirmedCount!==confirmedCount||typeof out.alreadyCancelled!=='boolean'||!Number.isSafeInteger(out.releasedStalls)||out.releasedStalls<0)throw Error('尚未取得明確取消結果，請先查證，不要重複送出。');
+      content.replaceChildren(e('p','已取消整組待簽報名；既有簽署／同意紀錄與歷史資料已保留。'));notice.textContent=out.alreadyCancelled?'本組先前已取消。':'整組待簽報名已取消。';await onUpdated();
+    }catch(err){content.replaceChildren();notice.textContent=err.message||'取消結果未確認，請關閉後重新查證，不要重複送出。';}
+    finally{busy=false;close.disabled=false;}
+   };
+  };
+ };
  const show=async()=>{
   content.replaceChildren();notice.textContent='正在核對簽署進度…';
   if(!await allowed()){notice.textContent='簽署進度／紙本核對尚未開放，或你沒有權限。';return;}
@@ -50,7 +79,7 @@ export async function openSubmissionReview({endpoint,getAuth,registrationId,sess
    group.append(e('legend',roles[r.role]+'｜'+r.signerLabel));
    const type=r.confirmationSource==='organizer-physical-paper'?'主辦已確認紙本證據（非電子簽署）':r.proofState==='signed'?(r.confirmed?'本人電子簽署已確認':'本人已電子簽名，尚待最後確認'):r.proofState==='paper'?'已選紙本簽署，尚未核對':'尚未簽署';
    group.append(e('p',type));if(r.paperRequiredReason)group.append(e('p',reasons[r.paperRequiredReason]||'需要核對紙本資料'));
-   const can=status.submissionState!=='finalized'&&status.submissionState!=='legacy'&&r.canVerifyPaper===true&&r.sessionId===sessionId&&r.registrationId===registrationId&&current(r.sessionId);
+   const can=cancellable(status)&&r.canVerifyPaper===true&&r.sessionId===sessionId&&r.registrationId===registrationId&&current(r.sessionId);
    if(can){
     const box=e('input');box.type='checkbox';const label=e('label',r.paperRequiredReason==='guardian'?'已實際核對該人及家長／法定代理人簽署的紙本同意文件':'已實際核對該報名人的紙本親簽與身分');label.prepend(box);
     const verify=button('確認這一位的紙本文件');verify.disabled=true;box.onchange=()=>verify.disabled=!box.checked||busy;
@@ -71,6 +100,7 @@ export async function openSubmissionReview({endpoint,getAuth,registrationId,sess
    }
    content.append(group);
   }
+  await offerCancel(status);
  };
  try{await show();}catch(err){content.replaceChildren();notice.textContent=err.message||'無法核對簽署進度。';}
 }
