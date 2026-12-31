@@ -1,0 +1,17 @@
+name: Read-only representative contract exact source check
+on:
+  push:
+    branches: [qa/duo-representative-contract-readonly-20261231]
+permissions:
+  contents: read
+jobs:
+  public-source-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node qa/duo-representative-common-contract-20261231/contract-version-patch.test.mjs
+      - run: node qa/duo-representative-common-contract-20261231/contract-live-readonly.mjs
