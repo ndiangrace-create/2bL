@@ -13,7 +13,7 @@ const isCoser=(_env,o)=>o.tenant==='tuibile'&&o.sessionId==='SES_46f5567c897d42a
 function reviewed(build){return build?.beforeSha===KNOWN_ACTIVE_SHA256&&build?.activeVersion===KNOWN_ACTIVE_VERSION&&
  /^[a-f0-9]{64}$/.test(build?.candidateSha??'')&&build.candidateSha===build.reviewedCandidateSha;}
 export function makeReviewedActiveRuntime(base,original,build){
- const {dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,hOnsiteRegs,vendorEmailSendProvider,getTenantCtx}=original;
+ const {dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,hOnsiteRegs,vendorEmailSendProvider,getTenantCtx,renderFinalSubmissionNotice}=original;
  if([dbRpc,dbGet,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,hOnsiteRegs].some(x=>typeof x!=='function'))
   throw Error('Reviewed native dependencies unavailable');
  const policy=build?.policy??{};
@@ -31,7 +31,7 @@ export function makeReviewedActiveRuntime(base,original,build){
   readCoserEligibleDay:makeCoserDateEligibleLoader({dbRpc,readApprovedLabels:policy.readApprovedLabels??makeDatedRosterNameLoader({dbRpc})}),
   readState:(env,o)=>dbRpc(env,'bl_agreement_candidate_roster_states',{t:o.tenant,s:o.sessionId,ids:o.ids})
  });
- const deps={dbRpc,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,loadDateRoster,claimPartnerInvite:claimPartnerLink,
+ const deps={dbRpc,renderFinalSubmissionNotice,verifyMemberSessionToken,loadFreshAdminAuthorization,_authAllowsSession,loadDateRoster,claimPartnerInvite:claimPartnerLink,
   assertStagingDatabase:async env=>isolatedActiveEnvironment(env)&&typeof policy.assertStagingDatabase==='function'&&await policy.assertStagingDatabase(env)===true,
   allowedOrigin:o=>fixtureOrigin(o)&&typeof policy.allowedOrigin==='function'&&policy.allowedOrigin(o)===true,
   assertSession:async(env,t,s)=>{const rows=await dbGet(env,'sessions',`tenant_id=eq.${encodeURIComponent(t)}&id=eq.${encodeURIComponent(s)}&select=id,tenant_id`);return Array.isArray(rows)&&rows.length===1&&rows[0].id===s&&rows[0].tenant_id===t;},
