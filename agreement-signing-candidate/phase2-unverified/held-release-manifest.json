@@ -1,6 +1,6 @@
 {
   "schema": "2bl-held-release-evidence-v1",
-  "state": "both-inactive-verified-no-db-or-traffic",
+  "state": "both-inactive-verified-db-disabled-committed-no-traffic",
   "activeBaseline": {
     "version": "27df1911-1a7a-4b85-b86d-5cd2d80c0f75",
     "deployment": "161d64ed-45e0-42f5-8106-88a89cec942e",
@@ -60,13 +60,16 @@
       1280
     ],
     "noEgress": true,
-    "actualSqlVendorRef": "7d7462c7648db01587b74099eccbfa2bf7c6f4b6"
+    "actualSqlVendorRef": "f8d3cd2a27c285563c1e4c3ec8837ca42591756d"
   },
   "sql": {
-    "ref": "7d7462c7648db01587b74099eccbfa2bf7c6f4b6",
-    "inactiveBlob": "7fab675a41b4a050aeff3a19dde334d5922a548e",
+    "ref": "f8d3cd2a27c285563c1e4c3ec8837ca42591756d",
+    "inactiveBlob": "a1fdfdbeb0e333330b3143fa70924a127c85bb6b",
     "activationBlob": "6741e2dfe3a9382559c8bc54ef0722e5ecc7c684",
-    "status": "not-authorized-or-applied-by-this-agent"
+    "status": "root-verified-disabled-commit-five-false-proof-preserved",
+    "inactiveSha256": "e7dcf9c9f23c5c5432ac6a192a34b01c20c2215bb1e5fd3dd2472c786e95410c",
+    "inactiveBytes": 178773,
+    "activationRef": "7d7462c7648db01587b74099eccbfa2bf7c6f4b6"
   },
   "static": {
     "candidateHead": "5082a5105cf84447fdd312b02e5774d8d1341f9f",
