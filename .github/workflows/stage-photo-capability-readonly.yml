@@ -2,6 +2,9 @@ name: 2BL stage photo read-only compatibility
 on:
   push:
     branches: [qa/stage-photo-capability-readonly-20270101]
+concurrency:
+  group: 2bl-v7-production-deploy
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
