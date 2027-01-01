@@ -16,9 +16,9 @@ for(const k of ['debut','talent']){
  const item={performer:'applicant',character:'角色',social:'@fixture',title:'舞台',description:'演出',duration:20,needs:'',photoRef:photo};
  const prepare=m.normalizeShow2(item,false,k,false);assert.equal(prepare.photoRef,photo);assert.equal(prepare.externalPhotoUrl,undefined);
  assert.equal(m.normalizeShow2({...item,photoRef:null},false,k,false),null);
- assert.equal(m.normalizeShow2({...item,photoRef:undefined,photoUrl:'https://fixture.invalid/photo'},false,k,true).externalPhotoUrl,'https://fixture.invalid/photo');
+ const {photoRef,...legacyItem}=item;assert.equal(m.normalizeShow2({...legacyItem,photoUrl:'https://fixture.invalid/photo'},false,k,true).externalPhotoUrl,'https://fixture.invalid/photo');
 }
-const duo={players:[player],team:'合成雙人',primary:'1',workType:'anime',nonRestricted:true,performance:'演出',intro:'簡介',times:{setup:0,show:60,clear:0},props:'none',audio:'none',photoMode:'now',photoRef:photo,acceptDoor:true};
+const duo={players:[player],team:'合成雙人',primary:'1',workType:'animation',nonRestricted:true,performance:'演出',intro:'簡介',times:{setup:0,show:60,clear:0},props:'none',audio:'none',photoMode:'now',photoRef:photo,acceptDoor:true};
 const d=await m.compileTeamOnce2({scope,version:'fixture-v',body:duo,verifyPhoto:async ({ref})=>ref,day:'2027-03-13',linkMode:false,representativeOnly:true});
 assert.ok(d.record);
 console.log('PASS patched active solo, show and representative duo photo shape');
