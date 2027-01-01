@@ -90,6 +90,7 @@ export async function readCoserReviewQueue(options){
    ...(row.kind==='photographer'?{photographerRegistrationMode:photoAttendance(row)?'attendance-registration':undefined,badgePhotoProvided:photoAttendance(row)&&row.badgePhotoProvided===true,experience:photoAttendance(row)?'':typeof row.experience==='string'?row.experience:''}:{})};
  });
 }
+function optionalStagePhotoLink(res,badgePhoto){if(badgePhoto)return '';try{return httpsPhotoLink(decodeURIComponent(res.headers.get('X-Coser-Supplemental-Photo-Url')||''));}catch{return '';}}
 export async function readCoserReviewAttachment({endpoint,session,receipt,kind,signal,badgePhoto=false}){
  const auth=session();
  if(!authForMode({...auth,mode:'admin'})||typeof receipt!=='string'||!receiptId.test(receipt)||!Object.hasOwn(names,kind))throw Error('目前無法讀取這筆報名');
@@ -108,7 +109,7 @@ export async function readCoserReviewAttachment({endpoint,session,receipt,kind,s
  if(kind==='photographer'&&!badgePhoto)throw Error('攝影歷史附件格式不正確。');
  const photo=await res.blob();
  if(!['image/jpeg','image/png'].includes(photo.type)||!photo.size||photo.size>2097152)throw Error('照片格式不正確。');
- return {photo};
+ return {photo,supplementalPhotoUrl:optionalStagePhotoLink(res,badgePhoto)};
 }
 export async function saveCoserQueueReview({endpoint,session,receipt,kind,status,note}){
  if(typeof receipt!=='string'||!receiptId.test(receipt)||!Object.hasOwn(names,kind)||!['accepted','rejected','supplement'].includes(status))throw Error('這筆報名無法審核');
@@ -409,7 +410,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
   }
   const img=await res.blob();
   if(!['image/jpeg','image/png'].includes(img.type)||!img.size||img.size>2097152)throw Error('照片格式不正確');
-  if(!closed&&safe()&&(!badgePhoto||session().token===auth.token&&session().email===auth.email&&session().authorization===auth.authorization)){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{blob:URL.createObjectURL(img)});}
+  if(!closed&&safe()&&session().token===auth.token&&session().email===auth.email&&session().authorization===auth.authorization){revokePhotos();photoViews.set(target.kind+':'+target.receipt,{blob:URL.createObjectURL(img),supplementalPhotoUrl:optionalStagePhotoLink(res,badgePhoto)});}
  }
  async function download(kind){await task(async()=>{
   await downloadCoserStaffWorkbook({mode,endpoint,session,kind});
@@ -560,6 +561,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
      await openPhoto(target,photoAttendance(row));notice('');
     })));
     if(photo?.external){const a=node('a',row.kind==='photographer'?'開啟攝影歷史附件':'開啟報名者提供的照片連結');a.href=photo.external;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
+    if(photo?.supplementalPhotoUrl){const a=node('a','補充作品／相簿連結');a.href=photo.supplementalPhotoUrl;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';card.append(a);}
     if(photo?.blob){const img=node('img');img.src=photo.blob;img.alt=photoAttendance(row)?'攝影證製作用本人照片（限授權主辦查看）':'本項報名提供的出角照';img.style.cssText='max-width:100%;max-height:320px;object-fit:contain';card.append(img);}
     if(!nativeLinked){card.append(node('p','尚未連結原系統報名，僅供查看。'));list.append(card);continue;}
     const edit=select('更新此項審核狀態',Object.entries(photoAttendance(row)?{pending:'待確認',supplement:'待補件',accepted:'已確認',rejected:'未確認',cancelled:'已取消'}:statuses)),note=node('textarea','','co-notes'),controls=node('div','','co-flow');
