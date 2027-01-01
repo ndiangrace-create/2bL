@@ -3979,10 +3979,22 @@ function newSessionRangeOptionId(){
   if(window.crypto&&typeof window.crypto.randomUUID==='function') return 'RNG_'+window.crypto.randomUUID().replace(/-/g,'');
   return 'RNG_'+Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,10).toUpperCase();
 }
+// Weekday labels are display-only: the original label participates in legacy registration option keys.
+function rbWeekLabel(key, raw, range=false){
+  const label=String(raw||'').trim();
+  if(range||!/^\d{4}-\d{2}-\d{2}$/.test(key)||! /^(?:星期|週|周|禮拜)?[日天一二三四五六]$/.test(label))return label;
+  const t=new Date(key+'T00:00:00Z');
+  if(!Number.isFinite(t.getTime())||t.toISOString().slice(0,10)!==key)return label;
+  return label.slice(0,-1)+'日一二三四五六'[t.getUTCDay()];
+}
+function rbSyncDateLabel(i){
+  const field=$('set_date_label_'+i),key=$('set_date_date_'+i)?.value;
+  if(field&&key)field.value=rbWeekLabel(key,field.value);
+}
 function sessionDateDisplayText(d){
   const from=sessionDateStartKey(d),to=sessionDateEndKey(d);
   const dateText=sessionDateIsRange(d)&&from&&to?from.replaceAll('-','/')+'～'+to.replaceAll('-','/'):from.replaceAll('-','/');
-  const label=String(d&&d.label||'').trim();
+  const label=rbWeekLabel(from,d.label,sessionDateIsRange(d));
   const timeText=[String(d&&d.start||''),String(d&&d.end||'')].filter(Boolean).join('～');
   return [label&&dateText?label+'｜'+dateText:(label||dateText),timeText].filter(Boolean).join(' ');
 }
@@ -3990,8 +4002,8 @@ function sessionDateRowHtml(d={},idx){
   d = d || {};
   if(sessionDateIsRange(d)) return sessionDateRangeRowHtml(d,idx);
   return '<div class="session-date-entry date-line-row" data-mode="single" data-idx="'+idx+'">'
-    +'<input id="set_date_date_'+idx+'" type="date" value="'+attr(d.date||'')+'" title="日期" onchange="renderRegistrationSchedulePreview()">'
-    +'<input id="set_date_label_'+idx+'" value="'+attr(d.label||'')+'" placeholder="顯示名" title="顯示名稱，可空白">'
+    +'<input id="set_date_date_'+idx+'" type="date" value="'+attr(d.date||'')+'" title="日期" onchange="rbSyncDateLabel('+idx+');renderRegistrationSchedulePreview()">'
+    +'<input id="set_date_label_'+idx+'" data-base-date="'+attr(d.date||'')+'" data-base-label="'+attr(d.label||'')+'" value="'+attr(rbWeekLabel(d.date,d.label))+'" onchange="rbSyncDateLabel('+idx+');renderRegistrationSchedulePreview()" placeholder="顯示名" title="顯示名稱，可空白">'
     +'<select id="set_date_start_'+idx+'" title="開始時間">'+timeOptionsHtml(d.start||'10:00')+'</select>'
     +'<select id="set_date_end_'+idx+'" title="結束時間">'+timeOptionsHtml(d.end||'18:00')+'</select>'
     +'<input id="set_date_fee_'+idx+'" type="number" value="'+attr(Number(d.fee||0)||0)+'" placeholder="單日費用" title="單日費用">'
@@ -4059,7 +4071,8 @@ function collectSessionDates(){
       continue;
     }
     const d=String($('set_date_date_'+i)?.value||'').trim();
-    const label=String($('set_date_label_'+i)?.value||'').trim();
+    const field=$('set_date_label_'+i),value=rbWeekLabel(d,field?.value);
+    const label=field && d===field.dataset.baseDate && value===rbWeekLabel(d,field.dataset.baseLabel) ? field.dataset.baseLabel : value;
     const start=String($('set_date_start_'+i)?.value||'').trim();
     const end=String($('set_date_end_'+i)?.value||'').trim();
     const fee=Number($('set_date_fee_'+i)?.value||0)||0;
@@ -6418,7 +6431,7 @@ async function loadAdminManualSession(sid){
     const suggestHistorical=ended||closed;
     const oneDate=dates.length===1;
     const dateHtml=dates.length?dates.map(d=>{
-      const dayLabel=d.label||d.key;
+      const dayLabel=String(d.label||d.key).replace(/^((?:星期|週|周|禮拜)?[日天一二三四五六])(?=｜|$)/,x=>rbWeekLabel(String(d.key).slice(0,10),x));
       const fee=d.fee===null||d.fee===undefined?'依場次費用':money(d.fee);
       return `<label class="amr-date-option" style="display:grid!important;grid-template-columns:28px minmax(0,1fr) auto!important;align-items:center!important;gap:10px!important;width:100%!important;padding:12px 14px!important;margin:7px 0!important;border:1px solid var(--line)!important;border-radius:14px!important;background:#fff!important;cursor:pointer!important"><input type="checkbox" class="amrDate" value="${attr(d.key)}"${oneDate?' checked':''} style="width:20px!important;height:20px!important;margin:0!important;justify-self:start!important"><span style="min-width:0;font-weight:900;color:var(--ink)">${safe(dayLabel)}</span><strong style="white-space:nowrap;color:var(--main2)">${fee}</strong></label>`;
     }).join(''):'<div class="sub">場次沒有可用的參加日期，請先到場次設定確認日期。</div>';
