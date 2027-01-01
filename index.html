@@ -6073,7 +6073,8 @@ function captureStandardGuestDraft(s,flow){
     categories:{...cat.choices},categoryDetails:JSON.parse(JSON.stringify(cat.details)),
     foodSafety:foodSafetyGuestFile(s),photo:{type:photo.type,link:photo.link,file:photo.file},products:{text:products.text,photoLink:products.photoLink},
     note:String(h?.querySelector('#f_note')?.value||''),custom:standardGuestExactText(s),
-    terms:ST._agreementViewed&&ST._agreementAccepted&&terms?.version&&terms?.content
+    readRevision:String(s.agreementUpdatedAt??s.agreement_updated_at??''),
+    terms:String(ST._agreementSessionId)===String(s.id)&&ST._bundlePrimaryRead===JSON.stringify([terms?.title,terms?.version,terms?.content])&&ST._agreementViewed&&ST._agreementAccepted&&terms?.version&&terms?.content
       ?{title:String(terms.title),version:String(terms.version),content:String(terms.content)}:null
   };
 }
@@ -6563,7 +6564,7 @@ function renderDynFormFull(s, isNew=false, options={}){
 
   // 阻斷性修正：每次重繪報名表後，都必須重新初始化合約狀態。
   // 避免「合約讀完但送出仍 disabled」或沿用上一場次合約狀態。
-  void initAgreementArea(s).then(()=>restoreGuestAgreement(kept,s,activeFlow));
+  void initAgreementArea(s,kept,activeFlow).then(()=>restoreGuestAgreement(kept,s,activeFlow));
   // 用實際顯示的卡片順序重新編號，隱藏區塊不佔序。
   renumberRegistrationCards();
 
@@ -7877,7 +7878,8 @@ function checkedSessionAgreement(ag,session){
   if(expectedTitle&&ag.title.trim()!==expectedTitle||expectedVersion&&ag.version.trim()!==expectedVersion)return null;
   return {required:true,title:ag.title,version:ag.version,content:ag.content};
 }
-async function initAgreementArea(session) {
+function rbSingleMarket(s){return s?.type==='市集場次'&&standardGuestRegistrationEnabled(s);}
+async function initAgreementArea(session,draft=null,flow=null) {
   ST._bundlePrimaryRead=null;ST._agreementData=null;ST._agreementSessionId=String(session?.id||'');
   // 合約 UI 只保留 dynForm 內的 contractCard；此函式保留為相容入口，不再產生第二個合約區。
   const submitBtn = $('submitBtn');
@@ -7901,10 +7903,19 @@ async function initAgreementArea(session) {
   ST._agreementData = null;
   if (submitBtn) { submitBtn.style.display = 'block'; submitBtn.disabled = false; submitBtn.textContent = registrationSubmitLabel(session); submitBtn.style.opacity = '1'; }
   if (badge) badge.style.display = 'none';
+  // Keep consent only in the current market form, bound to the freshly returned session.
+  if(draft?.terms&&!draft.bundleId&&!ST.bundleAddon&&rbSingleMarket(session)&&
+     activeSessionDetailsFlow(flow)&&flow.standardDraft===draft&&draft.sessionId===String(session.id)&&
+     draft.terms.version===String(session.agreementVersion??session.agreement_version??'')&&
+     draft.terms.title===String(session.agreementTitle??session.agreement_title??'')&&
+     draft.readRevision===String(session.agreementUpdatedAt??session.agreement_updated_at??'')){
+    const exact=checkedSessionAgreement({...draft.terms,sessionId:draft.sessionId,agreementRequired:true},session);
+    if(exact?.required){ST._agreementData=exact;restoreGuestAgreement(draft,session,flow);return;}
+  }
   if (session && session.id) {
     try {
       const ag = await api({ action:'getSessionAgreement', id: session.id });
-      if ($('contractCard')!==contractCard) return;
+      if ($('contractCard')!==contractCard||ST._agreementAccepted) return;
       const exact=checkedSessionAgreement(ag,session);
       if(exact?.required===false){setUnlocked();return;}
       if(exact?.required===true)ST._agreementData=exact;
@@ -8083,8 +8094,12 @@ async function submitReg(ev){
     }
     ST.__submitting=true;if(btn)btn.disabled=true;
     const previousSigningState=getSigningCapabilityState(),previousBundleCheckbox=bundleCheckboxMode(),previousNativeCheckbox=nativeCheckboxMode();
-    let currentSigningState=await refreshSigningCapabilities();
-    if(currentSigningState==='unknown'&&ST.currentSession===s&&!ST.bundleAddon&&ST._agreementRequired!==false){
+    // register verifies the submitted document version and member token atomically.
+    const marketConsent=rbSingleMarket(s)&&!ST.bundleAddon&&ST._agreementRequired!==false&&
+      ST._agreementViewed===true&&ST._agreementAccepted===true&&!!ST._agreementData?.version&&
+      (previousNativeCheckbox||previousSigningState==='unknown');
+    let currentSigningState=marketConsent?previousSigningState:await refreshSigningCapabilities();
+    if(!marketConsent&&currentSigningState==='unknown'&&ST.currentSession===s&&!ST.bundleAddon&&ST._agreementRequired!==false){
       if(btn)btn.textContent='重新確認合約設定中…';
       currentSigningState=await refreshSigningCapabilities();
     }
@@ -8092,16 +8107,16 @@ async function submitReg(ev){
     const retryContext=btn&&rbConsentRetry.get(btn);
     const sameRead=retryContext && retryContext.session===s && retryContext.read===ST._bundlePrimaryRead && ST._agreementAccepted && !ST.bundleAddon;
     if(btn)rbConsentRetry.delete(btn);
-    if(currentSigningState==='unknown'&&(ST._agreementRequired!==false||ST.bundleAddon)){
+    if(!marketConsent&&currentSigningState==='unknown'&&(ST._agreementRequired!==false||ST.bundleAddon)){
       if(btn&&!ST.bundleAddon&&ST._agreementRequired!==false&&ST._agreementAccepted&&ST._bundlePrimaryRead&&(previousNativeCheckbox||(previousSigningState==='unknown'&&sameRead))){
         rbConsentRetry.set(btn,{session:s,read:ST._bundlePrimaryRead});
       }
       showFormError('暫時無法確認合約設定，尚未送出。資料已保留，請勿重新整理，連線恢復後再按「送出報名」。');restoreBtn();return false;}
     if(currentSigningState==='on'&&previousSigningState!=='on'&&ST.bundleAddon)renderBundleAgreementTerms(s);
-    const bundleCheckboxExpected=bundleCheckboxMode(),nativeCheckboxExpected=nativeCheckboxMode()&&ST._agreementRequired!==false;if(ST.bundleAddon&&previousBundleCheckbox!==bundleCheckboxExpected||!ST.bundleAddon&&previousNativeCheckbox!==nativeCheckboxMode()&&!(previousSigningState==='unknown'&&nativeCheckboxExpected&&(sameRead||ST._agreementAccepted&&ST._agreementViewed))){syncBundleCheckboxMode();showFormError('報名同意方式剛更新，已填資料保留。請核對合約及送出方式後再自行送出。');restoreBtn();return false;}
+    const bundleCheckboxExpected=bundleCheckboxMode(),nativeCheckboxExpected=(marketConsent||nativeCheckboxMode())&&ST._agreementRequired!==false;if(ST.bundleAddon&&previousBundleCheckbox!==bundleCheckboxExpected||!ST.bundleAddon&&previousNativeCheckbox!==nativeCheckboxMode()&&!(previousSigningState==='unknown'&&nativeCheckboxExpected&&(sameRead||ST._agreementAccepted&&ST._agreementViewed))){syncBundleCheckboxMode();showFormError('報名同意方式剛更新，已填資料保留。請核對合約及送出方式後再自行送出。');restoreBtn();return false;}
     let bundleSigningVersions=null;
     try{bundleSigningVersions=bundleAgreementVersions(s);}catch(e){showFormError(e.message);$('rbBundleAgreementTerms')?.scrollIntoView({block:'center'});restoreBtn();return false;}
-    const nativeSigningScope=nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
+    const nativeSigningScope=marketConsent||nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
     const nativeSigningToken=nativeSigningScope?memberSafeToken():'';
     if(nativeSigningScope&&!nativeSigningToken){showFormError('請先以本人會員帳號完成登入，再送出報名及合約資料。');restoreBtn();return false;}
     if(nativeSigningScope&&ST._agreementRequired!==false){
@@ -8191,6 +8206,7 @@ async function submitReg(ev){
       if(stale){
         // Re-read the authoritative agreement binding, not the whole form. Preserve date/fee/attachments and never auto-submit.
         const carry=captureBundleAgreementDraft(),id=String(s.id),flow=ST._sessionDetailsFlow;
+        if(marketConsent&&flow?.standardDraft?.sessionId===id)flow.standardDraft.terms=null;
         ST._agreementViewed=false;ST._agreementAccepted=false;ST._bundlePrimaryRead=null;ST._agreementData=null;
         
         if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';
