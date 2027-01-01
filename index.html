@@ -9883,7 +9883,7 @@ function createCoserClient(api,{readToken,onLogin}={}){
       const opts=Object.fromEntries(activeKinds.map(k=>{
         const s=cfg?.[k]??{};
         const contest=k==='solo'||k==='duo';
-        return [k,{...s,...(k==='duo'?{representativeOnly:duoRepresentative}:{}),...(contest&&price?{displayFee:price[k]}:{}),open:ready&&(k!=='photographer'||COSER_PHOTO_BADGE_RULE_VERSIONS.has(s.version))&&(!contest||cfg?.competitionPricing?.active!==true||price!==null)&&coserDateConfigured(s)&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true&&(!representativeFlag||duoRepresentative))&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
+        return [k,{...s,...(k==='duo'?{representativeOnly:duoRepresentative}:{}),...(contest&&price?{displayFee:price[k]}:{}),open:ready&&(k==='photographer'||presentation.contract?.title!=='幻日祭活動規範合約｜270101-1'||on.stagePhotoUploadV1===true)&&(k!=='photographer'||COSER_PHOTO_BADGE_RULE_VERSIONS.has(s.version))&&(!contest||cfg?.competitionPricing?.active!==true||price!==null)&&coserDateConfigured(s)&&(k!=='duo'||on.protectedProofs===true&&on.teamOnce===true&&(!representativeFlag||duoRepresentative))&&s.open===true&&typeof s.version==='string'&&s.version.length>0&&typeof s.rule==='string'&&s.rule.trim().length>0}];
       }));
       let mine=null;
       const memberToken=readToken();
