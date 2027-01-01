@@ -4659,6 +4659,14 @@ function frontSessionDateEndKey(entry){
   const raw=entry&&typeof entry==='object'?(entry.endDate||entry.date||entry.day||entry.value||entry.key||''):(entry||'');
   return normalizeActivityDate(raw)||String(raw).slice(0,10);
 }
+// Weekday labels are display-only: the original label participates in legacy registration option keys.
+function rbWeekLabel(key, raw, range=false){
+  const label=String(raw||'').trim();
+  if(range||!/^\d{4}-\d{2}-\d{2}$/.test(key)||! /^(?:星期|週|周|禮拜)?[日天一二三四五六]$/.test(label))return label;
+  const t=new Date(key+'T00:00:00Z');
+  if(!Number.isFinite(t.getTime())||t.toISOString().slice(0,10)!==key)return label;
+  return label.slice(0,-1)+'日一二三四五六'[t.getUTCDay()];
+}
 function frontSessionDateText(entry,includeYear=false,includeLabel=false){
   if(!entry||typeof entry!=='object') return String(entry||'');
   const formatDate=value=>{
@@ -4667,7 +4675,7 @@ function frontSessionDateText(entry,includeYear=false,includeLabel=false){
   };
   const from=frontSessionDateStartKey(entry),to=frontSessionDateEndKey(entry);
   const dateText=frontSessionDateIsRange(entry)&&from&&to?formatDate(from)+'～'+formatDate(to):formatDate(from);
-  const label=includeLabel?String(entry.label||'').trim():'';
+  const label=includeLabel?rbWeekLabel(from,entry.label,frontSessionDateIsRange(entry)):'';
   const time=[String(entry.start||entry.startTime||'').trim(),String(entry.end||entry.endTime||'').trim()].filter(Boolean).join('～');
   return [label&&dateText?label+'｜'+dateText:(label||dateText),time].filter(Boolean).join(' ');
 }
@@ -7967,6 +7975,7 @@ function isConfirmedRegistrationResponse(res, action){
   }
   return !!String(res.id||'').trim();
 }
+const rbConsentRetry = new WeakMap();
 async function submitReg(ev){
   if(ev && ev.preventDefault) ev.preventDefault();
   const btn=$('submitBtn');
@@ -8056,9 +8065,16 @@ async function submitReg(ev){
     const previousSigningState=getSigningCapabilityState(),previousBundleCheckbox=bundleCheckboxMode(),previousNativeCheckbox=nativeCheckboxMode();
     const currentSigningState=await refreshSigningCapabilities();
     if(ST.currentSession!==s){restoreBtn();return false;}
-    if(currentSigningState==='unknown'&&(ST._agreementRequired!==false||ST.bundleAddon)){showFormError(signatureReadinessMessage);restoreBtn();return false;}
+    const retryContext=btn&&rbConsentRetry.get(btn);
+    const sameRead=retryContext && retryContext.session===s && retryContext.read===ST._bundlePrimaryRead && ST._agreementAccepted && !ST.bundleAddon;
+    if(btn)rbConsentRetry.delete(btn);
+    if(currentSigningState==='unknown'&&(ST._agreementRequired!==false||ST.bundleAddon)){
+      if(btn&&!ST.bundleAddon&&ST._agreementRequired!==false&&ST._agreementAccepted&&ST._bundlePrimaryRead&&(previousNativeCheckbox||(previousSigningState==='unknown'&&sameRead))){
+        rbConsentRetry.set(btn,{session:s,read:ST._bundlePrimaryRead});
+      }
+      showFormError('暫時無法確認合約設定，尚未送出。資料已保留，請勿重新整理，連線恢復後再按「送出報名」。');restoreBtn();return false;}
     if(currentSigningState==='on'&&previousSigningState!=='on'&&ST.bundleAddon)renderBundleAgreementTerms(s);
-    const bundleCheckboxExpected=bundleCheckboxMode(),nativeCheckboxExpected=nativeCheckboxMode()&&ST._agreementRequired!==false;if(ST.bundleAddon&&previousBundleCheckbox!==bundleCheckboxExpected||!ST.bundleAddon&&previousNativeCheckbox!==nativeCheckboxMode()){syncBundleCheckboxMode();showFormError('報名同意方式剛更新，已填資料保留。請核對合約及送出方式後再自行送出。');restoreBtn();return false;}
+    const bundleCheckboxExpected=bundleCheckboxMode(),nativeCheckboxExpected=nativeCheckboxMode()&&ST._agreementRequired!==false;if(ST.bundleAddon&&previousBundleCheckbox!==bundleCheckboxExpected||!ST.bundleAddon&&previousNativeCheckbox!==nativeCheckboxMode()&&!(previousSigningState==='unknown'&&sameRead&&nativeCheckboxExpected)){syncBundleCheckboxMode();showFormError('報名同意方式剛更新，已填資料保留。請核對合約及送出方式後再自行送出。');restoreBtn();return false;}
     let bundleSigningVersions=null;
     try{bundleSigningVersions=bundleAgreementVersions(s);}catch(e){showFormError(e.message);$('rbBundleAgreementTerms')?.scrollIntoView({block:'center'});restoreBtn();return false;}
     const nativeSigningScope=nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
