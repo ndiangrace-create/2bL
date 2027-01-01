@@ -21,7 +21,7 @@ once('formalVersion2','formal?.version !== DUO_REP_COMMON','!DUO_REP_COMMON.has(
 once('declarationVersion','d.agreement?.version === DUO_REP_COMMON','DUO_REP_COMMON.has(d.agreement?.version)');
 once('exportVersion','row.agreementVersion !== "261231-1"','!DUO_REP_COMMON.has(row.agreementVersion)');
 once('soloStorageKind','var kinds8 = /* @__PURE__ */ new Set(["duo", "debut", "talent"]);','var kinds8 = /* @__PURE__ */ new Set(["duo", "debut", "talent","solo"]);');
-once('prepareStageEntries',/const reviewed2 = \{\};\s*let duoInitialRefs = \[\], duoPerformers = \[\], teamOnce = false;\s*for \(const k of keys2\) \{/,match=>{
+within('activeAdapter','function makeCoserAdapter2(', 'function wireCoserStaging2(',()=>{once('prepareStageEntries',/const reviewed2 = \{\};\s*let duoInitialRefs = \[\], duoPerformers = \[\], teamOnce = false;\s*for \(const k of keys2\) \{/,match=>{
  return match.replace('for (const k of keys2) {',`if(deps.readiness?.stagePhotoUploadV1===true){
           try{
             const entries=await prepareStagePhotoEntries({scope:{...scope4,requestId:p.requestId},entries:p.entries,enabled:true,
@@ -31,7 +31,7 @@ once('prepareStageEntries',/const reviewed2 = \{\};\s*let duoInitialRefs = \[\],
           }catch{return {status:400,body:{ok:false,error:'請核對出角照片與補充連結後再試'}};}
         }
         for (const k of keys2) {`);
-});
+});});
 once('showLinkMode','normalizeShow2(p.entries[k], keys2.includes("duo"), k, deps.readiness?.photoLinks === true)','normalizeShow2(p.entries[k], keys2.includes("duo"), k, deps.readiness?.photoLinks === true && deps.readiness?.stagePhotoUploadV1 !== true)');
 within('showVerify','function makeCoserAdapter2(', 'function wireCoserStaging2(',()=>{
  once('showVerifyAssets','if (deps.readiness?.photoLinks !== true) {','if (deps.readiness?.photoLinks !== true || deps.readiness?.stagePhotoUploadV1 === true) {');
