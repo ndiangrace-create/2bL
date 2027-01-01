@@ -2345,8 +2345,8 @@ body{ font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif !important; }
 <!-- ══ 合約 Modal ══ -->
 <div id="agreementModal" class="overlay" onclick="if(event.target===this)closeAgreementModal()" style="display:none;z-index:9999;position:fixed;inset:0;background:rgba(0,0,0,.55);align-items:center;justify-content:center" role="dialog" aria-modal="true" aria-labelledby="agreementModalTitle">
  <div class="modal-box rb-agreement-box"><header class="rb-agreement-head"><div><h2 id="agreementModalTitle">報名合約</h2><p id="agreementModalMode" class="rb-agreement-mode"></p></div><button class="rb-agreement-x" type="button" aria-label="關閉合約" onclick="closeAgreementModal()">×</button></header>
- <div id="agreementModalBody" class="rb-agreement-body"><details id="agreementContractSection" open><summary>活動合約全文 <span id="agreementModalVersion"></span></summary><div id="agreementContractText" aria-label="活動合約全文"></div></details><div id="rbAgreementPrivacyNotice" hidden></div></div>
- <footer class="rb-agreement-foot"><button id="agreementModalAccept" class="btn-submit" type="button" onclick="onAgreementRead(true)" hidden disabled>我已閱讀並同意活動合約及個資告知</button><button id="agreementModalConfirm" class="btn-submit" type="button" onclick="onAgreementRead()" hidden disabled style="margin-top:6px;background:#eee;color:#333">已閱讀，返回確認</button><button id="agreementModalPreviewClose" class="btn-submit" type="button" onclick="closeAgreementModal()">關閉預覽</button></footer></div></div>
+ <div id="agreementModalBody" class="rb-agreement-body" tabindex="0"><section id="agreementContractSection"><strong>活動合約全文 <span id="agreementModalVersion"></span></strong><div id="agreementContractText" aria-label="活動合約全文"></div></section><div id="rbAgreementPrivacyNotice" hidden></div></div>
+ <footer class="rb-agreement-foot"><div id="rbConsentEnd" hidden style="max-height:35dvh;overflow:auto"><label class="rb-final-check"><input id="agreementModalConfirm" type="checkbox" disabled onchange="$('agreementModalAccept').disabled=!this.checked"><span>我已閱讀並同意本次活動合約及個資告知。</span></label><button id="agreementModalAccept" class="btn-submit" type="button" onclick="onAgreementRead(true)" disabled>確認並返回報名頁</button></div><button id="agreementModalPreviewClose" class="btn-submit" type="button" onclick="closeAgreementModal()">關閉預覽</button></footer></div></div>
 
 <!-- ══ 會員頁 ══ -->
 
@@ -5969,7 +5969,7 @@ function nativeSigningEnabled(){return getSigningCapabilityState()==='on';}
 function bundleCheckboxMode(){return !!ST.bundleAddon&&getSigningCapabilityState()==='on'&&getSigningHoldCapabilities().checkboxBundle===true;}
 function nativeCheckboxMode(){return !ST.bundleAddon&&getSigningCapabilityState()==='on'&&getSigningHoldCapabilities().checkboxNative===true;}
 function coserCheckboxMode(){return getSigningCapabilityState()==='on'&&getSigningHoldCapabilities().checkboxCoser===true;}
-function syncBundleCheckboxMode(){const checkboxOnly=bundleCheckboxMode()||nativeCheckboxMode();const next=$('registrationSigningNext'),badge=$('contractDoneBadge');if(next)next.hidden=!nativeSigningEnabled()||checkboxOnly;if(badge)badge.textContent=checkboxOnly?'已確認閱讀同意':'已確認閱讀同意（尚未簽名）';if($('submitBtn'))$('submitBtn').textContent=registrationSubmitLabel();}
+function syncBundleCheckboxMode(){const checkboxOnly=bundleCheckboxMode()||nativeCheckboxMode();const next=$('registrationSigningNext'),badge=$('contractDoneBadge');if(next)next.hidden=!nativeSigningEnabled()||checkboxOnly;if(badge)badge.textContent='已確認閱讀同意';if($('submitBtn'))$('submitBtn').textContent=registrationSubmitLabel();}
 function bundleAgreementLegs(session){
  const b=(ST.bundles||[]).find(x=>String(x.id)===String(ST.bundleAddon||''));
  if(!b||!session?.id||!Array.isArray(b.sessions)||b.sessions.length<2||b.sessions.length>30)return null;
@@ -6140,7 +6140,7 @@ function restoreGuestAgreement(d,s,flow){
   const a=ST._agreementData;
   if(!ST._agreementRequired||String(a?.title)!==d.terms.title||String(a?.version)!==d.terms.version||String(a?.content)!==d.terms.content)return;
   ST._agreementViewed=true;ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);
-  const cb=$('registrationAgreementConfirm');if(cb){cb.disabled=false;cb.checked=true;setRegistrationAgreementConsent(cb);}
+  setRegistrationAgreementConsent();
 }
 function previewStandardRegistration(s,flow){
   if(!standardGuestRegistrationEnabled(s)||!activeSessionDetailsFlow(flow))return false;
@@ -6170,7 +6170,7 @@ function continueStandardGuestRegistration(s,flow){
   const food=foodSafetyInputError(s);if(food)return fail(food,registrationFocusTarget(/上傳/.test(food)?'#foodSafetyFile':'#foodSafetyChoice'));
   const bundle=bundleAgreementError(s);if(bundle)return fail(bundle,registrationFocusTarget('#rbBundleAgreementTerms input:not(:checked),#rbBundleAgreementTerms button'));
   const fields=registrationCustomFields(s),missing=fields.findIndex((f,i)=>f.required&&!registrationCustomFieldValue(f,i).trim());if(missing>=0)return fail('請填寫'+fields[missing].label,registrationFocusTarget('#cf_'+missing+' input,#cf_'+missing));
-  if(getSigningCapabilityState()==='on'&&ST._agreementRequired!==false&&(!ST._agreementViewed||!ST._agreementAccepted))return fail('請先閱讀合約與個資告知，再勾選同意。',registrationFocusTarget('#registrationAgreementConfirm'));
+  if(ST._agreementRequired!==false&&(!ST._agreementViewed||!ST._agreementAccepted))return fail('請先閱讀合約與個資告知，再勾選同意。',registrationFocusTarget('#contractCard .contract-open-btn'));
   captureStandardGuestDraft(s,flow);flow.standardGuest=false;
   if(btn){btn.disabled=true;btn.textContent='正在核對報名資料…';}
   void startSessionRegistration(flow).catch(()=>{if(activeSessionDetailsFlow(flow)){flow.standardGuest=true;flow.phase='details';if(btn?.isConnected){btn.disabled=false;btn.textContent=registrationSubmitLabel(s);}fail('暫時無法開啟報名，已填資料保留，請重試。');}});
@@ -6410,12 +6410,12 @@ function renderDynFormFull(s, isNew=false, options={}){
   html+=registrationCustomFieldsHtml(s);
 
   // 有備註與其他填寫項目時，先填完再讀合約。
-  const contractSection=`<section class="rb-final-card" id="contractCard" aria-label="最後一步：合約與簽署">
-    <h3>最後一步｜合約與簽署</h3>
-    <p>請閱讀本次活動完整合約及個資告知。</p>
+  const contractSection=`<section class="rb-final-card" id="contractCard" aria-label="最後一步：合約確認">
+    <h3>最後一步｜合約確認</h3>
+    <p>請點開合約，滑到最下方勾選同意並確認，再回來送出報名。</p>
     <button type="button" class="contract-open-btn" onclick="openAgreementModal()">閱讀合約與個資告知 ›</button>
-    <label class="rb-final-check"><input id="registrationAgreementConfirm" type="checkbox" onclick="return registrationConsentClick(event,this)" onchange="setRegistrationAgreementConsent(this)" aria-describedby="registrationConsentHint"><span>我已閱讀並同意本次活動合約及個資告知。</span></label><p id="registrationConsentHint" style="font-size:14px;color:#555">尚未閱讀？點選勾選框即可開啟完整合約，閱讀後才可勾選。</p>
-    <span class="contract-done-badge" id="contractDoneBadge" style="display:none">${bundleCheckboxMode()||nativeCheckboxMode()?'已確認閱讀同意':'已確認閱讀同意（尚未簽名）'}</span>
+
+    <span class="contract-done-badge" id="contractDoneBadge" role="status" style="display:none">已確認閱讀同意</span>
     <div class="rb-final-sign-next" id="registrationSigningNext" ${nativeSigningEnabled()&&!nativeCheckboxMode()&&!bundleCheckboxMode()?'':'hidden'}><strong>手寫電子簽名｜下一步</strong><p>核對資料後進入本人驗證，接著用手指或滑鼠簽名。收到收件編號不等於已完成簽署。</p></div>
   </section>`;
 
@@ -7914,10 +7914,17 @@ async function initAgreementArea(session) {
 
 
 function registrationSubmitLabel(session=ST.currentSession){return ST._sessionDetailsFlow?.standardGuest===true?'核對報名資料（下一步）':bundleCheckboxMode()?'送出套組報名':nativeCheckboxMode()?(isFengleCooperation(session)?'送出合作意願':'送出報名'):nativeSigningEnabled()&&(ST._agreementRequired!==false||!!ST.bundleAddon)?'核對資料並開始手寫簽名':isFengleCooperation(session)?'送出合作意願':'送出報名';}
-function registrationConsentClick(ev,cb){const a=ST._agreementData,exact=ST._agreementViewed===true&&String(ST._agreementSessionId)===String(ST.currentSession?.id||'')&&!!a?.version&&ST._bundlePrimaryRead===JSON.stringify([a.title,a.version,a.content]);if(!exact){ev?.preventDefault();openAgreementModal();return false;}return true;}
-function setRegistrationAgreementConsent(cb){
+
+function setRegistrationAgreementConsent(){
  const a=ST._agreementData,exact=ST._agreementViewed===true&&String(ST._agreementSessionId)===String(ST.currentSession?.id||'')&&!!a?.version&&ST._bundlePrimaryRead===JSON.stringify([a.title,a.version,a.content]);
- ST._agreementAccepted=exact&&cb?.checked===true;if(cb&&!exact)cb.checked=false;
+ ST._agreementAccepted=!!exact;
+ if(exact){
+   for(const key of ['standardGuestError','registrationCtaFeedback','registrationFieldFeedback','formError']){
+     const e=$(key);if(e&&/^(錯誤：)?請先?(點開並閱讀報名合約|閱讀合約與個資告知|勾選同意報名合約)/.test(e.textContent)){
+       if(key==='registrationFieldFeedback')e.remove();else{e.textContent='';if(key==='formError')e.style.display='none';if(key==='registrationCtaFeedback')e.hidden=true;}
+     }
+   }
+ }
  const badge=$('contractDoneBadge');if(badge)badge.style.display=ST._agreementAccepted?'inline-block':'none';
 }
 let agreementModalRun=0,agreementModalContext=null;
@@ -7929,8 +7936,10 @@ async function openAgreementModal({preview=false}={}) {
   const oldSupplement=$('agreementModalBody')?.querySelector('[data-rb-agreement-supplement]');oldSupplement?.remove();
   if(rbNewRegistrationSupplement(session)){const notice=document.createElement('div');notice.dataset.rbAgreementSupplement='';notice.innerHTML=rbActivitySupplementHtml({reading:true});$('agreementModalBody')?.prepend(notice);}
   modal.style.display='flex';document.body.style.overflow='hidden';$('agreementModalBody')?.scrollTo(0,0);
-  title.textContent=preview?'活動合約預覽':'報名合約';mode.textContent=preview?'僅供查看，尚未同意或簽署。':'閱讀完整合約與個資告知後，可直接確認同意，或返回勾選。';version.textContent='';section.hidden=false;section.open=true;body.textContent='正在取得本場正確合約…';
-  confirm.hidden=preview;confirm.disabled=true;if(accept){accept.hidden=preview;accept.disabled=true;}close.hidden=!preview;
+  title.textContent=preview?'活動合約預覽':'報名合約';mode.textContent=preview?'僅供查看，尚未同意或簽署。':'請滑到全文最下方，勾選同意後確認返回。';version.textContent='';section.hidden=false;section.open=true;body.textContent='正在取得本場正確合約…';
+  const pane=$('agreementModalBody'),end=$('rbConsentEnd');
+  pane.onscroll=null;end.hidden=true;confirm.checked=false;confirm.disabled=true;accept.disabled=true;close.hidden=!preview;pane.scrollTop=0;
+  for(const detail of pane.querySelectorAll('details')){detail.open=true;const summary=detail.querySelector('summary');if(summary)summary.onclick=e=>e.preventDefault();}
   const current=()=>n===agreementModalRun&&String(ST.currentSession?.id)===id&&modal.style.display==='flex';
   try{
    const ag=await api({action:'getSessionAgreement',id});if(!current())return;
@@ -7938,7 +7947,18 @@ async function openAgreementModal({preview=false}={}) {
    if(!exact){body.textContent='目前無法核對本場正確合約，請關閉後重新整理活動頁再試，或聯絡主辦。';return;}
    if(!exact.required){section.hidden=true;title.textContent='個資告知';mode.textContent='本場目前未設定報名合約。';confirm.hidden=true;if(accept)accept.hidden=true;close.hidden=false;return;}
    title.textContent=exact.title;version.textContent='｜版本 '+exact.version;body.textContent=exact.content;agreementModalContext.exact=exact;
-   if(!preview){const before=ST._bundlePrimaryRead;ST._agreementData=exact;ST._agreementSessionId=id;const cb=$('registrationAgreementConfirm');if(before!==JSON.stringify([exact.title,exact.version,exact.content])){ST._agreementViewed=false;ST._agreementAccepted=false;if(cb){cb.checked=false;cb.disabled=false;}if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';}confirm.disabled=false;if(accept)accept.disabled=false;}
+   if(!preview){
+     ST._agreementData=exact;ST._agreementSessionId=id;
+     if(ST._bundlePrimaryRead!==JSON.stringify([exact.title,exact.version,exact.content])){
+       ST._agreementViewed=false;ST._agreementAccepted=false;if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';
+     }
+     const reveal=()=>{
+       if(!current()||!pane.clientHeight||pane.scrollHeight-pane.scrollTop-pane.clientHeight>2)return;
+       agreementModalContext.reachedEnd=true;pane.onscroll=null;end.hidden=false;confirm.disabled=false;
+       pane.scrollTop=pane.scrollHeight;
+     };
+     pane.scrollTop=0;pane.onscroll=reveal;requestAnimationFrame(reveal);pane.focus({preventScroll:true});
+   }
   }catch{if(current())body.textContent='合約載入失敗，請關閉後重試。';}
 }
 function closeAgreementModal(){
@@ -7947,9 +7967,9 @@ function closeAgreementModal(){
 }
 function onAgreementRead(explicitConsent=false){
   const ctx=agreementModalContext,body=$('agreementContractText'),a=ctx?.exact,id=String(ST.currentSession?.id||'');
-  if(!ctx||ctx.preview||ctx.id!==id||!a?.required||!a.version||body?.textContent!==a.content||String(ST._agreementSessionId)!==id){toast('尚未取得本場完整合約，請重新開啟核對。');return;}
+  if(explicitConsent!==true||!ctx?.reachedEnd||!$('agreementModalConfirm').checked||!ctx||ctx.preview||ctx.id!==id||!a?.required||!a.version||body?.textContent!==a.content||String(ST._agreementSessionId)!==id){toast('尚未取得本場完整合約，請重新開啟核對。');return;}
   ST._agreementData=a;ST._agreementViewed=true;ST._bundlePrimaryRead=JSON.stringify([a.title,a.version,a.content]);closeAgreementModal();
-  const cb=$('registrationAgreementConfirm');if(cb){cb.disabled=false;if(explicitConsent===true)cb.checked=true;setRegistrationAgreementConsent(cb);cb.focus({preventScroll:true});}else ST._agreementAccepted=false;
+  setRegistrationAgreementConsent();$('contractCard')?.querySelector('.contract-open-btn')?.focus({preventScroll:true});
   const submitBtn=$('submitBtn');if(submitBtn){submitBtn.style.display='block';submitBtn.disabled=false;submitBtn.textContent=registrationSubmitLabel();submitBtn.style.opacity='1';}
 }
 
@@ -8054,7 +8074,7 @@ async function submitReg(ev){
         const card=$('contractCard'); if(card){ try{card.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){} }
         restoreBtn(); return false;
       }
-      if (!ST._agreementAccepted || !$('registrationAgreementConfirm')?.checked || ST._bundlePrimaryRead!==JSON.stringify([ST._agreementData?.title,ST._agreementData?.version,ST._agreementData?.content])) {
+      if (!ST._agreementAccepted || String(ST._agreementSessionId)!==String(s.id) || ST._bundlePrimaryRead!==JSON.stringify([ST._agreementData?.title,ST._agreementData?.version,ST._agreementData?.content])) {
         toast('請勾選同意報名合約後才能送出報名。', 6000);
         showFormError('請勾選同意報名合約後才能送出報名。');
         const card=$('contractCard'); if(card){ try{card.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){} }
@@ -8063,7 +8083,11 @@ async function submitReg(ev){
     }
     ST.__submitting=true;if(btn)btn.disabled=true;
     const previousSigningState=getSigningCapabilityState(),previousBundleCheckbox=bundleCheckboxMode(),previousNativeCheckbox=nativeCheckboxMode();
-    const currentSigningState=await refreshSigningCapabilities();
+    let currentSigningState=await refreshSigningCapabilities();
+    if(currentSigningState==='unknown'&&ST.currentSession===s&&!ST.bundleAddon&&ST._agreementRequired!==false){
+      if(btn)btn.textContent='重新確認合約設定中…';
+      currentSigningState=await refreshSigningCapabilities();
+    }
     if(ST.currentSession!==s){restoreBtn();return false;}
     const retryContext=btn&&rbConsentRetry.get(btn);
     const sameRead=retryContext && retryContext.session===s && retryContext.read===ST._bundlePrimaryRead && ST._agreementAccepted && !ST.bundleAddon;
@@ -8074,7 +8098,7 @@ async function submitReg(ev){
       }
       showFormError('暫時無法確認合約設定，尚未送出。資料已保留，請勿重新整理，連線恢復後再按「送出報名」。');restoreBtn();return false;}
     if(currentSigningState==='on'&&previousSigningState!=='on'&&ST.bundleAddon)renderBundleAgreementTerms(s);
-    const bundleCheckboxExpected=bundleCheckboxMode(),nativeCheckboxExpected=nativeCheckboxMode()&&ST._agreementRequired!==false;if(ST.bundleAddon&&previousBundleCheckbox!==bundleCheckboxExpected||!ST.bundleAddon&&previousNativeCheckbox!==nativeCheckboxMode()&&!(previousSigningState==='unknown'&&sameRead&&nativeCheckboxExpected)){syncBundleCheckboxMode();showFormError('報名同意方式剛更新，已填資料保留。請核對合約及送出方式後再自行送出。');restoreBtn();return false;}
+    const bundleCheckboxExpected=bundleCheckboxMode(),nativeCheckboxExpected=nativeCheckboxMode()&&ST._agreementRequired!==false;if(ST.bundleAddon&&previousBundleCheckbox!==bundleCheckboxExpected||!ST.bundleAddon&&previousNativeCheckbox!==nativeCheckboxMode()&&!(previousSigningState==='unknown'&&nativeCheckboxExpected&&(sameRead||ST._agreementAccepted&&ST._agreementViewed))){syncBundleCheckboxMode();showFormError('報名同意方式剛更新，已填資料保留。請核對合約及送出方式後再自行送出。');restoreBtn();return false;}
     let bundleSigningVersions=null;
     try{bundleSigningVersions=bundleAgreementVersions(s);}catch(e){showFormError(e.message);$('rbBundleAgreementTerms')?.scrollIntoView({block:'center'});restoreBtn();return false;}
     const nativeSigningScope=nativeSigningEnabled()||(bundleSigningEnabled()&&!!ST.bundleAddon);
@@ -8168,7 +8192,7 @@ async function submitReg(ev){
         // Re-read the authoritative agreement binding, not the whole form. Preserve date/fee/attachments and never auto-submit.
         const carry=captureBundleAgreementDraft(),id=String(s.id),flow=ST._sessionDetailsFlow;
         ST._agreementViewed=false;ST._agreementAccepted=false;ST._bundlePrimaryRead=null;ST._agreementData=null;
-        const consent=$('registrationAgreementConfirm');if(consent){consent.checked=false;consent.disabled=false;}
+        
         if($('contractDoneBadge'))$('contractDoneBadge').style.display='none';
         if(ST.bundleAddon){
           try{
