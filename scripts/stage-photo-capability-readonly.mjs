@@ -13,5 +13,24 @@ const src=Buffer.from(m[0].content_base64,'base64');
 if(createHash('sha256').update(src).digest('hex')!=='99139e8d0c2327a50f39fbb518eea75b1031e28ac7fc9ab6c793205ca3df7398')throw Error('worker digest changed');
 const s=src.toString();
 const hits=(word)=>s.split(word).length-1;
+const patterns={
+ compileSolo:/validateSoloEntry\(/g,
+ soloRpc:/["']coser_stage_solo_protected["']/g,
+ privateShowRpc:/["']coser_wire_stage_show["']/g,
+ linkedShowRpc:/["']coser_wire_stage_show_link["']/g,
+ stagedPhotoUpload:/uploadPhoto:/g,
+ linkModeFalse:/linkMode:false/g,
+ linkModeTrue:/linkMode:true/g,
+ oldVersion:/261231-1/g,
+ oldBadgeUuid:/0f7fcb1e-ccb2-4983-8dbb-5ccf83a31744/g,
+ oldHash:/5cd6704e9e1b7257c1b1212372a99b145b9eea0fb3f2edaabfeb845b4a6c1372/g,
+ oldBadgeUploadBranch:/attendance-registration/g,
+ readiness:/photoUploads:/g,
+ stagePhotoMode:/photoRef.*?externalPhotoUrl/g,
+ roster:/coserAdminRoster/g,
+ verifyAsset:/verifyAssets:/g,
+ photoRpcReady:/coser_native_photo_ready/g
+};
+console.log(JSON.stringify(Object.fromEntries(Object.entries(patterns).map(([k,re])=>[k,[...s.matchAll(re)].length]))));
 console.log(JSON.stringify({verified:true,uploadRoute: hits('coserPhoto'),readRoute:hits('coserReviewPhoto'),entryPhotoRef:hits('photoRef'),entryPhotoUrl:hits('photoUrl'),storedExternalPhotoUrl:hits('externalPhotoUrl'),linkMode:hits('linkMode'),photographerMode:hits('attendance-registration'),solo:hits('solo'),combinedCandidateCapability:hits('stagePhotoUploadV1'),combinedLinkRejection: /linkMode.{0,180}photoRef.{0,180}(throw|return)|photoRef.{0,180}linkMode.{0,180}(throw|return)/s.test(s), writes:0}));
 }catch{console.log('audit failed (bounded)');process.exitCode=1;}
