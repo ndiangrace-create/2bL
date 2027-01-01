@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 const [,,source,testFile]=process.argv;
-writeFileSync(testFile,readFileSync(source,'utf8')+'\nexport {validateSoloEntry,normalizeShow2,compileTeamOnce2,prepareStagePhotoEntries,nativeTeamOnceBindings2,makeNativePhotoStorage2};\n',{mode:0o600,flag:'wx'});
+writeFileSync(testFile,readFileSync(source,'utf8')+'\nexport {validateSoloEntry,normalizeShow2,compileTeamOnce2,prepareStagePhotoEntries,nativeTeamOnceBindings2,makeNativePhotoStorage2,makeCoserAdapter2};\n',{mode:0o600,flag:'wx'});
 globalThis.fetch=async()=>{throw Error('network prohibited in synthetic test')};
 const m=await import(pathToFileURL(testFile).href);
 const photo='44444444-0000-4000-8000-000000000000',scope={tenant:'tuibile',sessionId:'SES_46f5567c897d42a181d6',memberId:'fixture-member',requestId:'11111111-0000-4000-8000-000000000000'};
@@ -52,7 +52,7 @@ const dbRpc=async (_env,name,p)=>{
    if(!q)return false;links.set(p.p,p.u);return true;
  }
  if(['coser_wire_stage_show','coser_stage_solo_protected_photo','coser_stage_solo_protected','coser_wire_stage_show_link','coser_wire_team_once_stage','bl_agreement_candidate_duo_rep_stage'].includes(name)){staged.push({name,p});return p.r||makeRef();}
- if(name==='coser_wire_team_once_submit'){return {ok:true,receipt:makeRef()};}
+ if(name==='coser_wire_team_once_submit'||name==='coser_priced_receive'){return {ok:true,receipt:makeRef()};}
  throw Error('Unexpected fixture RPC '+name);
 };
 const fetcher=async (url,init={})=>{
@@ -98,3 +98,17 @@ const photoBytes=await storage.readForReviewer({ref:privateRefs.solo,checksum:sa
 assert.deepEqual(photoBytes.bytes,bytes);assert.equal(photoBytes.mime,'image/jpeg');
 assert.equal(await storage.readForReviewer({ref:privateRefs.solo,checksum:'f'.repeat(64),mime:'image/jpeg'}).catch(()=>null),null);
 console.log('PASS actual patched native core storage upload/verify/stage/receive/review; synthetic RPC and bucket; disabled preserves link mode');
+
+const noop=async()=>null,received=[];
+const versions={solo:'d9549da1-98b8-489b-97b2-1cd43dcc654c',debut:'f1030eb6-6d8d-4bc3-ab09-cb7bb225cc16',talent:'d40aa969-269f-4f20-8b51-63e25bbabe55'},priceRevision='33333333-0000-4000-8000-000000000000',receipt='77777777-0000-4000-8000-000000000000';
+const agreements=Object.fromEntries(Object.entries(versions));
+const oneDay=['2027-03-13'];
+const adapter=m.makeCoserAdapter2({...core,applicant:async()=>({memberId:scope.memberId,tenant:scope.tenant}),authorizeStaff:noop,readPublicSettings:async()=>Object.fromEntries(Object.keys(versions).map(k=>[k,{open:true,rule:'fixture',version:versions[k]}])),readMine:noop,readRoster:noop,writeOptions:noop,review:noop,today:()=>oneDay[0],nativeRegistration:true,dateAvailability:true,readAvailability:async()=>({solo:oneDay,debut:oneDay,talent:oneDay}),blAgreementNativeDateReceive:async ({binding,reviewed})=>{received.push({binding,reviewed});return {ok:true,receipt,registrations:Object.keys(binding.entries).map(kind=>({kind,registrationId:'REG-COSER-'+receipt.replace(/-/g,'')+'-'+kind}))};}});
+const payload={sessionId:scope.sessionId,requestId:scope.requestId,entries:{solo:{...solo,photoRef:privateRefs.solo,supplementalPhotoUrl:'https://fixture.invalid/supplement',availability:oneDay},debut:{performer:'applicant',character:'角色',social:'@fixture',photoRef:privateRefs.debut,availability:oneDay},talent:{performer:'applicant',character:'角色',social:'@fixture',title:'舞台',description:'演出',duration:20,photoRef:privateRefs.talent,availability:oneDay}},agreements,priceRevision,contact:{nickname:'fixture'}};
+const result=await adapter('submit',{memberToken:'fixture'},payload);
+assert.equal(result.status,200,JSON.stringify({status:result.status,error:result.body?.error,code:result.body?.code}));
+assert.equal(received.length,1);assert.deepEqual(Object.keys(received[0].binding.entries).sort(),['debut','solo','talent']);assert.equal(received[0].binding.priceRevision,priceRevision);
+const wrong={...payload,entries:{solo:{...payload.entries.solo,photoRef:privateRefs.debut}},agreements:{solo:versions.solo}};
+assert.notEqual((await adapter('submit',{memberToken:'fixture'},wrong)).status,200);
+assert.equal(received.length,1);
+console.log('PASS actual isolated native adapter with solo + runway + talent, dates, pricing, storage references, wrong-kind rejection');
