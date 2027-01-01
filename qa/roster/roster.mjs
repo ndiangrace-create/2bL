@@ -52,7 +52,7 @@ async function snapshot(env){
  const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
  for(const s of sessions){
   if(s.type!=='市集場次'||!s.id||sessionIds.has(s.id))throw Error('R8');
-  const g={sessionId:s.id,registrations:[]};
+  const g={id:s.id,sessionId:s.id,registrations:[]};
   sessionIds.add(s.id);
   if(!s.status||/取消|封存|結束|延期|暫停|停辦|cancel|archive/i.test(s.status))continue;
   const days=new Set(list(s.dates_json).filter(d=>d>=today));

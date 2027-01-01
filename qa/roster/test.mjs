@@ -33,8 +33,19 @@ const other=await req(key,'&tenant=tuibile');
 assert.equal(other.status,200);
 assert.deepEqual(await other.json(),await res.clone().json());
 const entry={brandName:'測試',phone:'0900000000',dates:[days[1]]};
-assert.deepEqual(await res.json(),{tenant:'tuibile',sessions:[{sessionId:s.id,registrations:[{...entry,status:'paid',stallNumber:'A'},{...entry,status:'free'}]}]});
+assert.deepEqual(await res.json(),{tenant:'tuibile',sessions:[{id:s.id,sessionId:s.id,registrations:[{...entry,status:'paid',stallNumber:'A'},{...entry,status:'free'}]}]});
 assert.deepEqual(await (await app.fetch(new Request(url,{headers:{'X-Integration-Key':key,'X-Roster-Check':'counts'}}),env,{})).json(),{sessions:1,registrations:2});
+const validDb=db;
+db={...validDb, registrations:[]};
+assert.deepEqual(await (await req(key,'&tenant=tuibile')).json(),{tenant:'tuibile',sessions:[{id:s.id,sessionId:s.id,registrations:[]}]});
+db={...validDb, registrations:[{...validDb.registrations[0],selected_dates_json:[days[1],days[0],days[0],'2099-02-01']}]};
+const caller=await (await req(key,'&tenant=tuibile')).json();
+assert(Array.isArray(caller.sessions)&&caller.sessions.length===1);
+for(const group of caller.sessions){
+ assert(group.id===s.id&&group.sessionId===group.id&&Array.isArray(group.registrations)&&group.registrations.length===1);
+ assert.deepEqual(group.registrations[0].dates,days);
+}
+db=validDb;
 db.members.push(db.members[0]);assert.equal((await req(key)).status,503);
 db.members=[{...db.members[0],tenant_id:'other'}];assert.equal((await req(key)).status,503);
 global.fetch=async()=>{throw Error('private')};
