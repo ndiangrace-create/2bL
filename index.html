@@ -10025,7 +10025,7 @@ const photoLink=(n,l)=>input(n,l,'url','required maxlength="1200" placeholder="h
  '<p class="rules">請貼上 HTTPS 照片或相簿連結，將觀看權限設為「知道連結的人可檢視」。送出前請用無痕視窗測試，確認不用登入也能看見。只放報名用照片，請勿貼證件、簽名或其他個資。</p>';
 const toggle=(n,b)=>`<fieldset class="conditional" data-when="${n}|${b[0]}" hidden disabled>${b[1]}</fieldset>`;
 const names={applicant:'我（選手 1）',partner:'另一位選手（選手 2）'};
-const stagePhotoOption=(k,urlName)=>'<p>預設使用共同出角照片。如本項角色不同，可另選一張照片。</p><label data-stage-photo-override>本項另選照片（選填）<input type="file" name="'+k+'_stage_photo" accept="image/jpeg,image/png"></label>'+input(urlName,'補充照片／相簿連結（選填）','url','maxlength="1200" placeholder="https://" inputmode="url" data-coser-photo-link');
+const stagePhotoOption=(k,urlName)=>'<p data-stage-photo-override-hint>預設使用共同出角照片。如本項角色不同，可另選一張照片。</p><label data-stage-photo-override>本項另選照片（選填）<input type="file" name="'+k+'_stage_photo" accept="image/jpeg,image/png"></label>'+input(urlName,'補充照片／相簿連結（選填）','url','maxlength="1200" placeholder="https://" inputmode="url" data-coser-photo-link');
 const show=(k,upload=false)=>`<fieldset data-performer hidden disabled><legend>誰實際上台？</legend>${select(k+'_performer','請選一位選手',Object.entries(names))}</fieldset>
  <fieldset data-self-only hidden disabled><legend>確認實際上台者</legend><p>這次加報只會登記給目前的報名者。若是另一位選手要上台，請由對方使用自己的會員帳號開啟同一張報名表；雙人賽不必重報。</p>${check(k+'_self','這一項由我本人上台。')}</fieldset>
  ${input(k+'_character','預計扮演的角色')}${upload?stagePhotoOption(k,k+'_photoUrl'):photoLink(k+'_photoUrl','出角照片連結')}${input(k+'_social','粉專或 IG（網址或帳號）')}
@@ -10199,7 +10199,7 @@ async function mountPublic(root,api){
  </style><p>${escape(api.activityLine||'')}</p><form autocomplete="off" novalidate>
  <section><h2>選擇報名項目</h2><p>全國賽請選單人組或雙人組。亮相秀、達人秀和攝影登記可單獨報名，也能複選。</p><button type="button" data-clear-contest hidden>清除組別選擇</button>${keys.map(k=>settingsRow(k,config[k],existing[k],k==='solo'?existing.duo:k==='duo'?existing.solo:null)).join('')}${keys.filter(k=>published[k]?.open&&published[k]?.rule).map(k=>'<details data-option-rules="'+k+'"><summary>'+escape(COSER_RULE_LABELS[k])+'</summary><div class="rules">'+formatCoserRule(k,coserOptionCopy(presentation,k,published[k].rule,pricing))+(k==='photographer'&&rbNewRegistrationSupplement(ST.currentSession)&&!published[k].rule.includes(RB_COSER_PHOTO_SUPPLEMENT)?rbActivitySupplementHtml({photo:true}):'')+'</div></details>').join('')}
  </section>
- ${stageUpload?'<fieldset data-stage-photo-main hidden disabled><legend>出角／定裝照片</legend><label>請上傳一張清晰照片（必填）<input type="file" name="stage_photo_main" accept="image/jpeg,image/png" required></label><p>雙人組請上傳合照，由代表操作。選擇多項且是同一角色，可共用這張照片；不同角色可在各項另選一張。JPG 或 PNG，20 MB 以內，僅授權主辦審核查看。</p></fieldset>':''}
+ ${stageUpload?'<fieldset data-stage-photo-main hidden disabled><legend>出角／定裝照片</legend><label>請上傳一張清晰照片（必填）<input type="file" name="stage_photo_main" accept="image/jpeg,image/png" required></label><p>雙人組由代表上傳一張即可。選擇多項且是同一角色，可共用這張照片；不同角色可在各項另選一張。JPG 或 PNG，20 MB 以內，僅授權主辦審核查看。</p></fieldset>':''}
  ${keys.filter(k=>k!=='duo'||published.duoReady&&published.duo?.open).map(k=>group(k,config[k],stageUpload)).join('')}
  ${needsCoserName?`<fieldset data-coser-contact-name hidden disabled><legend>報名聯絡資料</legend><p>首次報名請補上聯絡人姓名。Email 和手機沿用剛驗證的資料。</p>${input('coser_contact_name','聯絡人姓名','text','required maxlength="160" autocomplete="name"')}</fieldset>`:''}
  <fieldset data-agreements class="rb-final-card" hidden disabled><legend data-coser-final-title>最後一步｜閱讀並同意</legend><p>請展開合約，向下滑至全文末尾，再勾選同意。</p><details data-final-review><summary><span data-coser-read-title>點我閱讀合約與個資告知</span><span data-coser-fold-label>展開 ▾</span></summary><p data-coser-read-progress role="status" aria-live="polite">向下滑至合約及個資告知全文底部，才可勾選同意。</p><div data-final-scroll role="region" aria-label="合約與個資告知閱讀區" tabindex="0"><div data-final-review-content></div><div data-coser-read-end>合約與個資告知全文結束</div><div data-final-checks>
@@ -10382,7 +10382,7 @@ async function mountPublic(root,api){
   }
   if(stageUpload){
    const stageKeys=picked.filter(k=>k!=='photographer'),main=form.querySelector('[data-stage-photo-main]');set(main,stageKeys.length>0);
-   for(const k of ['solo','duo','talent','debut']){const input=el(k+'_stage_photo');if(input){input.disabled=stageKeys.length<2||!stageKeys.includes(k);input.closest('label').hidden=input.disabled;}}
+   for(const k of ['solo','duo','talent','debut']){const input=el(k+'_stage_photo');if(input){input.disabled=stageKeys.length<2||!stageKeys.includes(k);input.closest('label').hidden=input.disabled;const hint=form.querySelector('[data-entry="'+k+'"] [data-stage-photo-override-hint]');if(hint)hint.hidden=input.disabled;}}
    const expected=[el('stage_photo_main'),...stageKeys.map(k=>el(k+'_stage_photo'))].filter(Boolean);
    for(const field of expected){const f=field.files?.[0];field.setCustomValidity(f&&!['image/jpeg','image/png'].includes(f.type)||f&&(f.size<=0||f.size>20*1024*1024)?'請選擇有效 JPG 或 PNG（20 MB 以內）':'');}
   }
