@@ -1979,7 +1979,7 @@ function sortNearestFirst(list, getter){
 function unwrap(j){ if(Array.isArray(j)) return j; if(j && Array.isArray(j.data)) return j.data; if(j && j.data !== undefined) return j.data; return j; }
 function activeTenant(){ return AdminState.tenantId || 'tuibile'; }
 async function api(params={}){ const p={...params,tenant:params.tenant||activeTenant(),email:params.email||AdminState.email||'_',token:params.token||AdminState.token||'',_t:Date.now()}; const qs=new URLSearchParams(); for(const k in p){ const v=p[k]; if(v!==undefined&&v!==null) qs.set(k, typeof v==='object'?JSON.stringify(v):String(v)); } const r=await fetch(API+'?'+qs.toString(),{cache:'no-store'}); const j=await r.json().catch(()=>({error:'後端回傳不是 JSON'})); if(!r.ok||j.error){ const msg=j.error||j.message||('連線失敗 '+r.status); if(r.status===401||adminAuthErrorMessage(msg)) showAdminLogin('登入已過期，請重新使用 Google 登入。'); throw new Error(msg); } return unwrap(j); }
-async function apiPost(body={},options={}){ const r=await fetch(API+'?_t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/json;charset=utf-8'},cache:'no-store',body:JSON.stringify({...body,tenant:body.tenant||activeTenant(),email:body.email||AdminState.email,token:body.token||AdminState.token})}); const j=await r.json().catch(()=>({error:'後端回傳不是 JSON'})); if(!r.ok||j.error){ const msg=j.error||j.message||('連線失敗 '+r.status); if(!options.noLoginRedirect&&(r.status===401||adminAuthErrorMessage(msg))) showAdminLogin('登入已過期，請重新使用 Google 登入。'); throw new Error(msg); } return unwrap(j); }
+async function apiPost(body={},options={}){ const r=await fetch(API+'?_t='+Date.now(),{method:'POST',headers:{'Content-Type':'application/json;charset=utf-8'},cache:'no-store',signal:options.signal,body:JSON.stringify({...body,tenant:body.tenant||activeTenant(),email:body.email||AdminState.email,token:body.token||AdminState.token})}); const j=await r.json().catch(()=>({error:'後端回傳不是 JSON'})); if(!r.ok||j.error){ const msg=j.error||j.message||('連線失敗 '+r.status); if(!options.noLoginRedirect&&(r.status===401||adminAuthErrorMessage(msg))) showAdminLogin('登入已過期，請重新使用 Google 登入。'); throw new Error(msg); } return unwrap(j); }
 function startGoogleLogin(){ const t=activeTenant(); if(!t){showLoginError('網址缺少 tenant，無法登入');return;} localStorage.removeItem(SESSION_KEY); location.href=endpoint()+'/auth/google/start?tenant='+encodeURIComponent(t); }
 async function handleOAuthCallback(){ const token=sessionStorage.getItem('2bl_admin_token_pending'); const loginError=sessionStorage.getItem('2bl_login_error_pending'); sessionStorage.removeItem('2bl_admin_token_pending'); sessionStorage.removeItem('2bl_login_error_pending'); if(loginError){showLoginError({not_authorized:'您的 Google 帳號不在管理員名單內',staff_inactive:'此管理員帳號已停用',id_token_verify_failed:'Google 身份驗證失敗',google_cancelled:'Google 登入已取消',token_exchange_failed:'Google 登入流程錯誤'}[loginError]||('登入失敗：'+loginError));return false;} if(!token) return false; try{ const j=await fetch(endpoint()+'/admin/me?email=_&token='+encodeURIComponent(token)+'&_t='+Date.now(),{cache:'no-store'}).then(r=>r.json()); if(j.error||!j.email){showLoginError('無權限登入後台');return false;} const callbackTenant=String(j.tenant_id||'')==='platform'?activeTenant():(j.tenant_id||activeTenant()); AdminState.tenantId=callbackTenant; sessionStorage.setItem(TENANT_KEY,AdminState.tenantId); saveSession({email:j.email,token,role:j.normalized_role||j.role||'',name:j.display_name||j.name||j.email,tenantId:AdminState.tenantId,authorization:j.authorization||null}); if((j.normalized_role||j.role)==='onsite_staff'){ location.href='onsite.html?admin_token='+encodeURIComponent(token)+'&tenant='+encodeURIComponent(AdminState.tenantId); return true; } await enterAdmin(); return true; }catch(e){showLoginError('登入驗證失敗：'+e.message);return false;} }
 function showLoginError(msg){const e=$('loginErr'); e.textContent=msg; e.classList.remove('hidden');}
@@ -2042,6 +2042,7 @@ const adminPermissionObserver=new MutationObserver(()=>applyAdminAuthorizationUI
 adminPermissionObserver.observe(document.documentElement,{childList:true,subtree:true});
 function readSession(){ try{return JSON.parse(localStorage.getItem(SESSION_KEY)||'null')}catch(e){return null} }
 function showAdminLogin(msg){
+  document.querySelectorAll('review-thumb').forEach(el=>el.remove());
   if(friendlyOwnerDialog)friendlyOwnerDialog.close();
   localStorage.removeItem(SESSION_KEY);
   AdminState.email=''; AdminState.token=''; AdminState.role=''; AdminState.name='';
@@ -2828,7 +2829,7 @@ function renderRegistrationCards(){
       +'<div class="reg-sub" title="'+attr(r.sessionName||'')+'">'+safe(r.sessionName||'場次')+'</div>'
       +'<div class="tag-row">'+statusTags(r)+socialLinks(r)+'</div>'
       +'<div class="reg-contact-line">'+safe(contact)+'</div>'
-      +registrationAnswersHtml(r)
+      +reviewPhotos(r)+registrationAnswersHtml(r)
       +adminRegFixedBlockHtml(r)
       +'<div class="reg-actions compact-action-row"><button class="btn secondary small" onclick="openRegDetail(\''+id+'\')">完整資料</button>'+actionButtons(r)+vendorMailButtonHtml(r)+'</div>'
     +'</article>';
@@ -3378,7 +3379,7 @@ function openAdminIndividualProof(btn){
 function openRegDetail(id){
   let r=null; for(const x of AdminState.currentList){ if(String(x.id||x.regId)===String(id)) r=x; }
   if(!r){toast('找不到資料');return;}
-  const html='<div class="readable-detail"><div class="card-actions">'+vendorMailButtonHtml(r)+submissionReviewButtonHtml(r)+individualProofButtonsHtml(r)+'</div><div id="manualConsentDetailStatus"></div>'+submissionHoldHtml(r)+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div>'+(isAgreementSubmissionHeld(r)?'<div class="report-card"><div class="report-title">金流與狀態</div><p>完成所有簽署後才進入審核；目前不要求付款或報到。</p></div>':'<div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div>')+'<div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
+  const html='<div class="readable-detail"><div class="card-actions">'+vendorMailButtonHtml(r)+submissionReviewButtonHtml(r)+individualProofButtonsHtml(r)+'</div><div id="manualConsentDetailStatus"></div>'+submissionHoldHtml(r)+reviewPhotos(r)+registrationAnswersHtml(r)+qualityHtml(r)+'<div class="report-card"><div class="report-title">基本資料</div><div class="kv"><div class="k">品牌</div><div>'+safe(r.brand||r.brandName||r.brand_name||'—')+'</div><div class="k">聯絡人</div><div>'+safe(r.name||'—')+'｜'+safe(r.phone||'—')+'</div><div class="k">Email</div><div>'+safe(r.email||'—')+'</div><div class="k">FB / IG</div><div>'+safe(r.fb||'—')+'｜'+safe(r.ig||'—')+'</div></div></div><div class="report-card"><div class="report-title">報名內容</div><div class="kv"><div class="k">場次</div><div>'+safe(r.sessionName||'—')+'</div><div class="k">報名日期</div><div>'+safe(r.selectedDatesText||'未設定')+'</div><div class="k">送出時間</div><div>'+safe(r.createdAt||r.created_at||'—')+'</div><div class="k">攤位數</div><div>'+num(r.stallCount||1)+'</div><div class="k">每日設備</div><div>'+safe(r.dailyEquipmentText||'無')+'</div><div class="k">整場設備</div><div>'+safe(r.wholeEquipmentText||r.equipmentText||'無')+'</div><div class="k">內含 / 加租</div><div>'+safe(r.includedEquipmentText||'無')+'｜加租：'+safe(r.extraEquipmentText||'無')+'</div></div></div>'+(isAgreementSubmissionHeld(r)?'<div class="report-card"><div class="report-title">金流與狀態</div><p>完成所有簽署後才進入審核；目前不要求付款或報到。</p></div>':'<div class="report-card"><div class="report-title">金流與狀態</div><div class="kv"><div class="k">審核</div><div>'+safe(r.reviewStatus||r.status||'—')+'</div><div class="k">付款</div><div>'+safe(r.paymentStatus||r.payStatus||'—')+'</div><div class="k">報到</div><div>'+safe(r.checkinStatus||r.checkin||'—')+'</div><div class="k">退費 / 取消</div><div>'+safe(r.transferStatus||'—')+'</div><div class="k">原應繳</div><div>'+money(r.amount||r.totalAmount||0)+'</div><div class="k">活動金扣抵</div><div>-'+money(r.activityCreditApplied||0)+'</div><div class="k">現金已收</div><div>'+money(r.receivedAmount||0)+'</div><div class="k">現金待繳</div><div>'+money(r.unreceivedAmount||0)+'</div><div class="k">發票金額</div><div>'+money(r.invoiceAmount||0)+'</div></div></div>')+'<div class="report-card"><div class="report-title">備註</div><div>'+safe(r.adminNote||r.note||'—')+'</div></div></div>';
   openPanel('完整資料｜'+safe(r.brand||r.brandName||r.brand_name||'品牌'),'已改為可讀資料，不顯示工程 JSON',html);
   loadManualConsentDetail(r);
 }
@@ -5144,6 +5145,107 @@ async function openFoodSafetyProof(btn){
  }catch{out.textContent='無法讀取證明，請重試或確認審核權限';}finally{btn.disabled=false;}
 }
 
+// Only review cards opt in. Never request a URL supplied by an applicant.
+function reviewPhotos(reg,session=''){
+ const id=reg.id||reg.regId||reg.registrationId||reg.registration_id;
+ if(!id)return '';
+ const items=registrationAnswers(reg).map(f=>{
+  const kind=foodSafetyProofAnswer(f)?'food':f.key==='stallDisplayPhoto'&&f.kind==='stall_display_photo_v1'?'stall':'';
+  if(!kind)return '';
+  const label=kind==='food'?'食安證明':String(f.label).includes('餐車')?'餐車照':'陳列照';
+  return '<review-thumb data-type="'+kind+'" data-reg="'+attr(id)+'" data-session="'+attr(session)+'" data-label="'+label+'"></review-thumb>';
+ }).join('');
+ return items?'<div style="display:flex;flex-wrap:wrap;gap:6px">'+items+'</div>':'';
+}
+function coserReviewThumb(row){
+ const kind=row.coserKind||row.kind;
+ if(kind==='photographer'&&(row.photographerRegistrationMode!=='attendance-registration'||row.badgePhotoProvided!==true))return '';
+ return '<review-thumb data-type="coser" data-kind="'+attr(kind)+'" data-receipt="'+attr(row.receipt)+'" data-label="'+(kind==='photographer'?'製證照':'出角照')+'"></review-thumb>';
+}
+(()=>{
+ if(!window.customElements||!window.IntersectionObserver)return;
+ const queue=new Set(),owners=new WeakMap();
+ let running=0;
+ function pump(){
+  while(running<3&&queue.size){
+   const el=queue.values().next().value;queue.delete(el);
+   if(!el.isConnected)continue;
+   running++;
+   el.loadPreview().catch(()=>{}).finally(()=>{running--;pump();});
+  }
+ }
+ const visible=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting} of entries){
+   if(!isIntersecting||!target.isConnected){queue.delete(target);continue;}
+   queue.add(target);
+  }
+  pump();
+ },{rootMargin:'120px'});
+ async function imageFile(raw,signal){
+  if(!raw)return;
+  const u=new URL(raw);
+  const signed=u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&/^[a-z0-9-]+\.supabase\.co$/i.test(u.hostname)&&/^\/(?:storage\/v1\/)?object\/sign\//.test(u.pathname)&&u.searchParams.has('token');
+  if(!(signed||/^data:image\/(?:jpeg|png|webp);base64,/i.test(raw))||/\.pdf$/i.test(u.pathname))return;
+  const response=await fetch(raw,{signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'});
+  if(response.ok&&/^image\/(jpeg|png|webp)(;|$)/i.test(response.headers.get('content-type')||''))return response.blob();
+ }
+ customElements.define('review-thumb',class extends HTMLElement{
+  connectedCallback(){
+   this.replaceChildren();
+   this.style.cssText='display:block;width:fit-content;max-width:100%;min-height:1px;line-height:1.4;font-size:12px;text-align:center;color:#40504a';
+   owners.set(this,coserAdminSession());
+   visible.observe(this);
+  }
+  disconnectedCallback(){
+   owners.delete(this);queue.delete(this);visible.unobserve(this);this.controller?.abort();this.replaceChildren();
+  }
+  async loadPreview(){
+   visible.unobserve(this);
+   const {type,reg:regId,session:sessionId,kind,receipt,label}=this.dataset;
+   const owner=owners.get(this),controller=this.controller=new AbortController();
+   const current=()=>{
+    const a=coserAdminSession();
+    return this.isConnected&&!controller.signal.aborted&&owner.token&&owner.token===a.token&&owner.email===a.email&&owner.tenant===a.tenant&&owner.authorization===a.authorization&&owner.nativeRole===a.nativeRole;
+   };
+   if(!current())return;
+   const timer=setTimeout(()=>controller.abort(),12000);
+   try{
+    const post=body=>apiPost(body,{noLoginRedirect:true,signal:controller.signal});
+    let file;
+    if(type==='coordinator'){
+     const {detail}=await post({action:'sessionCoordinatorRegistrationDetail',regId,sessionId});
+     if(current()&&detail&&String(detail.id)===regId)this.innerHTML=reviewPhotos(detail,sessionId);
+     return;
+    }
+    if(type==='coser'){
+     if(!ownerCanReadCoserQueue(owner))return;
+     const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
+     if(!current())return;
+     file=(await m.readCoserReviewAttachment({endpoint:API,session:()=>owner,kind,receipt,badgePhoto:kind==='photographer',signal:controller.signal}))?.photo;
+    }else if(type==='food'||type==='stall'){
+     const data=await post(type==='food'?{action:'getFoodSafetyProof',regId,sessionId}:sessionId?{action:'sessionCoordinatorRegistrationPhoto',regId,sessionId}:{action:'getStallDisplayPhoto',regId});
+     if(!current())return;
+     file=await imageFile(type==='food'?data.fileUrl:data.imageUrl,controller.signal);
+    }
+    if(!current()||!file?.size||file.size>2097152)return;
+    // Keep only a small bitmap on the card, not the signed URL or original bytes.
+    const url=URL.createObjectURL(file);
+    try{
+     const img=new Image();img.src=url;await img.decode();
+     if(!current())return;
+     const canvas=document.createElement('canvas');
+     canvas.width=canvas.height=144;
+     canvas.style.cssText='display:block;max-width:100%;width:72px;height:auto;border-radius:4px;background:#f6f6f4';
+     canvas.setAttribute('role','img');canvas.setAttribute('aria-label',label+'縮圖');
+     const scale=144/Math.max(img.naturalWidth,img.naturalHeight),w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+     canvas.getContext('2d').drawImage(img,(144-w)/2,(144-h)/2,w,h);
+     this.replaceChildren(canvas,document.createTextNode(label));
+    }finally{URL.revokeObjectURL(url);}
+   }finally{clearTimeout(timer);}
+  }
+ });
+})();
+
 function registrationAnswersHtml(reg) {
   const answers=registrationAnswers(reg);
   return answers.length?'<div class="reg-custom-fields" style="line-height:1.7;margin:8px 0">'+answers.map(f=>{
@@ -5321,7 +5423,7 @@ async function downloadProtectedCoserWorkbook(btn){
  if(!btn||btn.disabled)return;
  const prior=btn.textContent;btn.disabled=true;btn.textContent='正在驗證權限及下載…';
  try{
-  const m=await import('./coser-staff-ui.mjs?v=39ea2855');
+  const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
   const result=await m.downloadCoserFullStaffWorkbook({endpoint:API,session:coserAdminSession,kind:'all'});
   toast('已下載完整可取得的報名資料（'+result.total+' 項'+(result.partialCount?'；'+result.partialCount+' 筆舊件缺漏已標示':'')+'）',8000);
  }catch(e){toast('完整報名資料未下載：'+(e.message||'請重試'),8000);}
@@ -5456,7 +5558,7 @@ async function refreshCoserTodoCounts(){
     return elements.every(x=>x.isConnected)&&auth.email===owner.email&&auth.token===owner.token&&auth.tenant===owner.tenant&&auth.authorization===owner.authorization;
   };
   try{
-    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
+    const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
     if(!m.authForMode({...owner,mode:'admin'}))throw Error('登入狀態已變更');
     const n=await m.readCoserReviewCounts({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)});
     if(![n.activeReceipts,n.historicalReceipts,n.pending,n.accepted,n.heldEntries].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('無法核對有效／歷史收件數');
@@ -5545,7 +5647,7 @@ async function loadTodos(){
   $('todoThemeFilterBar').replaceChildren();
   AdminTodoAllRows=[];
   const coser=ownerCanReadCoserQueue(owner)
-    ? import('./coser-staff-ui.mjs?v=39ea2855').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
+    ? import('./coser-staff-ui.mjs?v=fc78a6ed').then(m=>m.readCoserReviewQueue({endpoint:API,session:()=>owner,signal:AbortSignal.timeout(8000)})).then(rows=>({rows}),()=>({rows:[],failed:true}))
     : Promise.resolve({rows:[]});
   try{
     let rows=await api({action:'getTodos'}).catch(()=>null);
@@ -5569,7 +5671,7 @@ async function reviewCoserTodo(id,status,btn){
   const card=btn.closest('article');
   card?.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
+    const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
     const current=coserAdminSession();
     if(owner.tenant!==current.tenant||owner.email!==current.email||owner.token!==current.token||owner.authorization!==current.authorization||!btn.isConnected||AdminState.currentPage!=='todos')return;
     const result=await m.saveCoserQueueReview({endpoint:API,session:()=>current,receipt:row.receipt,kind:row.coserKind,status,note:card?.querySelector('textarea')?.value});
@@ -5596,7 +5698,7 @@ async function toggleCoserTodoAttachment(id,details){
   const current=()=>!controller.signal.aborted&&details.isConnected&&details.open&&AdminState.currentPage==='todos'&&sameOwner();
   pane.textContent='正在讀取附件…';
   try{
-    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
+    const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
     if(!current())return;
     const result=await m.readCoserReviewAttachment({endpoint:API,session:()=>owner,receipt:row.receipt,kind:row.coserKind,badgePhoto:row.photographerRegistrationMode==='attendance-registration',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
     if(!current())return;
@@ -5635,6 +5737,7 @@ function renderCoserTodoRow(r){
     +'<div class="todo-contact-line">收件編號 '+safe(r.receipt)+'</div>'
     +(r.nativeRegistrationId?'<div class="todo-contact-line">原系統報名編號 '+safe(r.nativeRegistrationId)+'</div>':'')
     +(['solo','duo'].includes(r.coserKind)&&Number.isSafeInteger(r.contestFeeTwd)&&r.contestFeeTwd>=0&&r.contestFeeTwd<=1000000?'<div class="todo-contact-line">'+(r.contestFeeTwd===0?'報名費：免費':'報名費：NT$ '+r.contestFeeTwd.toLocaleString('zh-TW')+'（不代表已付款）')+'</div>':'')
+    +coserReviewThumb(r)
     +('<details style="margin:.6rem 0;overflow-wrap:anywhere" ontoggle="toggleCoserTodoAttachment(\''+attr(r.id)+'\',this)">')
     +'<summary style="cursor:pointer;color:#254471;font-weight:700;padding:.55rem 0">查看'+(isPhotoRegistration?(r.badgePhotoProvided===true?'攝影參加日期及製證用本人照片':'攝影參加日期（照片狀態待核對）'):r.coserKind==='photographer'?'歷史報名資料與附件':'報名資料與照片')+'</summary>'
     +'<div>報名內容：'+safe(r.brandName)+'</div>'
@@ -5831,7 +5934,7 @@ function renderTodoRows(rows){
       +'<div class="todo-action-row">'+todoStageButtons(r,kind)+'</div>'
       +'<div class="todo-brand-row"><span class="todo-brand-name" title="'+attr(who)+'">'+safe(who)+'</span>'+todoSocialLinks(r)+'</div>'
       +'<div class="todo-contact-line" title="'+attr(contactText)+'">'+safe(contactText)+'</div>'
-      +registrationAnswersHtml(r)
+      +reviewPhotos(r)+registrationAnswersHtml(r)
       +adminRegFixedBlockHtml(r)
     +'</article>';
   }
@@ -7396,7 +7499,9 @@ async function renderSessionCoordinator(keepId=''){
    ?apiPost({action:'sessionCoordinatorRegistrationDetail',sessionId:session.id,probe:true},{noLoginRedirect:true}).then(r=>r.supported===true).catch(()=>false):Promise.resolve(false);
   for(const r of rows){const item=document.createElement('article');item.className='card';item.style.cssText='margin:10px 0;padding:12px';item.innerHTML='<b>'+safe(r.brand||r.name||'攤商')+'</b><p>'+safe([r.name,r.category,r.products,r.status].filter(Boolean).join('｜'))+'</p>';board.append(item);
    const button=(label,action,body,ask)=>{const b=document.createElement('button');b.className='btn small';b.textContent=label;b.onclick=async()=>{if(ask&&!confirm(ask))return;b.disabled=true;try{await apiPost({action,sessionId:session.id,regId:r.id,...body});await renderSessionCoordinator(session.id);}catch(e){toast(e.message,6000);b.disabled=false;}};item.append(b);};
-   detailsAvailable.then(supported=>{if(!supported||!item.isConnected)return;const details=document.createElement('button');details.type='button';details.className='btn secondary small';details.textContent='查看完整報名';details.dataset.coordinatorDetail=String(r.id);details.onclick=()=>openCoordinatorRegistrationDetail(session,r,details);item.insertBefore(details,item.querySelector('button'));if(r.id&&session.id)item.insertBefore(vendorMailCoordinatorButton(r,session.id),details.nextSibling);});
+   detailsAvailable.then(supported=>{if(!supported||!item.isConnected)return;
+    if(r.id&&session.id){const strip=document.createElement('review-thumb');strip.dataset.type='coordinator';strip.dataset.reg=r.id;strip.dataset.session=session.id;item.insertBefore(strip,item.querySelector('button'));}
+    const details=document.createElement('button');details.type='button';details.className='btn secondary small';details.textContent='查看完整報名';details.dataset.coordinatorDetail=String(r.id);details.onclick=()=>openCoordinatorRegistrationDetail(session,r,details);item.insertBefore(details,item.querySelector('button'));if(r.id&&session.id)item.insertBefore(vendorMailCoordinatorButton(r,session.id),details.nextSibling);});
    if(allowed.canReview&&['待審核','待審','待審核中','審核中','報名成功'].includes(r.status)){if(!r.grouped){button('錄取','sessionCoordinatorReview',{status:'已錄取'},'確認錄取並通知攤商？');button('不錄取','sessionCoordinatorReview',{status:'不錄取'},'確認不錄取並通知攤商？');}else{const text=document.createElement('p');text.textContent='合併報名由平台總管審核';item.append(text);}}
    if(session.checkinEnabled&&r.status==='已錄取')for(const day of r.days||[]){const done=day.status==='已報到';button(day.date+(done?' 取消報到':' 報到'),'sessionCoordinatorCheckin',{mode:done?'undoCheckin':'checkin',activityDate:day.date});}
   }
@@ -7422,7 +7527,7 @@ function coordinatorRegistrationDetailHtml(d,session){
   card('攤位與商品',line('品牌',d.brand)+line('類別',d.category)+line('販售商品',d.products)+line('品牌介紹',d.brandIntro))+
   card('聯絡資料',line('聯絡人',d.name)+line('手機',d.phone)+line('Email',d.email)+line('Facebook',d.fb,true)+line('Instagram',d.ig,true))+
   card('本場報名',line('場次',session.name)+line('報名日期',(d.selectedDates||[]).join('、')||'未設定')+line('送出時間',d.createdAt)+line('攤位數',d.stallCount)+line('攤位號碼',d.stallNo)+line('自選設備',d.equipmentText||'無')+line('需準備設備（含基本配備）',d.effectiveEquipmentText)+line('其他加購',d.addonText)+line('審核狀態',d.reviewStatus)+line('付款狀態',d.paymentStatus)+line('報到狀態',d.checkinStatus))+
-  card('其他報名回答',fields)+'</div>';
+  reviewPhotos(d,session.id)+card('其他報名回答',fields)+'</div>';
 }
 async function openCoordinatorRegistrationDetail(session,row,opener){
  openPanel('完整報名｜'+(row.brand||row.name||'攤商'),'限本場已授權的報名資料','<div class="loading" role="status">正在讀取完整報名資料…</div>');
@@ -8708,7 +8813,7 @@ window.downloadSupplierOrders=async function(sessionId){try{const d=await api({a
 
 let coserOpsDialog;
 async function openCoserOps(mode,session){
-  const m=await import('./coser-staff-ui.mjs?v=39ea2855');
+  const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
   if(!m.authForMode({...session(),mode}))return;
   if(!coserOpsDialog){
     const d=coserOpsDialog=document.createElement('dialog');d.id='coser-staff-dialog';
@@ -8744,7 +8849,7 @@ async function refreshCoserOverview(){
   const host=$('coser-native-overview-status');
   if(!host||!currentUserCanEditCoserSettings())return;
   try{
-    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
+    const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
     const g=await m.readCoserOrganizerSettings({endpoint:API,session:coserAdminSession});
     if(!host.isConnected||!currentUserCanEditCoserSettings())return;
     const fmt=v=>v?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
@@ -8763,7 +8868,7 @@ async function mountCoserSettingsInSession(sid){
   const host=$('coserSessionSettingsPanel');
   if(!host||sid!==coserOpsSid||!currentUserCanEditCoserSettings())return;
   try{
-    const m=await import('./coser-staff-ui.mjs?v=39ea2855');
+    const m=await import('./coser-staff-ui.mjs?v=fc78a6ed');
     if(!host.isConnected||AdminState.currentSessionId!==sid||AdminState.currentLayer!=='sessionSettings'||!currentUserCanEditCoserSettings())return;
     await m.mountStaffWorkspace({root:host,mode:'settings',endpoint:API,session:coserAdminSession,onSettingsSaved:refreshCoserOverview});
   }catch(e){

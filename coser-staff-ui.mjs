@@ -552,6 +552,7 @@ export async function mountStaffWorkspace({root,mode,endpoint,session,onSettings
     if(row.kind==='duo'&&checkin.disabled) card.append(node('p','兩位選手都完成核對與親簽後，才能確認整組報到。'));
     card.append(checkin);
    }else{
+    if(mode==='admin'&&['pending','supplement','accepted'].includes(row.status)&&typeof window.coserReviewThumb==='function')card.insertAdjacentHTML('beforeend',window.coserReviewThumb(row));
     const photo=photoViews.get(target.kind+':'+target.receipt);
     if(photoAttendance(row)&&row.badgePhotoProvided!==true)card.append(node('p','製證用本人照片狀態待核對。'));
     if((!photoAttendance(row)||row.badgePhotoProvided===true)&&['pending','supplement','accepted'].includes(row.status))card.append(button(photoAttendance(row)?(photo?'關閉攝影證照片':'查看製證用本人照片'):row.kind==='photographer'?(photo?'關閉歷史附件':'查看攝影歷史附件'):(photo?'關閉出角照':'查看出角照'),()=>task(async()=>{
