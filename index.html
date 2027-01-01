@@ -10029,7 +10029,7 @@ const stagePhotoOption=(k,urlName)=>'<p data-stage-photo-override-hint>預設使
 const show=(k,upload=false)=>`<fieldset data-performer hidden disabled><legend>誰實際上台？</legend>${select(k+'_performer','請選一位選手',Object.entries(names))}</fieldset>
  <fieldset data-self-only hidden disabled><legend>確認實際上台者</legend><p>這次加報只會登記給目前的報名者。若是另一位選手要上台，請由對方使用自己的會員帳號開啟同一張報名表；雙人賽不必重報。</p>${check(k+'_self','這一項由我本人上台。')}</fieldset>
  ${input(k+'_character','預計扮演的角色')}${upload?stagePhotoOption(k,k+'_photoUrl'):photoLink(k+'_photoUrl','出角照片連結')}${input(k+'_social','粉專或 IG（網址或帳號）')}
- ${k==='talent'? input(k+'_title','演出名稱')+area(k+'_description','表演內容')+input(k+'_duration','預計表演長度（秒）','number','required min="1" step="1"')+area(k+'_needs','道具、音樂或設備需求（選填）',''):''}`;
+ ${k==='talent'? input(k+'_title','演出名稱')+area(k+'_description','表演內容')+input(k+'_duration','預計表演長度（秒）','number','required min="1" step="1"'+(ST.currentSession?.id==='SES_46f5567c897d42a181d6'?' max="180"':''))+area(k+'_needs','道具、音樂或設備需求（選填）',''):''}`;
 const coserDateFields=(k,s)=>`<fieldset data-coser-availability="${k}"><legend>${k==='photographer'?'預計參加日期（可複選）':'可參加日期（可複選；實際演出日期由主辦安排）'}</legend>
  <p>${k==='duo'?'請勾選兩位隊員皆可出席的日期，至少選一天。':'請至少選一天可參加的日期。'}</p>
  ${coserAvailableDates(s).map(d=>check(k+'_date_'+d,escape(d),'')).join('')}
@@ -10094,9 +10094,10 @@ const token=(n)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function settingsRow(k,s,old,otherCompetition){
  const available=s.open===true&&!old&&!otherCompetition&&!full(s);
  const price=coserOptionFeeHtml(k,s.displayFee);
+ const duration=ST.currentSession?.id!=='SES_46f5567c897d42a181d6'?'':k==='solo'||k==='duo'?'競賽表演每組 3～4 分鐘，含準備、進退場及撤收，最多 4 分鐘。':k==='talent'?'一般表演每組最多 3 分鐘（180 秒）。':'';
 
  const count=old?(k==='photographer'&&!coserAttendancePhoto(old)?'已有歷史紀錄':'已報名'):otherCompetition?'已報名另一競賽組別':!s.open?'未開放':full(s)?'已額滿':s.limit!=null?`剩餘 ${Math.max(0,s.limit-(s.used??0))}`:'開放中';
- return `<label class="choice"><input type="${k==='solo'||k==='duo'?'radio':'checkbox'}" name="${k==='solo'||k==='duo'?'contest_choice':'pick_'+k}" value="${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}<small>${k==='duo'&&s.representativeOnly===true?'雙人 Cosplay 表演組，一位代表填寫本人、隊友五項資料及勾選同意，兩位選手於活動當天本人核對及親簽。':ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(coserAttendancePhoto(old)?coserPhotoStatus(old):({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>${coserRecordDateLabels(old).map(x=>'<small>'+escape(x)+'</small>').join('')}`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
+ return `<label class="choice"><input type="${k==='solo'||k==='duo'?'radio':'checkbox'}" name="${k==='solo'||k==='duo'?'contest_choice':'pick_'+k}" value="${k}" ${available?'':'disabled'}><span><b>${escape(itemLabel(k,s))}</b>${price}${duration?'<small data-duration-note>'+duration+'</small>':''}<small>${k==='duo'&&s.representativeOnly===true?'雙人 Cosplay 表演組，一位代表填寫本人、隊友五項資料及勾選同意，兩位選手於活動當天本人核對及親簽。':ITEMS[k][1]}</small>${old?`<small>收件編號 ${escape(old.receipt)}｜${escape(coserAttendancePhoto(old)?coserPhotoStatus(old):({pending:'待審',needs_files:'待補件',supplement:'待補件',accepted:'錄取',waitlisted:'備取',rejected:'未錄取',cancelled:'已取消'})[old.status]??old.status)}</small>${coserRecordDateLabels(old).map(x=>'<small>'+escape(x)+'</small>').join('')}`:''}</span><span class="badge" data-badge="${k}">${count}</span></label>`;
 }
 const full=(s)=>Number.isSafeInteger(s.limit)&&s.limit>0&&(s.used??0)>=s.limit;
 const itemLabel=(k,s)=>k==='photographer'?ITEMS[k][0]:typeof s?.displayName==='string'&&s.displayName.trim()?s.displayName.trim().slice(0,100):ITEMS[k][0];
