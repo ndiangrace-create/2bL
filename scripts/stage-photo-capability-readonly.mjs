@@ -33,4 +33,9 @@ const patterns={
 };
 console.log(JSON.stringify(Object.fromEntries(Object.entries(patterns).map(([k,re])=>[k,[...s.matchAll(re)].length]))));
 console.log(JSON.stringify({verified:true,uploadRoute: hits('coserPhoto'),readRoute:hits('coserReviewPhoto'),entryPhotoRef:hits('photoRef'),entryPhotoUrl:hits('photoUrl'),storedExternalPhotoUrl:hits('externalPhotoUrl'),linkMode:hits('linkMode'),photographerMode:hits('attendance-registration'),solo:hits('solo'),combinedCandidateCapability:hits('stagePhotoUploadV1'),combinedLinkRejection: /linkMode.{0,180}photoRef.{0,180}(throw|return)|photoRef.{0,180}linkMode.{0,180}(throw|return)/s.test(s), writes:0}));
+
+const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs');const {join}=await import('node:path');const {spawnSync}=await import('node:child_process');const d=mkdtempSync(join(process.env.RUNNER_TEMP,'stage-photo-private-'));try{const f=join(d,'active.mjs'),o=join(d,'candidate.mjs');writeFileSync(f,src,{mode:0o600,flag:'wx'});
+const run=spawnSync(process.execPath,['qa/stage-photo/patch-current.mjs',f,o],{encoding:'utf8',timeout:25000,env:{PATH:process.env.PATH}});
+if(run.status!==0){const line=run.stderr?.split('\n').find(x=>/^Error: (anchor |section |unreviewed baseline)/.test(x));console.log('PATCH blocked:',line||'bounded');process.exitCode=1;}else{console.log(run.stdout);const syntax=spawnSync(process.execPath,['--check',o],{encoding:'utf8',timeout:15000,env:{PATH:process.env.PATH}});if(syntax.status!==0){console.log('PATCH syntax failed (bounded)');process.exitCode=1;}else console.log('PASS exact worker candidate syntax without deployment');}
+}finally{rmSync(d,{recursive:true,force:true});}
 }catch{console.log('audit failed (bounded)');process.exitCode=1;}
