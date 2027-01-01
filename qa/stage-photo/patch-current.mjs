@@ -4,15 +4,15 @@ import {prepareStagePhotoEntries} from './stage-photo-contract.mjs';
 const [,,input,output]=process.argv;
 const original=readFileSync(input,'utf8');
 if(createHash('sha256').update(original).digest('hex')!=='99139e8d0c2327a50f39fbb518eea75b1031e28ac7fc9ab6c793205ca3df7398')throw Error('unreviewed baseline');
-let s=original,changed=[];
+let s=original,changed=[],failed=[];
 function once(name,old,replacement){
  const count=typeof old==='string'?s.split(old).length-1:[...s.matchAll(new RegExp(old.source,old.flags.includes('g')?old.flags:old.flags+'g'))].length;
- if(count!==1)throw Error('anchor '+name+' count '+count);
+ if(count!==1){failed.push(name+':'+count);return;}
  s=s.replace(old,replacement);changed.push(name);
 }
 function within(name,start,end,fn){
  const a=s.indexOf(start),b=s.indexOf(end,a+start.length);
- if(a<0||b<=a||s.indexOf(start,a+1)!==-1)throw Error('section '+name);
+ if(a<0||b<=a||s.indexOf(start,a+1)!==-1){failed.push('section-'+name);return;}
  const prev=s;s=s.slice(a,b);fn();s=prev.slice(0,a)+s+prev.slice(b);
 }
 once('versionSet','var DUO_REP_COMMON = "261231-1";','var DUO_REP_COMMON = new Set(["261231-1","270101-1"]);');
@@ -54,5 +54,6 @@ const helper=readFileSync(new URL('./stage-photo-contract.mjs',import.meta.url),
 // Keep helper declarations isolated to avoid collisions with existing compiled names.
 const block='const prepareStagePhotoEntries=(()=>{\\n'+helper+'\\nreturn prepareStagePhotoEntries;})();\\n';
 s=block.replaceAll('\\n','\n')+s;
+if(failed.length)throw Error('anchor '+failed.join(','));
 writeFileSync(output,s,{flag:'wx',mode:0o600});
 console.log(JSON.stringify({exactBaseline:true,anchors:changed,sha256:createHash('sha256').update(s).digest('hex'),writes:0}));
