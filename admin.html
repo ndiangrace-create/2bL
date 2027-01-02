@@ -2848,10 +2848,14 @@ function vendorMailDirectAllowed(sid){
 function vendorMailIds(r, exactSid=''){
   return {regId:String(r.id||r.regId||r.registrationId||r.registration_id||''),sessionId:String(exactSid||regSessionId(r)||'')};
 }
-function vendorMailButtonHtml(r){
+function isCoserContest314(row){
+  return activeTenant()==='tuibile' && /-(solo|duo)$/.test(canonicalCoserTodoId(row));
+}
+function vendorMailButtonHtml(r,{scheduleNotice=false}={}){
   const {regId,sessionId}=vendorMailIds(r);
   if(!regId||!vendorMailDirectAllowed(sessionId))return '';
-  return '<button type="button" class="btn secondary small" data-vendor-mail data-reg-id="'+attr(regId)+'" data-session-id="'+attr(sessionId)+'" onclick="openVendorRegistrationMail(this)">寄信／補件</button>';
+  if(scheduleNotice&&!isCoserContest314({id:regId,sessionId}))return '';
+  return '<button type="button" class="btn secondary small" data-vendor-mail '+(scheduleNotice?'data-schedule-notice="314" ':'')+'data-reg-id="'+attr(regId)+'" data-session-id="'+attr(sessionId)+'" onclick="openVendorRegistrationMail(this)">'+(scheduleNotice?'寄改期通知':'寄信／補件')+'</button>';
 }
 function vendorMailCoordinatorButton(r,sid){
   const ids=vendorMailIds(r,sid);
@@ -2891,8 +2895,17 @@ function openVendorRegistrationMail(opener,coordinator=false){
   const showEdit=()=>{key='';display(form,true);display(preview,false);display(edit,false);display(send,false);display(next,true);notice.textContent='';subject.focus();};
   let busy=false,key='',expiry=0;
   const isCoser=canonicalCoserTodoId({id:regId,sessionId});
-  const templates=isCoser?coserNativeMailTemplates:vendorMailTemplates;
+  const scheduleNotice=opener.dataset.scheduleNotice==='314';
+  if(scheduleNotice&&(coordinator||!isCoserContest314({id:regId,sessionId})))return;
+  const templates=scheduleNotice?[
+    ['全國賽改期通知','【幻日祭】Coser 全國大賽改至 3/14（日），請確認能否參賽','您好，謝謝您報名幻日祭 Coser 全國大賽！\n\n比賽日期調整至 2027 年 3 月 14 日（星期日），地點為臺中捷運豐樂公園站站外廣場。造成不便，真的很抱歉。\n\n請直接回信告訴我們「可以參賽」或「無法參賽」，不用重新報名。謝謝您！\n\n兔彼樂共創活動有限公司'],
+    ...coserNativeMailTemplates
+  ]:isCoser?coserNativeMailTemplates:vendorMailTemplates;
   if(isCoser){d.querySelector('h2').textContent='寄信／補件｜寄給報名聯絡人（雙人組代表）';form.querySelector('small').textContent='通知該筆報名聯絡人，雙人組由報名代表收信。寄信不改動審核狀態或費用。';}
+  if(scheduleNotice){
+    d.querySelector('h2').textContent='寄改期通知｜全國賽'+(isCoser.endsWith('-duo')?'雙人組代表':'單人組');
+    form.querySelector('small').textContent='預覽後再確認寄出。寄信不會更改參賽日期、審核狀態或費用。';
+  }
   for(const [i,entry] of templates.entries())tmpl.add(new Option(entry[0],String(i)));
   const applyTemplate=()=>{const entry=templates[Number(tmpl.value)];subject.value=entry[1];body.value=entry[2];};
   tmpl.onchange=applyTemplate;applyTemplate();
@@ -5973,7 +5986,7 @@ function todoStageButtons(r,kind){
   if(kind==='unpaid') return btn('confirmPayment','確認付款')+(r.availableActions?.includes('remindPayment')?btn('remindPayment','寄繳費提醒'):'')+cancelBtn+btn('note','備註','secondary');
   if(kind==='checkin') return btn('checkin','報到')+cancelBtn+btn('note','備註','secondary');
   if(kind==='refund') return btn('refund','處理退費')+btn('markRefunded','標記已退費')+btn('note','備註','secondary');
-  if(kind==='dataIssue') return '<button class="btn small secondary" onclick="openRegDetail(\''+attr(id)+'\')">完整資料</button>'+cancelBtn+btn('note','備註','secondary');
+  if(kind==='dataIssue') return vendorMailButtonHtml(r,{scheduleNotice:true})+'<button class="btn small secondary" onclick="openRegDetail(\''+attr(id)+'\')">完整資料</button>'+cancelBtn+btn('note','備註','secondary');
   if(kind==='equipment') return '<button class="btn small secondary" onclick="openEquipmentPanel(\''+attr(sid)+'\')">設備總表</button>'+btn('note','備註','secondary');
   return actionButtons(r);
 }
